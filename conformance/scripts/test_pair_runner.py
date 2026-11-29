@@ -78,6 +78,23 @@ class LoadScenariosTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unknown adapters: golang"):
             self.load(document)
 
+    def test_requirement_claim_of_an_unknown_step_is_rejected(self) -> None:
+        document = copy.deepcopy(self.document)
+        document["scenarios"][0]["requirements"] = {"server": [{"ids": ["req-core-088"], "steps": ["missing"]}]}
+        with self.assertRaisesRegex(ValueError, "server requirement claim names unknown steps: missing"):
+            self.load(document)
+
+    def test_client_claim_needs_a_step_the_client_takes_part_in(self) -> None:
+        # The runner sends a plain request step itself; only pay steps and request
+        # steps with a credential the client adapter builds involve the client.
+        document = copy.deepcopy(self.document)
+        scenario = next(entry for entry in document["scenarios"] if entry["name"] == "replay_rejected")
+        scenario["requirements"] = {"client": [{"ids": ["req-core-018"], "steps": ["paid"]}]}
+        self.load(document)
+        scenario["requirements"] = {"client": [{"ids": ["req-core-018"], "steps": ["paid", "unpaid", "replayed"]}]}
+        with self.assertRaisesRegex(ValueError, "takes no part in: unpaid, replayed"):
+            self.load(document)
+
     def test_pay_step_cannot_carry_a_credential(self) -> None:
         document = copy.deepcopy(self.document)
         document["scenarios"][0]["steps"].append(

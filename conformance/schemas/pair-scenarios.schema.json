@@ -77,6 +77,9 @@
           "items": {
             "$ref": "#/$defs/ExpectedFailure"
           }
+        },
+        "requirements": {
+          "$ref": "#/$defs/RequirementClaims"
         }
       }
     },
@@ -279,6 +282,71 @@
         "reason": {
           "type": "string",
           "minLength": 1
+        }
+      }
+    },
+    "Requirements": {
+      "description": "Requirement IDs from tempoxyz/mpp-specs, such as req-core-001; scripts/gap_report.py reads them.",
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^req-[a-z0-9]+(?:-[a-z0-9]+)*-[0-9]{3}$"
+      }
+    },
+    "RequirementClaims": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": false,
+      "description": "Requirement IDs this scenario decides, listed under the side of the pair whose SDK decides them; scripts/gap_report.py reads them. A server rule counts for an adapter that serves the reference client, a client rule for an adapter that pays the reference server. Claim only rules the adapter on that side decides, never ones the runner's own requests or the fixed scenario data decide.",
+      "properties": {
+        "client": {
+          "$ref": "#/$defs/RequirementClaimList",
+          "description": "Rules the client adapter decides: on pay steps its payment-aware HTTP client, on request steps with a credential only the credential it builds."
+        },
+        "server": {
+          "$ref": "#/$defs/RequirementClaimList",
+          "description": "Rules the server adapter decides in its responses."
+        }
+      }
+    },
+    "RequirementClaimList": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/RequirementClaim"
+      }
+    },
+    "RequirementClaim": {
+      "type": "object",
+      "required": [
+        "ids",
+        "steps"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "ids": {
+          "$ref": "#/$defs/Requirements"
+        },
+        "steps": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/Name"
+          },
+          "description": "Steps whose snapshots decide the rules. The claim does not count for an adapter when an expected failure of its pair with the reference adapter covers any of them."
+        },
+        "fields": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^(status|challenges|receipt|cacheControl|contentType|body|error)(\\.[^.]+)*$"
+          },
+          "description": "Dotted fields of those steps' snapshots that decide the rules, such as cacheControl; an expected failure limited to other fields leaves the claim counting. Without fields the whole steps decide them."
         }
       }
     }
