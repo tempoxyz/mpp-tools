@@ -1393,11 +1393,12 @@ def load_pair_claims(
     A claim names the side whose SDK decides its rules, the steps that decide them
     and, optionally, only some fields of those steps' snapshots. pair_runner compares
     each step with the TypeScript snapshot, so a claim covers nothing when the runner
-    refuses the file (load_scenarios), when the scenario has no snapshot or its
-    snapshot's steps differ from its steps (snapshots_path, by default snapshots.json
-    next to the scenarios; nothing is checked when that file is missing, as in a test
-    fixture). The scenario's expectedFailures entries that reach a claimed step or
-    field go with the claim; claim_applies decides per adapter which of them apply.
+    refuses the file (load_scenarios), when it cannot read the snapshots
+    (snapshots_path, by default snapshots.json next to the scenarios; pair_runner
+    aborts without them), and when the scenario has no snapshot or its snapshot's
+    steps differ from its steps. The scenario's expectedFailures entries that reach a
+    claimed step or field go with the claim; claim_applies decides per adapter which
+    of them apply.
     """
     file_error = None
     try:
@@ -1407,8 +1408,8 @@ def load_pair_claims(
         scenarios = raw_cases(scenarios_path, "scenarios")
     if snapshots_path is None:
         snapshots_path = scenarios_path.parent / "snapshots.json"
-    snapshots: dict[str, list[dict[str, Any]]] | None = None
-    if not file_error and snapshots_path.exists():
+    snapshots: dict[str, list[dict[str, Any]]] = {}
+    if not file_error:
         try:
             snapshots = load_snapshots(snapshots_path)
         except (OSError, ValueError, RuntimeError) as error:
@@ -1420,7 +1421,7 @@ def load_pair_claims(
             continue
         name = str(scenario.get("name"))
         scenario_error = file_error
-        if not scenario_error and snapshots is not None:
+        if not scenario_error:
             stored = snapshots.get(name)
             if stored is None:
                 scenario_error = "it has no snapshot, so pair_runner fails it for every pair"

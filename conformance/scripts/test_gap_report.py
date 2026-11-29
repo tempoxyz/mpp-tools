@@ -2694,13 +2694,15 @@ def pair_scenario(**extra: object) -> dict[str, object]:
 
 
 def pair_claims(scenarios: list[dict[str, object]], snapshots: dict[str, object] | None = None) -> list[Claim]:
+    """The pair claims of scenarios, with a snapshot for each unless snapshots says otherwise."""
+    if snapshots is None:
+        snapshots = {scenario["name"]: snapshot_of(scenario) for scenario in scenarios}
     with tempfile.TemporaryDirectory() as directory:
         path = Path(directory) / "scenarios.json"
         path.write_text(json.dumps({"scenarios": scenarios}), encoding="utf-8")
-        if snapshots is not None:
-            (Path(directory) / "snapshots.json").write_text(
-                json.dumps({"scenarios": snapshots}), encoding="utf-8"
-            )
+        (Path(directory) / "snapshots.json").write_text(
+            json.dumps({"scenarios": snapshots}), encoding="utf-8"
+        )
         return load_pair_claims(path)
 
 
@@ -2853,6 +2855,12 @@ class PairClaimTests(unittest.TestCase):
         self.assertIn("no snapshot", str(unrecorded.runner_error))
         (stale,) = pair_claims([scenario], {"s": snapshot_of(scenario)[:1]})
         self.assertIn("steps differ", str(stale.runner_error))
+        with tempfile.TemporaryDirectory() as directory:
+            # pair_runner aborts without its snapshots file, running no pair.
+            path = Path(directory) / "scenarios.json"
+            path.write_text(json.dumps({"scenarios": [scenario]}), encoding="utf-8")
+            (unread,) = load_pair_claims(path)
+        self.assertIn("cannot read snapshots.json", str(unread.runner_error))
         requirements = [
             Requirement(draft="draft-x-00", file="specs/x.md", line=1, section="", text="A MUST b.",
                         req_id="req-core-088", keywords=["MUST"])
