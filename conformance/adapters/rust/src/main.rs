@@ -452,6 +452,14 @@ fn handle_adapter_request() {
         return;
     }
 
+    if op == "tempo.receipt.verify_sequence" {
+        match run_tempo_receipt_verify_sequence(&input_value) {
+            Ok(value) => print_adapter_success(value),
+            Err((error_type, message)) => print_adapter_error(&message, error_type),
+        }
+        return;
+    }
+
     if op == "stripe.external_id_binding" {
         match run_stripe_external_id_binding(&input_value) {
             Ok(value) => print_adapter_success(value),
@@ -878,7 +886,35 @@ fn rpc_receipt_envelope(receipt: Value, source: Option<&str>) -> Value {
 /// against a receipt fixture served by a fake JSON-RPC.
 fn run_tempo_receipt_verify(input: &Value) -> Result<Value, (&'static str, String)> {
     let receipt = input.get("receipt").cloned().unwrap_or(json!({}));
-    verify_with_fake_tempo_rpc(input, Some(receipt), None)
+    verify_with_fake_tempo_rpc(input, Some(receipt), None, new_tempo_store())
+}
+
+/// Verify hash credentials in order with one store, as one server keeps one
+/// accepted-transfer record across requests. A rejection is a step result;
+/// any other failure fails the whole run.
+fn run_tempo_receipt_verify_sequence(input: &Value) -> Result<Value, (&'static str, String)> {
+    let store = new_tempo_store();
+    let steps = input
+        .get("steps")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let mut results = Vec::with_capacity(steps.len());
+    for step in &steps {
+        let receipt = step.get("receipt").cloned().unwrap_or(json!({}));
+        match verify_with_fake_tempo_rpc(step, Some(receipt), None, store.clone()) {
+            Ok(value) => results.push(json!({ "ok": true, "value": value })),
+            Err(("verification_error", _)) => {
+                results.push(json!({ "ok": false, "errorType": "verification_error" }))
+            }
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(json!({ "results": results }))
+}
+
+fn new_tempo_store() -> std::sync::Arc<dyn mpp::Store> {
+    std::sync::Arc::new(mpp::MemoryStore::new())
 }
 
 /// Verify a zero-amount proof credential with the SDK's server-side Tempo
@@ -889,13 +925,16 @@ fn run_tempo_proof_verify(input: &Value) -> Result<Value, (&'static str, String)
         .and_then(Value::as_array)
         .cloned()
         .unwrap_or_default();
-    verify_with_fake_tempo_rpc(input, None, Some(access_keys))
+    verify_with_fake_tempo_rpc(input, None, Some(access_keys), new_tempo_store())
 }
 
+/// Verify one credential with the SDK's server-side Tempo charge method
+/// against a fake JSON-RPC, with store as the method's replay store.
 fn verify_with_fake_tempo_rpc(
     input: &Value,
     receipt: Option<Value>,
     access_keys: Option<Vec<Value>>,
+    store: std::sync::Arc<dyn mpp::Store>,
 ) -> Result<Value, (&'static str, String)> {
     use mpp::protocol::traits::ChargeMethod as _;
 
@@ -927,8 +966,7 @@ fn verify_with_fake_tempo_rpc(
     let rpc_url = serve_fake_tempo_rpc(receipt, access_keys, unexpected.clone())
         .map_err(|e| unknown(e.to_string()))?;
     let provider = mpp::server::tempo_provider(&rpc_url).map_err(|e| unknown(e.to_string()))?;
-    let method = mpp::server::TempoChargeMethod::new(provider)
-        .with_store(std::sync::Arc::new(mpp::MemoryStore::new()));
+    let method = mpp::server::TempoChargeMethod::new(provider).with_store(store);
 
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()

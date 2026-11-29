@@ -1,0 +1,18 @@
+{
+  "ok": true,
+  "value": {
+    "results": [
+      {
+        "ok": true,
+        "value": {
+          "status": "success",
+          "reference": "0x1111111111111111111111111111111111111111111111111111111111111111"
+        }
+      },
+      {
+        "ok": false,
+        "errorType": "verification_error"
+      }
+    ]
+  }
+}

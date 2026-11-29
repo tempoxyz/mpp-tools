@@ -245,6 +245,7 @@ OP_TO_COMMAND = {
     "base64url.decode": "base64url-decode",
     "challenge.id": "generate-challenge-id",
     "tempo.receipt.verify": "verify-tempo-receipt",
+    "tempo.receipt.verify_sequence": "verify-tempo-receipt-sequence",
     "tempo.proof.verify": "verify-tempo-proof",
     "tempo.proof.typed_data": "tempo-proof-typed-data",
     "stripe.external_id_binding": "verify-stripe-external-id-binding",
@@ -452,8 +453,11 @@ def response_value_for_operation(op: str, result):
     return result
 
 
-async def verify_with_fake_rpc(credential_data: dict, rpc: FakeRpcClient):
-    """Verify a credential with pympp's server-side Tempo charge against a fake node."""
+async def verify_with_fake_rpc(credential_data: dict, rpc: FakeRpcClient, store=None):
+    """Verify a credential with pympp's server-side Tempo charge against a fake node.
+
+    *store* is the charge's replay store; pass one to share it across verifications.
+    """
     from mpp.methods.tempo.intents import ChargeIntent
     if ENGINE_API:
         from mpp.errors import VerificationError
@@ -478,7 +482,7 @@ async def verify_with_fake_rpc(credential_data: dict, rpc: FakeRpcClient):
         source=credential_data.get("source"),
     )
 
-    intent = ChargeIntent(rpc_url="https://rpc.test")
+    intent = ChargeIntent(rpc_url="https://rpc.test", **({} if store is None else {"store": store}))
     intent._http_client = rpc
 
     try:
@@ -497,9 +501,28 @@ async def verify_with_fake_rpc(credential_data: dict, rpc: FakeRpcClient):
     return success({"status": receipt.status, "reference": receipt.reference})
 
 
-async def verify_tempo_receipt(input_value: dict):
+async def verify_tempo_receipt(input_value: dict, store=None):
     rpc = FakeRpcClient(input_value["receipt"], input_value.get("rpcChainId", 4217))
-    return await verify_with_fake_rpc(input_value["credential"], rpc)
+    return await verify_with_fake_rpc(input_value["credential"], rpc, store)
+
+
+async def verify_tempo_receipt_sequence(input_value: dict):
+    """Verify hash credentials in order with one store, as one server keeps one
+    accepted-transfer record across requests. A rejection is a step result; any
+    other failure fails the whole run."""
+    from mpp.store import MemoryStore
+
+    store = MemoryStore()
+    results = []
+    for step in input_value["steps"]:
+        outcome = await verify_tempo_receipt(step, store)
+        if outcome["success"]:
+            results.append({"ok": True, "value": outcome["result"]})
+        elif outcome["error_type"] == "verification_error":
+            results.append({"ok": False, "errorType": "verification_error"})
+        else:
+            return outcome
+    return success({"results": results})
 
 
 async def verify_tempo_proof(input_value: dict):
@@ -1034,6 +1057,9 @@ def run_legacy_command(command: str, input_data: str):
         elif command == "verify-tempo-receipt":
             params = json.loads(input_data)
             print(json.dumps(asyncio.run(verify_tempo_receipt(params))))
+        elif command == "verify-tempo-receipt-sequence":
+            params = json.loads(input_data)
+            print(json.dumps(asyncio.run(verify_tempo_receipt_sequence(params))))
         elif command == "verify-tempo-proof":
             params = json.loads(input_data)
             print(json.dumps(asyncio.run(verify_tempo_proof(params))))

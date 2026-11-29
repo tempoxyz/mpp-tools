@@ -130,6 +130,14 @@
       "comparison": "exact",
       "description": "Verify a Tempo credential against a supplied receipt fixture. This is an optional staged capability until full signed transaction verification vectors are available."
     },
+    "tempo.receipt.verify_sequence": {
+      "category": "vector",
+      "inputRef": "protocol.schema.json#/$defs/TempoReceiptVerificationSequenceInput",
+      "successRef": "protocol.schema.json#/$defs/TempoReceiptVerificationSequenceOutput",
+      "errorTypes": ["verification_error"],
+      "comparison": "exact",
+      "description": "Verify Tempo credentials one after another against receipt fixtures with one shared accepted-transfer record, returning each step's outcome. Rejections are step results; an error response means the sequence could not run. An optional staged capability."
+    },
     "tempo.proof.verify": {
       "category": "vector",
       "inputRef": "protocol.schema.json#/$defs/TempoProofVerificationInput",

@@ -32,6 +32,7 @@
     "http.server",
     "tempo.proof.typed_data",
     "tempo.receipt.verify",
+    "tempo.receipt.verify_sequence",
     "tempo.proof.verify",
     "stripe.external_id_binding"
   ]
