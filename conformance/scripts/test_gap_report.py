@@ -309,6 +309,19 @@ class ExtractTests(unittest.TestCase):
         self.assertEqual([r.req_id for r in requirements], ["req-tempo-charge-001"])
         self.assertEqual(list(files), ["tempo-charge"])
 
+    def test_drafts_filter_rejects_a_draft_name_that_matches_no_file(self) -> None:
+        specs = write_specs(
+            self.root / "checkout",
+            {"specs/a/draft-tempo-charge-00.md": "# A\n\nX MUST hold.\n{: #req-tempo-charge-001}\n"},
+        )
+        with self.assertRaisesRegex(ValueError, "no draft named tempo_charge"):
+            extract_all(specs, RENDER, frozenset({"tempo-charge", "tempo_charge"}))
+
+    def test_skipped_drafts_ids_are_not_unknown(self) -> None:
+        self.assertTrue(gap_report.skipped_draft("req-tempo-charge-001", frozenset({"core"})))
+        self.assertFalse(gap_report.skipped_draft("req-core-001", frozenset({"core"})))
+        self.assertFalse(gap_report.skipped_draft("req-tempo-charge-001", None))
+
     def test_id_extending_the_draft_name_is_foreign(self) -> None:
         specs = write_specs(
             self.root / "checkout",
