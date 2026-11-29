@@ -1,0 +1,751 @@
+{
+  "version": "1.0.0",
+  "spec_ref": "MPP Tempo charge accepted-transfer record",
+  "description": "Server-side verification of a sequence of Tempo hash credentials against one shared accepted-transfer record (tempo.receipt.verify_sequence): a transfer counted toward one challenge does not count again, whether the same credential is presented twice, the hash is reused for another challenge, or two challenges need the same transfer; a rejected credential counts nothing. Each step verifies one credential against its receipt fixture, as tempo.receipt.verify does. Pull (transaction) credentials need a broadcasting node and are not covered.",
+  "commands": {
+    "operation": "tempo.receipt.verify_sequence"
+  },
+  "scenarios": [
+    {
+      "name": "same_hash_credential_twice_rejected",
+      "requirements": [
+        "req-tempo-charge-058",
+        "req-tempo-charge-060"
+      ],
+      "description": "A hash credential is accepted once; presenting the same credential again is rejected, since the transfer it needs is already in the accepted-transfer record.",
+      "tags": [
+        "tempo",
+        "accepted-transfers",
+        "replay"
+      ],
+      "input": {
+        "steps": [
+          {
+            "credential": {
+              "challenge": {
+                "id": "challenge-123",
+                "realm": "api.example.com",
+                "method": "tempo",
+                "intent": "charge",
+                "expires": "2030-01-01T00:00:00Z",
+                "request": {
+                  "amount": "1000",
+                  "currency": "0x1234567890123456789012345678901234567890",
+                  "recipient": "0x4567890123456789012345678901234567890123"
+                }
+              },
+              "payload": {
+                "type": "hash",
+                "hash": "0x1111111111111111111111111111111111111111111111111111111111111111"
+              },
+              "source": "did:pkh:eip155:4217:0xabcdabcdabcdabcdabcdabcdabcdabcdabcdabcd"
+            },
+            "receipt": {
+              "transactionHash": "0x1111111111111111111111111111111111111111111111111111111111111111",
+              "status": "0x1",
+              "logs": [
+                {
+                  "address": "0x1234567890123456789012345678901234567890",
+                  "topics": [
+                    "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+                    "0x000000000000000000000000abcdabcdabcdabcdabcdabcdabcdabcdabcdabcd",
+                    "0x0000000000000000000000004567890123456789012345678901234567890123"
+                  ],
+                  "data": "0x00000000000000000000000000000000000000000000000000000000000003e8",
+                  "logIndex": "0x0"
+                },
+                {
+                  "address": "0x1234567890123456789012345678901234567890",
+                  "topics": [
+                    "0x57bc7354aa85aed339e000bccffabbc529466af35f0772c8f8ee1145927de7f0",
+                    "0x000000000000000000000000abcdabcdabcdabcdabcdabcdabcdabcdabcdabcd",
+                    "0x0000000000000000000000004567890123456789012345678901234567890123",
+                    "0xef1ed712011ece072f76bd8b82350e00000000000000000000eb18f2d4402269"
+                  ],
+                  "data": "0x00000000000000000000000000000000000000000000000000000000000003e8",
+                  "logIndex": "0x1"
+                }
+              ]
+            }
+          },
+          {
+            "credential": {
+              "challenge": {
+                "id": "challenge-123",
+                "realm": "api.example.com",
+                "method": "tempo",
+                "intent": "charge",
+                "expires": "2030-01-01T00:00:00Z",
+                "request": {
+                  "amount": "1000",
+                  "currency": "0x1234567890123456789012345678901234567890",
+                  "recipient": "0x4567890123456789012345678901234567890123"
+                }
+              },
+              "payload": {
+                "type": "hash",
+                "hash": "0x1111111111111111111111111111111111111111111111111111111111111111"
+              },
+              "source": "did:pkh:eip155:4217:0xabcdabcdabcdabcdabcdabcdabcdabcdabcdabcd"
+            },
+            "receipt": {
+              "transactionHash": "0x1111111111111111111111111111111111111111111111111111111111111111",
+              "status": "0x1",
+              "logs": [
+                {
+                  "address": "0x1234567890123456789012345678901234567890",
+                  "topics": [
+                    "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+                    "0x000000000000000000000000abcdabcdabcdabcdabcdabcdabcdabcdabcdabcd",
+                    "0x0000000000000000000000004567890123456789012345678901234567890123"
+                  ],
+                  "data": "0x00000000000000000000000000000000000000000000000000000000000003e8",
+                  "logIndex": "0x0"
+                },
+                {
+                  "address": "0x1234567890123456789012345678901234567890",
+                  "topics": [
+                    "0x57bc7354aa85aed339e000bccffabbc529466af35f0772c8f8ee1145927de7f0",
+                    "0x000000000000000000000000abcdabcdabcdabcdabcdabcdabcdabcdabcdabcd",
+                    "0x0000000000000000000000004567890123456789012345678901234567890123",
+                    "0xef1ed712011ece072f76bd8b82350e00000000000000000000eb18f2d4402269"
+                  ],
+                  "data": "0x00000000000000000000000000000000000000000000000000000000000003e8",
+                  "logIndex": "0x1"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "results": [
+            {
+              "ok": true,
+              "value": {
+                "status": "success",
+                "reference": "0x1111111111111111111111111111111111111111111111111111111111111111"
+              }
+            },
+            {
+              "ok": false,
+              "errorType": "verification_error"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "same_hash_in_other_letter_case_rejected",
+      "requirements": [
+        "req-tempo-charge-058",
+        "req-tempo-charge-060"
+      ],
+      "description": "After a hash credential is accepted, a second credential naming the same transaction hash in upper-case hex is rejected: the record identifies the transaction, not the string form of its hash.",
+      "tags": [
+        "tempo",
+        "accepted-transfers",
+        "replay"
+      ],
+      "input": {
+        "steps": [
+          {
+            "credential": {
+              "challenge": {
+                "id": "challenge-123",
+                "realm": "api.example.com",
+                "method": "tempo",
+                "intent": "charge",
+                "expires": "2030-01-01T00:00:00Z",
+                "request": {
+                  "amount": "1000",
+                  "currency": "0x1234567890123456789012345678901234567890",
+                  "recipient": "0x4567890123456789012345678901234567890123"
+                }
+              },
+              "payload": {
+                "type": "hash",
+                "hash": "0xabababababababababababababababababababababababababababababababab"
+              },
+              "source": "did:pkh:eip155:4217:0xabcdabcdabcdabcdabcdabcdabcdabcdabcdabcd"
+            },
+            "receipt": {
+              "transactionHash": "0xabababababababababababababababababababababababababababababababab",
+              "status": "0x1",
+              "logs": [
+                {
+                  "address": "0x1234567890123456789012345678901234567890",
+                  "topics": [
+                    "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+                    "0x000000000000000000000000abcdabcdabcdabcdabcdabcdabcdabcdabcdabcd",
+                    "0x0000000000000000000000004567890123456789012345678901234567890123"
+                  ],
+                  "data": "0x00000000000000000000000000000000000000000000000000000000000003e8",
+                  "logIndex": "0x0"
+                },
+                {
+                  "address": "0x1234567890123456789012345678901234567890",
+                  "topics": [
+                    "0x57bc7354aa85aed339e000bccffabbc529466af35f0772c8f8ee1145927de7f0",
+                    "0x000000000000000000000000abcdabcdabcdabcdabcdabcdabcdabcdabcdabcd",
+                    "0x0000000000000000000000004567890123456789012345678901234567890123",
+                    "0xef1ed712011ece072f76bd8b82350e00000000000000000000eb18f2d4402269"
+                  ],
+                  "data": "0x00000000000000000000000000000000000000000000000000000000000003e8",
+                  "logIndex": "0x1"
+                }
+              ]
+            }
+          },
+          {
+            "credential": {
+              "challenge": {
+                "id": "challenge-123",
+                "realm": "api.example.com",
+                "method": "tempo",
+                "intent": "charge",
+                "expires": "2030-01-01T00:00:00Z",
+                "request": {
+                  "amount": "1000",
+                  "currency": "0x1234567890123456789012345678901234567890",
+                  "recipient": "0x4567890123456789012345678901234567890123"
+                }
+              },
+              "payload": {
+                "type": "hash",
+                "hash": "0xABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABAB"
+              },
+              "source": "did:pkh:eip155:4217:0xabcdabcdabcdabcdabcdabcdabcdabcdabcdabcd"
+            },
+            "receipt": {
+              "transactionHash": "0xabababababababababababababababababababababababababababababababab",
+              "status": "0x1",
+              "logs": [
+                {
+                  "address": "0x1234567890123456789012345678901234567890",
+                  "topics": [
+                    "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+                    "0x000000000000000000000000abcdabcdabcdabcdabcdabcdabcdabcdabcdabcd",
+                    "0x0000000000000000000000004567890123456789012345678901234567890123"
+                  ],
+                  "data": "0x00000000000000000000000000000000000000000000000000000000000003e8",
+                  "logIndex": "0x0"
+                },
+                {
+                  "address": "0x1234567890123456789012345678901234567890",
+                  "topics": [
+                    "0x57bc7354aa85aed339e000bccffabbc529466af35f0772c8f8ee1145927de7f0",
+                    "0x000000000000000000000000abcdabcdabcdabcdabcdabcdabcdabcdabcdabcd",
+                    "0x0000000000000000000000004567890123456789012345678901234567890123",
+                    "0xef1ed712011ece072f76bd8b82350e00000000000000000000eb18f2d4402269"
+                  ],
+                  "data": "0x00000000000000000000000000000000000000000000000000000000000003e8",
+                  "logIndex": "0x1"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "results": [
+            {
+              "ok": true,
+              "value": {
+                "status": "success",
+                "reference": "0xabababababababababababababababababababababababababababababababab"
+              }
+            },
+            {
+              "ok": false,
+              "errorType": "verification_error"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "transaction_hash_reused_for_another_challenge_rejected",
+      "description": "Two challenges for the same amount and recipient: after the first is paid by a hash credential, a credential for the second naming the same transaction hash is rejected. Its only transfer carries the first challenge's memo and is already counted.",
+      "tags": [
+        "tempo",
+        "accepted-transfers",
+        "replay",
+        "challenge-bound-memo"
+      ],
+      "input": {
+        "steps": [
+          {
+            "credential": {
+              "challenge": {
+                "id": "challenge-123",
+                "realm": "api.example.com",
+                "method": "tempo",
+                "intent": "charge",
+                "expires": "2030-01-01T00:00:00Z",
+                "request": {
+                  "amount": "1000",
+                  "currency": "0x1234567890123456789012345678901234567890",
+                  "recipient": "0x4567890123456789012345678901234567890123"
+                }
+              },
+              "payload": {
+                "type": "hash",
+                "hash": "0x1111111111111111111111111111111111111111111111111111111111111111"
+              },
+              "source": "did:pkh:eip155:4217:0xabcdabcdabcdabcdabcdabcdabcdabcdabcdabcd"
+            },
+            "receipt": {
+              "transactionHash": "0x1111111111111111111111111111111111111111111111111111111111111111",
+              "status": "0x1",
+              "logs": [
+                {
+                  "address": "0x1234567890123456789012345678901234567890",
+                  "topics": [
+                    "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+                    "0x000000000000000000000000abcdabcdabcdabcdabcdabcdabcdabcdabcdabcd",
+                    "0x0000000000000000000000004567890123456789012345678901234567890123"
+                  ],
+                  "data": "0x00000000000000000000000000000000000000000000000000000000000003e8",
+                  "logIndex": "0x0"
+                },
+                {
+                  "address": "0x1234567890123456789012345678901234567890",
+                  "topics": [
+                    "0x57bc7354aa85aed339e000bccffabbc529466af35f0772c8f8ee1145927de7f0",
+                    "0x000000000000000000000000abcdabcdabcdabcdabcdabcdabcdabcdabcdabcd",
+                    "0x0000000000000000000000004567890123456789012345678901234567890123",
+                    "0xef1ed712011ece072f76bd8b82350e00000000000000000000eb18f2d4402269"
+                  ],
+                  "data": "0x00000000000000000000000000000000000000000000000000000000000003e8",
+                  "logIndex": "0x1"
+                }
+              ]
+            }
+          },
+          {
+            "credential": {
+              "challenge": {
+                "id": "challenge-456",
+                "realm": "api.example.com",
+                "method": "tempo",
+                "intent": "charge",
+                "expires": "2030-01-01T00:00:00Z",
+                "request": {
+                  "amount": "1000",
+                  "currency": "0x1234567890123456789012345678901234567890",
+                  "recipient": "0x4567890123456789012345678901234567890123"
+                }
+              },
+              "payload": {
+                "type": "hash",
+                "hash": "0x1111111111111111111111111111111111111111111111111111111111111111"
+              },
+              "source": "did:pkh:eip155:4217:0xabcdabcdabcdabcdabcdabcdabcdabcdabcdabcd"
+            },
+            "receipt": {
+              "transactionHash": "0x1111111111111111111111111111111111111111111111111111111111111111",
+              "status": "0x1",
+              "logs": [
+                {
+                  "address": "0x1234567890123456789012345678901234567890",
+                  "topics": [
+                    "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+                    "0x000000000000000000000000abcdabcdabcdabcdabcdabcdabcdabcdabcdabcd",
+                    "0x0000000000000000000000004567890123456789012345678901234567890123"
+                  ],
+                  "data": "0x00000000000000000000000000000000000000000000000000000000000003e8",
+                  "logIndex": "0x0"
+                },
+                {
+                  "address": "0x1234567890123456789012345678901234567890",
+                  "topics": [
+                    "0x57bc7354aa85aed339e000bccffabbc529466af35f0772c8f8ee1145927de7f0",
+                    "0x000000000000000000000000abcdabcdabcdabcdabcdabcdabcdabcdabcdabcd",
+                    "0x0000000000000000000000004567890123456789012345678901234567890123",
+                    "0xef1ed712011ece072f76bd8b82350e00000000000000000000eb18f2d4402269"
+                  ],
+                  "data": "0x00000000000000000000000000000000000000000000000000000000000003e8",
+                  "logIndex": "0x1"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "results": [
+            {
+              "ok": true,
+              "value": {
+                "status": "success",
+                "reference": "0x1111111111111111111111111111111111111111111111111111111111111111"
+              }
+            },
+            {
+              "ok": false,
+              "errorType": "verification_error"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "split_transfer_counted_once",
+      "requirements": [
+        "req-tempo-charge-058",
+        "req-tempo-charge-060"
+      ],
+      "description": "One transaction pays two challenges' primary recipients with their own challenge-bound memos but carries a single split transfer both challenges need. The first challenge is accepted; the second is rejected because the split transfer is already in the accepted-transfer record.",
+      "tags": [
+        "tempo",
+        "accepted-transfers",
+        "replay",
+        "splits",
+        "batched"
+      ],
+      "input": {
+        "steps": [
+          {
+            "credential": {
+              "challenge": {
+                "id": "challenge-123",
+                "realm": "api.example.com",
+                "method": "tempo",
+                "intent": "charge",
+                "expires": "2030-01-01T00:00:00Z",
+                "request": {
+                  "amount": "1000",
+                  "currency": "0x1234567890123456789012345678901234567890",
+                  "recipient": "0x4567890123456789012345678901234567890123",
+                  "methodDetails": {
+                    "splits": [
+                      {
+                        "amount": "100",
+                        "recipient": "0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc"
+                      }
+                    ]
+                  }
+                }
+              },
+              "payload": {
+                "type": "hash",
+                "hash": "0x2222222222222222222222222222222222222222222222222222222222222222"
+              },
+              "source": "did:pkh:eip155:4217:0xabcdabcdabcdabcdabcdabcdabcdabcdabcdabcd"
+            },
+            "receipt": {
+              "transactionHash": "0x2222222222222222222222222222222222222222222222222222222222222222",
+              "status": "0x1",
+              "logs": [
+                {
+                  "address": "0x1234567890123456789012345678901234567890",
+                  "topics": [
+                    "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+                    "0x000000000000000000000000abcdabcdabcdabcdabcdabcdabcdabcdabcdabcd",
+                    "0x0000000000000000000000004567890123456789012345678901234567890123"
+                  ],
+                  "data": "0x0000000000000000000000000000000000000000000000000000000000000384",
+                  "logIndex": "0x0"
+                },
+                {
+                  "address": "0x1234567890123456789012345678901234567890",
+                  "topics": [
+                    "0x57bc7354aa85aed339e000bccffabbc529466af35f0772c8f8ee1145927de7f0",
+                    "0x000000000000000000000000abcdabcdabcdabcdabcdabcdabcdabcdabcdabcd",
+                    "0x0000000000000000000000004567890123456789012345678901234567890123",
+                    "0xef1ed712011ece072f76bd8b82350e00000000000000000000eb18f2d4402269"
+                  ],
+                  "data": "0x0000000000000000000000000000000000000000000000000000000000000384",
+                  "logIndex": "0x1"
+                },
+                {
+                  "address": "0x1234567890123456789012345678901234567890",
+                  "topics": [
+                    "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+                    "0x000000000000000000000000abcdabcdabcdabcdabcdabcdabcdabcdabcdabcd",
+                    "0x00000000000000000000000090f79bf6eb2c4f870365e785982e1f101e93b906"
+                  ],
+                  "data": "0x0000000000000000000000000000000000000000000000000000000000000384",
+                  "logIndex": "0x2"
+                },
+                {
+                  "address": "0x1234567890123456789012345678901234567890",
+                  "topics": [
+                    "0x57bc7354aa85aed339e000bccffabbc529466af35f0772c8f8ee1145927de7f0",
+                    "0x000000000000000000000000abcdabcdabcdabcdabcdabcdabcdabcdabcdabcd",
+                    "0x00000000000000000000000090f79bf6eb2c4f870365e785982e1f101e93b906",
+                    "0xef1ed712011ece072f76bd8b82350e000000000000000000004c4e1be920a430"
+                  ],
+                  "data": "0x0000000000000000000000000000000000000000000000000000000000000384",
+                  "logIndex": "0x3"
+                },
+                {
+                  "address": "0x1234567890123456789012345678901234567890",
+                  "topics": [
+                    "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+                    "0x000000000000000000000000abcdabcdabcdabcdabcdabcdabcdabcdabcdabcd",
+                    "0x0000000000000000000000003c44cdddb6a900fa2b585dd299e03d12fa4293bc"
+                  ],
+                  "data": "0x0000000000000000000000000000000000000000000000000000000000000064",
+                  "logIndex": "0x4"
+                }
+              ]
+            }
+          },
+          {
+            "credential": {
+              "challenge": {
+                "id": "challenge-456",
+                "realm": "api.example.com",
+                "method": "tempo",
+                "intent": "charge",
+                "expires": "2030-01-01T00:00:00Z",
+                "request": {
+                  "amount": "1000",
+                  "currency": "0x1234567890123456789012345678901234567890",
+                  "recipient": "0x90f79bf6eb2c4f870365e785982e1f101e93b906",
+                  "methodDetails": {
+                    "splits": [
+                      {
+                        "amount": "100",
+                        "recipient": "0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc"
+                      }
+                    ]
+                  }
+                }
+              },
+              "payload": {
+                "type": "hash",
+                "hash": "0x2222222222222222222222222222222222222222222222222222222222222222"
+              },
+              "source": "did:pkh:eip155:4217:0xabcdabcdabcdabcdabcdabcdabcdabcdabcdabcd"
+            },
+            "receipt": {
+              "transactionHash": "0x2222222222222222222222222222222222222222222222222222222222222222",
+              "status": "0x1",
+              "logs": [
+                {
+                  "address": "0x1234567890123456789012345678901234567890",
+                  "topics": [
+                    "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+                    "0x000000000000000000000000abcdabcdabcdabcdabcdabcdabcdabcdabcdabcd",
+                    "0x0000000000000000000000004567890123456789012345678901234567890123"
+                  ],
+                  "data": "0x0000000000000000000000000000000000000000000000000000000000000384",
+                  "logIndex": "0x0"
+                },
+                {
+                  "address": "0x1234567890123456789012345678901234567890",
+                  "topics": [
+                    "0x57bc7354aa85aed339e000bccffabbc529466af35f0772c8f8ee1145927de7f0",
+                    "0x000000000000000000000000abcdabcdabcdabcdabcdabcdabcdabcdabcdabcd",
+                    "0x0000000000000000000000004567890123456789012345678901234567890123",
+                    "0xef1ed712011ece072f76bd8b82350e00000000000000000000eb18f2d4402269"
+                  ],
+                  "data": "0x0000000000000000000000000000000000000000000000000000000000000384",
+                  "logIndex": "0x1"
+                },
+                {
+                  "address": "0x1234567890123456789012345678901234567890",
+                  "topics": [
+                    "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+                    "0x000000000000000000000000abcdabcdabcdabcdabcdabcdabcdabcdabcdabcd",
+                    "0x00000000000000000000000090f79bf6eb2c4f870365e785982e1f101e93b906"
+                  ],
+                  "data": "0x0000000000000000000000000000000000000000000000000000000000000384",
+                  "logIndex": "0x2"
+                },
+                {
+                  "address": "0x1234567890123456789012345678901234567890",
+                  "topics": [
+                    "0x57bc7354aa85aed339e000bccffabbc529466af35f0772c8f8ee1145927de7f0",
+                    "0x000000000000000000000000abcdabcdabcdabcdabcdabcdabcdabcdabcdabcd",
+                    "0x00000000000000000000000090f79bf6eb2c4f870365e785982e1f101e93b906",
+                    "0xef1ed712011ece072f76bd8b82350e000000000000000000004c4e1be920a430"
+                  ],
+                  "data": "0x0000000000000000000000000000000000000000000000000000000000000384",
+                  "logIndex": "0x3"
+                },
+                {
+                  "address": "0x1234567890123456789012345678901234567890",
+                  "topics": [
+                    "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+                    "0x000000000000000000000000abcdabcdabcdabcdabcdabcdabcdabcdabcdabcd",
+                    "0x0000000000000000000000003c44cdddb6a900fa2b585dd299e03d12fa4293bc"
+                  ],
+                  "data": "0x0000000000000000000000000000000000000000000000000000000000000064",
+                  "logIndex": "0x4"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "results": [
+            {
+              "ok": true,
+              "value": {
+                "status": "success",
+                "reference": "0x2222222222222222222222222222222222222222222222222222222222222222"
+              }
+            },
+            {
+              "ok": false,
+              "errorType": "verification_error"
+            }
+          ]
+        }
+      },
+      "adapters": [
+        "typescript",
+        "go",
+        "rust",
+        "ruby"
+      ],
+      "sdkVersions": {
+        "go": ">0.9.1",
+        "ruby": ">0.1.10"
+      }
+    },
+    {
+      "name": "rejected_credential_records_no_transfer",
+      "requirements": [
+        "req-tempo-charge-058"
+      ],
+      "description": "A hash credential for a challenge the transaction does not pay is rejected and counts nothing, so a later credential for the challenge it does pay is accepted.",
+      "tags": [
+        "tempo",
+        "accepted-transfers",
+        "challenge-bound-memo"
+      ],
+      "input": {
+        "steps": [
+          {
+            "credential": {
+              "challenge": {
+                "id": "challenge-456",
+                "realm": "api.example.com",
+                "method": "tempo",
+                "intent": "charge",
+                "expires": "2030-01-01T00:00:00Z",
+                "request": {
+                  "amount": "1000",
+                  "currency": "0x1234567890123456789012345678901234567890",
+                  "recipient": "0x4567890123456789012345678901234567890123"
+                }
+              },
+              "payload": {
+                "type": "hash",
+                "hash": "0x1111111111111111111111111111111111111111111111111111111111111111"
+              },
+              "source": "did:pkh:eip155:4217:0xabcdabcdabcdabcdabcdabcdabcdabcdabcdabcd"
+            },
+            "receipt": {
+              "transactionHash": "0x1111111111111111111111111111111111111111111111111111111111111111",
+              "status": "0x1",
+              "logs": [
+                {
+                  "address": "0x1234567890123456789012345678901234567890",
+                  "topics": [
+                    "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+                    "0x000000000000000000000000abcdabcdabcdabcdabcdabcdabcdabcdabcdabcd",
+                    "0x0000000000000000000000004567890123456789012345678901234567890123"
+                  ],
+                  "data": "0x00000000000000000000000000000000000000000000000000000000000003e8",
+                  "logIndex": "0x0"
+                },
+                {
+                  "address": "0x1234567890123456789012345678901234567890",
+                  "topics": [
+                    "0x57bc7354aa85aed339e000bccffabbc529466af35f0772c8f8ee1145927de7f0",
+                    "0x000000000000000000000000abcdabcdabcdabcdabcdabcdabcdabcdabcdabcd",
+                    "0x0000000000000000000000004567890123456789012345678901234567890123",
+                    "0xef1ed712011ece072f76bd8b82350e00000000000000000000eb18f2d4402269"
+                  ],
+                  "data": "0x00000000000000000000000000000000000000000000000000000000000003e8",
+                  "logIndex": "0x1"
+                }
+              ]
+            }
+          },
+          {
+            "credential": {
+              "challenge": {
+                "id": "challenge-123",
+                "realm": "api.example.com",
+                "method": "tempo",
+                "intent": "charge",
+                "expires": "2030-01-01T00:00:00Z",
+                "request": {
+                  "amount": "1000",
+                  "currency": "0x1234567890123456789012345678901234567890",
+                  "recipient": "0x4567890123456789012345678901234567890123"
+                }
+              },
+              "payload": {
+                "type": "hash",
+                "hash": "0x1111111111111111111111111111111111111111111111111111111111111111"
+              },
+              "source": "did:pkh:eip155:4217:0xabcdabcdabcdabcdabcdabcdabcdabcdabcdabcd"
+            },
+            "receipt": {
+              "transactionHash": "0x1111111111111111111111111111111111111111111111111111111111111111",
+              "status": "0x1",
+              "logs": [
+                {
+                  "address": "0x1234567890123456789012345678901234567890",
+                  "topics": [
+                    "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+                    "0x000000000000000000000000abcdabcdabcdabcdabcdabcdabcdabcdabcdabcd",
+                    "0x0000000000000000000000004567890123456789012345678901234567890123"
+                  ],
+                  "data": "0x00000000000000000000000000000000000000000000000000000000000003e8",
+                  "logIndex": "0x0"
+                },
+                {
+                  "address": "0x1234567890123456789012345678901234567890",
+                  "topics": [
+                    "0x57bc7354aa85aed339e000bccffabbc529466af35f0772c8f8ee1145927de7f0",
+                    "0x000000000000000000000000abcdabcdabcdabcdabcdabcdabcdabcdabcdabcd",
+                    "0x0000000000000000000000004567890123456789012345678901234567890123",
+                    "0xef1ed712011ece072f76bd8b82350e00000000000000000000eb18f2d4402269"
+                  ],
+                  "data": "0x00000000000000000000000000000000000000000000000000000000000003e8",
+                  "logIndex": "0x1"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "results": [
+            {
+              "ok": false,
+              "errorType": "verification_error"
+            },
+            {
+              "ok": true,
+              "value": {
+                "status": "success",
+                "reference": "0x1111111111111111111111111111111111111111111111111111111111111111"
+              }
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

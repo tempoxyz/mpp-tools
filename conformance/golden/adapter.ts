@@ -274,6 +274,10 @@ type TempoReceiptVerifyInput = {
 	receipt: Record<string, unknown>
 }
 
+type TempoReceiptVerifySequenceInput = {
+	steps: TempoReceiptVerifyInput[]
+}
+
 type TempoProofVerifyInput = {
 	credential: TempoCredentialInput
 	accessKeys?: { account: string; accessKey: string; expiry: number; revoked: boolean }[]
@@ -285,10 +289,12 @@ type JsonRpcAnswer = { result: unknown } | { error: { code: number; message: str
 // Verifies a Tempo credential with mppx's server-side Tempo charge against an
 // in-process JSON-RPC server on Tempo mainnet (chain id 4217). `answer` serves
 // the calls a vector's fixture covers; any other call is recorded so a broken
-// setup is not mistaken for a rejected credential.
+// setup is not mistaken for a rejected credential. The store holds the
+// charge's accepted-transfer record; pass one to share it across verifications.
 async function verifyWithFakeTempoRpc(
 	credentialInput: TempoCredentialInput,
 	answer: (call: JsonRpcCall) => JsonRpcAnswer | undefined,
+	store: Store.AtomicStore = Store.memory(),
 ): Promise<AdapterResponse> {
 	let unexpectedCall: string | undefined
 	const rpc = createServer((req, res) => {
@@ -330,7 +336,7 @@ async function verifyWithFakeTempoRpc(
 		const charge = tempo.charge({
 			getClient: () =>
 				createClient({ chain: tempoChain, transport: http(`http://127.0.0.1:${port}`, { retryCount: 0 }) }),
-			store: Store.memory(),
+			store,
 		})
 		// Newer mppx returns the configured method group (one method per currency).
 		const method = Array.isArray(charge) ? charge[0] : charge
@@ -352,7 +358,7 @@ async function verifyWithFakeTempoRpc(
 }
 
 // Verifies a hash credential, serving the vector's receipt fixture.
-async function verifyTempoReceipt(input: TempoReceiptVerifyInput): Promise<AdapterResponse> {
+async function verifyTempoReceipt(input: TempoReceiptVerifyInput, store?: Store.AtomicStore): Promise<AdapterResponse> {
 	// Nodes always return each log's position in the block. mppx pairs a TIP-20
 	// Transfer with its TransferWithMemo by adjacent logIndex, so number logs
 	// the fixture leaves unnumbered in receipt order, as a node would.
@@ -374,7 +380,22 @@ async function verifyTempoReceipt(input: TempoReceiptVerifyInput): Promise<Adapt
 		}
 		if (call.method === 'eth_getTransactionByHash') return { result: null }
 		return undefined
-	})
+	}, store)
+}
+
+// Verifies hash credentials in order against one store, as one server keeps
+// one accepted-transfer record across requests. A rejection is a step result;
+// any other failure, such as a call the fake RPC can't serve, fails the run.
+async function verifyTempoReceiptSequence(input: TempoReceiptVerifySequenceInput): Promise<AdapterResponse> {
+	const store = Store.memory()
+	const results: unknown[] = []
+	for (const step of input.steps) {
+		const response = await verifyTempoReceipt(step, store)
+		if (response.ok) results.push({ ok: true, value: response.value })
+		else if (response.error.type === 'verification_error') results.push({ ok: false, errorType: 'verification_error' })
+		else return response
+	}
+	return adapterSuccess({ results })
 }
 
 const accountKeychainAbi = parseAbi([
@@ -806,6 +827,8 @@ async function runAdapterRequest(request: { op: string; input: unknown }): Promi
 	if (request.op === 'http.payment_request') return runHttpPaymentRequest(request.input as HttpPaymentRequest)
 	if (request.op === 'http.server') return startHttpServer(request.input as HttpServerInput)
 	if (request.op === 'tempo.receipt.verify') return verifyTempoReceipt(request.input as TempoReceiptVerifyInput)
+	if (request.op === 'tempo.receipt.verify_sequence')
+		return verifyTempoReceiptSequence(request.input as TempoReceiptVerifySequenceInput)
 	if (request.op === 'tempo.proof.verify') return verifyTempoProof(request.input as TempoProofVerifyInput)
 	const command = OP_TO_COMMAND[request.op]
 	if (!command) return adapterError(`Unknown operation: ${request.op}`, 'unsupported_operation')

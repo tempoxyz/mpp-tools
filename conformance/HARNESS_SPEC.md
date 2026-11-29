@@ -206,12 +206,22 @@ Required for vector conformance:
 | `challenge.id` | challenge id params | `{ "id": string }` |
 | `tempo.fee_payer.cosign` | fee-payer transaction params plus sponsor config | cosigned transaction summary |
 | `tempo.receipt.verify` | Tempo credential plus receipt fixture | `{ "status": "success", "reference": string }` |
+| `tempo.receipt.verify_sequence` | ordered `steps`, each a `tempo.receipt.verify` input | `{ "results": StepResult[] }` |
 | `tempo.proof.verify` | zero-amount Tempo proof credential plus AccountKeychain fixture | `{ "status": "success", "reference": string }` |
 | `stripe.external_id_binding` | Stripe request, credential payload, and PaymentIntent fixture | verification outcome |
 
 `tempo.receipt.verify` is an optional staged vector capability. Adapters that do
 not advertise it are skipped; passing it demonstrates conformance for supplied
 receipt fixture verification, not full signed Tempo transaction verification.
+
+`tempo.receipt.verify_sequence` is optional and staged too. The adapter verifies
+each step's credential against its receipt fixture, in order, with one replay
+store shared by every step, as one server keeps one accepted-transfer record
+across requests. A step result is `{ "ok": true, "value": { "status", "reference" } }`
+for an accepted credential or `{ "ok": false, "errorType": "verification_error" }`
+for a rejected one. Any other failure, such as a call the fake node can't
+serve, fails the whole operation. Declare it only when the SDK accepts a store
+the adapter can pass to every verification.
 
 `tempo.proof.verify` is also optional and staged. The adapter verifies a
 `{ "type": "proof", "signature": string }` credential with its SDK's
