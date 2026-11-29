@@ -57,6 +57,7 @@
     },
     {
       "name": "padding_1_byte",
+      "requirements": ["req-core-022", "req-intent-charge-003"],
       "description": "Single byte requires 2 padding chars (omitted)",
       "tags": ["happy-path"],
       "decoded": "a",
@@ -69,6 +70,7 @@
     },
     {
       "name": "padding_2_bytes",
+      "requirements": ["req-core-022", "req-intent-charge-003"],
       "description": "Two bytes require 1 padding char (omitted)",
       "tags": ["happy-path"],
       "decoded": "ab",

@@ -9,6 +9,7 @@
   "scenarios": [
     {
       "name": "payment_authorization_header",
+      "requirements": ["req-core-001", "req-core-013", "req-core-033"],
       "description": "Preserves the optional credential header supported after Rust SDK 0.12.0",
       "tags": ["happy-path", "optional-fields"],
       "adapters": ["rust"],
@@ -26,6 +27,7 @@
     },
     {
       "name": "basic_challenge",
+      "requirements": ["req-core-019"],
       "description": "Minimal challenge with only required fields",
       "tags": ["happy-path", "required-fields"],
       "object": {
@@ -93,6 +95,7 @@
     },
     {
       "name": "nested_request",
+      "requirements": ["req-core-022", "req-intent-charge-003"],
       "description": "Challenge with nested objects in request",
       "tags": ["happy-path", "nested-object"],
       "object": {
@@ -269,6 +272,7 @@
     },
     {
       "name": "error_extended_method_identifier",
+      "requirements": ["req-core-020"],
       "description": "Rejects parsing a challenge whose method identifier has digits, ':', '_' or '-' (the method grammar is 1*LOWERALPHA)",
       "tags": ["error", "method-grammar"],
       "sdkVersions": { "typescript": ">0.21.1", "rust": ">0.21.0", "python": ">0.26.0" },
@@ -279,6 +283,7 @@
     },
     {
       "name": "error_extended_method_identifier_format",
+      "requirements": ["req-core-020"],
       "description": "Rejects formatting a challenge whose method identifier has digits, ':', '_' or '-' (the method grammar is 1*LOWERALPHA)",
       "tags": ["error", "method-grammar"],
       "sdkVersions": { "typescript": ">0.21.1", "rust": ">0.21.0", "python": ">0.26.0", "java": ">0.1.6", "ruby": ">0.1.10" },
@@ -295,6 +300,7 @@
     },
     {
       "name": "error_uppercase_method_identifier",
+      "requirements": ["req-core-020", "req-core-045"],
       "description": "Rejects parsing a challenge whose method identifier has uppercase letters (the method grammar is 1*LOWERALPHA)",
       "tags": ["error", "method-grammar"],
       "wire": "Payment id=\"ch_method_uppercase\", realm=\"api.example.com\", method=\"Tempo\", intent=\"charge\", request=\"e30\"",
@@ -304,6 +310,7 @@
     },
     {
       "name": "error_uppercase_method_identifier_format",
+      "requirements": ["req-core-020", "req-core-045"],
       "description": "Rejects formatting a challenge whose method identifier has uppercase letters (the method grammar is 1*LOWERALPHA)",
       "tags": ["error", "method-grammar"],
       "sdkVersions": { "typescript": ">0.21.1", "python": ">0.26.0", "java": ">0.1.6", "ruby": ">0.1.10" },
@@ -320,6 +327,7 @@
     },
     {
       "name": "error_method_identifier_with_digits",
+      "requirements": ["req-core-020"],
       "description": "Rejects parsing a challenge whose method identifier has digits (the method grammar is 1*LOWERALPHA)",
       "tags": ["error", "method-grammar"],
       "sdkVersions": { "typescript": ">0.21.1", "rust": ">0.21.0", "python": ">0.26.0" },
@@ -330,6 +338,7 @@
     },
     {
       "name": "error_method_identifier_with_digits_format",
+      "requirements": ["req-core-020"],
       "description": "Rejects formatting a challenge whose method identifier has digits (the method grammar is 1*LOWERALPHA)",
       "tags": ["error", "method-grammar"],
       "sdkVersions": { "typescript": ">0.21.1", "rust": ">0.21.0", "python": ">0.26.0", "java": ">0.1.6", "ruby": ">0.1.10" },
@@ -366,6 +375,7 @@
     },
     {
       "name": "error_empty_id_format",
+      "requirements": ["req-core-018"],
       "description": "Rejects challenge object with empty id during formatting",
       "tags": ["error", "invalid-value"],
       "object": {
@@ -438,6 +448,7 @@
     },
     {
       "name": "error_oversized_request_parameter",
+      "requirements": ["req-core-022"],
       "description": "Rejects a valid JSON request auth-param whose encoded size exceeds the 16 KiB parser cap",
       "tags": ["error", "performance", "size-limit"],
       "maxDurationMs": 1000,
@@ -471,6 +482,7 @@
     },
     {
       "name": "error_missing_id",
+      "requirements": ["req-core-018"],
       "description": "Rejects challenge missing required id field",
       "tags": ["error", "missing-field"],
       "wire": "Payment realm=\"api\", method=\"tempo\", intent=\"charge\", request=\"e30\"",
@@ -483,6 +495,7 @@
     },
     {
       "name": "error_missing_realm",
+      "requirements": ["req-core-019"],
       "description": "Rejects challenge missing required realm field",
       "tags": ["error", "missing-field"],
       "wire": "Payment id=\"abc\", method=\"tempo\", intent=\"charge\", request=\"e30\"",
@@ -495,6 +508,7 @@
     },
     {
       "name": "error_missing_method",
+      "requirements": ["req-core-020"],
       "description": "Rejects challenge missing required method field",
       "tags": ["error", "missing-field"],
       "wire": "Payment id=\"abc\", realm=\"api\", intent=\"charge\", request=\"e30\"",
@@ -519,6 +533,7 @@
     },
     {
       "name": "error_missing_request",
+      "requirements": ["req-core-022"],
       "description": "Rejects challenge missing required request field",
       "tags": ["error", "missing-field"],
       "wire": "Payment id=\"abc\", realm=\"api\", method=\"tempo\", intent=\"charge\"",
@@ -531,6 +546,7 @@
     },
     {
       "name": "error_invalid_base64url",
+      "requirements": ["req-core-022"],
       "description": "Rejects challenge with invalid base64url in request",
       "tags": ["error", "invalid-encoding"],
       "wire": "Payment id=\"abc\", realm=\"api\", method=\"tempo\", intent=\"charge\", request=\"not-valid!!!\"",
@@ -543,6 +559,7 @@
     },
     {
       "name": "error_invalid_json",
+      "requirements": ["req-core-022"],
       "description": "Rejects challenge with valid base64url that decodes to non-JSON",
       "tags": ["error", "invalid-encoding"],
       "wire": "Payment id=\"abc\", realm=\"api\", method=\"tempo\", intent=\"charge\", request=\"bm90IGpzb24\"",
@@ -587,6 +604,7 @@
     },
     {
       "name": "unknown_extension_parameter",
+      "requirements": ["req-core-028", "req-core-063"],
       "description": "Unknown parameters are ignored during parsing",
       "tags": ["happy-path", "edge-case", "extension"],
       "object": {
@@ -619,6 +637,7 @@
     },
     {
       "name": "error_empty_id",
+      "requirements": ["req-core-018"],
       "description": "Rejects challenge with empty id value",
       "tags": ["error", "invalid-value"],
       "wire": "Payment id=\"\", realm=\"api\", method=\"tempo\", intent=\"charge\", request=\"e30\"",
@@ -803,6 +822,7 @@
     },
     {
       "name": "error_request_with_stray_character",
+      "requirements": ["req-core-022"],
       "description": "Rejects a request whose base64url holds a character outside the alphabet, even when dropping it would decode",
       "tags": ["error", "fuzz", "invalid-encoding"],
       "adapters": ["typescript", "python", "go", "rust"],

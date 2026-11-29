@@ -8,6 +8,7 @@
   "scenarios": [
     {
       "name": "required_fields_only",
+      "requirements": ["req-core-029", "req-core-032"],
       "description": "HMAC with only required fields",
       "tags": ["happy-path", "cross-sdk-validated"],
       "input": {
@@ -23,6 +24,7 @@
     },
     {
       "name": "with_expires",
+      "requirements": ["req-core-029", "req-core-032"],
       "description": "HMAC with optional expires field",
       "tags": ["happy-path", "cross-sdk-validated", "optional-fields"],
       "input": {
@@ -39,6 +41,7 @@
     },
     {
       "name": "with_digest",
+      "requirements": ["req-core-023", "req-core-029", "req-core-032"],
       "description": "HMAC with optional digest field",
       "tags": ["happy-path", "cross-sdk-validated", "optional-fields"],
       "input": {
@@ -55,6 +58,7 @@
     },
     {
       "name": "with_expires_and_digest",
+      "requirements": ["req-core-029", "req-core-032"],
       "description": "HMAC with both optional expires and digest fields",
       "tags": ["happy-path", "cross-sdk-validated", "optional-fields"],
       "input": {
@@ -72,6 +76,7 @@
     },
     {
       "name": "with_opaque",
+      "requirements": ["req-core-029"],
       "description": "Wire opaque (base64url of a JCS string map) is part of the HMAC input and changes the challenge ID",
       "tags": ["happy-path", "cross-sdk-validated", "optional-fields"],
       "input": {
@@ -88,6 +93,7 @@
     },
     {
       "name": "with_payment_authorization_header",
+      "requirements": ["req-core-029"],
       "description": "A non-default credential header is inserted before opaque in the HMAC input",
       "tags": ["happy-path", "optional-fields", "header-binding"],
       "input": {
@@ -136,6 +142,7 @@
     },
     {
       "name": "description_not_in_hmac",
+      "requirements": ["req-core-025", "req-core-029"],
       "description": "description field is not part of HMAC input, so ID matches required_fields_only even with description present",
       "tags": ["happy-path", "cross-sdk-validated", "description-excluded"],
       "input": {
@@ -169,6 +176,7 @@
     },
     {
       "name": "nested_method_details",
+      "requirements": ["req-core-022", "req-core-032"],
       "description": "HMAC with nested methodDetails in request",
       "tags": ["happy-path", "cross-sdk-validated", "nested-object"],
       "input": {
@@ -210,6 +218,7 @@
     },
     {
       "name": "html_sensitive_request_canonicalization",
+      "requirements": ["req-core-022", "req-intent-charge-003"],
       "description": "HMAC input preserves HTML-sensitive JSON string characters without escaping them",
       "tags": ["happy-path", "cross-sdk-validated", "canonicalization"],
       "input": {
@@ -299,6 +308,7 @@
     },
     {
       "name": "different_realm",
+      "requirements": ["req-core-029"],
       "description": "Different realm produces different ID",
       "tags": ["happy-path", "cross-sdk-validated", "field-variation"],
       "input": {
@@ -314,6 +324,7 @@
     },
     {
       "name": "different_method",
+      "requirements": ["req-core-029"],
       "description": "Different method produces different ID",
       "tags": ["happy-path", "cross-sdk-validated", "field-variation"],
       "input": {
@@ -329,6 +340,7 @@
     },
     {
       "name": "different_intent",
+      "requirements": ["req-core-029"],
       "description": "Different intent produces different ID",
       "tags": ["happy-path", "cross-sdk-validated", "field-variation"],
       "input": {
@@ -344,6 +356,7 @@
     },
     {
       "name": "basic_charge",
+      "requirements": ["req-core-032"],
       "description": "Basic charge with full request fields",
       "tags": ["happy-path"],
       "input": {
@@ -397,6 +410,7 @@
     },
     {
       "name": "full_challenge_alt_secret",
+      "requirements": ["req-core-029"],
       "description": "Full challenge with all optional fields using alternate secret",
       "tags": ["happy-path", "optional-fields"],
       "input": {
@@ -418,6 +432,7 @@
     },
     {
       "name": "different_secret_different_id",
+      "requirements": ["req-core-032"],
       "description": "Same parameters as basic_charge but different secret produces different ID",
       "tags": ["happy-path", "secret-variation"],
       "input": {
@@ -448,6 +463,7 @@
     },
     {
       "name": "unicode_in_description",
+      "requirements": ["req-core-025"],
       "description": "Request with unicode characters in description",
       "tags": ["happy-path", "unicode"],
       "input": {
@@ -507,6 +523,7 @@
     },
     {
       "name": "mixed_case_key_ordering",
+      "requirements": ["req-core-022", "req-core-032", "req-intent-charge-003"],
       "description": "Canonical request JSON must sort keys by Unicode code point (uppercase before lowercase), not locale collation",
       "tags": [
         "happy-path",

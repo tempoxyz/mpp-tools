@@ -9,6 +9,7 @@
   "scenarios": [
     {
       "name": "success_receipt",
+      "requirements": ["req-core-041"],
       "description": "Successful payment receipt",
       "tags": ["happy-path"],
       "object": {
@@ -26,6 +27,7 @@
     },
     {
       "name": "success_receipt_extension_fields",
+      "requirements": ["req-core-042"],
       "description": "Method-defined top-level receipt fields (subscriptionId, originTxHash, fundingCurrency) survive parse, format and roundtrip unchanged",
       "tags": ["happy-path", "extension-fields"],
       "adapters": ["typescript", "rust", "python", "go"],

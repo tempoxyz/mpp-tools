@@ -297,6 +297,18 @@ class ExtractTests(unittest.TestCase):
             )
         )
 
+    def test_drafts_filter_reads_only_the_named_drafts(self) -> None:
+        specs = write_specs(
+            self.root / "checkout",
+            {
+                "specs/a/draft-tempo-charge-00.md": "# A\n\nX MUST hold.\n{: #req-tempo-charge-001}\n",
+                "specs/b/draft-tempo-subscription-00.md": "# B\n\nY MUST hold.\n",
+            },
+        )
+        requirements, _, _, files = extract_all(specs, RENDER, frozenset({"tempo-charge"}))
+        self.assertEqual([r.req_id for r in requirements], ["req-tempo-charge-001"])
+        self.assertEqual(list(files), ["tempo-charge"])
+
     def test_id_extending_the_draft_name_is_foreign(self) -> None:
         specs = write_specs(
             self.root / "checkout",
@@ -792,7 +804,11 @@ class ReportTests(unittest.TestCase):
         # The runner compares a generate test that is true or missing with
         # scenario["expected"]; without one it raises KeyError and aborts the file.
         source = json.loads((VECTORS_DIR / "challenge-id.json").read_text(encoding="utf-8"))
-        base = {k: v for k, v in source["scenarios"][0].items() if k not in ("expected", "tests")}
+        base = {
+            k: v
+            for k, v in source["scenarios"][0].items()
+            if k not in ("expected", "tests", "requirements")
+        }
         good = dict(source["scenarios"][0], name="good", requirements=["req-core-001"])
         for broken in ({"tests": {"generate": True}},):
             with self.subTest(broken=broken):
@@ -1975,7 +1991,7 @@ class GenerateCommitStabilityTest(unittest.TestCase):
             unittest.mock.patch.object(gap_report, "git_commit", lambda _p: next(commits)),
             unittest.mock.patch.object(gap_report, "specs_fingerprint", lambda _p: "f"),
             unittest.mock.patch.object(
-                gap_report, "extract_all", lambda _p, _r: ([], [], {}, {})
+                gap_report, "extract_all", lambda _p, _r, _d=None: ([], [], {}, {})
             ),
             self.assertRaisesRegex(ValueError, "changed while it was read"),
         ):
@@ -2076,8 +2092,8 @@ class ReviewFindingTests(unittest.TestCase):
             self.assertTrue(label and label.endswith("-dirty"))
             extract = gap_report.extract_all
 
-            def extract_then_edit(path: Path, render):  # type: ignore[no-untyped-def]
-                result = extract(path, render)
+            def extract_then_edit(path: Path, render, drafts=None):  # type: ignore[no-untyped-def]
+                result = extract(path, render, drafts)
                 draft.write_text("# A\n\nZ SHOULD hold.\n", encoding="utf-8")
                 return result
 

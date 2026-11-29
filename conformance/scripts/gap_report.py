@@ -890,7 +890,7 @@ def draft_paths(specs_dir: Path) -> list[Path]:
 
 
 def extract_all(
-    specs_dir: Path, render: Renderer
+    specs_dir: Path, render: Renderer, drafts: frozenset[str] | None = None
 ) -> tuple[list[Requirement], list[str], dict[str, int], dict[str, str]]:
     """Extract requirements from every draft under specs/, flagging duplicate IDs.
 
@@ -912,6 +912,8 @@ def extract_all(
     for path in sorted(draft_paths(specs_dir), key=revision, reverse=True):
         relative = path.relative_to(specs_dir).as_posix()
         short = draft_short_name(path.name)
+        if drafts is not None and short not in drafts:
+            continue
         if short in first_path:
             # Two files with one short name would merge their rules into one draft.
             warnings.append(
@@ -2181,12 +2183,16 @@ def clone_specs(destination: Path, ref: str) -> Path:
 
 
 def generate(
-    specs_dir: Path, source: str, render: Renderer | None = None
+    specs_dir: Path,
+    source: str,
+    render: Renderer | None = None,
+    drafts: frozenset[str] | None = None,
 ) -> dict[str, Any]:
     """Build the report for one mpp-specs checkout against this suite's fixtures.
 
     render defaults to kramdown-rfc on PATH, checked against the checkout's pinned
-    version before any draft is read.
+    version before any draft is read. drafts, when given, limits the report to those
+    draft short names (such as core or tempo-charge).
     """
     if render is None:
         kramdown = KramdownRfc()
@@ -2199,7 +2205,9 @@ def generate(
     # label stays '<HEAD>-dirty'.
     fingerprint_before = specs_fingerprint(specs_dir)
     commit_before = git_commit(specs_dir)
-    requirements, warnings, table_rows, draft_files = extract_all(specs_dir, render)
+    requirements, warnings, table_rows, draft_files = extract_all(
+        specs_dir, render, drafts
+    )
     commit = git_commit(specs_dir)
     if commit != commit_before:
         raise ValueError(
@@ -2264,18 +2272,26 @@ def main(argv: list[str] | None = None) -> int:
         "at the version the checkout's Gemfile.lock pins), such as "
         "'docker run --rm -i ietf-spec-tools kramdown-rfc'",
     )
+    parser.add_argument(
+        "--drafts",
+        type=lambda value: frozenset(d.strip() for d in value.split(",") if d.strip()),
+        help="comma-separated draft short names to report on, such as "
+        "core,intent-charge,tempo-charge (default: every draft)",
+    )
     args = parser.parse_args(argv)
 
     try:
         if args.specs:
             specs_dir = args.specs.resolve()
             render = checked_renderer(specs_dir, args.kramdown_rfc)
-            report = generate(specs_dir, str(args.specs), render)
+            report = generate(specs_dir, str(args.specs), render, args.drafts)
         else:
             with tempfile.TemporaryDirectory(prefix="mpp-specs-") as directory:
                 specs_dir = clone_specs(Path(directory) / "mpp-specs", args.ref)
                 render = checked_renderer(specs_dir, args.kramdown_rfc)
-                report = generate(specs_dir, f"{SPECS_REPOSITORY}@{args.ref}", render)
+                report = generate(
+                    specs_dir, f"{SPECS_REPOSITORY}@{args.ref}", render, args.drafts
+                )
     except ValueError as error:
         print(f"error: {error}", file=sys.stderr)
         return 2

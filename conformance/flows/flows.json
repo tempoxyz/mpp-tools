@@ -3,6 +3,7 @@
   "cases": [
     {
       "name": "success_charge",
+      "requirements": ["req-core-036", "req-core-041", "req-stripe-charge-012", "req-tempo-charge-038"],
       "path": "/charge/success",
       "request": {
         "amount": "1000",
@@ -22,6 +23,7 @@
     },
     {
       "name": "verification_error",
+      "requirements": ["req-core-003", "req-intent-charge-008"],
       "path": "/charge/error",
       "request": {
         "amount": "999",
@@ -38,6 +40,7 @@
     },
     {
       "name": "invalid_payload",
+      "requirements": ["req-intent-charge-008"],
       "path": "/charge/invalid-payload",
       "request": {
         "amount": "100",
@@ -53,6 +56,7 @@
     },
     {
       "name": "expired_challenge",
+      "requirements": ["req-core-003"],
       "path": "/charge/expired",
       "request": {
         "amount": "500",
@@ -69,6 +73,7 @@
     },
     {
       "name": "missing_authorization",
+      "requirements": ["req-core-003"],
       "path": "/charge/missing-authorization",
       "request": {
         "amount": "600",
@@ -85,6 +90,7 @@
     },
     {
       "name": "mismatched_request",
+      "requirements": ["req-core-030", "req-stripe-charge-005"],
       "path": "/charge/mismatched-request",
       "request": {
         "amount": "700",
@@ -101,6 +107,7 @@
     },
     {
       "name": "invalid_challenge_id",
+      "requirements": ["req-core-030"],
       "path": "/charge/invalid-challenge-id",
       "request": {
         "amount": "800",
@@ -133,6 +140,7 @@
     },
     {
       "name": "no_receipt_header",
+      "requirements": ["req-stripe-charge-012", "req-tempo-charge-038"],
       "path": "/charge/no-receipt",
       "request": {
         "amount": "900",
@@ -175,6 +183,7 @@
     },
     {
       "name": "problem_details_expired",
+      "requirements": ["req-core-055", "req-core-056"],
       "path": "/charge/problem-expired",
       "request": {
         "amount": "500",
@@ -196,6 +205,7 @@
     },
     {
       "name": "problem_details_verification_failed",
+      "requirements": ["req-core-044", "req-core-055", "req-core-056"],
       "path": "/charge/problem-verify-fail",
       "request": {
         "amount": "999",
@@ -217,6 +227,7 @@
     },
     {
       "name": "problem_details_missing_auth",
+      "requirements": ["req-core-055", "req-core-056"],
       "path": "/charge/problem-missing-auth",
       "request": {
         "amount": "600",
@@ -238,6 +249,7 @@
     },
     {
       "name": "post_body_charge",
+      "requirements": ["req-core-023"],
       "path": "/charge/post-body",
       "http_method": "POST",
       "body": "{\"data\":\"test payload\"}",
@@ -259,6 +271,7 @@
     },
     {
       "name": "post_body_preserved_on_retry",
+      "requirements": ["req-core-023"],
       "path": "/charge/post-body-preserved",
       "http_method": "POST",
       "body": "{\"items\":[1,2,3]}",
@@ -281,6 +294,7 @@
     },
     {
       "name": "body_digest_match",
+      "requirements": ["req-core-023"],
       "path": "/charge/body-digest-match",
       "http_method": "POST",
       "body": "{\"data\":\"digest-bound\"}",
@@ -303,6 +317,7 @@
     },
     {
       "name": "body_digest_mismatch",
+      "requirements": ["req-core-023"],
       "path": "/charge/body-digest-mismatch",
       "http_method": "POST",
       "body": "{\"data\":\"original\"}",
@@ -322,6 +337,7 @@
     },
     {
       "name": "cache_headers_success",
+      "requirements": ["req-core-089"],
       "path": "/charge/cache-headers-success",
       "check_cache_headers": true,
       "request": {
@@ -342,6 +358,7 @@
     },
     {
       "name": "problem_details_retry_after_no_receipt",
+      "requirements": ["req-core-044", "req-core-057", "req-stripe-charge-012", "req-tempo-charge-038"],
       "path": "/charge/problem-retry-after",
       "check_cache_headers": true,
       "expect_retry_after": "60",
@@ -365,6 +382,7 @@
     },
     {
       "name": "accept_payment_preference",
+      "requirements": ["req-core-048", "req-core-049"],
       "path": "/charge/accept-payment",
       "accept_payment": "tempo/charge;q=0.9, stripe/charge;q=0.1",
       "request": {
@@ -469,6 +487,7 @@
     },
     {
       "name": "idempotent_post_side_effect",
+      "requirements": ["req-core-075", "req-core-076"],
       "path": "/charge/idempotent-post",
       "http_method": "POST",
       "body": "{\"event\":\"create\"}",
@@ -511,6 +530,7 @@
     },
     {
       "name": "cross_route_credential_replay_rejected",
+      "requirements": ["req-core-074", "req-intent-charge-013"],
       "path": "/charge/route-premium",
       "challenge_path": "/charge/route-basic",
       "request": {
@@ -549,6 +569,7 @@
     },
     {
       "name": "query_replay_rejected",
+      "requirements": ["req-core-074", "req-intent-charge-009", "req-stripe-charge-013"],
       "path": "/charge/query-replay",
       "initial_query": "?tier=basic",
       "retry_query": "?tier=premium",
@@ -567,6 +588,7 @@
     },
     {
       "name": "concurrent_replay_rejected",
+      "requirements": ["req-core-074", "req-core-077", "req-intent-charge-009", "req-intent-charge-013", "req-stripe-charge-013"],
       "path": "/charge/concurrent-replay",
       "concurrent_replay": true,
       "request": {
