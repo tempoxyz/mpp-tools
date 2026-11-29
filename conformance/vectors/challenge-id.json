@@ -626,6 +626,44 @@
         }
       },
       "expected": "OH4y0QMaSKPms5A0D38V5k5yVTcGCG0iezm4xTR1HnA"
+    },
+    {
+      "name": "with_header_and_opaque",
+      "requirements": ["req-core-026", "req-core-027", "req-core-029", "req-core-032"],
+      "description": "With both header and opaque, the header slot sits immediately before opaque in the HMAC input",
+      "tags": ["happy-path", "optional-fields", "header-binding"],
+      "input": {
+        "secretKey": "test-vector-secret-minimum-32-byte-secret",
+        "realm": "api.example.com",
+        "method": "tempo",
+        "intent": "charge",
+        "request": {
+          "amount": "1000000"
+        },
+        "header": "Payment-Authorization",
+        "opaque": "eyJwaSI6InBpXzEyMyJ9"
+      },
+      "expected": "tUjYY7z3Gx9DnPp8lRz7NCQVFgMvNIJ4iiy7lHC-TDw"
+    },
+    {
+      "name": "all_optional_slots",
+      "requirements": ["req-core-026", "req-core-027", "req-core-029", "req-core-032"],
+      "description": "expires, digest, header and opaque all fill their slots in the HMAC input",
+      "tags": ["happy-path", "optional-fields", "header-binding"],
+      "input": {
+        "secretKey": "test-vector-secret-minimum-32-byte-secret",
+        "realm": "api.example.com",
+        "method": "tempo",
+        "intent": "charge",
+        "request": {
+          "amount": "1000000"
+        },
+        "expires": "2025-01-15T12:05:00Z",
+        "digest": "sha-256=:X48E9qOokqqrvdts8nOJRJN3OWDUoyWxBf7kbu9DBPE=:",
+        "header": "Payment-Authorization",
+        "opaque": "eyJwaSI6InBpXzEyMyJ9"
+      },
+      "expected": "bpKbVbYI3IoHzADIz2JaHhWuDvq-o4WyLGSi4JmY5xQ"
     }
   ]
 }
