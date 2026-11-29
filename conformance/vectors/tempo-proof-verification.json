@@ -810,7 +810,8 @@
         "proof",
         "zero-amount",
         "access-key",
-        "security"
+        "security",
+        "keychain"
       ],
       "input": {
         "credential": {
