@@ -190,9 +190,14 @@ test-json:
 	@echo "→ Running conformance tests (JSON output)..."
 	$(RUNNER_PYTHON) scripts/vector_runner.py --output json
 
+# The gap report reads the mpp-specs branch that carries the requirement IDs vectors
+# claim, limited to the drafts this suite tracks. Override either, or pass SPECS_PATH.
+SPECS_REF ?= coverage/core-charge
+GAP_DRAFTS ?= core,intent-charge,tempo-charge,stripe-charge
+
 gap-report:
 	@echo "→ Writing the requirement gap report..."
-	$(RUNNER_PYTHON) scripts/gap_report.py $(if $(SPECS_PATH),--specs "$(SPECS_PATH)")
+	$(RUNNER_PYTHON) scripts/gap_report.py $(if $(SPECS_PATH),--specs "$(SPECS_PATH)",--ref "$(SPECS_REF)") $(if $(GAP_DRAFTS),--drafts "$(GAP_DRAFTS)")
 
 abnf-fuzz:
 	@echo "→ Fuzzing adapters with cases generated from the specification's ABNF..."

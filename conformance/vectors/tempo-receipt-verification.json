@@ -8,6 +8,7 @@
   "scenarios": [
     {
       "name": "matching_challenge_bound_memo",
+      "requirements": ["req-tempo-charge-035"],
       "description": "A transaction receipt with a TransferWithMemo log bound to the credential challenge is accepted.",
       "tags": [
         "happy-path",
@@ -72,6 +73,7 @@
     },
     {
       "name": "plain_transfer_without_challenge_bound_memo",
+      "requirements": ["req-tempo-charge-035"],
       "description": "A matching plain Transfer log is not sufficient for a push (hash) credential when no explicit server memo is configured: the challenge-bound attribution memo is required, so one transfer cannot satisfy more than one challenge.",
       "tags": [
         "security",
@@ -317,6 +319,7 @@
     },
     {
       "name": "splits_matching_transfers_accepted",
+      "requirements": ["req-tempo-charge-035"],
       "description": "A receipt with the challenge-bound primary transfer (total minus splits) and one plain Transfer per split is accepted.",
       "tags": [
         "tempo",
@@ -416,6 +419,7 @@
     },
     {
       "name": "split_transfers_out_of_order_accepted",
+      "requirements": ["req-tempo-charge-012"],
       "description": "Split and primary transfers are matched regardless of log order.",
       "tags": [
         "tempo",
@@ -681,6 +685,7 @@
     },
     {
       "name": "split_transfer_underpaid_rejected",
+      "requirements": ["req-tempo-charge-035"],
       "description": "A split transfer paying less than its split amount is rejected.",
       "tags": [
         "tempo",
@@ -776,6 +781,7 @@
     },
     {
       "name": "split_transfer_missing_rejected",
+      "requirements": ["req-tempo-charge-035"],
       "description": "A receipt missing one split transfer is rejected even when the primary transfer matches.",
       "tags": [
         "tempo",
@@ -861,6 +867,7 @@
     },
     {
       "name": "split_paid_to_primary_rejected",
+      "requirements": ["req-tempo-charge-035"],
       "description": "Paying the full total to the primary recipient does not satisfy a request with splits.",
       "tags": [
         "tempo",
@@ -939,6 +946,7 @@
     },
     {
       "name": "primary_transfer_underpaid_rejected",
+      "requirements": ["req-tempo-charge-035"],
       "description": "A challenge-bound transfer of less than the requested amount is rejected.",
       "tags": [
         "tempo",
@@ -1001,6 +1009,7 @@
     },
     {
       "name": "transfer_of_other_token_rejected",
+      "requirements": ["req-tempo-charge-011", "req-tempo-charge-035"],
       "description": "A matching transfer emitted by a token other than the requested currency is rejected.",
       "tags": [
         "tempo",
@@ -1063,6 +1072,7 @@
     },
     {
       "name": "reverted_transaction_rejected",
+      "requirements": ["req-tempo-charge-035"],
       "description": "A receipt with status 0x0 is rejected even when its logs match.",
       "tags": [
         "tempo",

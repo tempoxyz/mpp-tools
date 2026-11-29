@@ -8,6 +8,7 @@
   "scenarios": [
     {
       "name": "eoa_proof_accepted",
+      "requirements": ["req-tempo-charge-023"],
       "sdkVersions": {
         "python": ">=0.19.0"
       },
@@ -93,6 +94,7 @@
     },
     {
       "name": "proof_signed_by_other_account_rejected",
+      "requirements": ["req-tempo-charge-023", "req-tempo-charge-024"],
       "description": "A proof signed by an account that is neither the source nor one of its access keys is rejected.",
       "tags": [
         "tempo",
@@ -252,6 +254,7 @@
     },
     {
       "name": "keychain_v2_proof_from_active_access_key_accepted",
+      "requirements": ["req-tempo-charge-023", "req-tempo-charge-024"],
       "sdkVersions": {
         "python": ">=0.19.0"
       },
@@ -306,6 +309,7 @@
     },
     {
       "name": "keychain_v1_proof_from_active_access_key_accepted",
+      "requirements": ["req-tempo-charge-024"],
       "sdkVersions": {
         "go": ">0.6.0",
         "python": ">=0.19.0"
@@ -361,6 +365,7 @@
     },
     {
       "name": "bare_access_key_proof_accepted",
+      "requirements": ["req-tempo-charge-023", "req-tempo-charge-024"],
       "sdkVersions": {
         "python": ">=0.19.0"
       },
@@ -414,6 +419,7 @@
     },
     {
       "name": "keychain_v2_proof_from_unknown_access_key_rejected",
+      "requirements": ["req-tempo-charge-024"],
       "description": "A Keychain V2 proof from a key the AccountKeychain does not hold for the source is rejected.",
       "tags": [
         "tempo",
@@ -457,6 +463,7 @@
     },
     {
       "name": "keychain_v2_proof_from_revoked_access_key_rejected",
+      "requirements": ["req-tempo-charge-024"],
       "description": "A Keychain V2 proof from a revoked access key is rejected.",
       "tags": [
         "tempo",
@@ -507,6 +514,7 @@
     },
     {
       "name": "keychain_v2_proof_from_expired_access_key_rejected",
+      "requirements": ["req-tempo-charge-024"],
       "description": "A Keychain V2 proof from an access key whose expiry has passed is rejected.",
       "tags": [
         "tempo",
@@ -557,6 +565,7 @@
     },
     {
       "name": "keychain_v2_proof_naming_other_account_rejected",
+      "requirements": ["req-tempo-charge-024"],
       "sdkVersions": {
         "rust": ">0.12.0"
       },

@@ -9,6 +9,7 @@
   "scenarios": [
     {
       "name": "credential_with_payment_authorization_header",
+      "requirements": ["req-core-001", "req-core-040"],
       "description": "Preserves the optional header in Rust SDK challenge echoes after 0.12.0",
       "tags": ["happy-path", "optional-fields"],
       "adapters": ["rust"],
@@ -29,6 +30,7 @@
     },
     {
       "name": "basic_credential",
+      "requirements": ["req-core-018", "req-intent-charge-008"],
       "description": "Minimal credential with required fields",
       "tags": ["happy-path", "required-fields"],
       "object": {
@@ -150,6 +152,7 @@
     },
     {
       "name": "error_missing_challenge_id",
+      "requirements": ["req-core-018"],
       "description": "Rejects credential with challenge missing required id field",
       "tags": ["error", "missing-field"],
       "wire": "Payment eyJjaGFsbGVuZ2UiOnsicmVhbG0iOiJhcGkiLCJtZXRob2QiOiJ0ZW1wbyIsImludGVudCI6ImNoYXJnZSIsInJlcXVlc3QiOiJlMzAifSwicGF5bG9hZCI6eyJ0eXBlIjoidHJhbnNhY3Rpb24iLCJzaWduYXR1cmUiOiIweDEyMzQifX0",
@@ -229,6 +232,7 @@
     },
     {
       "name": "error_challenge_id_not_a_string",
+      "requirements": ["req-core-018"],
       "description": "Rejects a credential whose echoed challenge id is null instead of a string",
       "tags": ["error", "fuzz", "invalid-value"],
       "adapters": ["typescript", "python", "go", "rust"],
