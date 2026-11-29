@@ -119,6 +119,25 @@ def load_scenarios(path: Path = SCENARIOS_PATH) -> list[dict[str, Any]]:
             unknown = sorted(set(entry.get("sdkVersions", {})) - set(discover_adapters()))
             if unknown:
                 raise ValueError(f"{path} scenario {name} expected failure sdkVersions names unknown adapters: {', '.join(unknown)}")
+        # Requirement claims (read by gap_report.py) name the steps that decide them.
+        # The client adapter takes part only in pay steps and in request steps that
+        # send a credential it builds, so a client claim on another step decides nothing.
+        steps = {step["name"]: step for step in scenario["steps"]}
+        for side, claims in scenario.get("requirements", {}).items():
+            for claim in claims:
+                unknown = sorted(set(claim["steps"]) - set(seen))
+                if unknown:
+                    raise ValueError(f"{path} scenario {name} {side} requirement claim names unknown steps: {', '.join(unknown)}")
+                if side == "client":
+                    passive = [
+                        step
+                        for step in claim["steps"]
+                        if steps[step]["kind"] == "request" and "credential" not in steps[step]
+                    ]
+                    if passive:
+                        raise ValueError(
+                            f"{path} scenario {name} client requirement claim names request steps the client adapter takes no part in: {', '.join(passive)}"
+                        )
     return document["scenarios"]
 
 
