@@ -5,10 +5,12 @@ Reads every `specs/**/*.md` draft in a tempoxyz/mpp-specs checkout (a fresh
 clone of main when --specs is omitted) and extracts each paragraph or list item
 that contains an RFC 2119/8174 keyword in capitals. A requirement's key is the
 anchor a `{: #req-<draft>-<nnn>}` IAL gives it when present, otherwise
-`<draft>#<section>:<sha256 prefix>`. Vector scenarios and flow cases claim
-requirement IDs with an optional `requirements` array; adapter manifests claim
+`<draft>#<section>:<sha256 prefix>`. Vector scenarios, flow cases and server
+verification cases claim requirement IDs with an optional `requirements` array, and
+pair scenarios with `requirements` lists per side of the pair; adapter manifests claim
 drafts with an optional `profile`. The report lists, per draft, how many rules
-there are, how many carry an ID and how many a vector or flow covers.
+there are, how many carry an ID and how many a vector, flow, pair scenario or server
+verification case covers.
 
 Drafts are read from the XML kramdown-rfc renders them to, not from their Markdown:
 kramdown-rfc decides what is a paragraph, a list item, a table, code or a comment,
@@ -63,6 +65,15 @@ from harness import (
     request_input_for_command,
     validate_value,
 )
+from pair_runner import (
+    CLIENT_CAPABILITIES,
+    REFERENCE,
+    SCENARIOS_PATH as PAIR_SCENARIOS_PATH,
+    SERVER_CAPABILITY,
+    load_scenarios,
+    load_snapshots,
+)
+from server_verify_runner import CASE_FILE as SERVER_VERIFICATION_PATH, load_cases
 from vector_runner import VectorRunner, expects_failure
 from version_constraints import matches_constraint
 
@@ -997,6 +1008,16 @@ class Claim:
     # adapter-restricted generate scenario with no expected value), so it covers nothing
     # for them while the other adapters run the file normally.
     crashed_adapters: tuple[str, ...] = ()
+    # Pair claims only: the side of the pair whose SDK decides the claimed rules,
+    # "client" or "server". pair_runner pairs every adapter with the reference adapter
+    # both ways, so a server rule counts for an adapter that serves (http.server) to the
+    # reference client, and a client rule for one that has the pair client operations
+    # and pays the reference server.
+    pair_side: str | None = None
+    # Pair claims only: the scenario's expectedFailures entries that cover a claimed
+    # step, or one of the claimed fields of it. The claim counts for no adapter whose
+    # pair with the reference adapter (on the claim's side) such an entry applies to.
+    pair_expected_failures: tuple[dict[str, Any], ...] = ()
 
 
 def scenario_commands(vector: dict[str, Any], scenario: dict[str, Any]) -> tuple[str, ...]:
@@ -1145,9 +1166,17 @@ def legacy_input_error(commands: dict[str, Any], scenario: dict[str, Any]) -> st
 
 
 def load_claims(
-    vectors_dir: Path = VECTORS_DIR, flow_cases_path: Path = FLOW_CASES_PATH
+    vectors_dir: Path = VECTORS_DIR,
+    flow_cases_path: Path = FLOW_CASES_PATH,
+    pair_scenarios_path: Path | None = None,
+    server_verification_path: Path | None = None,
 ) -> list[Claim]:
-    """Read the requirement IDs each vector scenario and flow case claims."""
+    """Read the requirement IDs each vector scenario and flow case claims.
+
+    With pair_scenarios_path, also the client and server claims of each pair scenario
+    (load_pair_claims); with server_verification_path, those of each server
+    verification case (load_server_verification_claims). generate passes both.
+    """
     claims: list[Claim] = []
     runner = VectorRunner()
     for path in sorted(vectors_dir.glob("*.json")):
@@ -1312,7 +1341,160 @@ def load_claims(
                     ),
                 )
             )
+    if pair_scenarios_path is not None:
+        claims.extend(load_pair_claims(pair_scenarios_path))
+    if server_verification_path is not None:
+        claims.extend(load_server_verification_claims(server_verification_path))
     return claims
+
+
+def raw_cases(path: Path, key: str) -> list[dict[str, Any]]:
+    """The entries under key of a fixture file a runner refused, read without trusting it.
+
+    Their claims cover nothing, but their IDs are still cited, so a typo still shows up
+    under unknown_references.
+    """
+    try:
+        document = load_json(path)
+    except (OSError, ValueError):
+        return []
+    entries = document.get(key) if isinstance(document, dict) else None
+    return [entry for entry in entries if isinstance(entry, dict)] if isinstance(entries, list) else []
+
+
+def claim_ids(value: Any) -> list[str]:
+    """The requirement IDs of a claim in a fixture file a runner refused, if it has any."""
+    if isinstance(value, list):
+        return [req_id for req_id in value if isinstance(req_id, str)]
+    return []
+
+
+def fields_overlap(claimed: list[str] | None, covered: list[str] | None) -> bool:
+    """Whether an expected failure's fields reach a claim's fields of the same step.
+
+    None means the whole step. Dotted fields overlap when one is the other or lies
+    inside it: an entry for receipt.timestamp reaches a claim on receipt, and an entry
+    for body reaches a claim on body.type.
+    """
+    if claimed is None or covered is None:
+        return True
+    return any(
+        a == b or a.startswith(b + ".") or b.startswith(a + ".")
+        for a in claimed
+        for b in covered
+    )
+
+
+def load_pair_claims(
+    scenarios_path: Path = PAIR_SCENARIOS_PATH, snapshots_path: Path | None = None
+) -> list[Claim]:
+    """Read the client and server requirement claims of each pair scenario.
+
+    A claim names the side whose SDK decides its rules, the steps that decide them
+    and, optionally, only some fields of those steps' snapshots. pair_runner compares
+    each step with the TypeScript snapshot, so a claim covers nothing when the runner
+    refuses the file (load_scenarios), when it cannot read the snapshots
+    (snapshots_path, by default snapshots.json next to the scenarios; pair_runner
+    aborts without them), and when the scenario has no snapshot or its snapshot's
+    steps differ from its steps. The scenario's expectedFailures entries that reach a
+    claimed step or field go with the claim; claim_applies decides per adapter which
+    of them apply.
+    """
+    file_error = None
+    try:
+        scenarios = load_scenarios(scenarios_path)
+    except (OSError, ValueError) as error:
+        file_error = f"pair_runner refuses its file ({error})"
+        scenarios = raw_cases(scenarios_path, "scenarios")
+    if snapshots_path is None:
+        snapshots_path = scenarios_path.parent / "snapshots.json"
+    snapshots: dict[str, list[dict[str, Any]]] = {}
+    if not file_error:
+        try:
+            snapshots = load_snapshots(snapshots_path)
+        except (OSError, ValueError, RuntimeError) as error:
+            file_error = f"pair_runner cannot read {snapshots_path.name} ({error})"
+    claims: list[Claim] = []
+    for scenario in scenarios:
+        claimed = scenario.get("requirements")
+        if not isinstance(claimed, dict):
+            continue
+        name = str(scenario.get("name"))
+        scenario_error = file_error
+        if not scenario_error:
+            stored = snapshots.get(name)
+            if stored is None:
+                scenario_error = "it has no snapshot, so pair_runner fails it for every pair"
+            elif [step["name"] for step in stored] != [step["name"] for step in scenario["steps"]]:
+                scenario_error = "its snapshot's steps differ from its steps, so pair_runner fails it for every pair"
+        for side in ("client", "server"):
+            entries = claimed.get(side)
+            if not isinstance(entries, list):
+                continue
+            for entry in entries:
+                if not isinstance(entry, dict):
+                    continue
+                steps = [step for step in entry.get("steps") or [] if isinstance(step, str)]
+                fields = entry.get("fields")
+                covering: tuple[dict[str, Any], ...] = ()
+                if not scenario_error:
+                    covering = tuple(
+                        failure
+                        for failure in scenario.get("expectedFailures", [])
+                        if set(failure["steps"]) & set(steps)
+                        and fields_overlap(fields, failure.get("fields"))
+                    )
+                claims.append(
+                    Claim(
+                        source=f"pairs/{scenarios_path.name}#{name}.{side}[{','.join(steps)}]",
+                        requirements=claim_ids(entry.get("ids")),
+                        pair_side=side,
+                        pair_expected_failures=covering,
+                        runner_error=scenario_error,
+                    )
+                )
+    return claims
+
+
+def load_server_verification_claims(path: Path = SERVER_VERIFICATION_PATH) -> list[Claim]:
+    """Read the requirement IDs each server verification case claims.
+
+    server_verify_runner calls server.verify with the case's input on every adapter
+    that declares the operation, so a claim counts for those adapters, and for none
+    when the runner refuses the file (load_cases).
+    """
+    error = None
+    try:
+        cases = load_cases(path)
+    except (OSError, ValueError) as exc:
+        error = f"server_verify_runner refuses its file ({exc})"
+        cases = raw_cases(path, "cases")
+    return [
+        Claim(
+            source=f"server-verification/{path.name}#{case.get('name')}",
+            requirements=claim_ids(case.get("requirements")),
+            operation="server.verify",
+            runner_error=error,
+        )
+        for case in cases
+        if case.get("requirements")
+    ]
+
+
+def pair_failures(claim: Claim, adapter: str) -> list[dict[str, Any]]:
+    """The claim's expected failures for the pair that decides it for the adapter.
+
+    That is the adapter as the server with the reference client for a server claim,
+    and the adapter as the client with the reference server for a client claim; "*"
+    matches any adapter, as in pair_runner.expected_failures. Entries gated by
+    sdkVersions are returned too: whether they apply depends on installed versions.
+    """
+    client, server = (REFERENCE, adapter) if claim.pair_side == "server" else (adapter, REFERENCE)
+    return [
+        entry
+        for entry in claim.pair_expected_failures
+        if entry["client"] in {"*", client} and entry["server"] in {"*", server}
+    ]
 
 
 def flow_operations(
@@ -1692,11 +1874,27 @@ def claim_applies(
     """Whether the runners would run this claim against the adapter.
 
     This is what profile coverage means: the adapter takes part in a case that claims
-    the rule. It does not judge whether the rule is client- or server-side; an ordinary
-    flow runs the adapter as the client against the fixed mppx server, so a server-side
-    rule should be claimed by server-verification, not by flows. server_only cases are
-    never run (flow_runner skips them), so they apply to no adapter.
+    the rule. Vector and flow claims do not say whether a rule is client- or
+    server-side; an ordinary flow runs the adapter as the client against the fixed mppx
+    server, so a server-side rule should be claimed by server verification or a pair
+    scenario's server list, not by flows. server_only cases are never run (flow_runner
+    skips them), so they apply to no adapter.
+
+    A pair claim applies to an adapter on the claim's side of the pair (http.server for
+    a server claim, every pair client operation for a client claim) unless one of its
+    expected failures applies to the adapter's pair with the reference adapter. Without
+    version_applies, an expected failure gated by sdkVersions is taken to apply.
     """
+    if claim.pair_side is not None:
+        needed = (SERVER_CAPABILITY,) if claim.pair_side == "server" else CLIENT_CAPABILITIES
+        if any(operation not in capabilities for operation in needed):
+            return False
+        failures = pair_failures(claim, adapter)
+        if any(not failure.get("sdkVersions") for failure in failures):
+            return False
+        if version_applies is None:
+            return not failures
+        return version_applies(claim, adapter)
     if claim.flow_mode is not None:
         # server_only and raw_http cases never call the adapter; only client_flow
         # cases drive the adapter's http.payment_request.
@@ -1771,6 +1969,13 @@ def version_checker(
 
     An adapter whose SDK version cannot be resolved (its toolchain is missing) is tried
     once and then counts none of the claims in files that pin it, with one warning.
+
+    For a pair claim it evaluates the sdkVersions of the expected failures that cover
+    the claim on the adapter's pair, as pair_runner.expected_failures does: an entry
+    applies while every adapter it names matches, checked in order and stopping at the
+    first that does not. A version that cannot be resolved or a constraint that does
+    not parse raises out of that comparison and fails the pair, so the claim does not
+    count then either.
     """
     runner = VectorRunner(sdk_version_resolver=resolver)
     unresolved: set[str] = set()
@@ -1792,20 +1997,43 @@ def version_checker(
             ):
                 unresolved.add(adapter)
                 warnings.append(
-                    f"{adapter}: pinned SDK version unknown; claims in vector files that pin it are not counted"
+                    f"{adapter}: pinned SDK version unknown; claims in vector files, "
+                    "and pair claims whose expected failures pin it, are not counted"
                 )
                 return None
         try:
             return matches_constraint(runner.sdk_versions[adapter], expression)
         except ValueError as error:
-            message = f"{source}: {error}; the runner aborts this file for {adapter}, so its claims are not counted for {adapter}"
+            consequence = (
+                f"the runner aborts this file for {adapter}, so its claims are not counted for {adapter}"
+                if source.startswith("vectors/")
+                else f"pair_runner fails the pair, so the claim is not counted for {adapter}"
+            )
+            message = f"{source}: {error}; {consequence}"
             if message not in warnings:
                 warnings.append(message)
             return None
 
+    def pair_applies(claim: Claim, adapter: str) -> bool:
+        for failure in pair_failures(claim, adapter):
+            constraints = failure.get("sdkVersions") or {}
+            if not constraints:
+                return False
+            for name, expression in constraints.items():
+                result = matches(name, expression, claim.source)
+                if result is None:
+                    return False
+                if not result:
+                    break
+            else:
+                return False
+        return True
+
     def applies(claim: Claim, adapter: str) -> bool:
         if rejected_by_runner(claim, warnings):
             return False
+        if claim.pair_side is not None:
+            return pair_applies(claim, adapter)
         source = claim.source.split("#", 1)[0]
         for expression in claim.file_constraints.get(adapter, ()):
             if matches(adapter, expression, source) is None:
@@ -1897,7 +2125,7 @@ def build_report(
             claim_applies(claim, adapter, capabilities, version_applies)
             for adapter, capabilities in sorted(adapters.items())
         ):
-            message = f"{claim.source}: no adapter runs it (adapters, capabilities or sdkVersions); not counted as coverage"
+            message = f"{claim.source}: no adapter runs it (adapters, capabilities, sdkVersions or pair expected failures); not counted as coverage"
             if message not in warnings:
                 warnings.append(message)
             continue
@@ -2238,7 +2466,10 @@ def generate(
         )
     if specs_fingerprint(specs_dir) != fingerprint_before:
         raise ValueError(f"{specs_dir} drafts changed while they were read; run again")
-    claims = load_claims()
+    claims = load_claims(
+        pair_scenarios_path=PAIR_SCENARIOS_PATH,
+        server_verification_path=SERVER_VERIFICATION_PATH,
+    )
     profiles = load_profiles()
     adapters = load_capabilities()
     specs: dict[str, str | None] = {"source": source, "commit": commit}

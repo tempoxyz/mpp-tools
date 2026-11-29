@@ -41,7 +41,9 @@ from gap_report import (
     locked_kramdown_rfc_version,
     requirements_from_xml,
     load_claims,
+    load_pair_claims,
     load_profiles,
+    load_server_verification_claims,
     lookup_path,
     main,
     md_code,
@@ -2656,6 +2658,291 @@ class RendererTests(unittest.TestCase):
                 stderr.getvalue(),
             )
             self.assertFalse((out / "r.json").exists())
+
+
+PAIR_CLIENT = ["http.payment_request", "challenge.parse", "challenge.id", "credential.format"]
+PAIR_SERVER = ["http.server"]
+
+
+def pair_scenario(**extra: object) -> dict[str, object]:
+    """A minimal valid pair scenario: an unpaid request, then the client pays."""
+    scenario: dict[str, object] = {
+        "name": "s",
+        "description": "d",
+        "server": {
+            "realm": "r",
+            "routes": [
+                {
+                    "path": "/paid",
+                    "offers": [
+                        {
+                            "method": "tempo",
+                            "intent": "charge",
+                            "request": {"amount": "1", "currency": "USD", "recipient": "m"},
+                        }
+                    ],
+                }
+            ],
+        },
+        "steps": [
+            {"name": "unpaid", "kind": "request", "path": "/paid"},
+            {"name": "pay", "kind": "pay", "path": "/paid"},
+        ],
+    }
+    scenario.update(extra)
+    return scenario
+
+
+def pair_claims(scenarios: list[dict[str, object]], snapshots: dict[str, object] | None = None) -> list[Claim]:
+    """The pair claims of scenarios, with a snapshot for each unless snapshots says otherwise."""
+    if snapshots is None:
+        snapshots = {scenario["name"]: snapshot_of(scenario) for scenario in scenarios}
+    with tempfile.TemporaryDirectory() as directory:
+        path = Path(directory) / "scenarios.json"
+        path.write_text(json.dumps({"scenarios": scenarios}), encoding="utf-8")
+        (Path(directory) / "snapshots.json").write_text(
+            json.dumps({"scenarios": snapshots}), encoding="utf-8"
+        )
+        return load_pair_claims(path)
+
+
+def snapshot_of(scenario: dict[str, object]) -> list[dict[str, object]]:
+    return [{"name": step["name"], "status": 402} for step in scenario["steps"]]  # type: ignore[index]
+
+
+class PairClaimTests(unittest.TestCase):
+    def test_claims_carry_their_side_and_ids(self) -> None:
+        scenario = pair_scenario(
+            requirements={
+                "server": [{"ids": ["req-core-088"], "steps": ["unpaid"], "fields": ["cacheControl"]}],
+                "client": [{"ids": ["req-core-036"], "steps": ["pay"]}],
+            }
+        )
+        claims = pair_claims([scenario], {"s": snapshot_of(scenario)})
+        self.assertEqual(
+            [(claim.source, claim.pair_side, claim.requirements, claim.runner_error) for claim in claims],
+            [
+                ("pairs/scenarios.json#s.client[pay]", "client", ["req-core-036"], None),
+                ("pairs/scenarios.json#s.server[unpaid]", "server", ["req-core-088"], None),
+            ],
+        )
+
+    def test_server_claim_needs_a_serving_adapter_and_client_claim_a_paying_one(self) -> None:
+        server = Claim("pairs/x#s.server[unpaid]", ["req-core-088"], pair_side="server")
+        client = Claim("pairs/x#s.client[pay]", ["req-core-036"], pair_side="client")
+        self.assertTrue(claim_applies(server, "go", PAIR_SERVER))
+        self.assertFalse(claim_applies(server, "go", PAIR_CLIENT))
+        self.assertTrue(claim_applies(client, "go", PAIR_CLIENT))
+        self.assertFalse(claim_applies(client, "go", PAIR_SERVER))
+        # One client operation short: pair_runner does not pick it as a client.
+        self.assertFalse(claim_applies(client, "go", PAIR_CLIENT[:-1]))
+
+    def test_expected_failure_excludes_only_the_adapter_on_its_side(self) -> None:
+        scenario = pair_scenario(
+            expectedFailures=[
+                {"client": "*", "server": "go", "steps": ["pay"], "reason": "go serves it differently"},
+                {"client": "python", "server": "*", "steps": ["pay"], "reason": "python pays differently"},
+            ],
+            requirements={
+                "server": [{"ids": ["req-core-089"], "steps": ["pay"]}],
+                "client": [{"ids": ["req-core-036"], "steps": ["pay"]}],
+            },
+        )
+        client, server = pair_claims([scenario])
+        capabilities = PAIR_CLIENT + PAIR_SERVER
+        # A server rule counts where the adapter serves the reference client.
+        self.assertFalse(claim_applies(server, "go", capabilities))
+        self.assertTrue(claim_applies(server, "python", capabilities))
+        self.assertTrue(claim_applies(server, "rust", capabilities))
+        # A client rule counts where the adapter pays the reference server: go's server
+        # entry does not reach it, python's client entry does.
+        self.assertTrue(claim_applies(client, "go", capabilities))
+        self.assertFalse(claim_applies(client, "python", capabilities))
+        self.assertTrue(claim_applies(client, "rust", capabilities))
+
+    def test_reference_expected_failure_excludes_every_adapter_on_the_other_side(self) -> None:
+        # The reference server fails the step, so no client is checked against it there,
+        # and the reference itself is not checked as a server either.
+        scenario = pair_scenario(
+            expectedFailures=[{"client": "*", "server": "typescript", "steps": ["pay"], "reason": "mppx differs"}],
+            requirements={
+                "server": [{"ids": ["req-core-089"], "steps": ["pay"]}],
+                "client": [{"ids": ["req-core-036"], "steps": ["pay"]}],
+            },
+        )
+        client, server = pair_claims([scenario])
+        capabilities = PAIR_CLIENT + PAIR_SERVER
+        self.assertFalse(claim_applies(client, "go", capabilities))
+        self.assertFalse(claim_applies(server, "typescript", capabilities))
+        self.assertTrue(claim_applies(server, "go", capabilities))
+
+    def test_expected_failure_fields_exclude_only_overlapping_claims(self) -> None:
+        scenario = pair_scenario(
+            expectedFailures=[
+                {"client": "*", "server": "go", "steps": ["unpaid"], "fields": ["body", "contentType"], "reason": "bare 402"},
+                {"client": "*", "server": "go", "steps": ["pay"], "fields": ["receipt.timestamp"], "reason": "milliseconds"},
+            ],
+            requirements={
+                "server": [
+                    {"ids": ["req-core-088"], "steps": ["unpaid"], "fields": ["cacheControl"]},
+                    {"ids": ["req-core-055"], "steps": ["unpaid"], "fields": ["body.type"]},
+                    {"ids": ["req-core-003"], "steps": ["unpaid"]},
+                    {"ids": ["req-core-041"], "steps": ["pay"], "fields": ["receipt"]},
+                    {"ids": ["req-core-089"], "steps": ["unpaid", "pay"], "fields": ["cacheControl"]},
+                ]
+            },
+        )
+        claims = {claim.requirements[0]: claim for claim in pair_claims([scenario])}
+        applies = {req_id: claim_applies(claim, "go", PAIR_SERVER) for req_id, claim in claims.items()}
+        self.assertEqual(
+            applies,
+            {
+                "req-core-088": True,
+                # body covers body.type, receipt.timestamp lies inside receipt, and a
+                # claim without fields relies on every field of its step.
+                "req-core-055": False,
+                "req-core-003": False,
+                "req-core-041": False,
+                "req-core-089": True,
+            },
+        )
+        self.assertTrue(all(claim_applies(claim, "rust", PAIR_SERVER) for claim in claims.values()))
+
+    def test_version_gated_expected_failure_follows_installed_versions(self) -> None:
+        scenario = pair_scenario(
+            expectedFailures=[
+                {"client": "go", "server": "*", "steps": ["pay"], "sdkVersions": {"go": "<0.8.0"}, "reason": "fixed in 0.8.0"}
+            ],
+            requirements={"client": [{"ids": ["req-core-036"], "steps": ["pay"]}]},
+        )
+        (claim,) = pair_claims([scenario])
+        for version, counted in (("0.7.0", False), ("0.8.0", True)):
+            with self.subTest(version=version):
+                warnings: list[str] = []
+                applies = version_checker(warnings, resolver=lambda adapter: version)
+                self.assertEqual(claim_applies(claim, "go", PAIR_CLIENT, applies), counted)
+                self.assertEqual(warnings, [])
+        # Without installed versions the entry is taken to apply.
+        self.assertFalse(claim_applies(claim, "go", PAIR_CLIENT))
+        self.assertTrue(claim_applies(claim, "rust", PAIR_CLIENT))
+
+    def test_unresolvable_expected_failure_version_is_not_coverage(self) -> None:
+        # pair_runner raises out of the comparison when it cannot resolve a version an
+        # entry names, failing the pair.
+        scenario = pair_scenario(
+            expectedFailures=[
+                {"client": "go", "server": "*", "steps": ["pay"], "sdkVersions": {"go": "<0.8.0"}, "reason": "fixed in 0.8.0"}
+            ],
+            requirements={"client": [{"ids": ["req-core-036"], "steps": ["pay"]}]},
+        )
+        (claim,) = pair_claims([scenario])
+
+        def missing(adapter: str) -> str:
+            raise RuntimeError("no toolchain")
+
+        warnings: list[str] = []
+        self.assertFalse(claim_applies(claim, "go", PAIR_CLIENT, version_checker(warnings, resolver=missing)))
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("go: pinned SDK version unknown", warnings[0])
+
+    def test_refused_file_or_missing_snapshot_covers_nothing(self) -> None:
+        claimed = {"server": [{"ids": ["req-core-088"], "steps": ["unpaid"]}]}
+        duplicate = pair_claims([pair_scenario(requirements=claimed), pair_scenario(requirements=claimed)])
+        self.assertEqual(len(duplicate), 2)
+        self.assertTrue(all("duplicate pair scenario name" in str(claim.runner_error) for claim in duplicate))
+        scenario = pair_scenario(requirements=claimed)
+        (unrecorded,) = pair_claims([scenario], {})
+        self.assertIn("no snapshot", str(unrecorded.runner_error))
+        (stale,) = pair_claims([scenario], {"s": snapshot_of(scenario)[:1]})
+        self.assertIn("steps differ", str(stale.runner_error))
+        with tempfile.TemporaryDirectory() as directory:
+            # pair_runner aborts without its snapshots file, running no pair.
+            path = Path(directory) / "scenarios.json"
+            path.write_text(json.dumps({"scenarios": [scenario]}), encoding="utf-8")
+            (unread,) = load_pair_claims(path)
+        self.assertIn("cannot read snapshots.json", str(unread.runner_error))
+        requirements = [
+            Requirement(draft="draft-x-00", file="specs/x.md", line=1, section="", text="A MUST b.",
+                        req_id="req-core-088", keywords=["MUST"])
+        ]
+        warnings: list[str] = []
+        report = build_report(requirements, [unrecorded], {}, warnings, {}, adapters={"go": PAIR_SERVER})
+        self.assertEqual(report["coverage"], {})
+        self.assertIn("no snapshot", warnings[0])
+
+    def test_claim_no_adapter_passes_counts_nowhere(self) -> None:
+        scenario = pair_scenario(
+            expectedFailures=[{"client": "*", "server": "*", "steps": ["pay"], "reason": "nobody does this yet"}],
+            requirements={"server": [{"ids": ["req-core-099"], "steps": ["pay"]}]},
+        )
+        claims = pair_claims([scenario])
+        requirements = [
+            Requirement(draft="draft-x-00", file="specs/x.md", line=1, section="", text="A SHOULD b.",
+                        req_id="req-core-099", keywords=["SHOULD"])
+        ]
+        warnings: list[str] = []
+        report = build_report(
+            requirements, claims, {"go": {"profile": ["x"], "capabilities": PAIR_SERVER}}, warnings, {},
+            adapters={"go": PAIR_SERVER, "typescript": PAIR_SERVER},
+        )
+        self.assertEqual(report["coverage"], {})
+        self.assertIn("pair expected failures", warnings[0])
+
+    def test_checked_in_pair_and_server_verification_claims_load(self) -> None:
+        claims = load_claims(
+            pair_scenarios_path=gap_report.PAIR_SCENARIOS_PATH,
+            server_verification_path=gap_report.SERVER_VERIFICATION_PATH,
+        )
+        pairs = [claim for claim in claims if claim.pair_side]
+        verifications = [claim for claim in claims if claim.operation == "server.verify"]
+        self.assertTrue(pairs)
+        self.assertTrue(verifications)
+        self.assertEqual([claim.source for claim in pairs + verifications if claim.runner_error], [])
+
+    def test_schema_limits_claim_fields_to_snapshot_fields(self) -> None:
+        scenario = pair_scenario(
+            requirements={"server": [{"ids": ["req-core-088"], "steps": ["unpaid"], "fields": ["headers"]}]}
+        )
+        with self.assertRaises(ValueError):
+            validate_value({"scenarios": [scenario]}, "pair-scenarios.schema.json", "pairs")
+
+
+class ServerVerificationClaimTests(unittest.TestCase):
+    CASE = {
+        "name": "tampered",
+        "description": "d",
+        "requirements": ["req-core-030"],
+        "input": {
+            "realm": "r",
+            "secretKey": "k" * 32,
+            "method": "tempo",
+            "intent": "charge",
+            "request": {"amount": "1"},
+            "credential": {
+                "challenge": {"id": "x", "realm": "r", "method": "tempo", "intent": "charge", "request": {"amount": "1"}},
+                "payload": {"type": "hash", "hash": "0x1"},
+            },
+        },
+        "expected": {"ok": False, "errorType": "invalid_challenge"},
+    }
+
+    def claims(self, cases: list[dict[str, object]]) -> list[Claim]:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "cases.json"
+            path.write_text(json.dumps({"cases": cases}), encoding="utf-8")
+            return load_server_verification_claims(path)
+
+    def test_counts_for_adapters_that_declare_server_verify(self) -> None:
+        (claim,) = self.claims([self.CASE])
+        self.assertEqual(claim.source, "server-verification/cases.json#tampered")
+        self.assertIsNone(claim.runner_error)
+        self.assertTrue(claim_applies(claim, "go", ["server.verify"]))
+        self.assertFalse(claim_applies(claim, "ruby", ["challenge.parse", "http.server"]))
+
+    def test_refused_file_covers_nothing(self) -> None:
+        claims = self.claims([self.CASE, self.CASE])
+        self.assertEqual(len(claims), 2)
+        self.assertTrue(all("duplicate server verification case name" in str(claim.runner_error) for claim in claims))
 
 
 class StoredRenderTest(unittest.TestCase):

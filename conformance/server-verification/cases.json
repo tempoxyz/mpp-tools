@@ -46,6 +46,9 @@
     {
       "name": "missing_credential_expires_rejected_with_route_expiry",
       "description": "Server verification rejects a credential challenge echo that omits expires while the route requires an expiry.",
+      "requirements": [
+        "req-core-030"
+      ],
       "input": {
         "realm": "api.example.com",
         "secretKey": "server-verification-secret-32-bytes-minimum",
@@ -83,6 +86,9 @@
     {
       "name": "expired_credential_rejected",
       "description": "Server verification rejects a credential with an expired challenge echo.",
+      "requirements": [
+        "req-intent-charge-010"
+      ],
       "input": {
         "realm": "api.example.com",
         "secretKey": "server-verification-secret-32-bytes-minimum",
@@ -121,6 +127,10 @@
     {
       "name": "tampered_challenge_id_rejected",
       "description": "Server verification rejects a credential whose challenge ID does not match its echoed fields.",
+      "requirements": [
+        "req-core-030",
+        "req-intent-charge-010"
+      ],
       "input": {
         "realm": "api.example.com",
         "secretKey": "server-verification-secret-32-bytes-minimum",
@@ -159,6 +169,9 @@
     {
       "name": "realm_mismatch_rejected",
       "description": "Server verification rejects a credential whose echoed realm is not the route realm.",
+      "requirements": [
+        "req-core-030"
+      ],
       "input": {
         "realm": "api.example.com",
         "secretKey": "server-verification-secret-32-bytes-minimum",
@@ -197,6 +210,9 @@
     {
       "name": "request_mismatch_rejected",
       "description": "Server verification rejects a credential whose echoed request does not match the route request.",
+      "requirements": [
+        "req-core-030"
+      ],
       "input": {
         "realm": "api.example.com",
         "secretKey": "server-verification-secret-32-bytes-minimum",
@@ -235,6 +251,9 @@
     {
       "name": "method_mismatch_rejected",
       "description": "Server verification rejects a credential whose echoed method does not match the route method.",
+      "requirements": [
+        "req-core-030"
+      ],
       "input": {
         "realm": "api.example.com",
         "secretKey": "server-verification-secret-32-bytes-minimum",
@@ -273,6 +292,9 @@
     {
       "name": "intent_mismatch_rejected",
       "description": "Server verification rejects a credential whose echoed intent does not match the route intent.",
+      "requirements": [
+        "req-core-030"
+      ],
       "input": {
         "realm": "api.example.com",
         "secretKey": "server-verification-secret-32-bytes-minimum",
