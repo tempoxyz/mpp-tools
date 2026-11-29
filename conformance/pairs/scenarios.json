@@ -60,7 +60,74 @@
           ],
           "reason": "mpp-go formats receipt timestamps with milliseconds (2026-01-01T00:00:00.000Z); mppx keeps the method's timestamp as given (2026-01-01T00:00:00Z)."
         }
-      ]
+      ],
+      "requirements": {
+        "server": [
+          {
+            "ids": [
+              "req-core-003",
+              "req-core-005",
+              "req-core-008",
+              "req-core-019"
+            ],
+            "steps": [
+              "unpaid"
+            ],
+            "fields": [
+              "status",
+              "challenges"
+            ]
+          },
+          {
+            "ids": [
+              "req-core-087",
+              "req-core-088"
+            ],
+            "steps": [
+              "unpaid"
+            ],
+            "fields": [
+              "cacheControl"
+            ]
+          },
+          {
+            "ids": [
+              "req-core-055",
+              "req-core-056"
+            ],
+            "steps": [
+              "unpaid"
+            ],
+            "fields": [
+              "contentType",
+              "body"
+            ]
+          },
+          {
+            "ids": [
+              "req-core-089"
+            ],
+            "steps": [
+              "pay"
+            ],
+            "fields": [
+              "cacheControl"
+            ]
+          }
+        ],
+        "client": [
+          {
+            "ids": [
+              "req-core-018",
+              "req-core-036",
+              "req-core-039"
+            ],
+            "steps": [
+              "pay"
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "replay_rejected",
@@ -295,7 +362,19 @@
           ],
           "reason": "mpp-go answers an unpaid request with a bare 402 (WWW-Authenticate and Cache-Control only, no body); mppx adds an application/problem+json payment-required body."
         }
-      ]
+      ],
+      "requirements": {
+        "server": [
+          {
+            "ids": [
+              "req-core-030"
+            ],
+            "steps": [
+              "other_realm"
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "expired_challenge",
@@ -390,7 +469,56 @@
           ],
           "reason": "mpp-go answers an unpaid request with a bare 402 (WWW-Authenticate and Cache-Control only, no body); mppx adds an application/problem+json payment-required body."
         }
-      ]
+      ],
+      "requirements": {
+        "server": [
+          {
+            "ids": [
+              "req-core-003",
+              "req-core-008"
+            ],
+            "steps": [
+              "pay_issued_expired"
+            ],
+            "fields": [
+              "status",
+              "challenges"
+            ]
+          },
+          {
+            "ids": [
+              "req-core-087",
+              "req-core-088"
+            ],
+            "steps": [
+              "pay_issued_expired"
+            ],
+            "fields": [
+              "cacheControl"
+            ]
+          },
+          {
+            "ids": [
+              "req-core-002",
+              "req-core-044",
+              "req-core-055",
+              "req-core-056",
+              "req-intent-charge-010"
+            ],
+            "steps": [
+              "pay_issued_expired"
+            ]
+          },
+          {
+            "ids": [
+              "req-intent-charge-010"
+            ],
+            "steps": [
+              "rebound_expired"
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "tampered_challenge",
@@ -468,7 +596,49 @@
           ],
           "reason": "mpp-go answers an unpaid request with a bare 402 (WWW-Authenticate and Cache-Control only, no body); mppx adds an application/problem+json payment-required body."
         }
-      ]
+      ],
+      "requirements": {
+        "server": [
+          {
+            "ids": [
+              "req-core-003",
+              "req-core-008"
+            ],
+            "steps": [
+              "tampered_id"
+            ],
+            "fields": [
+              "status",
+              "challenges"
+            ]
+          },
+          {
+            "ids": [
+              "req-core-087",
+              "req-core-088"
+            ],
+            "steps": [
+              "tampered_id"
+            ],
+            "fields": [
+              "cacheControl"
+            ]
+          },
+          {
+            "ids": [
+              "req-core-002",
+              "req-core-030",
+              "req-core-044",
+              "req-core-055",
+              "req-core-056",
+              "req-intent-charge-010"
+            ],
+            "steps": [
+              "tampered_id"
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "requires_auth",
@@ -549,7 +719,60 @@
           ],
           "reason": "mpp-go formats receipt timestamps with milliseconds (2026-01-01T00:00:00.000Z); mppx keeps the method's timestamp as given (2026-01-01T00:00:00Z)."
         }
-      ]
+      ],
+      "requirements": {
+        "server": [
+          {
+            "ids": [
+              "req-core-013"
+            ],
+            "steps": [
+              "unpaid"
+            ],
+            "fields": [
+              "challenges"
+            ]
+          },
+          {
+            "ids": [
+              "req-core-089",
+              "req-core-090"
+            ],
+            "steps": [
+              "pay"
+            ],
+            "fields": [
+              "cacheControl"
+            ]
+          },
+          {
+            "ids": [
+              "req-core-038"
+            ],
+            "steps": [
+              "credential_in_authorization"
+            ],
+            "fields": [
+              "status",
+              "challenges"
+            ]
+          }
+        ],
+        "client": [
+          {
+            "ids": [
+              "req-core-014",
+              "req-core-026",
+              "req-core-033",
+              "req-core-037",
+              "req-core-040"
+            ],
+            "steps": [
+              "pay"
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "meta_binding",
@@ -647,7 +870,29 @@
           ],
           "reason": "mpp-go answers an unpaid request with a bare 402 (WWW-Authenticate and Cache-Control only, no body); mppx adds an application/problem+json payment-required body."
         }
-      ]
+      ],
+      "requirements": {
+        "server": [
+          {
+            "ids": [
+              "req-core-030"
+            ],
+            "steps": [
+              "bob_with_alice_credential"
+            ]
+          }
+        ],
+        "client": [
+          {
+            "ids": [
+              "req-core-027"
+            ],
+            "steps": [
+              "pay_alice"
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "multi_offer",
@@ -792,7 +1037,47 @@
           ],
           "reason": "mpp-go answers an unpaid request with a bare 402 (WWW-Authenticate and Cache-Control only, no body); mppx adds an application/problem+json payment-required body."
         }
-      ]
+      ],
+      "requirements": {
+        "server": [
+          {
+            "ids": [
+              "req-core-003",
+              "req-core-008"
+            ],
+            "steps": [
+              "not_base64url"
+            ],
+            "fields": [
+              "status",
+              "challenges"
+            ]
+          },
+          {
+            "ids": [
+              "req-core-087",
+              "req-core-088"
+            ],
+            "steps": [
+              "not_base64url"
+            ],
+            "fields": [
+              "cacheControl"
+            ]
+          },
+          {
+            "ids": [
+              "req-core-002",
+              "req-core-044",
+              "req-core-055",
+              "req-core-056"
+            ],
+            "steps": [
+              "not_base64url"
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "multiple_credentials",
@@ -891,7 +1176,20 @@
           ],
           "reason": "mpp-go answers an unpaid request with a bare 402 (WWW-Authenticate and Cache-Control only, no body); mppx adds an application/problem+json payment-required body."
         }
-      ]
+      ],
+      "requirements": {
+        "server": [
+          {
+            "ids": [
+              "req-core-099"
+            ],
+            "steps": [
+              "both_fields",
+              "comma_joined"
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "verification_failed",
@@ -923,7 +1221,48 @@
           "path": "/paid",
           "signature": "0xdecline"
         }
-      ]
+      ],
+      "requirements": {
+        "server": [
+          {
+            "ids": [
+              "req-core-003",
+              "req-core-008"
+            ],
+            "steps": [
+              "pay_declined"
+            ],
+            "fields": [
+              "status",
+              "challenges"
+            ]
+          },
+          {
+            "ids": [
+              "req-core-087",
+              "req-core-088"
+            ],
+            "steps": [
+              "pay_declined"
+            ],
+            "fields": [
+              "cacheControl"
+            ]
+          },
+          {
+            "ids": [
+              "req-core-002",
+              "req-core-044",
+              "req-core-055",
+              "req-core-056",
+              "req-intent-charge-001"
+            ],
+            "steps": [
+              "pay_declined"
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "no_payable_challenge",
@@ -996,6 +1335,261 @@
           "reason": "mpp-go answers an unpaid request with a bare 402 (WWW-Authenticate and Cache-Control only, no body); mppx adds an application/problem+json payment-required body."
         }
       ]
+    },
+    {
+      "name": "credential_in_unselected_field",
+      "description": "A credential for a challenge that selects no header field, sent in Payment-Authorization instead of Authorization, does not satisfy the challenge.",
+      "server": {
+        "realm": "pairs.conformance",
+        "routes": [
+          {
+            "path": "/paid",
+            "offers": [
+              {
+                "method": "tempo",
+                "intent": "charge",
+                "request": {
+                  "amount": "1000",
+                  "currency": "USD",
+                  "recipient": "merchant"
+                },
+                "expires": "2099-01-01T00:00:00Z"
+              }
+            ]
+          }
+        ]
+      },
+      "steps": [
+        {
+          "name": "unpaid",
+          "kind": "request",
+          "path": "/paid"
+        },
+        {
+          "name": "credential_in_payment_authorization",
+          "kind": "request",
+          "path": "/paid",
+          "credential": {
+            "from": "unpaid",
+            "header": "Payment-Authorization"
+          }
+        }
+      ],
+      "expectedFailures": [
+        {
+          "client": "*",
+          "server": "go",
+          "steps": [
+            "unpaid",
+            "credential_in_payment_authorization"
+          ],
+          "fields": [
+            "body",
+            "contentType"
+          ],
+          "reason": "mpp-go answers an unpaid request with a bare 402 (WWW-Authenticate and Cache-Control only, no body); mppx adds an application/problem+json payment-required body."
+        }
+      ],
+      "requirements": {
+        "server": [
+          {
+            "ids": [
+              "req-core-038"
+            ],
+            "steps": [
+              "credential_in_payment_authorization"
+            ],
+            "fields": [
+              "status",
+              "challenges"
+            ]
+          },
+          {
+            "ids": [
+              "req-core-090"
+            ],
+            "steps": [
+              "credential_in_payment_authorization"
+            ],
+            "fields": [
+              "cacheControl"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "pay_expired_challenge",
+      "description": "A route issues only an expired challenge: the client does not submit a credential for it.",
+      "server": {
+        "realm": "pairs.conformance",
+        "routes": [
+          {
+            "path": "/expired",
+            "offers": [
+              {
+                "method": "tempo",
+                "intent": "charge",
+                "request": {
+                  "amount": "1000",
+                  "currency": "USD",
+                  "recipient": "merchant"
+                },
+                "expires": "2020-01-01T00:00:00Z"
+              }
+            ]
+          }
+        ]
+      },
+      "steps": [
+        {
+          "name": "pay_expired",
+          "kind": "pay",
+          "path": "/expired"
+        }
+      ],
+      "expectedFailures": [
+        {
+          "client": "python",
+          "server": "*",
+          "steps": [
+            "pay_expired"
+          ],
+          "reason": "pympp's client does not pay an expired challenge either, but returns the 402 it answered (with an empty body) instead of failing; mppx fails with 'Challenge expired'."
+        }
+      ],
+      "requirements": {
+        "client": [
+          {
+            "ids": [
+              "req-core-024"
+            ],
+            "steps": [
+              "pay_expired"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "accept_payment",
+      "description": "Accept-Payment shapes the challenges of a route offering two methods: ordered by the client's q values, and without the methods it gives q=0.",
+      "server": {
+        "realm": "pairs.conformance",
+        "routes": [
+          {
+            "path": "/multi",
+            "offers": [
+              {
+                "method": "conformance",
+                "intent": "charge",
+                "request": {
+                  "amount": "5",
+                  "currency": "EUR",
+                  "recipient": "merchant"
+                },
+                "expires": "2099-01-01T00:00:00Z"
+              },
+              {
+                "method": "tempo",
+                "intent": "charge",
+                "request": {
+                  "amount": "1000",
+                  "currency": "USD",
+                  "recipient": "merchant"
+                },
+                "expires": "2099-01-01T00:00:00Z"
+              }
+            ]
+          }
+        ]
+      },
+      "steps": [
+        {
+          "name": "ordered_by_q",
+          "kind": "request",
+          "path": "/multi",
+          "headers": {
+            "Accept-Payment": "conformance/charge;q=0.5, tempo/charge"
+          }
+        },
+        {
+          "name": "q_zero_excluded",
+          "kind": "request",
+          "path": "/multi",
+          "headers": {
+            "Accept-Payment": "tempo/charge, conformance/charge;q=0"
+          }
+        }
+      ],
+      "expectedFailures": [
+        {
+          "client": "*",
+          "server": "python",
+          "steps": [
+            "ordered_by_q",
+            "q_zero_excluded"
+          ],
+          "fields": [
+            "challenges"
+          ],
+          "reason": "pympp's server ignores Accept-Payment (only pympp's client sends it) and returns every offer in server order; the core spec says servers SHOULD drop challenges the client gives q=0 and order the rest by its q values, as mppx does."
+        },
+        {
+          "client": "*",
+          "server": "go",
+          "steps": [
+            "ordered_by_q",
+            "q_zero_excluded"
+          ],
+          "fields": [
+            "challenges"
+          ],
+          "reason": "mpp-go's server ignores Accept-Payment (only mpp-go's client sends it) and returns every offer in server order; the core spec says servers SHOULD drop challenges the client gives q=0 and order the rest by its q values, as mppx does."
+        },
+        {
+          "client": "*",
+          "server": "go",
+          "steps": [
+            "ordered_by_q",
+            "q_zero_excluded"
+          ],
+          "fields": [
+            "body",
+            "contentType"
+          ],
+          "reason": "mpp-go answers an unpaid request with a bare 402 (WWW-Authenticate and Cache-Control only, no body); mppx adds an application/problem+json payment-required body."
+        },
+        {
+          "client": "*",
+          "server": "rust",
+          "steps": [
+            "ordered_by_q",
+            "q_zero_excluded"
+          ],
+          "fields": [
+            "challenges"
+          ],
+          "reason": "mpp-rs has no server-side Accept-Payment negotiation (only its client sends the header), so the route returns every offer in server order; the core spec says servers SHOULD drop challenges the client gives q=0 and order the rest by its q values, as mppx does."
+        }
+      ],
+      "requirements": {
+        "server": [
+          {
+            "ids": [
+              "req-core-049",
+              "req-core-050"
+            ],
+            "steps": [
+              "ordered_by_q",
+              "q_zero_excluded"
+            ],
+            "fields": [
+              "challenges"
+            ]
+          }
+        ]
+      }
     }
   ]
 }
