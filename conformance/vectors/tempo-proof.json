@@ -54,6 +54,54 @@
           }
         }
       }
+    },
+    {
+      "name": "mainnet_proof_shape_binds_account_challenge_and_realm",
+      "requirements": ["req-tempo-charge-020", "req-tempo-charge-021"],
+      "description": "On mainnet, proof typed data uses domain MPP version \"3\" with the challenge's chain id, and the message carries the source account, the challenge id and the challenge realm unchanged.",
+      "tags": [
+        "tempo",
+        "proof",
+        "zero-amount"
+      ],
+      "input": {
+        "account": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+        "chainId": 4217,
+        "challengeId": "kM9xPqWvT2nJrHsY4aDfEb",
+        "realm": "payments.example.org"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "domain": {
+            "name": "MPP",
+            "version": "3",
+            "chainId": 4217
+          },
+          "types": {
+            "Proof": [
+              {
+                "name": "account",
+                "type": "address"
+              },
+              {
+                "name": "challengeId",
+                "type": "string"
+              },
+              {
+                "name": "realm",
+                "type": "string"
+              }
+            ]
+          },
+          "primaryType": "Proof",
+          "message": {
+            "account": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+            "challengeId": "kM9xPqWvT2nJrHsY4aDfEb",
+            "realm": "payments.example.org"
+          }
+        }
+      }
     }
   ]
 }

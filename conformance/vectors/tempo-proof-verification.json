@@ -53,6 +53,7 @@
     },
     {
       "name": "proof_for_other_challenge_rejected",
+      "requirements": ["req-tempo-charge-020", "req-tempo-charge-022"],
       "description": "A proof the source account signed for another challenge id does not verify for this one.",
       "tags": [
         "tempo",
@@ -175,6 +176,7 @@
     },
     {
       "name": "proof_without_source_rejected",
+      "requirements": ["req-tempo-charge-019", "req-tempo-charge-022"],
       "description": "A proof credential must carry the did:pkh source it is bound to.",
       "tags": [
         "tempo",
@@ -214,6 +216,7 @@
     },
     {
       "name": "proof_source_on_other_chain_rejected",
+      "requirements": ["req-tempo-charge-022"],
       "description": "A source on another chain than the challenge's methodDetails.chainId is rejected.",
       "tags": [
         "tempo",
@@ -614,6 +617,283 @@
         "ok": false,
         "error": {
           "type": "verification_error"
+        }
+      }
+    },
+    {
+      "name": "proof_signed_under_domain_version_1_rejected",
+      "requirements": ["req-tempo-charge-021", "req-tempo-charge-022"],
+      "description": "A proof the source account signed under EIP-712 domain MPP version \"1\" (Proof { challengeId }) for this challenge is rejected: servers accept only version \"3\" proofs.",
+      "tags": [
+        "tempo",
+        "proof",
+        "zero-amount",
+        "security"
+      ],
+      "input": {
+        "credential": {
+          "challenge": {
+            "id": "zero-amount-challenge",
+            "realm": "api.example.com",
+            "method": "tempo",
+            "intent": "charge",
+            "expires": "2030-01-01T00:00:00Z",
+            "request": {
+              "amount": "0",
+              "currency": "0x1234567890123456789012345678901234567890",
+              "recipient": "0x4567890123456789012345678901234567890123",
+              "methodDetails": {
+                "chainId": 4217
+              }
+            }
+          },
+          "payload": {
+            "type": "proof",
+            "signature": "0x68f6d20add2138e58c7589c8580d7dbc15d89e640474ee833460350b1bb4419f533063e3bfebcc9957e18f8f3307a5fe17ac1f54c37a0258a421ec7164213cae1c"
+          },
+          "source": "did:pkh:eip155:4217:0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"
+        }
+      },
+      "expected": {
+        "ok": false,
+        "error": {
+          "type": "verification_error"
+        }
+      }
+    },
+    {
+      "name": "proof_signed_under_domain_version_2_rejected",
+      "requirements": ["req-tempo-charge-021", "req-tempo-charge-022"],
+      "description": "A proof the source account signed under EIP-712 domain MPP version \"2\" (Proof { challengeId, realm }) for this challenge and realm is rejected: servers accept only version \"3\" proofs.",
+      "tags": [
+        "tempo",
+        "proof",
+        "zero-amount",
+        "security"
+      ],
+      "input": {
+        "credential": {
+          "challenge": {
+            "id": "zero-amount-challenge",
+            "realm": "api.example.com",
+            "method": "tempo",
+            "intent": "charge",
+            "expires": "2030-01-01T00:00:00Z",
+            "request": {
+              "amount": "0",
+              "currency": "0x1234567890123456789012345678901234567890",
+              "recipient": "0x4567890123456789012345678901234567890123",
+              "methodDetails": {
+                "chainId": 4217
+              }
+            }
+          },
+          "payload": {
+            "type": "proof",
+            "signature": "0xbe5d24d347a7405f7438b4f210d68104d2438b6c38ace9d74dfc09010961b9227a8e10703c0fc0881c39e420b9cb84b79e12de3ec3d2698ebe56ef61ffc61d451b"
+          },
+          "source": "did:pkh:eip155:4217:0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"
+        }
+      },
+      "expected": {
+        "ok": false,
+        "error": {
+          "type": "verification_error"
+        }
+      }
+    },
+    {
+      "name": "proof_for_other_realm_rejected",
+      "requirements": ["req-tempo-charge-020", "req-tempo-charge-022"],
+      "description": "A proof the source account signed for this challenge id under another realm does not verify for this realm.",
+      "tags": [
+        "tempo",
+        "proof",
+        "zero-amount",
+        "security",
+        "replay"
+      ],
+      "input": {
+        "credential": {
+          "challenge": {
+            "id": "zero-amount-challenge",
+            "realm": "api.example.com",
+            "method": "tempo",
+            "intent": "charge",
+            "expires": "2030-01-01T00:00:00Z",
+            "request": {
+              "amount": "0",
+              "currency": "0x1234567890123456789012345678901234567890",
+              "recipient": "0x4567890123456789012345678901234567890123",
+              "methodDetails": {
+                "chainId": 4217
+              }
+            }
+          },
+          "payload": {
+            "type": "proof",
+            "signature": "0xe126c1421eba3ece4657bfbb3d982d41924d72ec6877f28621fcd628c9cac8565a01c271a7be9643849451dc1d450111bcc16817fa3c61d6c2e6e32663b5a3eb1b"
+          },
+          "source": "did:pkh:eip155:4217:0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"
+        }
+      },
+      "expected": {
+        "ok": false,
+        "error": {
+          "type": "verification_error"
+        }
+      }
+    },
+    {
+      "name": "access_key_proof_bound_to_other_account_rejected",
+      "requirements": ["req-tempo-charge-020", "req-tempo-charge-024"],
+      "description": "A proof an access key signed with account set to another account it is authorized for is rejected for the source account, even though the key is active for both: the proof binds the paying account.",
+      "tags": [
+        "tempo",
+        "proof",
+        "zero-amount",
+        "access-key",
+        "security",
+        "replay"
+      ],
+      "input": {
+        "credential": {
+          "challenge": {
+            "id": "zero-amount-challenge",
+            "realm": "api.example.com",
+            "method": "tempo",
+            "intent": "charge",
+            "expires": "2030-01-01T00:00:00Z",
+            "request": {
+              "amount": "0",
+              "currency": "0x1234567890123456789012345678901234567890",
+              "recipient": "0x4567890123456789012345678901234567890123",
+              "methodDetails": {
+                "chainId": 4217
+              }
+            }
+          },
+          "payload": {
+            "type": "proof",
+            "signature": "0xe0d44ece5d25ea7f8cae8e49102d1c45604753b5a19520cefb8a95bd29bbbca72043d734071fc888bd6d8887d578d3a96c50ae295f86ff37d860641c5dc45b901c"
+          },
+          "source": "did:pkh:eip155:4217:0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"
+        },
+        "accessKeys": [
+          {
+            "account": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+            "accessKey": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+            "expiry": 4102444800,
+            "revoked": false
+          },
+          {
+            "account": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+            "accessKey": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+            "expiry": 4102444800,
+            "revoked": false
+          }
+        ]
+      },
+      "expected": {
+        "ok": false,
+        "error": {
+          "type": "verification_error"
+        }
+      }
+    },
+    {
+      "name": "keychain_v2_proof_from_access_key_with_zero_expiry_rejected",
+      "requirements": ["req-tempo-charge-024"],
+      "description": "An access key whose AccountKeychain expiry is 0 is not active (expiry 0 never means the key does not expire): a Keychain V2 proof it signed is rejected.",
+      "tags": [
+        "tempo",
+        "proof",
+        "zero-amount",
+        "access-key",
+        "security",
+        "keychain"
+      ],
+      "input": {
+        "credential": {
+          "challenge": {
+            "id": "zero-amount-challenge",
+            "realm": "api.example.com",
+            "method": "tempo",
+            "intent": "charge",
+            "expires": "2030-01-01T00:00:00Z",
+            "request": {
+              "amount": "0",
+              "currency": "0x1234567890123456789012345678901234567890",
+              "recipient": "0x4567890123456789012345678901234567890123",
+              "methodDetails": {
+                "chainId": 4217
+              }
+            }
+          },
+          "payload": {
+            "type": "proof",
+            "signature": "0x04f39fd6e51aad88f6f4ce6ab8827279cfffb9226697fcebe2ccd942a1d50f330d334ce2489cf430b0dc0be1fb962946bcecc36df7303b80a8b074de688cf7d75b9970c1a1af29916cff48645d56946e90e9fc6f531b"
+          },
+          "source": "did:pkh:eip155:4217:0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"
+        },
+        "accessKeys": [
+          {
+            "account": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+            "accessKey": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+            "expiry": 0,
+            "revoked": false
+          }
+        ]
+      },
+      "expected": {
+        "ok": false,
+        "error": {
+          "type": "verification_error"
+        }
+      }
+    },
+    {
+      "name": "proof_for_leading_zero_amount_accepted",
+      "requirements": ["req-tempo-charge-045"],
+      "sdkVersions": {
+        "python": ">=0.19.0"
+      },
+      "description": "Amounts compare by numeric value: a request amount of \"00\" is a zero-amount charge, which a proof the source account signed pays.",
+      "tags": [
+        "tempo",
+        "proof",
+        "zero-amount",
+        "amount-encoding"
+      ],
+      "input": {
+        "credential": {
+          "challenge": {
+            "id": "zero-amount-challenge",
+            "realm": "api.example.com",
+            "method": "tempo",
+            "intent": "charge",
+            "expires": "2030-01-01T00:00:00Z",
+            "request": {
+              "amount": "00",
+              "currency": "0x1234567890123456789012345678901234567890",
+              "recipient": "0x4567890123456789012345678901234567890123",
+              "methodDetails": {
+                "chainId": 4217
+              }
+            }
+          },
+          "payload": {
+            "type": "proof",
+            "signature": "0x0fdcedc627bc81bab63f490e0e927074a25d2bb97a7c855f5a89da231977d12a45bc75f7517c11277ee17cac32e47ee5260130200439798d6bf91aff714d178c1b"
+          },
+          "source": "did:pkh:eip155:4217:0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"
+        }
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "status": "success",
+          "reference": "zero-amount-challenge"
         }
       }
     }
