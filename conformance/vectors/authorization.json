@@ -9,6 +9,7 @@
   "scenarios": [
     {
       "name": "credential_with_payment_authorization_header",
+      "requirements": ["req-core-001", "req-core-040"],
       "description": "Preserves the optional header in Rust SDK challenge echoes after 0.12.0",
       "tags": ["happy-path", "optional-fields"],
       "adapters": ["rust"],
@@ -29,6 +30,7 @@
     },
     {
       "name": "basic_credential",
+      "requirements": ["req-core-018", "req-intent-charge-008"],
       "description": "Minimal credential with required fields",
       "tags": ["happy-path", "required-fields"],
       "object": {
@@ -150,6 +152,7 @@
     },
     {
       "name": "error_missing_challenge_id",
+      "requirements": ["req-core-018"],
       "description": "Rejects credential with challenge missing required id field",
       "tags": ["error", "missing-field"],
       "wire": "Payment eyJjaGFsbGVuZ2UiOnsicmVhbG0iOiJhcGkiLCJtZXRob2QiOiJ0ZW1wbyIsImludGVudCI6ImNoYXJnZSIsInJlcXVlc3QiOiJlMzAifSwicGF5bG9hZCI6eyJ0eXBlIjoidHJhbnNhY3Rpb24iLCJzaWduYXR1cmUiOiIweDEyMzQifX0",
@@ -229,6 +232,7 @@
     },
     {
       "name": "error_challenge_id_not_a_string",
+      "requirements": ["req-core-018"],
       "description": "Rejects a credential whose echoed challenge id is null instead of a string",
       "tags": ["error", "fuzz", "invalid-value"],
       "adapters": ["typescript", "python", "go", "rust"],
@@ -254,6 +258,144 @@
           "error_type": "parse_error"
         }
       }
+    },
+    {
+      "name": "credential_echoes_header_and_opaque",
+      "requirements": ["req-core-026", "req-core-027", "req-core-040"],
+      "description": "Echoes header=\"Payment-Authorization\" and the opaque value unchanged in the credential's challenge object",
+      "tags": ["happy-path", "optional-fields", "header-binding"],
+      "sdkVersions": { "python": ">0.26.0", "go": ">0.9.1", "java": ">0.1.6", "ruby": ">0.1.10" },
+      "object": {
+        "challenge": {
+          "id": "ch_echo_header",
+          "realm": "api.example.com",
+          "method": "tempo",
+          "intent": "charge",
+          "request": {},
+          "header": "Payment-Authorization",
+          "opaque": "eyJwaSI6InBpXzEyMyJ9"
+        },
+        "payload": {
+          "type": "transaction",
+          "signature": "0xabc123"
+        }
+      },
+      "wire": "Payment eyJjaGFsbGVuZ2UiOnsiaWQiOiJjaF9lY2hvX2hlYWRlciIsInJlYWxtIjoiYXBpLmV4YW1wbGUuY29tIiwibWV0aG9kIjoidGVtcG8iLCJpbnRlbnQiOiJjaGFyZ2UiLCJyZXF1ZXN0IjoiZTMwIiwiaGVhZGVyIjoiUGF5bWVudC1BdXRob3JpemF0aW9uIiwib3BhcXVlIjoiZXlKd2FTSTZJbkJwWHpFeU15SjkifSwicGF5bG9hZCI6eyJ0eXBlIjoidHJhbnNhY3Rpb24iLCJzaWduYXR1cmUiOiIweGFiYzEyMyJ9fQ",
+      "tests": { "parse": true, "format": true, "roundtrip": true }
+    },
+    {
+      "name": "credential_echoes_opaque",
+      "requirements": ["req-core-027"],
+      "description": "Echoes the challenge's base64url opaque value unchanged in the credential",
+      "tags": ["happy-path", "optional-fields"],
+      "sdkVersions": { "go": ">0.9.1" },
+      "object": {
+        "challenge": {
+          "id": "ch_echo_opaque",
+          "realm": "api.example.com",
+          "method": "tempo",
+          "intent": "charge",
+          "request": {},
+          "opaque": "eyJwaSI6InBpXzEyMyJ9"
+        },
+        "payload": {
+          "type": "transaction",
+          "signature": "0xabc123"
+        }
+      },
+      "wire": "Payment eyJjaGFsbGVuZ2UiOnsiaWQiOiJjaF9lY2hvX29wYXF1ZSIsInJlYWxtIjoiYXBpLmV4YW1wbGUuY29tIiwibWV0aG9kIjoidGVtcG8iLCJpbnRlbnQiOiJjaGFyZ2UiLCJyZXF1ZXN0IjoiZTMwIiwib3BhcXVlIjoiZXlKd2FTSTZJbkJwWHpFeU15SjkifSwicGF5bG9hZCI6eyJ0eXBlIjoidHJhbnNhY3Rpb24iLCJzaWduYXR1cmUiOiIweGFiYzEyMyJ9fQ",
+      "tests": { "parse": true, "format": true, "roundtrip": true }
+    },
+    {
+      "name": "credential_without_header",
+      "requirements": ["req-core-039"],
+      "description": "A credential for a challenge that omitted header carries no header field in its challenge object",
+      "tags": ["happy-path", "header-binding"],
+      "object": {
+        "challenge": {
+          "id": "ch_default_header",
+          "realm": "api.example.com",
+          "method": "tempo",
+          "intent": "charge",
+          "request": {},
+          "expires": "2025-01-15T12:05:00Z"
+        },
+        "payload": {
+          "type": "transaction",
+          "signature": "0xabc123"
+        }
+      },
+      "wire": "Payment eyJjaGFsbGVuZ2UiOnsiaWQiOiJjaF9kZWZhdWx0X2hlYWRlciIsInJlYWxtIjoiYXBpLmV4YW1wbGUuY29tIiwibWV0aG9kIjoidGVtcG8iLCJpbnRlbnQiOiJjaGFyZ2UiLCJyZXF1ZXN0IjoiZTMwIiwiZXhwaXJlcyI6IjIwMjUtMDEtMTVUMTI6MDU6MDBaIn0sInBheWxvYWQiOnsidHlwZSI6InRyYW5zYWN0aW9uIiwic2lnbmF0dXJlIjoiMHhhYmMxMjMifX0",
+      "tests": { "parse": true, "format": true, "roundtrip": true }
+    },
+    {
+      "name": "credential_with_did_key_source",
+      "requirements": ["req-core-100"],
+      "description": "Carries a did:key payer identifier in source unchanged",
+      "tags": ["happy-path", "optional-fields"],
+      "object": {
+        "challenge": {
+          "id": "ch_did_source",
+          "realm": "api.example.com",
+          "method": "tempo",
+          "intent": "charge",
+          "request": {}
+        },
+        "source": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
+        "payload": {
+          "type": "transaction",
+          "signature": "0xabc123"
+        }
+      },
+      "wire": "Payment eyJjaGFsbGVuZ2UiOnsiaWQiOiJjaF9kaWRfc291cmNlIiwicmVhbG0iOiJhcGkuZXhhbXBsZS5jb20iLCJtZXRob2QiOiJ0ZW1wbyIsImludGVudCI6ImNoYXJnZSIsInJlcXVlc3QiOiJlMzAifSwic291cmNlIjoiZGlkOmtleTp6Nk1raGFYZ0JaRHZvdERrTDUyNTdmYWl6dGlHaUMyUXRLTEdwYm5uRUd0YTJkb0siLCJwYXlsb2FkIjp7InR5cGUiOiJ0cmFuc2FjdGlvbiIsInNpZ25hdHVyZSI6IjB4YWJjMTIzIn19",
+      "tests": { "parse": true, "format": true, "roundtrip": true }
+    },
+    {
+      "name": "credential_ignores_unknown_fields",
+      "requirements": ["req-core-059"],
+      "description": "Ignores unknown fields at the top level of the credential and in its echoed challenge",
+      "tags": ["happy-path", "edge-case", "extension"],
+      "object": {
+        "challenge": {
+          "id": "ch_unknown_fields",
+          "realm": "api.example.com",
+          "method": "tempo",
+          "intent": "charge",
+          "request": {}
+        },
+        "payload": {
+          "type": "transaction",
+          "signature": "0xabc123"
+        }
+      },
+      "wire": "Payment eyJjaGFsbGVuZ2UiOnsiaWQiOiJjaF91bmtub3duX2ZpZWxkcyIsInJlYWxtIjoiYXBpLmV4YW1wbGUuY29tIiwibWV0aG9kIjoidGVtcG8iLCJpbnRlbnQiOiJjaGFyZ2UiLCJyZXF1ZXN0IjoiZTMwIiwiZnV0dXJlIjoiaWdub3JlZCJ9LCJwYXlsb2FkIjp7InR5cGUiOiJ0cmFuc2FjdGlvbiIsInNpZ25hdHVyZSI6IjB4YWJjMTIzIn0sInZlcnNpb24iOiIyIn0",
+      "tests": { "parse": true }
+    },
+    {
+      "name": "large_credential_4kb",
+      "requirements": ["req-core-064"],
+      "description": "Parses a credential larger than 4 KB (padded with an ignored top-level field)",
+      "tags": ["happy-path", "size-limit"],
+      "object": {
+        "challenge": {
+          "id": "ch_large_credential",
+          "realm": "api.example.com",
+          "method": "tempo",
+          "intent": "charge",
+          "request": {}
+        },
+        "payload": {
+          "type": "transaction",
+          "signature": "0xabc123"
+        }
+      },
+      "wire": {
+        "prefix": "Payment eyJjaGFsbGVuZ2UiOnsiaWQiOiJjaF9sYXJnZV9jcmVkZW50aWFsIiwicmVhbG0iOiJhcGkuZXhhbXBsZS5jb20iLCJtZXRob2QiOiJ0ZW1wbyIsImludGVudCI6ImNoYXJnZSIsInJlcXVlc3QiOiJlMzAifSwicGF5bG9hZCI6eyJ0eXBlIjoidHJhbnNhY3Rpb24iLCJzaWduYXR1cmUiOiIweGFiYzEyMyJ9LCJwYWRkaW5nIjoi",
+        "repeat": "YWFh",
+        "count": 1100,
+        "suffix": "In0"
+      },
+      "tests": { "parse": true }
     }
   ]
 }

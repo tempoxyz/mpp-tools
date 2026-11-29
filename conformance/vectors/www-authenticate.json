@@ -9,6 +9,7 @@
   "scenarios": [
     {
       "name": "payment_authorization_header",
+      "requirements": ["req-core-001", "req-core-013", "req-core-033"],
       "description": "Preserves the optional credential header supported after Rust SDK 0.12.0",
       "tags": ["happy-path", "optional-fields"],
       "adapters": ["rust"],
@@ -26,6 +27,7 @@
     },
     {
       "name": "basic_challenge",
+      "requirements": ["req-core-019"],
       "description": "Minimal challenge with only required fields",
       "tags": ["happy-path", "required-fields"],
       "object": {
@@ -93,6 +95,7 @@
     },
     {
       "name": "nested_request",
+      "requirements": ["req-core-022", "req-intent-charge-003"],
       "description": "Challenge with nested objects in request",
       "tags": ["happy-path", "nested-object"],
       "object": {
@@ -269,6 +272,7 @@
     },
     {
       "name": "error_extended_method_identifier",
+      "requirements": ["req-core-020"],
       "description": "Rejects parsing a challenge whose method identifier has digits, ':', '_' or '-' (the method grammar is 1*LOWERALPHA)",
       "tags": ["error", "method-grammar"],
       "sdkVersions": { "typescript": ">0.21.1", "rust": ">0.21.0", "python": ">0.26.0" },
@@ -279,6 +283,7 @@
     },
     {
       "name": "error_extended_method_identifier_format",
+      "requirements": ["req-core-020"],
       "description": "Rejects formatting a challenge whose method identifier has digits, ':', '_' or '-' (the method grammar is 1*LOWERALPHA)",
       "tags": ["error", "method-grammar"],
       "sdkVersions": { "typescript": ">0.21.1", "rust": ">0.21.0", "python": ">0.26.0", "java": ">0.1.6", "ruby": ">0.1.10" },
@@ -295,6 +300,7 @@
     },
     {
       "name": "error_uppercase_method_identifier",
+      "requirements": ["req-core-020", "req-core-045"],
       "description": "Rejects parsing a challenge whose method identifier has uppercase letters (the method grammar is 1*LOWERALPHA)",
       "tags": ["error", "method-grammar"],
       "wire": "Payment id=\"ch_method_uppercase\", realm=\"api.example.com\", method=\"Tempo\", intent=\"charge\", request=\"e30\"",
@@ -304,6 +310,7 @@
     },
     {
       "name": "error_uppercase_method_identifier_format",
+      "requirements": ["req-core-020", "req-core-045"],
       "description": "Rejects formatting a challenge whose method identifier has uppercase letters (the method grammar is 1*LOWERALPHA)",
       "tags": ["error", "method-grammar"],
       "sdkVersions": { "typescript": ">0.21.1", "python": ">0.26.0", "java": ">0.1.6", "ruby": ">0.1.10" },
@@ -320,6 +327,7 @@
     },
     {
       "name": "error_method_identifier_with_digits",
+      "requirements": ["req-core-020"],
       "description": "Rejects parsing a challenge whose method identifier has digits (the method grammar is 1*LOWERALPHA)",
       "tags": ["error", "method-grammar"],
       "sdkVersions": { "typescript": ">0.21.1", "rust": ">0.21.0", "python": ">0.26.0" },
@@ -330,6 +338,7 @@
     },
     {
       "name": "error_method_identifier_with_digits_format",
+      "requirements": ["req-core-020"],
       "description": "Rejects formatting a challenge whose method identifier has digits (the method grammar is 1*LOWERALPHA)",
       "tags": ["error", "method-grammar"],
       "sdkVersions": { "typescript": ">0.21.1", "rust": ">0.21.0", "python": ">0.26.0", "java": ">0.1.6", "ruby": ">0.1.10" },
@@ -366,6 +375,7 @@
     },
     {
       "name": "error_empty_id_format",
+      "requirements": ["req-core-018"],
       "description": "Rejects challenge object with empty id during formatting",
       "tags": ["error", "invalid-value"],
       "object": {
@@ -438,6 +448,7 @@
     },
     {
       "name": "error_oversized_request_parameter",
+      "requirements": ["req-core-022"],
       "description": "Rejects a valid JSON request auth-param whose encoded size exceeds the 16 KiB parser cap",
       "tags": ["error", "performance", "size-limit"],
       "maxDurationMs": 1000,
@@ -471,6 +482,7 @@
     },
     {
       "name": "error_missing_id",
+      "requirements": ["req-core-018"],
       "description": "Rejects challenge missing required id field",
       "tags": ["error", "missing-field"],
       "wire": "Payment realm=\"api\", method=\"tempo\", intent=\"charge\", request=\"e30\"",
@@ -483,6 +495,7 @@
     },
     {
       "name": "error_missing_realm",
+      "requirements": ["req-core-019"],
       "description": "Rejects challenge missing required realm field",
       "tags": ["error", "missing-field"],
       "wire": "Payment id=\"abc\", method=\"tempo\", intent=\"charge\", request=\"e30\"",
@@ -495,6 +508,7 @@
     },
     {
       "name": "error_missing_method",
+      "requirements": ["req-core-020"],
       "description": "Rejects challenge missing required method field",
       "tags": ["error", "missing-field"],
       "wire": "Payment id=\"abc\", realm=\"api\", intent=\"charge\", request=\"e30\"",
@@ -519,6 +533,7 @@
     },
     {
       "name": "error_missing_request",
+      "requirements": ["req-core-022"],
       "description": "Rejects challenge missing required request field",
       "tags": ["error", "missing-field"],
       "wire": "Payment id=\"abc\", realm=\"api\", method=\"tempo\", intent=\"charge\"",
@@ -531,6 +546,7 @@
     },
     {
       "name": "error_invalid_base64url",
+      "requirements": ["req-core-022"],
       "description": "Rejects challenge with invalid base64url in request",
       "tags": ["error", "invalid-encoding"],
       "wire": "Payment id=\"abc\", realm=\"api\", method=\"tempo\", intent=\"charge\", request=\"not-valid!!!\"",
@@ -543,6 +559,7 @@
     },
     {
       "name": "error_invalid_json",
+      "requirements": ["req-core-022"],
       "description": "Rejects challenge with valid base64url that decodes to non-JSON",
       "tags": ["error", "invalid-encoding"],
       "wire": "Payment id=\"abc\", realm=\"api\", method=\"tempo\", intent=\"charge\", request=\"bm90IGpzb24\"",
@@ -587,6 +604,7 @@
     },
     {
       "name": "unknown_extension_parameter",
+      "requirements": ["req-core-028", "req-core-063"],
       "description": "Unknown parameters are ignored during parsing",
       "tags": ["happy-path", "edge-case", "extension"],
       "object": {
@@ -619,6 +637,7 @@
     },
     {
       "name": "error_empty_id",
+      "requirements": ["req-core-018"],
       "description": "Rejects challenge with empty id value",
       "tags": ["error", "invalid-value"],
       "wire": "Payment id=\"\", realm=\"api\", method=\"tempo\", intent=\"charge\", request=\"e30\"",
@@ -803,6 +822,7 @@
     },
     {
       "name": "error_request_with_stray_character",
+      "requirements": ["req-core-022"],
       "description": "Rejects a request whose base64url holds a character outside the alphabet, even when dropping it would decode",
       "tags": ["error", "fuzz", "invalid-encoding"],
       "adapters": ["typescript", "python", "go", "rust"],
@@ -814,6 +834,261 @@
           "error_type": "parse_error"
         }
       }
+    },
+    {
+      "name": "error_unquoted_value_without_comma",
+      "description": "Rejects an unquoted (token) extension value followed by another auth-param without a comma",
+      "tags": ["error", "auth-param-list"],
+      "adapters": ["typescript", "python", "go", "rust"],
+      "sdkVersions": { "typescript": ">=0.22.0", "python": ">0.26.0", "go": ">0.10.1", "rust": ">0.22.0" },
+      "wire": "Payment id=\"ch_token_no_comma\", realm=\"api.example.com\", method=\"tempo\", intent=\"charge\", request=\"e30\", ext=tok other=\"x\"",
+      "tests": {
+        "parse": {
+          "success": false,
+          "error_type": "parse_error"
+        }
+      }
+    },
+    {
+      "name": "error_unquoted_value_with_slash",
+      "description": "Rejects an unquoted auth-param value containing \"/\", which is not a tchar (token = 1*tchar)",
+      "tags": ["error", "token"],
+      "adapters": ["typescript", "python", "go", "rust"],
+      "sdkVersions": { "typescript": ">=0.22.0", "python": ">0.26.0", "go": ">0.10.1", "rust": ">0.22.0" },
+      "wire": "Payment id=\"ch_token_slash\", realm=api/v1, method=\"tempo\", intent=\"charge\", request=\"e30\"",
+      "tests": {
+        "parse": {
+          "success": false,
+          "error_type": "parse_error"
+        }
+      }
+    },
+    {
+      "name": "error_unquoted_value_with_backslash",
+      "description": "Rejects an unquoted auth-param value containing a backslash, which is not a tchar (token = 1*tchar)",
+      "tags": ["error", "token"],
+      "adapters": ["typescript", "python", "go", "rust"],
+      "sdkVersions": { "typescript": ">=0.22.0", "python": ">0.26.0", "go": ">0.10.1", "rust": ">0.22.0" },
+      "wire": "Payment id=\"ch_token_backslash\", realm=api\\v1, method=\"tempo\", intent=\"charge\", request=\"e30\"",
+      "tests": {
+        "parse": {
+          "success": false,
+          "error_type": "parse_error"
+        }
+      }
+    },
+    {
+      "name": "error_empty_unquoted_value",
+      "description": "Rejects an empty unquoted value for an extension auth-param (token = 1*tchar)",
+      "tags": ["error", "token"],
+      "adapters": ["typescript", "python", "go", "rust"],
+      "sdkVersions": { "typescript": ">=0.22.0", "python": ">0.26.0", "go": ">0.10.1", "rust": ">0.22.0" },
+      "wire": "Payment id=\"ch_token_empty\", realm=\"api.example.com\", ext=, method=\"tempo\", intent=\"charge\", request=\"e30\"",
+      "tests": {
+        "parse": {
+          "success": false,
+          "error_type": "parse_error"
+        }
+      }
+    },
+    {
+      "name": "expires_rfc3339_timestamp",
+      "requirements": ["req-core-024"],
+      "description": "Carries an RFC 3339 expires timestamp through parse and format",
+      "tags": ["happy-path", "optional-fields", "expires"],
+      "object": {
+        "id": "ch_expires",
+        "realm": "api.example.com",
+        "method": "tempo",
+        "intent": "charge",
+        "request": {},
+        "expires": "2025-01-15T12:05:00Z"
+      },
+      "wire": "Payment id=\"ch_expires\", realm=\"api.example.com\", method=\"tempo\", intent=\"charge\", request=\"e30\", expires=\"2025-01-15T12:05:00Z\"",
+      "tests": { "parse": true, "format": true, "roundtrip": true }
+    },
+    {
+      "name": "error_expires_http_date",
+      "requirements": ["req-core-024"],
+      "description": "Rejects an expires value in HTTP-date form instead of an RFC 3339 date-time",
+      "tags": ["error", "expires", "invalid-value"],
+      "sdkVersions": { "go": ">0.9.1", "java": ">0.1.6", "ruby": ">0.1.10" },
+      "wire": "Payment id=\"ch_expires_http_date\", realm=\"api.example.com\", method=\"tempo\", intent=\"charge\", request=\"e30\", expires=\"Wed, 15 Jan 2025 12:05:00 GMT\"",
+      "tests": {
+        "parse": {
+          "success": false,
+          "error_type": "parse_error"
+        }
+      }
+    },
+    {
+      "name": "error_expires_unix_seconds",
+      "requirements": ["req-core-024"],
+      "description": "Rejects an expires value given as Unix seconds instead of an RFC 3339 date-time",
+      "tags": ["error", "expires", "invalid-value"],
+      "sdkVersions": { "go": ">0.9.1", "java": ">0.1.6", "ruby": ">0.1.10" },
+      "wire": "Payment id=\"ch_expires_unix\", realm=\"api.example.com\", method=\"tempo\", intent=\"charge\", request=\"e30\", expires=\"1736942700\"",
+      "tests": {
+        "parse": {
+          "success": false,
+          "error_type": "parse_error"
+        }
+      }
+    },
+    {
+      "name": "error_expires_not_rfc3339_format",
+      "requirements": ["req-core-024"],
+      "description": "Refuses to format a challenge whose expires is not an RFC 3339 date-time",
+      "tags": ["error", "expires", "invalid-value"],
+      "sdkVersions": { "python": ">0.26.0", "go": ">0.9.1", "java": ">0.1.6", "ruby": ">0.1.10" },
+      "object": {
+        "id": "ch_expires_format",
+        "realm": "api.example.com",
+        "method": "tempo",
+        "intent": "charge",
+        "request": {},
+        "expires": "15 January 2025"
+      },
+      "tests": {
+        "format": {
+          "success": false,
+          "error_type": "format_error"
+        }
+      }
+    },
+    {
+      "name": "expires_rfc3339_offset",
+      "requirements": ["req-core-024"],
+      "description": "Accepts an RFC 3339 expires timestamp with a numeric UTC offset",
+      "tags": ["happy-path", "expires"],
+      "object": {
+        "id": "ch_expires_offset",
+        "realm": "api.example.com",
+        "method": "tempo",
+        "intent": "charge",
+        "request": {},
+        "expires": "2025-01-15T13:05:00+01:00"
+      },
+      "wire": "Payment id=\"ch_expires_offset\", realm=\"api.example.com\", method=\"tempo\", intent=\"charge\", request=\"e30\", expires=\"2025-01-15T13:05:00+01:00\"",
+      "tests": { "parse": true }
+    },
+    {
+      "name": "expires_rfc3339_fractional_seconds",
+      "requirements": ["req-core-024"],
+      "description": "Accepts an RFC 3339 expires timestamp with fractional seconds",
+      "tags": ["happy-path", "expires"],
+      "object": {
+        "id": "ch_expires_fraction",
+        "realm": "api.example.com",
+        "method": "tempo",
+        "intent": "charge",
+        "request": {},
+        "expires": "2025-01-15T12:05:00.123Z"
+      },
+      "wire": "Payment id=\"ch_expires_fraction\", realm=\"api.example.com\", method=\"tempo\", intent=\"charge\", request=\"e30\", expires=\"2025-01-15T12:05:00.123Z\"",
+      "tests": { "parse": true }
+    },
+    {
+      "name": "payment_authorization_header_with_opaque",
+      "requirements": ["req-core-026", "req-core-027"],
+      "description": "Carries header=\"Payment-Authorization\" and a base64url JSON opaque value unchanged through parse and format",
+      "tags": ["happy-path", "optional-fields", "header-binding"],
+      "sdkVersions": { "python": ">0.26.0", "java": ">0.1.6", "ruby": ">0.1.10" },
+      "object": {
+        "id": "ch_header_opaque",
+        "realm": "api.example.com",
+        "method": "tempo",
+        "intent": "charge",
+        "request": {},
+        "header": "Payment-Authorization",
+        "opaque": "eyJwaSI6InBpXzEyMyJ9"
+      },
+      "wire": "Payment id=\"ch_header_opaque\", realm=\"api.example.com\", method=\"tempo\", intent=\"charge\", request=\"e30\", header=\"Payment-Authorization\", opaque=\"eyJwaSI6InBpXzEyMyJ9\"",
+      "tests": { "parse": true, "format": true, "roundtrip": true }
+    },
+    {
+      "name": "error_unsupported_credential_header",
+      "requirements": ["req-core-026", "req-core-037"],
+      "description": "Treats a challenge whose header parameter names a field other than Payment-Authorization as unrecognized",
+      "tags": ["error", "header-binding", "invalid-value"],
+      "sdkVersions": { "go": ">0.9.1", "java": ">0.1.6", "ruby": ">0.1.10" },
+      "wire": "Payment id=\"ch_header_other\", realm=\"api.example.com\", method=\"tempo\", intent=\"charge\", request=\"e30\", header=\"X-Payment-Credential\"",
+      "tests": {
+        "parse": {
+          "success": false,
+          "error_type": "parse_error"
+        }
+      }
+    },
+    {
+      "name": "error_explicit_authorization_credential_header",
+      "requirements": ["req-core-026", "req-core-037"],
+      "description": "Treats header=\"Authorization\" as unrecognized: a present header parameter must be Payment-Authorization",
+      "tags": ["error", "header-binding", "invalid-value"],
+      "sdkVersions": { "rust": ">0.21.0", "go": ">0.9.1", "java": ">0.1.6", "ruby": ">0.1.10" },
+      "wire": "Payment id=\"ch_header_authorization\", realm=\"api.example.com\", method=\"tempo\", intent=\"charge\", request=\"e30\", header=\"Authorization\"",
+      "tests": {
+        "parse": {
+          "success": false,
+          "error_type": "parse_error"
+        }
+      }
+    },
+    {
+      "name": "error_unsupported_credential_header_format",
+      "requirements": ["req-core-026", "req-core-037"],
+      "description": "Refuses to format a challenge whose header parameter names a field other than Payment-Authorization",
+      "tags": ["error", "header-binding", "invalid-value"],
+      "sdkVersions": { "python": ">0.26.0", "go": ">0.9.1", "java": ">0.1.6", "ruby": ">0.1.10" },
+      "object": {
+        "id": "ch_header_other_format",
+        "realm": "api.example.com",
+        "method": "tempo",
+        "intent": "charge",
+        "request": {},
+        "header": "X-Payment-Credential"
+      },
+      "tests": {
+        "format": {
+          "success": false,
+          "error_type": "format_error"
+        }
+      }
+    },
+    {
+      "name": "large_challenge_4kb",
+      "requirements": ["req-core-064"],
+      "description": "Parses a challenge larger than 4 KB (padded with an ignored extension parameter)",
+      "tags": ["happy-path", "size-limit"],
+      "object": {
+        "id": "ch_large",
+        "realm": "api.example.com",
+        "method": "tempo",
+        "intent": "charge",
+        "request": {}
+      },
+      "wire": {
+        "prefix": "Payment id=\"ch_large\", realm=\"api.example.com\", method=\"tempo\", intent=\"charge\", request=\"e30\", ext=\"",
+        "repeat": "abcd",
+        "count": 1100,
+        "suffix": "\""
+      },
+      "tests": { "parse": true }
+    },
+    {
+      "name": "lowercase_parameter_names_format",
+      "requirements": ["req-core-062"],
+      "description": "Formats every auth-param name in lowercase",
+      "tags": ["happy-path", "required-fields"],
+      "object": {
+        "id": "ch_lowercase",
+        "realm": "api.example.com",
+        "method": "tempo",
+        "intent": "charge",
+        "request": {}
+      },
+      "wire": "Payment id=\"ch_lowercase\", realm=\"api.example.com\", method=\"tempo\", intent=\"charge\", request=\"e30\"",
+      "tests": { "format": "exact" }
     }
   ]
 }

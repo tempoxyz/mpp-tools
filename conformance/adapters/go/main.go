@@ -410,6 +410,10 @@ func handleAdapterRequest() {
 		printJSON(runTempoReceiptVerify(request.Input))
 		return
 	}
+	if request.Op == "tempo.receipt.verify_sequence" {
+		printJSON(runTempoReceiptVerifySequence(request.Input))
+		return
+	}
 	if request.Op == "tempo.proof.verify" {
 		printJSON(runTempoProofVerify(request.Input))
 		return
@@ -956,6 +960,40 @@ func runTempoReceiptVerify(raw json.RawMessage) adapterResponse {
 	if err := json.Unmarshal(raw, &input); err != nil {
 		return adapterResponse{OK: false, Error: &adapterError{Type: "unknown_error", Message: err.Error()}}
 	}
+	return verifyTempoReceipt(input, tempo.NewMemoryStore())
+}
+
+type tempoReceiptVerifySequenceInput struct {
+	Steps []tempoReceiptVerifyInput `json:"steps"`
+}
+
+// runTempoReceiptVerifySequence verifies hash credentials in order with one
+// store, as one server keeps one accepted-transfer record across requests. A
+// rejection is a step result; any other failure fails the whole run.
+func runTempoReceiptVerifySequence(raw json.RawMessage) adapterResponse {
+	var input tempoReceiptVerifySequenceInput
+	if err := json.Unmarshal(raw, &input); err != nil {
+		return adapterResponse{OK: false, Error: &adapterError{Type: "unknown_error", Message: err.Error()}}
+	}
+	store := tempo.NewMemoryStore()
+	results := make([]map[string]any, 0, len(input.Steps))
+	for _, step := range input.Steps {
+		response := verifyTempoReceipt(step, store)
+		switch {
+		case response.OK:
+			results = append(results, map[string]any{"ok": true, "value": response.Value})
+		case response.Error != nil && response.Error.Type == "verification_error":
+			results = append(results, map[string]any{"ok": false, "errorType": "verification_error"})
+		default:
+			return response
+		}
+	}
+	return adapterResponse{OK: true, Value: map[string]any{"results": results}}
+}
+
+// verifyTempoReceipt verifies one hash credential against its receipt fixture
+// with store as the charge's replay store.
+func verifyTempoReceipt(input tempoReceiptVerifyInput, store tempo.Store) adapterResponse {
 	credential, err := input.Credential.toCredential()
 	if err != nil {
 		return adapterResponse{OK: false, Error: &adapterError{Type: "unknown_error", Message: err.Error()}}
@@ -1003,7 +1041,7 @@ func runTempoReceiptVerify(raw json.RawMessage) adapterResponse {
 	}))
 	defer rpc.Close()
 
-	intent, err := charge.NewIntent(charge.IntentConfig{RPCURL: rpc.URL, Store: tempo.NewMemoryStore()})
+	intent, err := charge.NewIntent(charge.IntentConfig{RPCURL: rpc.URL, Store: store})
 	if err != nil {
 		return adapterResponse{OK: false, Error: &adapterError{Type: "unknown_error", Message: err.Error()}}
 	}

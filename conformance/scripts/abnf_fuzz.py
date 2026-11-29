@@ -356,6 +356,14 @@ def decode_json_object(text: str) -> dict[str, Any] | None:
     return value if isinstance(value, dict) else None
 
 
+def _is_rfc3339_date_time(value: str) -> bool:
+    try:
+        rfc3339.Rule("date-time").parse_all(value)
+    except ParseError:
+        return False
+    return True
+
+
 def _method_reason(grammar: Grammar, method: Any, where: str) -> str | None:
     if not isinstance(method, str) or not grammar.accepts("payment-method-id", method):
         return f"{where} does not match payment-method-id"
@@ -380,6 +388,10 @@ def challenge_params_verdict(grammar: Grammar, params: list[tuple[str, str]]) ->
         return Verdict(False, reason)
     if not grammar.accepts("intent-token", values["intent"]):
         return Verdict(False, "intent does not match intent-token")
+    if "expires" in values and not _is_rfc3339_date_time(values["expires"]):
+        return Verdict(False, "expires is not an RFC 3339 date-time")
+    if "header" in values and values["header"].lower() != "payment-authorization":
+        return Verdict(False, "header is not Payment-Authorization")
     request = decode_json_object(values["request"])
     if request is None:
         return Verdict(False, "request is not a base64url-nopad JSON object")
@@ -452,9 +464,9 @@ def receipt_verdict(grammar: Grammar, header: str) -> Verdict:
     reason = _method_reason(grammar, document["method"], "receipt method")
     if reason:
         return Verdict(False, reason)
-    try:
-        rfc3339.Rule("date-time").parse_all(document["timestamp"])
-    except ParseError:
+    if document["status"] != "success":
+        return Verdict(False, "receipt status is not success")
+    if not _is_rfc3339_date_time(document["timestamp"]):
         return Verdict(False, "receipt timestamp is not an RFC 3339 date-time")
     expected = {key: document[key] for key in ("status", "method", "reference") if key in document}
     return Verdict(True, "accepted", expected)

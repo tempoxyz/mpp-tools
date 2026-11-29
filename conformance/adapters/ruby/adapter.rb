@@ -181,7 +181,8 @@ OP_TO_COMMAND = {
   "challenge.id" => "generate-challenge-id",
   "tempo.fee_payer.cosign" => "cosign-tempo-fee-payer",
   "stripe.external_id_binding" => "verify-stripe-external-id-binding",
-  "tempo.receipt.verify" => "verify-tempo-receipt"
+  "tempo.receipt.verify" => "verify-tempo-receipt",
+  "tempo.receipt.verify_sequence" => "verify-tempo-receipt-sequence"
 }.freeze
 
 def command_input_for_request(op, input)
@@ -432,7 +433,8 @@ class ConformanceTempoRpcServer
   end
 end
 
-def verify_tempo_receipt(input)
+# store is the charge's replay store; pass one to share it across verifications.
+def verify_tempo_receipt(input, store = Mpp::MemoryStore.new)
   credential_data = input.fetch("credential")
   challenge_data = credential_data.fetch("challenge")
   credential = Mpp::Credential.new(
@@ -442,7 +444,7 @@ def verify_tempo_receipt(input)
   )
   rpc = ConformanceTempoRpcServer.new(input.fetch("receipt"), input.fetch("rpcChainId", 4217))
   begin
-    intent = Mpp::Methods::Tempo::ChargeIntent.new(rpc_url: rpc.url)
+    intent = Mpp::Methods::Tempo::ChargeIntent.new(rpc_url: rpc.url, store: store)
     receipt = intent.verify(credential, challenge_data.fetch("request", {}))
   rescue StandardError => e
     failure = e
@@ -457,6 +459,25 @@ def verify_tempo_receipt(input)
   success({status: receipt.status, reference: receipt.reference})
 rescue Mpp::VerificationError => e
   error(e.message, "verification_error")
+end
+
+# Verifies hash credentials in order with one store, as one server keeps one
+# accepted-transfer record across requests. A rejection is a step result; any
+# other failure fails the whole run.
+def verify_tempo_receipt_sequence(input)
+  store = Mpp::MemoryStore.new
+  results = []
+  input.fetch("steps").each do |step|
+    outcome = verify_tempo_receipt(step, store)
+    if outcome[:success]
+      results << {ok: true, value: outcome[:result]}
+    elsif outcome[:error_type] == "verification_error"
+      results << {ok: false, errorType: "verification_error"}
+    else
+      return outcome
+    end
+  end
+  success({results: results})
 end
 
 def run_adapter_request(request)
@@ -536,6 +557,8 @@ def run_command(command, input)
     success(verify_stripe_external_id_binding(JSON.parse(input)))
   when "verify-tempo-receipt"
     verify_tempo_receipt(JSON.parse(input))
+  when "verify-tempo-receipt-sequence"
+    verify_tempo_receipt_sequence(JSON.parse(input))
   else
     error("Unknown command: #{command}")
   end

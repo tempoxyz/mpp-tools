@@ -18,6 +18,7 @@
         "server.verify",
         "tempo.fee_payer.cosign",
         "tempo.receipt.verify",
+        "tempo.receipt.verify_sequence",
         "tempo.proof.typed_data",
         "tempo.proof.verify",
         "http.payment_request",
@@ -505,6 +506,53 @@
         "status": { "type": "string", "const": "success" },
         "reference": { "type": "string", "minLength": 1 }
       }
+    },
+    "TempoReceiptVerificationSequenceInput": {
+      "type": "object",
+      "required": ["steps"],
+      "additionalProperties": false,
+      "properties": {
+        "steps": {
+          "type": "array",
+          "description": "Credentials verified in order against one shared accepted-transfer record, each with its receipt fixture as tempo.receipt.verify takes it.",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/TempoReceiptVerificationInput" }
+        }
+      }
+    },
+    "TempoReceiptVerificationSequenceOutput": {
+      "type": "object",
+      "required": ["results"],
+      "additionalProperties": false,
+      "properties": {
+        "results": {
+          "type": "array",
+          "description": "One result per step, in order: the receipt for an accepted credential, or the error type for a rejected one.",
+          "items": { "$ref": "#/$defs/TempoReceiptVerificationStepResult" }
+        }
+      }
+    },
+    "TempoReceiptVerificationStepResult": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["ok", "value"],
+          "additionalProperties": false,
+          "properties": {
+            "ok": { "const": true },
+            "value": { "$ref": "#/$defs/TempoReceiptVerificationOutput" }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["ok", "errorType"],
+          "additionalProperties": false,
+          "properties": {
+            "ok": { "const": false },
+            "errorType": { "const": "verification_error" }
+          }
+        }
+      ]
     },
     "TempoProofVerificationInput": {
       "type": "object",

@@ -9,6 +9,7 @@
   "scenarios": [
     {
       "name": "success_receipt",
+      "requirements": ["req-core-041"],
       "description": "Successful payment receipt",
       "tags": ["happy-path"],
       "object": {
@@ -26,6 +27,7 @@
     },
     {
       "name": "success_receipt_extension_fields",
+      "requirements": ["req-core-042"],
       "description": "Method-defined top-level receipt fields (subscriptionId, originTxHash, fundingCurrency) survive parse, format and roundtrip unchanged",
       "tags": ["happy-path", "extension-fields"],
       "adapters": ["typescript", "rust", "python", "go"],
@@ -140,6 +142,39 @@
         "parse": {
           "success": false,
           "error_type": "parse_error"
+        }
+      }
+    },
+    {
+      "name": "error_non_success_status",
+      "requirements": ["req-core-043"],
+      "description": "Rejects a receipt whose status is not \"success\"",
+      "tags": ["error", "invalid-value"],
+      "sdkVersions": { "java": ">0.1.6" },
+      "wire": "eyJzdGF0dXMiOiJmYWlsZWQiLCJtZXRob2QiOiJ0ZW1wbyIsInRpbWVzdGFtcCI6IjIwMjYtMDEtMjlUMTI6MDA6MDBaIiwicmVmZXJlbmNlIjoiMHhhYmMifQ",
+      "tests": {
+        "parse": {
+          "success": false,
+          "error_type": "parse_error"
+        }
+      }
+    },
+    {
+      "name": "error_non_success_status_format",
+      "requirements": ["req-core-043"],
+      "description": "Refuses to format a receipt whose status is not \"success\"",
+      "tags": ["error", "invalid-value"],
+      "sdkVersions": { "python": ">0.26.0", "go": ">0.9.1", "java": ">0.1.6", "ruby": ">0.1.10" },
+      "object": {
+        "status": "failed",
+        "method": "tempo",
+        "timestamp": "2026-01-29T12:00:00Z",
+        "reference": "0xabc"
+      },
+      "tests": {
+        "format": {
+          "success": false,
+          "error_type": "format_error"
         }
       }
     }
