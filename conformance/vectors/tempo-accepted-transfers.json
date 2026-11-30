@@ -1,7 +1,7 @@
 {
   "version": "1.0.0",
   "spec_ref": "MPP Tempo charge accepted-transfer record",
-  "description": "Server-side verification of a sequence of Tempo hash credentials against one shared accepted-transfer record (tempo.receipt.verify_sequence): a transfer counted toward one challenge does not count again, whether the same credential is presented twice, the hash is reused for another challenge, or two challenges need the same transfer; a rejected credential counts nothing. Each step verifies one credential against its receipt fixture, as tempo.receipt.verify does. Pull (transaction) credentials need a broadcasting node and are not covered.",
+  "description": "Server-side verification of a sequence of Tempo hash credentials against one shared accepted-transfer record (tempo.receipt.verify_sequence): a transfer counted toward one challenge does not count again, whether the same credential is presented twice, the hash is reused for another challenge, or two challenges need the same transfer; a rejected credential counts nothing. Each step verifies one credential against its receipt fixture, as tempo.receipt.verify does. Pull (transaction) credentials need a broadcasting node and are not covered. Each challenge carries a per-issuance nonce (`_mpp_nonce` in opaque), which servers need before they accept hash credentials.",
   "commands": {
     "operation": "tempo.receipt.verify_sequence"
   },
@@ -28,6 +28,7 @@
                 "method": "tempo",
                 "intent": "charge",
                 "expires": "2030-01-01T00:00:00Z",
+                "opaque": "eyJfbXBwX25vbmNlIjoiQVFJREJBVUdCd2dKQ2dzTURRNFBFQSJ9",
                 "request": {
                   "amount": "1000",
                   "currency": "0x1234567890123456789012345678901234567890",
@@ -76,6 +77,7 @@
                 "method": "tempo",
                 "intent": "charge",
                 "expires": "2030-01-01T00:00:00Z",
+                "opaque": "eyJfbXBwX25vbmNlIjoiQVFJREJBVUdCd2dKQ2dzTURRNFBFQSJ9",
                 "request": {
                   "amount": "1000",
                   "currency": "0x1234567890123456789012345678901234567890",
@@ -159,6 +161,7 @@
                 "method": "tempo",
                 "intent": "charge",
                 "expires": "2030-01-01T00:00:00Z",
+                "opaque": "eyJfbXBwX25vbmNlIjoiQVFJREJBVUdCd2dKQ2dzTURRNFBFQSJ9",
                 "request": {
                   "amount": "1000",
                   "currency": "0x1234567890123456789012345678901234567890",
@@ -207,6 +210,7 @@
                 "method": "tempo",
                 "intent": "charge",
                 "expires": "2030-01-01T00:00:00Z",
+                "opaque": "eyJfbXBwX25vbmNlIjoiQVFJREJBVUdCd2dKQ2dzTURRNFBFQSJ9",
                 "request": {
                   "amount": "1000",
                   "currency": "0x1234567890123456789012345678901234567890",
@@ -287,6 +291,7 @@
                 "method": "tempo",
                 "intent": "charge",
                 "expires": "2030-01-01T00:00:00Z",
+                "opaque": "eyJfbXBwX25vbmNlIjoiQVFJREJBVUdCd2dKQ2dzTURRNFBFQSJ9",
                 "request": {
                   "amount": "1000",
                   "currency": "0x1234567890123456789012345678901234567890",
@@ -335,6 +340,7 @@
                 "method": "tempo",
                 "intent": "charge",
                 "expires": "2030-01-01T00:00:00Z",
+                "opaque": "eyJfbXBwX25vbmNlIjoiQVFJREJBVUdCd2dKQ2dzTURRNFBFQSJ9",
                 "request": {
                   "amount": "1000",
                   "currency": "0x1234567890123456789012345678901234567890",
@@ -420,6 +426,7 @@
                 "method": "tempo",
                 "intent": "charge",
                 "expires": "2030-01-01T00:00:00Z",
+                "opaque": "eyJfbXBwX25vbmNlIjoiQVFJREJBVUdCd2dKQ2dzTURRNFBFQSJ9",
                 "request": {
                   "amount": "1000",
                   "currency": "0x1234567890123456789012345678901234567890",
@@ -507,6 +514,7 @@
                 "method": "tempo",
                 "intent": "charge",
                 "expires": "2030-01-01T00:00:00Z",
+                "opaque": "eyJfbXBwX25vbmNlIjoiQVFJREJBVUdCd2dKQ2dzTURRNFBFQSJ9",
                 "request": {
                   "amount": "1000",
                   "currency": "0x1234567890123456789012345678901234567890",
@@ -638,6 +646,7 @@
                 "method": "tempo",
                 "intent": "charge",
                 "expires": "2030-01-01T00:00:00Z",
+                "opaque": "eyJfbXBwX25vbmNlIjoiQVFJREJBVUdCd2dKQ2dzTURRNFBFQSJ9",
                 "request": {
                   "amount": "1000",
                   "currency": "0x1234567890123456789012345678901234567890",
@@ -686,6 +695,7 @@
                 "method": "tempo",
                 "intent": "charge",
                 "expires": "2030-01-01T00:00:00Z",
+                "opaque": "eyJfbXBwX25vbmNlIjoiQVFJREJBVUdCd2dKQ2dzTURRNFBFQSJ9",
                 "request": {
                   "amount": "1000",
                   "currency": "0x1234567890123456789012345678901234567890",

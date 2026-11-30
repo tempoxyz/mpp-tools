@@ -2093,6 +2093,7 @@
             "method": "tempo",
             "intent": "charge",
             "expires": "2030-01-01T00:00:00Z",
+            "opaque": "eyJfbXBwX25vbmNlIjoiQVFJREJBVUdCd2dKQ2dzTURRNFBFQSJ9",
             "request": {
               "amount": "1000",
               "currency": "0x1234567890123456789012345678901234567890",
@@ -2164,6 +2165,7 @@
             "method": "tempo",
             "intent": "charge",
             "expires": "2030-01-01T00:00:00Z",
+            "opaque": "eyJfbXBwX25vbmNlIjoiQVFJREJBVUdCd2dKQ2dzTURRNFBFQSJ9",
             "request": {
               "amount": "1000",
               "currency": "0x1234567890123456789012345678901234567890",
@@ -2228,6 +2230,7 @@
             "method": "tempo",
             "intent": "charge",
             "expires": "2030-01-01T00:00:00Z",
+            "opaque": "eyJfbXBwX25vbmNlIjoiQVFJREJBVUdCd2dKQ2dzTURRNFBFQSJ9",
             "request": {
               "amount": "1000",
               "currency": "0x1234567890123456789012345678901234567890",
@@ -2292,6 +2295,7 @@
             "method": "tempo",
             "intent": "charge",
             "expires": "2030-01-01T00:00:00Z",
+            "opaque": "eyJfbXBwX25vbmNlIjoiQVFJREJBVUdCd2dKQ2dzTURRNFBFQSJ9",
             "request": {
               "amount": "1000",
               "currency": "0x1234567890123456789012345678901234567890",
@@ -2356,6 +2360,7 @@
             "method": "tempo",
             "intent": "charge",
             "expires": "2030-01-01T00:00:00Z",
+            "opaque": "eyJfbXBwX25vbmNlIjoiQVFJREJBVUdCd2dKQ2dzTURRNFBFQSJ9",
             "request": {
               "amount": "1000",
               "currency": "0x1234567890123456789012345678901234567890",
@@ -2422,6 +2427,7 @@
             "method": "tempo",
             "intent": "charge",
             "expires": "2030-01-01T00:00:00Z",
+            "opaque": "eyJfbXBwX25vbmNlIjoiQVFJREJBVUdCd2dKQ2dzTURRNFBFQSJ9",
             "request": {
               "amount": "1000",
               "currency": "0x1234567890123456789012345678901234567890",
@@ -2511,6 +2517,7 @@
             "method": "tempo",
             "intent": "charge",
             "expires": "2030-01-01T00:00:00Z",
+            "opaque": "eyJfbXBwX25vbmNlIjoiQVFJREJBVUdCd2dKQ2dzTURRNFBFQSJ9",
             "request": {
               "amount": "1000",
               "currency": "0x1234567890123456789012345678901234567890",
@@ -2585,6 +2592,7 @@
             "method": "tempo",
             "intent": "charge",
             "expires": "2030-01-01T00:00:00Z",
+            "opaque": "eyJfbXBwX25vbmNlIjoiQVFJREJBVUdCd2dKQ2dzTURRNFBFQSJ9",
             "request": {
               "amount": "1000",
               "currency": "0x1234567890123456789012345678901234567890",
@@ -2656,6 +2664,7 @@
             "method": "tempo",
             "intent": "charge",
             "expires": "2030-01-01T00:00:00Z",
+            "opaque": "eyJfbXBwX25vbmNlIjoiQVFJREJBVUdCd2dKQ2dzTURRNFBFQSJ9",
             "request": {
               "amount": "1000",
               "currency": "0x1234567890123456789012345678901234567890",
@@ -2737,6 +2746,7 @@
             "method": "tempo",
             "intent": "charge",
             "expires": "2030-01-01T00:00:00Z",
+            "opaque": "eyJfbXBwX25vbmNlIjoiQVFJREJBVUdCd2dKQ2dzTURRNFBFQSJ9",
             "request": {
               "amount": "1000",
               "currency": "0x1234567890123456789012345678901234567890",
@@ -2822,6 +2832,7 @@
             "method": "tempo",
             "intent": "charge",
             "expires": "2030-01-01T00:00:00Z",
+            "opaque": "eyJfbXBwX25vbmNlIjoiQVFJREJBVUdCd2dKQ2dzTURRNFBFQSJ9",
             "request": {
               "amount": "00",
               "currency": "0x1234567890123456789012345678901234567890",
