@@ -194,7 +194,7 @@
         "type": "https://paymentauth.org/problems/invalid-challenge",
         "title": "Invalid Challenge",
         "status": 402,
-        "detail": "Challenge \"QtZlSs5OHdJwve8KZr3H0rt5ORbfrTj6Mw0JOF-yU78\" is invalid: challenge was not issued by this server."
+        "detail": "Challenge \"LSctKhunp44PX40lZulcZ4wTCWxYclwK2_1zJaT776Y\" is invalid: challenge was not issued by this server."
       }
     },
     {
@@ -260,7 +260,7 @@
         "type": "https://paymentauth.org/problems/invalid-challenge",
         "title": "Invalid Challenge",
         "status": 402,
-        "detail": "Challenge \"Zu1AhAdow_9t4FDq7E7a0FXyagqomcUmK4aDa-w2ymc\" is invalid: challenge was not issued by this server."
+        "detail": "Challenge \"K7h04SGfj-rrLvnua2UFGRwZrU1iTnRzLeFyT6MCLdo\" is invalid: challenge was not issued by this server."
       }
     },
     {
@@ -487,17 +487,66 @@
     {
       "name": "body_digest_match",
       "outcome": {
-        "ok": false,
-        "status": 0,
-        "error_type": "case_error: timed out"
-      }
+        "ok": true,
+        "status": 200
+      },
+      "challenge": {
+        "id": "<nonce-bound>",
+        "method": "tempo",
+        "intent": "charge",
+        "realm": "conformance",
+        "request": {
+          "amount": "1600",
+          "currency": "USD",
+          "expires": "2099-01-01T00:00:00Z",
+          "recipient": "merchant"
+        }
+      },
+      "credential": {
+        "payload": {
+          "type": "transaction",
+          "signature": "0xdigestmatch"
+        }
+      },
+      "receipt": {
+        "status": "success",
+        "reference": "ref-digest-match",
+        "method": "tempo",
+        "timestamp": "2026-01-01T00:00:00Z"
+      },
+      "accept_payment_observed": null
     },
     {
       "name": "body_digest_mismatch",
       "outcome": {
         "ok": false,
-        "status": 0,
-        "error_type": "case_error: timed out"
+        "status": 402,
+        "error_type": "payment_required",
+        "content_type": "application/problem+json"
+      },
+      "challenge": {
+        "id": "<nonce-bound>",
+        "method": "tempo",
+        "intent": "charge",
+        "realm": "conformance",
+        "request": {
+          "amount": "1700",
+          "currency": "USD",
+          "expires": "2099-01-01T00:00:00Z",
+          "recipient": "merchant"
+        }
+      },
+      "credential": {
+        "payload": {
+          "type": "transaction",
+          "signature": "0xdigestmismatch"
+        }
+      },
+      "problem_details": {
+        "type": "https://paymentauth.org/problems/invalid-challenge",
+        "title": "Invalid Challenge",
+        "status": 402,
+        "detail": "Challenge \"Z7yZE-PSHdRB4QlKlhFEQHcBPjDyqBzAFkwAqiNpCFI\" is invalid: request body does not match the challenge digest."
       }
     },
     {
@@ -737,7 +786,7 @@
         "type": "https://paymentauth.org/problems/invalid-challenge",
         "title": "Invalid Challenge",
         "status": 402,
-        "detail": "Challenge \"BA-FR1n7AKtbvuxuxmKm-IgI3FwFW3xkeHwbKUtaPDE\" is invalid: credential amount does not match this route's requirements."
+        "detail": "Challenge \"8geunxSLWJqKIipjGVfrDn2BUoMHwI1RNSN130jRHNc\" is invalid: credential amount does not match this route's requirements."
       }
     },
     {
