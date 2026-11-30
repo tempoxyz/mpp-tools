@@ -249,7 +249,46 @@ func handleParseAuthorization(input string) {
 		printJSON(commandResponse{Success: false, Error: err.Error(), ErrorType: "parse_error"})
 		return
 	}
-	printJSON(commandResponse{Success: true, Result: toMap(credential)})
+	result := toMap(credential)
+	if credential.Challenge.Opaque != nil {
+		// As for challenge.parse: mpp-go decodes the echoed opaque into a map,
+		// and the conformance ABI returns its wire string.
+		opaque, err := wireCredentialOpaque(credential)
+		if err != nil {
+			printJSON(commandResponse{Success: false, Error: err.Error(), ErrorType: "parse_error"})
+			return
+		}
+		if challenge, ok := result["challenge"].(map[string]any); ok {
+			challenge["opaque"] = opaque
+		}
+	}
+	printJSON(commandResponse{Success: true, Result: result})
+}
+
+// wireCredentialOpaque returns the echoed challenge's opaque value as mpp-go
+// puts it on the wire when it formats the Credential.
+func wireCredentialOpaque(credential *mpp.Credential) (string, error) {
+	header, err := mpp.FormatCredential(credential)
+	if err != nil {
+		return "", err
+	}
+	token := strings.TrimSpace(strings.TrimPrefix(header, "Payment"))
+	decoded, err := base64.RawURLEncoding.DecodeString(token)
+	if err != nil {
+		return "", fmt.Errorf("formatted credential is not base64url: %w", err)
+	}
+	var wire struct {
+		Challenge struct {
+			Opaque string `json:"opaque"`
+		} `json:"challenge"`
+	}
+	if err := json.Unmarshal(decoded, &wire); err != nil {
+		return "", fmt.Errorf("formatted credential has no string opaque: %w", err)
+	}
+	if wire.Challenge.Opaque == "" {
+		return "", fmt.Errorf("formatted credential has no opaque")
+	}
+	return wire.Challenge.Opaque, nil
 }
 
 func handleParseReceipt(input string) {
