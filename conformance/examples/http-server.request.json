@@ -5,7 +5,7 @@
     "port": 0,
     "realm": "pairs.conformance",
     "secretKey": "pair-conformance-secret-key-32-bytes-minimum",
-    "requiresAuth": false,
+    "requiresAuth": true,
     "routes": [
       {
         "path": "/paid",
@@ -27,6 +27,25 @@
         "echoHeaders": [
           "authorization"
         ]
+      },
+      {
+        "path": "/private",
+        "offers": [
+          {
+            "method": "tempo",
+            "intent": "charge",
+            "request": {
+              "amount": "1000",
+              "currency": "USD",
+              "recipient": "merchant"
+            },
+            "expires": "2099-01-01T00:00:00Z"
+          }
+        ],
+        "bearerAuth": {
+          "token": "app-token",
+          "deniedToken": "denied-token"
+        }
       }
     ]
   }

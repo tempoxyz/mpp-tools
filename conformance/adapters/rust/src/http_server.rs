@@ -47,7 +47,13 @@ struct RouteInput {
     offers: Vec<OfferInput>,
     #[serde(default)]
     echo_headers: Vec<String>,
+    #[serde(default)]
+    bearer_auth: Option<Value>,
 }
+
+/// Prefix of a `start` error for a scenario feature the adapter cannot serve,
+/// answered with `unsupported_operation` so the pair runner skips the scenario.
+pub const UNSUPPORTED: &str = "unsupported: ";
 
 #[derive(Deserialize)]
 struct OfferInput {
@@ -301,6 +307,12 @@ fn build_routes(input: HttpServerInput) -> Result<HashMap<String, RouteHandler>,
         if route.offers.is_empty() {
             return Err(format!("route {} has no offers", route.path));
         }
+        if route.bearer_auth.is_some() {
+            // The tower middleware this adapter serves with has no route identity verifiers.
+            return Err(format!(
+                "{UNSUPPORTED}bearerAuth needs route identity verifiers"
+            ));
+        }
         let mut offers = Vec::with_capacity(route.offers.len());
         for offer in route.offers {
             if offer
@@ -308,7 +320,7 @@ fn build_routes(input: HttpServerInput) -> Result<HashMap<String, RouteHandler>,
                 .as_deref()
                 .is_some_and(|intent| intent != "charge")
             {
-                return Err(format!("unsupported intent {:?}", offer.intent));
+                return Err(format!("{UNSUPPORTED}intent {:?}", offer.intent));
             }
             let request = Base64UrlJson::from_typed(&offer.request).map_err(|e| e.to_string())?;
             let opaque = offer

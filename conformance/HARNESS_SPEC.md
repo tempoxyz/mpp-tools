@@ -250,7 +250,7 @@ Optional for client-server pair conformance:
 
 | Operation | Input | Output |
 |---|---|---|
-| `http.server` | realm, secret key, port, `requiresAuth` and routes of offers | `{ "url": string }` |
+| `http.server` | realm, secret key, port, `requiresAuth` and routes of offers, optionally with `bearerAuth` | `{ "url": string }` |
 
 A pair client needs `http.payment_request`, `challenge.parse`, `challenge.id`
 and `credential.format`; a pair server needs `http.server`. Adapters declaring
@@ -403,9 +403,10 @@ Input:
 }
 ```
 
-Each route answers `GET` through the SDK's server engine: one offer uses that
-method's route handler, several are composed. Every offer's method is a
-stand-in `charge` method named by `method`, with the request fields above and
+Each route answers `GET` and `POST` through the SDK's server engine, passing
+the request body to it: one offer uses that method's route handler, several are
+composed. Every offer's method is a stand-in method named by `method` with the
+intent `intent` (`charge` unless a scenario tests intents), with the request fields above and
 the payload `{ "type": "transaction", "signature": string }`; it is not a real
 Tempo charge, so no chain is needed. Its verification:
 
@@ -416,10 +417,25 @@ Tempo charge, so no chain is needed. Its verification:
   "reference": "ref-<signature>", "timestamp": "2026-01-01T00:00:00Z" }`.
 
 `expires` and `meta` are the SDK's challenge expiry and opaque metadata route
-options, and `requiresAuth` moves credentials to `Payment-Authorization`. A paid
+options, and `requiresAuth` moves credentials to `Payment-Authorization`.
+A route's optional `bearerAuth` (`{ "token": string, "deniedToken"?: string }`)
+is other authentication the route requires alongside payment: the adapter
+passes it to the SDK as a route identity verifier that reads `Authorization`
+and answers missing (no header), invalid (another token) or forbidden
+(`deniedToken`), so the SDK decides when it runs and how it answers. A server
+adapter whose SDK cannot serve an offer's intent or has no route identity
+verifiers returns `unsupported_operation`, and the pair runner skips that
+scenario for it. A paid
 response is the SDK's receipt-wrapped `200` with the JSON body
 `{ "ok": true, "path": <path> }` plus each `echoHeaders` request header's value
 (or `null`); every other response is returned as the SDK builds it.
+
+The pair runner's `request` steps ([`pairs/scenarios.json`](./pairs/scenarios.json))
+send `GET` by default, or `POST` with a text `body`, so a scenario can bind a
+credential to a request body digest. Besides the protocol fields, a step's
+snapshot carries `exposed` only when a response carries a secret it must not:
+`credential` for the Payment credential the step sent, in a non-2xx response,
+and `secretKey` for the server's challenge-binding secret, in any response.
 
 ## Canonical Values
 
