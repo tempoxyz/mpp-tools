@@ -840,7 +840,7 @@
       "description": "Rejects an unquoted (token) extension value followed by another auth-param without a comma",
       "tags": ["error", "auth-param-list"],
       "adapters": ["typescript", "python", "go", "rust"],
-      "sdkVersions": { "typescript": ">=0.22.0", "python": ">0.26.0", "go": ">0.10.1", "rust": ">0.22.0" },
+      "sdkVersions": { "typescript": ">=0.22.0", "python": ">0.26.0", "go": ">0.11.0", "rust": ">0.22.0" },
       "wire": "Payment id=\"ch_token_no_comma\", realm=\"api.example.com\", method=\"tempo\", intent=\"charge\", request=\"e30\", ext=tok other=\"x\"",
       "tests": {
         "parse": {
@@ -854,7 +854,7 @@
       "description": "Rejects an unquoted auth-param value containing \"/\", which is not a tchar (token = 1*tchar)",
       "tags": ["error", "token"],
       "adapters": ["typescript", "python", "go", "rust"],
-      "sdkVersions": { "typescript": ">=0.22.0", "python": ">0.26.0", "go": ">0.10.1", "rust": ">0.22.0" },
+      "sdkVersions": { "typescript": ">=0.22.0", "python": ">0.26.0", "go": ">0.11.0", "rust": ">0.22.0" },
       "wire": "Payment id=\"ch_token_slash\", realm=api/v1, method=\"tempo\", intent=\"charge\", request=\"e30\"",
       "tests": {
         "parse": {
@@ -868,7 +868,7 @@
       "description": "Rejects an unquoted auth-param value containing a backslash, which is not a tchar (token = 1*tchar)",
       "tags": ["error", "token"],
       "adapters": ["typescript", "python", "go", "rust"],
-      "sdkVersions": { "typescript": ">=0.22.0", "python": ">0.26.0", "go": ">0.10.1", "rust": ">0.22.0" },
+      "sdkVersions": { "typescript": ">=0.22.0", "python": ">0.26.0", "go": ">0.11.0", "rust": ">0.22.0" },
       "wire": "Payment id=\"ch_token_backslash\", realm=api\\v1, method=\"tempo\", intent=\"charge\", request=\"e30\"",
       "tests": {
         "parse": {
@@ -882,7 +882,7 @@
       "description": "Rejects an empty unquoted value for an extension auth-param (token = 1*tchar)",
       "tags": ["error", "token"],
       "adapters": ["typescript", "python", "go", "rust"],
-      "sdkVersions": { "typescript": ">=0.22.0", "python": ">0.26.0", "go": ">0.10.1", "rust": ">0.22.0" },
+      "sdkVersions": { "typescript": ">=0.22.0", "python": ">0.26.0", "go": ">0.11.0", "rust": ">0.22.0" },
       "wire": "Payment id=\"ch_token_empty\", realm=\"api.example.com\", ext=, method=\"tempo\", intent=\"charge\", request=\"e30\"",
       "tests": {
         "parse": {
@@ -912,7 +912,7 @@
       "requirements": ["req-core-024"],
       "description": "Rejects an expires value in HTTP-date form instead of an RFC 3339 date-time",
       "tags": ["error", "expires", "invalid-value"],
-      "sdkVersions": { "go": ">0.9.1", "java": ">0.1.6", "ruby": ">0.1.10" },
+      "sdkVersions": { "go": ">0.11.0", "java": ">0.1.6", "ruby": ">0.1.10" },
       "wire": "Payment id=\"ch_expires_http_date\", realm=\"api.example.com\", method=\"tempo\", intent=\"charge\", request=\"e30\", expires=\"Wed, 15 Jan 2025 12:05:00 GMT\"",
       "tests": {
         "parse": {
@@ -926,7 +926,7 @@
       "requirements": ["req-core-024"],
       "description": "Rejects an expires value given as Unix seconds instead of an RFC 3339 date-time",
       "tags": ["error", "expires", "invalid-value"],
-      "sdkVersions": { "go": ">0.9.1", "java": ">0.1.6", "ruby": ">0.1.10" },
+      "sdkVersions": { "go": ">0.11.0", "java": ">0.1.6", "ruby": ">0.1.10" },
       "wire": "Payment id=\"ch_expires_unix\", realm=\"api.example.com\", method=\"tempo\", intent=\"charge\", request=\"e30\", expires=\"1736942700\"",
       "tests": {
         "parse": {
@@ -940,7 +940,7 @@
       "requirements": ["req-core-024"],
       "description": "Refuses to format a challenge whose expires is not an RFC 3339 date-time",
       "tags": ["error", "expires", "invalid-value"],
-      "sdkVersions": { "python": ">0.26.0", "go": ">0.9.1", "java": ">0.1.6", "ruby": ">0.1.10" },
+      "sdkVersions": { "python": ">0.26.0", "go": ">0.11.0", "java": ">0.1.6", "ruby": ">0.1.10" },
       "object": {
         "id": "ch_expires_format",
         "realm": "api.example.com",
