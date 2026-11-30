@@ -65,8 +65,9 @@ func TestHTTPServerSettlesOnceAndDeclines(t *testing.T) {
 	if err != nil || receipt.Reference != "ref-0xabc" {
 		t.Fatalf("receipt = %+v, err %v", receipt, err)
 	}
-	if got := get("/paid", authorization).Code; got != http.StatusForbidden {
-		t.Fatalf("replayed status = %d, want 403", got)
+	// mpp-go 0.11 answers a replayed credential with 402 invalid-challenge and a fresh challenge.
+	if got := get("/paid", authorization).Code; got != http.StatusPaymentRequired {
+		t.Fatalf("replayed status = %d, want 402", got)
 	}
 	if got := get("/paid", pay("0xdecline")).Code; got != http.StatusPaymentRequired {
 		t.Fatalf("declined status = %d, want 402", got)
