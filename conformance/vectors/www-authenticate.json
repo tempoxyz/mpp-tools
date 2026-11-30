@@ -211,7 +211,7 @@
       "description": "A valid uXXXX escape in the binding-sensitive realm follows quoted-pair semantics: the backslash is dropped and the escape is not decoded",
       "tags": ["happy-path", "quoted-string", "unicode", "challenge-binding"],
       "adapters": ["typescript", "rust", "python", "go"],
-      "sdkVersions": { "typescript": ">0.21.1", "rust": ">0.21.0", "python": ">0.26.0", "go": ">0.9.1" },
+      "sdkVersions": { "typescript": ">0.21.1", "rust": ">0.22.0", "python": ">0.26.0", "go": ">0.9.1" },
       "object": {
         "id": "ch_unicode_realm",
         "intent": "charge",
@@ -275,7 +275,7 @@
       "requirements": ["req-core-020"],
       "description": "Rejects parsing a challenge whose method identifier has digits, ':', '_' or '-' (the method grammar is 1*LOWERALPHA)",
       "tags": ["error", "method-grammar"],
-      "sdkVersions": { "typescript": ">0.21.1", "rust": ">0.21.0", "python": ">0.26.0" },
+      "sdkVersions": { "typescript": ">0.21.1", "rust": ">0.22.0", "python": ">0.26.0" },
       "wire": "Payment id=\"ch_method_extension\", realm=\"api.example.com\", method=\"a1:b_2-c\", intent=\"charge\", request=\"e30\"",
       "tests": {
         "parse": {"success": false, "error_type": "parse_error"}
@@ -286,7 +286,7 @@
       "requirements": ["req-core-020"],
       "description": "Rejects formatting a challenge whose method identifier has digits, ':', '_' or '-' (the method grammar is 1*LOWERALPHA)",
       "tags": ["error", "method-grammar"],
-      "sdkVersions": { "typescript": ">0.21.1", "rust": ">0.21.0", "python": ">0.26.0", "java": ">0.1.6", "ruby": ">0.1.10" },
+      "sdkVersions": { "typescript": ">0.21.1", "rust": ">0.22.0", "python": ">0.26.0", "java": ">0.1.6", "ruby": ">0.1.10" },
       "object": {
         "id": "ch_method_extension",
         "intent": "charge",
@@ -330,7 +330,7 @@
       "requirements": ["req-core-020"],
       "description": "Rejects parsing a challenge whose method identifier has digits (the method grammar is 1*LOWERALPHA)",
       "tags": ["error", "method-grammar"],
-      "sdkVersions": { "typescript": ">0.21.1", "rust": ">0.21.0", "python": ">0.26.0" },
+      "sdkVersions": { "typescript": ">0.21.1", "rust": ">0.22.0", "python": ">0.26.0" },
       "wire": "Payment id=\"ch_method_digits\", realm=\"api.example.com\", method=\"tempo2\", intent=\"charge\", request=\"e30\"",
       "tests": {
         "parse": {"success": false, "error_type": "parse_error"}
@@ -341,7 +341,7 @@
       "requirements": ["req-core-020"],
       "description": "Rejects formatting a challenge whose method identifier has digits (the method grammar is 1*LOWERALPHA)",
       "tags": ["error", "method-grammar"],
-      "sdkVersions": { "typescript": ">0.21.1", "rust": ">0.21.0", "python": ">0.26.0", "java": ">0.1.6", "ruby": ">0.1.10" },
+      "sdkVersions": { "typescript": ">0.21.1", "rust": ">0.22.0", "python": ">0.26.0", "java": ">0.1.6", "ruby": ">0.1.10" },
       "object": {
         "id": "ch_method_digits",
         "intent": "charge",
