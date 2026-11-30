@@ -1,0 +1,51 @@
+{
+  "version": "1.0.0",
+  "spec_ref": "draft-stripe-charge request schema (JCS request encoding)",
+  "description": "Formatting a Stripe charge challenge serializes its request as JSON Canonicalization Scheme (RFC 8785) JSON before base64url encoding: object keys sorted by code point at every level, no insignificant whitespace, and non-ASCII characters as UTF-8 rather than escapes.",
+  "commands": {
+    "parse": "parse-www-authenticate",
+    "format": "format-www-authenticate"
+  },
+  "scenarios": [
+    {
+      "name": "stripe_request_is_jcs",
+      "requirements": [
+        "req-stripe-charge-002"
+      ],
+      "description": "A Stripe charge request with methodDetails and metadata, given with keys out of order, is formatted as the base64url of its JCS serialization.",
+      "tags": [
+        "happy-path",
+        "stripe",
+        "jcs"
+      ],
+      "object": {
+        "id": "ch_stripe_request_is_jc",
+        "realm": "api.example.com",
+        "method": "stripe",
+        "intent": "charge",
+        "request": {
+          "methodDetails": {
+            "paymentMethodTypes": [
+              "card",
+              "link"
+            ],
+            "networkId": "profile_1MqDcVKA5fEO2tZvKQm9g8Yj",
+            "metadata": {
+              "plan": "pro",
+              "cart": "c_42"
+            }
+          },
+          "externalId": "order_12345",
+          "description": "Café crème — 1 month",
+          "currency": "usd",
+          "amount": "5000"
+        },
+        "expires": "2030-01-01T00:00:00Z"
+      },
+      "wire": "Payment id=\"ch_stripe_request_is_jc\", realm=\"api.example.com\", method=\"stripe\", intent=\"charge\", request=\"eyJhbW91bnQiOiI1MDAwIiwiY3VycmVuY3kiOiJ1c2QiLCJkZXNjcmlwdGlvbiI6IkNhZsOpIGNyw6htZSDigJQgMSBtb250aCIsImV4dGVybmFsSWQiOiJvcmRlcl8xMjM0NSIsIm1ldGhvZERldGFpbHMiOnsibWV0YWRhdGEiOnsiY2FydCI6ImNfNDIiLCJwbGFuIjoicHJvIn0sIm5ldHdvcmtJZCI6InByb2ZpbGVfMU1xRGNWS0E1ZkVPMnRadktRbTlnOFlqIiwicGF5bWVudE1ldGhvZFR5cGVzIjpbImNhcmQiLCJsaW5rIl19fQ\", expires=\"2030-01-01T00:00:00Z\"",
+      "tests": {
+        "format": "exact"
+      }
+    }
+  ]
+}

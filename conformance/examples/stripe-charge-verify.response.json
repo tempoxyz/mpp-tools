@@ -1,0 +1,31 @@
+{
+  "ok": true,
+  "value": {
+    "results": [
+      {
+        "ok": true,
+        "receipt": {
+          "method": "stripe",
+          "reference": "pi_conformance_123",
+          "status": "success",
+          "timestamp": "2026-01-29T12:00:30Z"
+        }
+      },
+      {
+        "ok": false
+      }
+    ],
+    "paymentIntents": [
+      {
+        "amount": "2500",
+        "currency": "usd",
+        "confirm": "true",
+        "shared_payment_granted_token": "spt_conformance_123",
+        "idempotencyKey": {
+          "bindsChallengeId": true,
+          "bindsSpt": true
+        }
+      }
+    ]
+  }
+}

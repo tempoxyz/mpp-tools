@@ -2,6 +2,7 @@
 """Python conformance adapter using the pympp SDK."""
 
 import contextlib
+import dataclasses
 import io
 import sys
 import json
@@ -249,6 +250,7 @@ OP_TO_COMMAND = {
     "tempo.proof.verify": "verify-tempo-proof",
     "tempo.proof.typed_data": "tempo-proof-typed-data",
     "stripe.external_id_binding": "verify-stripe-external-id-binding",
+    "stripe.charge.verify": "verify-stripe-charge",
 }
 
 
@@ -644,6 +646,233 @@ async def verify_stripe_external_id_binding(input_value: dict):
     return success({"ok": True, "receipt": receipt_payload})
 
 
+def _stripe_form_value(value) -> str:
+    """A PaymentIntent parameter as Stripe's form encoding sends it."""
+    # Stripe's Python SDK sends booleans as "true"/"false", not Python's repr.
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    return str(value)
+
+
+def normalize_payment_intent_create(
+    params: dict, options: dict, challenge_id: str, spt
+) -> dict:
+    """Normalize one PaymentIntent create as the golden adapter does.
+
+    Only the compared parameters are kept; metadata and payment method types
+    vary by SDK and are not compared.
+    """
+    call = {
+        key: _stripe_form_value(params[key])
+        for key in (
+            "amount",
+            "currency",
+            "confirm",
+            "shared_payment_granted_token",
+            "application_fee_amount",
+            "on_behalf_of",
+            "transfer_group",
+        )
+        if params.get(key) is not None
+    }
+    transfer_data = params.get("transfer_data")
+    if isinstance(transfer_data, dict):
+        call["transfer_data"] = {
+            key: _stripe_form_value(value)
+            for key, value in transfer_data.items()
+            if value is not None
+        }
+    if options.get("stripe_account") is not None:
+        call["stripeAccount"] = options["stripe_account"]
+    key = options.get("idempotency_key") or ""
+    call["idempotencyKey"] = {
+        "bindsChallengeId": bool(key) and challenge_id in key,
+        "bindsSpt": bool(key) and isinstance(spt, str) and bool(spt) and spt in key,
+    }
+    return call
+
+
+class RecordingStripePaymentIntents:
+    """Stand-in Stripe PaymentIntents for stripe.charge.verify.
+
+    Records every create and answers it with the vector's fixture, marking a
+    create that repeats an earlier idempotency key as replayed, as Stripe does.
+    pympp wraps client exceptions, so calls the stand-in cannot serve are kept
+    in faults and reported as setup errors.
+    """
+
+    def __init__(self, payment_intent: dict):
+        self._payment_intent = payment_intent
+        self.calls: list[tuple[dict, dict]] = []
+        self.faults: list[str] = []
+        self._seen_keys: set[str] = set()
+
+    def __getattr__(self, name: str):
+        # pympp probes for create_async and falls back to create; anything else
+        # is a Stripe call this stand-in does not serve.
+        if name != "create_async" and not name.startswith("__"):
+            self.faults.append(f"unexpected Stripe call payment_intents.{name}")
+        raise AttributeError(name)
+
+    def create(self, params: dict, options: dict | None = None):
+        options = dict(options or {})
+        self.calls.append((params, options))
+        key = options.get("idempotency_key")
+        repeated = key is not None and key in self._seen_keys
+        if key is not None:
+            self._seen_keys.add(key)
+        replayed = bool(self._payment_intent.get("replayed")) or repeated
+
+        class _LastResponse:
+            pass
+
+        class _PaymentIntent:
+            pass
+
+        last_response = _LastResponse()
+        last_response.headers = {"idempotent-replayed": "true"} if replayed else {}
+        result = _PaymentIntent()
+        result.id = self._payment_intent["id"]
+        result.status = self._payment_intent["status"]
+        result.last_response = last_response
+        return result
+
+
+class RecordingStripeClient:
+    def __init__(self, payment_intent: dict):
+        self.payment_intents = RecordingStripePaymentIntents(payment_intent)
+
+    def __getattr__(self, name: str):
+        # pympp looks for client.v1 first; any other resource is an unserved call.
+        if name != "v1" and not name.startswith("__"):
+            self.payment_intents.faults.append(f"unexpected Stripe call {name}")
+        raise AttributeError(name)
+
+
+async def verify_stripe_charge(input_value: dict):
+    """Verify a Stripe charge credential through pympp's server path (stripe.charge.verify).
+
+    verify_or_challenge issues the route's challenge for a request without a
+    credential; the credential answers it (or a re-signed or tampered copy) and is
+    presented `attempts` times to the same intent and stand-in Stripe.
+    """
+    from mpp.errors import PaymentError
+    from mpp.methods.stripe import ChargeIntent
+    from mpp.methods.stripe.connect import ConnectSettlement, TransferData
+    from mpp.server.verify import verify_or_challenge
+
+    secret_key = "conformance-stripe-secret-32-bytes-min"
+    realm = "conformance.local"
+    expires = "2099-01-29T12:05:30Z"
+    request = dict(input_value["request"])
+    # As in the golden adapter: networkId defaults to "conformance" and
+    # paymentMethodTypes to ["card"]; amounts are already in base units.
+    method_details = dict(request.get("methodDetails") or {})
+    method_details.setdefault("networkId", "conformance")
+    method_details.setdefault("paymentMethodTypes", ["card"])
+    request["methodDetails"] = method_details
+
+    settlement = None
+    if (connect_input := input_value.get("connect")) is not None:
+        # Passed as given, unvalidated, so invalid values reach pympp's own checks.
+        transfer = connect_input.get("transferData")
+        settlement = ConnectSettlement(
+            stripe_account=connect_input.get("stripeAccount"),
+            application_fee_amount=connect_input.get("applicationFeeAmount"),
+            on_behalf_of=connect_input.get("onBehalfOf"),
+            transfer_data=(
+                TransferData(destination=transfer.get("destination"), amount=transfer.get("amount"))
+                if transfer is not None
+                else None
+            ),
+            transfer_group=connect_input.get("transferGroup"),
+        )
+
+    class ConnectChargeIntent(ChargeIntent):
+        # verify_or_challenge calls verify(credential, request) only; the server's
+        # Connect settlement is a verify argument, as pympp's stripe.charge passes it.
+        async def verify(self, credential, request, payment_intent_options=None, connect=None):
+            return await super().verify(credential, request, payment_intent_options, settlement)
+
+    stripe_client = RecordingStripeClient(input_value["paymentIntent"])
+    intent = ConnectChargeIntent(client=stripe_client)
+    route = dict(
+        intent=intent,
+        request=request,
+        realm=realm,
+        secret_key=secret_key,
+        method="stripe",
+        expires=expires,
+    )
+
+    def stub_fault():
+        faults = stripe_client.payment_intents.faults
+        return error(f"Stripe stub fault: {faults[0]}", "unknown_error") if faults else None
+
+    issued = await verify_or_challenge(authorization=None, **route)
+    if not isinstance(issued, Challenge):
+        return error("route settled without a credential", "unknown_error")
+    changes = input_value.get("challenge") or {}
+    challenge = issued
+    if any(key in changes for key in ("intent", "expires", "request")):
+        # Re-sign with the server secret so the id is a valid HMAC; opaque
+        # (the issuance nonce) and the other fields are kept.
+        challenge = Challenge.create(
+            secret_key=secret_key,
+            realm=issued.realm,
+            method=issued.method,
+            intent=changes.get("intent", issued.intent),
+            request=changes.get("request", issued.request),
+            expires=changes.get("expires", issued.expires),
+            digest=issued.digest,
+            description=issued.description,
+            meta=issued.opaque,
+        )
+    echo = challenge.to_echo()
+    if "id" in changes:
+        echo = dataclasses.replace(echo, id=changes["id"])
+    authorization = Credential(challenge=echo, payload=input_value["payload"]).to_authorization()
+
+    results = []
+    for _ in range(input_value.get("attempts", 1)):
+        try:
+            verified = await verify_or_challenge(authorization=authorization, **route)
+        except PaymentError:
+            # Any pympp payment error (expired, failed, action required, outcome
+            # unknown, replayed) rejects the credential.
+            if fault := stub_fault():
+                return fault
+            results.append({"ok": False})
+            continue
+        if fault := stub_fault():
+            return fault
+        if isinstance(verified, Challenge):
+            results.append({"ok": False})
+            continue
+        _credential, receipt = verified
+        receipt_payload = {
+            "status": receipt.status,
+            "method": receipt.method,
+            "timestamp": "2026-01-29T12:00:30Z",
+            "reference": receipt.reference,
+        }
+        if receipt.external_id is not None:
+            receipt_payload["externalId"] = receipt.external_id
+        results.append({"ok": True, "receipt": receipt_payload})
+
+    # A repeated create with the same parameters and idempotency key is one
+    # PaymentIntent to Stripe.
+    payment_intents: dict[str, dict] = {}
+    for params, options in stripe_client.payment_intents.calls:
+        call = normalize_payment_intent_create(
+            params, options, echo.id, input_value["payload"].get("spt")
+        )
+        payment_intents.setdefault(
+            json.dumps([call, options.get("idempotency_key")], sort_keys=True), call
+        )
+    return success({"results": results, "paymentIntents": list(payment_intents.values())})
+
+
 # Problem types pympp's server reports, by the server.verify result errorType.
 SERVER_ERROR_TYPES = {
     "malformed-credential": "malformed_credential",
@@ -898,9 +1127,82 @@ def run_legacy_in_process(command: str, input_data: str = ""):
     return json.loads(output.getvalue())
 
 
+TEMPO_CHARGE_PAYER_KEY = (
+    "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"
+)
+
+
+async def create_tempo_charge_credential(input_value: dict):
+    """Ask pympp's client Tempo charge for the credential it sends for a challenge.
+
+    The client gets an httpx client whose every request fails, so a credential that
+    needs the chain is reported as unsupported instead of reaching a network.
+    """
+    import httpx
+    from mpp.methods.tempo import TempoAccount
+    from mpp.methods.tempo import client as tempo
+    from mpp.runtime import CredentialParams
+
+    data = input_value["challenge"]
+    challenge = Challenge(
+        id=data["id"],
+        method=data["method"],
+        intent=data["intent"],
+        request=data["request"],
+        realm=data.get("realm", ""),
+        digest=data.get("digest"),
+        expires=data.get("expires"),
+        description=data.get("description"),
+    )
+    # Hand the client the challenge as it arrives: parsed from WWW-Authenticate.
+    challenge = Challenge.from_www_authenticate(
+        format_www_authenticate(challenge, challenge.realm)
+    )
+
+    rpc_calls: list[str] = []
+
+    def no_node(request: httpx.Request) -> httpx.Response:
+        rpc_calls.append(request.url.host)
+        raise httpx.ConnectError("no node", request=request)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(no_node)) as http_client:
+        method = tempo.charge(
+            account=TempoAccount.from_key(TEMPO_CHARGE_PAYER_KEY),
+            http_client=http_client,
+        )
+        try:
+            serialized = await method.create_credential(
+                CredentialParams(challenge=challenge)
+            )
+        except Exception as exc:
+            if rpc_calls:
+                return adapter_error(
+                    f"client needed the chain: {exc}", "unsupported_operation"
+                )
+            return adapter_error(str(exc), "generation_error")
+
+    credential = Credential.from_authorization(serialized)
+    payload = dict(credential.payload)
+    signature = payload.get("signature")
+    if isinstance(signature, str) and len(signature) == 132:
+        v = int(signature[-2:], 16)
+        if v in (0, 1):
+            payload["signature"] = signature[:-2] + f"{v + 27:02x}"
+    value = {"payload": payload}
+    source = credential.source
+    if isinstance(source, str):
+        prefix, sep, address = source.rpartition(":")
+        if sep and len(address) == 42 and address.startswith("0x"):
+            source = f"{prefix}:{address.lower()}"
+        value["source"] = source
+    return adapter_success(value)
+
+
 def run_adapter_request(request: dict, legacy=run_legacy_subprocess):
     op = request.get("op")
     input_value = request.get("input")
+    if op == "tempo.charge.credential":
+        return asyncio.run(create_tempo_charge_credential(input_value))
     if op == "http.payment_request":
         try:
             return adapter_success(asyncio.run(run_http_payment_request(input_value)))
@@ -1066,6 +1368,9 @@ def run_legacy_command(command: str, input_data: str):
         elif command == "verify-stripe-external-id-binding":
             params = json.loads(input_data)
             print(json.dumps(asyncio.run(verify_stripe_external_id_binding(params))))
+        elif command == "verify-stripe-charge":
+            params = json.loads(input_data)
+            print(json.dumps(asyncio.run(verify_stripe_charge(params))))
         elif command == "tempo-proof-typed-data":
             params = json.loads(input_data)
             result = tempo_proof_typed_data(

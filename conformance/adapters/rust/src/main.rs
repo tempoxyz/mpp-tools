@@ -468,6 +468,22 @@ fn handle_adapter_request() {
         return;
     }
 
+    if op == "stripe.charge.verify" {
+        match run_stripe_charge_verify(&input_value) {
+            Ok(value) => print_adapter_success(value),
+            Err((error_type, message)) => print_adapter_error(&message, error_type),
+        }
+        return;
+    }
+
+    if op == "tempo.charge.credential" {
+        match run_tempo_charge_credential(&input_value) {
+            Ok(value) => print_adapter_success(value),
+            Err((error_type, message)) => print_adapter_error(&message, error_type),
+        }
+        return;
+    }
+
     if op == "tempo.proof.verify" {
         match run_tempo_proof_verify(&input_value) {
             Ok(value) => print_adapter_success(value),
@@ -917,6 +933,102 @@ fn new_tempo_store() -> std::sync::Arc<dyn mpp::Store> {
     std::sync::Arc::new(mpp::MemoryStore::new())
 }
 
+/// The fixed payer key every tempo.charge.credential vector signs with
+/// (address 0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266).
+const TEMPO_CLIENT_PRIVATE_KEY: &str =
+    "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80";
+
+/// Ask the SDK's client Tempo charge (`TempoProvider`, the provider a client
+/// pays a 402 with) for the credential it sends for the challenge, with an RPC
+/// on the challenge's chain that refuses every connection. A credential that
+/// needed the chain is unsupported: no node is available.
+fn run_tempo_charge_credential(input: &Value) -> Result<Value, (&'static str, String)> {
+    let generation = |message: String| ("generation_error", message);
+    let challenge_value = input.get("challenge").cloned().unwrap_or(json!({}));
+    let challenge: PaymentChallenge = challenge_from_json(&challenge_value).map_err(generation)?;
+    let signer: mpp::PrivateKeySigner = TEMPO_CLIENT_PRIVATE_KEY.parse().map_err(
+        |e: <mpp::PrivateKeySigner as std::str::FromStr>::Err| generation(e.to_string()),
+    )?;
+
+    // Every connection to this RPC is recorded and closed unanswered.
+    let listener = TcpListener::bind("127.0.0.1:0").map_err(|e| generation(e.to_string()))?;
+    let rpc_url = format!(
+        "http://{}",
+        listener
+            .local_addr()
+            .map_err(|e| generation(e.to_string()))?
+    );
+    let rpc_called = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let called = rpc_called.clone();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            called.store(true, std::sync::atomic::Ordering::SeqCst);
+            drop(stream);
+        }
+    });
+
+    let mut provider =
+        mpp::client::TempoProvider::new(signer, &rpc_url).map_err(|e| generation(e.to_string()))?;
+    // The RPC is on the challenge's chain, as mppx's getClient({ chainId }).
+    if let Some(chain_id) = challenge_value
+        .pointer("/request/methodDetails/chainId")
+        .and_then(Value::as_u64)
+    {
+        provider = provider.with_expected_chain_id(chain_id);
+    }
+
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| generation(e.to_string()))?;
+    let paid = runtime.block_on(provider.pay(&challenge));
+    if rpc_called.load(std::sync::atomic::Ordering::SeqCst) {
+        return Err((
+            "unsupported_operation",
+            "client needed the chain for this credential".to_string(),
+        ));
+    }
+    let credential = paid.map_err(|e| generation(e.to_string()))?;
+
+    let mut payload = credential.payload;
+    if let Some(signature) = payload.get("signature").and_then(Value::as_str) {
+        payload["signature"] = json!(normalize_signature_v(signature));
+    }
+    let mut value = json!({ "payload": payload });
+    if let Some(source) = credential.source {
+        value["source"] = json!(lowercase_trailing_address(&source));
+    }
+    Ok(value)
+}
+
+/// A 65-byte hex signature with its recovery byte 0/1 written as 27/28.
+fn normalize_signature_v(signature: &str) -> String {
+    let hex = signature.strip_prefix("0x").unwrap_or(signature);
+    if hex.len() != 130 {
+        return signature.to_string();
+    }
+    let (body, v) = hex.split_at(128);
+    match v {
+        "00" => format!("0x{body}1b"),
+        "01" => format!("0x{body}1c"),
+        _ => signature.to_string(),
+    }
+}
+
+/// The source with a trailing 0x-prefixed address in lowercase.
+fn lowercase_trailing_address(source: &str) -> String {
+    match source.rsplit_once(':') {
+        Some((prefix, address))
+            if address.len() == 42
+                && address.starts_with("0x")
+                && address[2..].chars().all(|c| c.is_ascii_hexdigit()) =>
+        {
+            format!("{prefix}:{}", address.to_ascii_lowercase())
+        }
+        _ => source.to_string(),
+    }
+}
+
 /// Verify a zero-amount proof credential with the SDK's server-side Tempo
 /// charge method against a fake JSON-RPC holding the vector's access keys.
 fn run_tempo_proof_verify(input: &Value) -> Result<Value, (&'static str, String)> {
@@ -987,22 +1099,42 @@ fn verify_with_fake_tempo_rpc(
     Ok(json!({ "status": receipt.status, "reference": receipt.reference }))
 }
 
+/// One PaymentIntent create the Stripe stub received: its decoded form
+/// parameters and its Idempotency-Key and Stripe-Account headers.
+#[derive(Clone, Default)]
+struct StripeCreate {
+    params: Vec<(String, String)>,
+    idempotency_key: Option<String>,
+    stripe_account: Option<String>,
+}
+
+/// Every PaymentIntent create the Stripe stub received, in order.
+type StripeCreates = Arc<Mutex<Vec<StripeCreate>>>;
+
 /// Serve Stripe's POST /v1/payment_intents from a local HTTP server with the
 /// vector's paymentIntent fixture: its id and status, and the
-/// idempotent-replayed header when the fixture is replayed. A request for
-/// another path, or with a shared_payment_granted_token other than the
-/// payload's spt, is recorded in `unexpected`.
+/// idempotent-replayed header when the fixture is replayed or the create
+/// repeats an earlier idempotency key, as Stripe does. Each create is recorded
+/// in `creates`. A request for another path, or, when `spt` is given, with a
+/// shared_payment_granted_token other than it, is recorded in `unexpected`.
 fn serve_fake_stripe(
     payment_intent: Value,
-    spt: String,
+    spt: Option<String>,
     unexpected: UnexpectedRpcCall,
+    creates: StripeCreates,
 ) -> io::Result<String> {
     let listener = TcpListener::bind("127.0.0.1:0")?;
     let url = format!("http://{}", listener.local_addr()?);
     std::thread::spawn(move || {
         for stream in listener.incoming() {
             let Ok(stream) = stream else { continue };
-            let _ = answer_fake_stripe(stream, &payment_intent, &spt, &unexpected);
+            let _ = answer_fake_stripe(
+                stream,
+                &payment_intent,
+                spt.as_deref(),
+                &unexpected,
+                &creates,
+            );
         }
     });
     Ok(url)
@@ -1011,8 +1143,9 @@ fn serve_fake_stripe(
 fn answer_fake_stripe(
     stream: std::net::TcpStream,
     payment_intent: &Value,
-    spt: &str,
+    spt: Option<&str>,
     unexpected: &UnexpectedRpcCall,
+    creates: &StripeCreates,
 ) -> io::Result<()> {
     let record = |call: String| {
         if let Ok(mut slot) = unexpected.lock() {
@@ -1023,24 +1156,31 @@ fn answer_fake_stripe(
     let mut request_line = String::new();
     reader.read_line(&mut request_line)?;
     let mut content_length = 0;
+    let mut idempotency_key = None;
+    let mut stripe_account = None;
     loop {
         let mut line = String::new();
         if reader.read_line(&mut line)? == 0 || line == "\r\n" {
             break;
         }
         if let Some((name, value)) = line.split_once(':') {
+            let value = value.trim();
             if name.eq_ignore_ascii_case("content-length") {
-                content_length = value.trim().parse().unwrap_or(0);
+                content_length = value.parse().unwrap_or(0);
+            } else if name.eq_ignore_ascii_case("idempotency-key") {
+                idempotency_key = Some(value.to_string());
+            } else if name.eq_ignore_ascii_case("stripe-account") {
+                stripe_account = Some(value.to_string());
             }
         }
     }
     let mut body = vec![0; content_length];
     reader.read_exact(&mut body)?;
-    let token = String::from_utf8_lossy(&body)
+    let params: Vec<(String, String)> = String::from_utf8_lossy(&body)
         .split('&')
         .filter_map(|pair| pair.split_once('='))
-        .find(|(key, _)| *key == "shared_payment_granted_token")
-        .map(|(_, value)| form_decode(value));
+        .map(|(key, value)| (form_decode(key), form_decode(value)))
+        .collect();
 
     let mut stream = stream;
     if request_line.split_whitespace().take(2).collect::<Vec<_>>()
@@ -1052,10 +1192,34 @@ fn answer_fake_stripe(
             "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
         );
     }
-    if token.as_deref() != Some(spt) {
-        record("unexpected shared_payment_granted_token".to_string());
+    if let Some(spt) = spt {
+        let token = params
+            .iter()
+            .find(|(key, _)| key == "shared_payment_granted_token")
+            .map(|(_, value)| value.as_str());
+        if token != Some(spt) {
+            record("unexpected shared_payment_granted_token".to_string());
+        }
     }
-    let replayed = payment_intent.get("replayed").and_then(Value::as_bool) == Some(true);
+    // Stripe answers a create that reuses an idempotency key with the first
+    // result and marks it replayed.
+    let repeated = match creates.lock() {
+        Ok(mut creates) => {
+            let repeated = idempotency_key.is_some()
+                && creates
+                    .iter()
+                    .any(|create| create.idempotency_key == idempotency_key);
+            creates.push(StripeCreate {
+                params,
+                idempotency_key,
+                stripe_account,
+            });
+            repeated
+        }
+        Err(_) => false,
+    };
+    let replayed =
+        repeated || payment_intent.get("replayed").and_then(Value::as_bool) == Some(true);
     let body = serde_json::to_vec(&json!({
         "id": payment_intent.get("id").cloned().unwrap_or(Value::Null),
         "status": payment_intent.get("status").cloned().unwrap_or(Value::Null),
@@ -1156,8 +1320,13 @@ fn run_stripe_external_id_binding(input: &Value) -> Result<Value, (&'static str,
     let credential = PaymentCredential::new(challenge.to_echo(), payload);
 
     let unexpected = UnexpectedRpcCall::default();
-    let api_base = serve_fake_stripe(payment_intent, spt, unexpected.clone())
-        .map_err(|e| unknown(e.to_string()))?;
+    let api_base = serve_fake_stripe(
+        payment_intent,
+        Some(spt),
+        unexpected.clone(),
+        StripeCreates::default(),
+    )
+    .map_err(|e| unknown(e.to_string()))?;
     let method = StripeChargeMethod::new("sk_test_conformance", network_id, payment_method_types)
         .with_api_base(api_base);
     let mpp = mpp::server::Mpp::new(method, REALM, SECRET_KEY);
@@ -1196,6 +1365,234 @@ fn run_stripe_external_id_binding(input: &Value) -> Result<Value, (&'static str,
         receipt_value["externalId"] = json!(external_id);
     }
     Ok(json!({ "ok": true, "receipt": receipt_value }))
+}
+
+/// The PaymentIntent create parameters stripe.charge.verify compares, as
+/// Stripe's form encoding sends them. Others, such as metadata, vary by SDK.
+const REPORTED_PAYMENT_INTENT_PARAMS: [&str; 7] = [
+    "amount",
+    "currency",
+    "confirm",
+    "shared_payment_granted_token",
+    "application_fee_amount",
+    "on_behalf_of",
+    "transfer_group",
+];
+
+/// Normalize one PaymentIntent create as the golden adapter's
+/// normalizePaymentIntentCreate does: the compared parameters, transfer_data,
+/// the Stripe-Account context and whether the idempotency key binds the
+/// challenge id and the SPT.
+fn normalize_payment_intent_create(create: &StripeCreate, challenge_id: &str, spt: &str) -> Value {
+    let param = |key: &str| {
+        create
+            .params
+            .iter()
+            .find(|(name, _)| name == key)
+            .map(|(_, value)| value.clone())
+    };
+    let mut call = serde_json::Map::new();
+    for key in REPORTED_PAYMENT_INTENT_PARAMS {
+        if let Some(value) = param(key) {
+            call.insert(key.to_string(), json!(value));
+        }
+    }
+    let mut transfer_data = serde_json::Map::new();
+    for key in ["destination", "amount"] {
+        if let Some(value) = param(&format!("transfer_data[{key}]")) {
+            transfer_data.insert(key.to_string(), json!(value));
+        }
+    }
+    if !transfer_data.is_empty() {
+        call.insert("transfer_data".to_string(), Value::Object(transfer_data));
+    }
+    if let Some(account) = &create.stripe_account {
+        call.insert("stripeAccount".to_string(), json!(account));
+    }
+    let key = create.idempotency_key.as_deref().unwrap_or("");
+    call.insert(
+        "idempotencyKey".to_string(),
+        json!({
+            "bindsChallengeId": !key.is_empty() && key.contains(challenge_id),
+            "bindsSpt": !key.is_empty() && !spt.is_empty() && key.contains(spt),
+        }),
+    );
+    Value::Object(call)
+}
+
+/// Verify a Stripe charge credential through the SDK's Stripe route API: the
+/// server issues the route's challenge with stripe_charge_with_options, the
+/// credential answers it (or one re-signed with the vector's changed fields,
+/// or a tampered id), and stripe_verify_charge_with_options checks it against
+/// the route's request, `attempts` times on the same server and stub.
+/// mpp-rs's Stripe ChargeMethod takes no Connect settlement, so `connect` is
+/// not supported (Connect scenarios do not list rust).
+fn run_stripe_charge_verify(input: &Value) -> Result<Value, (&'static str, String)> {
+    use mpp::server::{stripe, StripeChargeOptions, StripeConfig};
+
+    const SECRET_KEY: &str = "conformance-stripe-secret-32-bytes-min";
+    const REALM: &str = "conformance.local";
+    const EXPIRES: &str = "2099-01-29T12:05:30Z";
+
+    let unknown = |message: String| ("unknown_error", message);
+    if input
+        .get("connect")
+        .is_some_and(|connect| !connect.is_null())
+    {
+        return Err(unknown(
+            "mpp-rs's Stripe charge takes no server-side Connect settlement".to_string(),
+        ));
+    }
+    let request = input.get("request").cloned().unwrap_or(json!({}));
+    let payload = input.get("payload").cloned().unwrap_or(json!({}));
+    let payment_intent = input.get("paymentIntent").cloned().unwrap_or(json!({}));
+    let changes = input.get("challenge").cloned().unwrap_or(json!({}));
+    let attempts = input.get("attempts").and_then(Value::as_u64).unwrap_or(1);
+    let spt = str_field(&payload, "spt");
+    // As in the golden adapter, networkId defaults to "conformance" and
+    // paymentMethodTypes to ["card"].
+    let network_id = request
+        .pointer("/methodDetails/networkId")
+        .and_then(Value::as_str)
+        .unwrap_or("conformance")
+        .to_string();
+    let payment_method_types: Vec<String> = request
+        .pointer("/methodDetails/paymentMethodTypes")
+        .and_then(Value::as_array)
+        .map(|types| {
+            types
+                .iter()
+                .filter_map(Value::as_str)
+                .map(String::from)
+                .collect()
+        })
+        .unwrap_or_else(|| vec!["card".to_string()]);
+    let payment_method_types: Vec<&str> = payment_method_types.iter().map(String::as_str).collect();
+    let metadata: Option<std::collections::HashMap<String, String>> = request
+        .pointer("/methodDetails/metadata")
+        .map(|metadata| serde_json::from_value(metadata.clone()))
+        .transpose()
+        .map_err(|e| unknown(e.to_string()))?;
+    let amount = str_field(&request, "amount");
+    let currency = str_field(&request, "currency");
+    let description = opt_str_field(&request, "description");
+    let external_id = opt_str_field(&request, "externalId");
+    // Decimals 0, so the route's amount is the request's base units as is.
+    let options = || StripeChargeOptions {
+        description: description.as_deref(),
+        external_id: external_id.as_deref(),
+        expires: Some(EXPIRES),
+        metadata: metadata.as_ref(),
+        mppx_scope: None,
+    };
+
+    let unexpected = UnexpectedRpcCall::default();
+    let creates = StripeCreates::default();
+    let api_base = serve_fake_stripe(payment_intent, None, unexpected.clone(), creates.clone())
+        .map_err(|e| unknown(e.to_string()))?;
+    let mpp = mpp::server::Mpp::create_stripe(
+        stripe(StripeConfig {
+            secret_key: "sk_test_conformance",
+            network_id: &network_id,
+            payment_method_types: &payment_method_types,
+            currency: &currency,
+            decimals: 0,
+        })
+        .realm(REALM)
+        .secret_key(SECRET_KEY)
+        .stripe_api_base(&api_base),
+    )
+    .map_err(|e| unknown(e.to_string()))?;
+
+    // The challenge a request without a credential gets from this route.
+    let issued = mpp
+        .stripe_charge_with_options(&amount, options())
+        .map_err(|e| unknown(e.to_string()))?;
+    let intent = changes.get("intent").and_then(Value::as_str);
+    let expires = changes.get("expires").and_then(Value::as_str);
+    let changed_request = changes.get("request").filter(|value| !value.is_null());
+    let mut challenge = issued;
+    if intent.is_some() || expires.is_some() || changed_request.is_some() {
+        // Re-signed with the server's secret, keeping the other fields, so
+        // only the changed field can make the SDK reject it.
+        if let Some(intent) = intent {
+            // As received on the wire: IntentName::new lowercases, but a
+            // parsed credential keeps the intent's case, which the id binds.
+            challenge.intent =
+                serde_json::from_value(json!(intent)).map_err(|e| unknown(e.to_string()))?;
+        }
+        if let Some(expires) = expires {
+            challenge.expires = Some(expires.to_string());
+        }
+        if let Some(changed_request) = changed_request {
+            challenge.request =
+                Base64UrlJson::from_value(changed_request).map_err(|e| unknown(e.to_string()))?;
+        }
+        challenge.id = mpp::protocol::core::compute_challenge_id_with_header(
+            SECRET_KEY,
+            &challenge.realm,
+            challenge.method.as_str(),
+            challenge.intent.as_str(),
+            challenge.request.raw(),
+            challenge.expires.as_deref(),
+            challenge.digest.as_deref(),
+            challenge.opaque.as_ref().map(|opaque| opaque.raw()),
+            challenge.header.as_deref(),
+        );
+    }
+    if let Some(id) = changes.get("id").and_then(Value::as_str) {
+        challenge.id = id.to_string();
+    }
+    let credential = PaymentCredential::new(challenge.to_echo(), payload);
+
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| unknown(e.to_string()))?;
+    let mut results = Vec::new();
+    for _ in 0..attempts {
+        let verified = runtime.block_on(mpp.stripe_verify_charge_with_options(
+            &credential,
+            &amount,
+            options(),
+        ));
+        // A request the Stripe stub could not serve means the setup is
+        // broken, so the outcome, even a rejection, says nothing about the SDK.
+        if let Some(call) = unexpected.lock().ok().and_then(|slot| slot.clone()) {
+            return Err(unknown(format!("fake Stripe received {call}")));
+        }
+        match verified {
+            Ok(receipt) => {
+                let mut receipt_value = json!({
+                    "status": receipt.status,
+                    "method": receipt.method,
+                    "timestamp": "2026-01-29T12:00:30Z",
+                    "reference": receipt.reference,
+                });
+                if let Some(external_id) = receipt.external_id {
+                    receipt_value["externalId"] = json!(external_id);
+                }
+                results.push(json!({ "ok": true, "receipt": receipt_value }));
+            }
+            Err(e) if e.code.map(|code| code.as_str()) == Some("network-error") => {
+                return Err(unknown(e.to_string()));
+            }
+            Err(_) => results.push(json!({ "ok": false })),
+        }
+    }
+
+    // A repeated create with the same parameters and idempotency key is one
+    // PaymentIntent to Stripe.
+    let creates = creates.lock().map_err(|e| unknown(e.to_string()))?.clone();
+    let mut seen = std::collections::HashSet::new();
+    let mut payment_intents = Vec::new();
+    for create in &creates {
+        let call = normalize_payment_intent_create(create, &challenge.id, &spt);
+        if seen.insert(json!([call, create.idempotency_key]).to_string()) {
+            payment_intents.push(call);
+        }
+    }
+    Ok(json!({ "results": results, "paymentIntents": payment_intents }))
 }
 
 fn legacy_command_for_operation(op: &str) -> Option<&'static str> {

@@ -31,9 +31,11 @@
     "http.payment_request",
     "http.server",
     "tempo.proof.typed_data",
+    "tempo.charge.credential",
     "tempo.receipt.verify",
     "tempo.receipt.verify_sequence",
     "tempo.proof.verify",
-    "stripe.external_id_binding"
+    "stripe.external_id_binding",
+    "stripe.charge.verify"
   ]
 }

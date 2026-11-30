@@ -1,0 +1,59 @@
+{
+  "version": "1.0.0",
+  "spec_ref": "draft-tempo-charge request schema (JCS request encoding)",
+  "description": "Formatting a Tempo charge challenge serializes its request as JSON Canonicalization Scheme (RFC 8785) JSON before base64url encoding: object keys sorted by code point at every level, no insignificant whitespace, and non-ASCII characters as UTF-8 rather than escapes.",
+  "commands": {
+    "parse": "parse-www-authenticate",
+    "format": "format-www-authenticate"
+  },
+  "scenarios": [
+    {
+      "name": "tempo_request_with_splits_is_jcs",
+      "requirements": [
+        "req-tempo-charge-002"
+      ],
+      "description": "A Tempo charge request with methodDetails, splits and a memo, given with keys out of order, is formatted as the base64url of its JCS serialization.",
+      "tags": [
+        "happy-path",
+        "tempo",
+        "jcs"
+      ],
+      "object": {
+        "id": "ch_tempo_request_with_s",
+        "realm": "api.example.com",
+        "method": "tempo",
+        "intent": "charge",
+        "request": {
+          "recipient": "0x742d35Cc6634c0532925a3b844bC9e7595F8fE00",
+          "methodDetails": {
+            "supportedModes": [
+              "pull"
+            ],
+            "splits": [
+              {
+                "recipient": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+                "memo": "0x00000000000000000000000000000000000000000000000000000000deadbeef",
+                "amount": "50000"
+              },
+              {
+                "recipient": "0x90F79bf6EB2c4f870365E785982E1f101E93b906",
+                "amount": "10000"
+              }
+            ],
+            "feePayer": true,
+            "chainId": 4217
+          },
+          "externalId": "order_12345",
+          "currency": "0x20c0000000000000000000000000000000000000",
+          "amount": "1000000",
+          "description": "Premium API — 1 month"
+        },
+        "expires": "2030-01-01T00:00:00Z"
+      },
+      "wire": "Payment id=\"ch_tempo_request_with_s\", realm=\"api.example.com\", method=\"tempo\", intent=\"charge\", request=\"eyJhbW91bnQiOiIxMDAwMDAwIiwiY3VycmVuY3kiOiIweDIwYzAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAiLCJkZXNjcmlwdGlvbiI6IlByZW1pdW0gQVBJIOKAlCAxIG1vbnRoIiwiZXh0ZXJuYWxJZCI6Im9yZGVyXzEyMzQ1IiwibWV0aG9kRGV0YWlscyI6eyJjaGFpbklkIjo0MjE3LCJmZWVQYXllciI6dHJ1ZSwic3BsaXRzIjpbeyJhbW91bnQiOiI1MDAwMCIsIm1lbW8iOiIweDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwZGVhZGJlZWYiLCJyZWNpcGllbnQiOiIweDNDNDRDZERkQjZhOTAwZmEyYjU4NWRkMjk5ZTAzZDEyRkE0MjkzQkMifSx7ImFtb3VudCI6IjEwMDAwIiwicmVjaXBpZW50IjoiMHg5MEY3OWJmNkVCMmM0Zjg3MDM2NUU3ODU5ODJFMWYxMDFFOTNiOTA2In1dLCJzdXBwb3J0ZWRNb2RlcyI6WyJwdWxsIl19LCJyZWNpcGllbnQiOiIweDc0MmQzNUNjNjYzNGMwNTMyOTI1YTNiODQ0YkM5ZTc1OTVGOGZFMDAifQ\", expires=\"2030-01-01T00:00:00Z\"",
+      "tests": {
+        "format": "exact"
+      }
+    }
+  ]
+}

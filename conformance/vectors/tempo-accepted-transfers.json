@@ -10,7 +10,9 @@
       "name": "same_hash_credential_twice_rejected",
       "requirements": [
         "req-tempo-charge-058",
-        "req-tempo-charge-060"
+        "req-tempo-charge-060",
+        "req-intent-charge-009",
+        "req-intent-charge-013"
       ],
       "description": "A hash credential is accepted once; presenting the same credential again is rejected, since the transfer it needs is already in the accepted-transfer record.",
       "tags": [
@@ -28,6 +30,7 @@
                 "method": "tempo",
                 "intent": "charge",
                 "expires": "2030-01-01T00:00:00Z",
+                "opaque": "eyJfbXBwX25vbmNlIjoiQVFJREJBVUdCd2dKQ2dzTURRNFBFQSJ9",
                 "request": {
                   "amount": "1000",
                   "currency": "0x1234567890123456789012345678901234567890",
@@ -76,6 +79,7 @@
                 "method": "tempo",
                 "intent": "charge",
                 "expires": "2030-01-01T00:00:00Z",
+                "opaque": "eyJfbXBwX25vbmNlIjoiQVFJREJBVUdCd2dKQ2dzTURRNFBFQSJ9",
                 "request": {
                   "amount": "1000",
                   "currency": "0x1234567890123456789012345678901234567890",
@@ -159,6 +163,7 @@
                 "method": "tempo",
                 "intent": "charge",
                 "expires": "2030-01-01T00:00:00Z",
+                "opaque": "eyJfbXBwX25vbmNlIjoiQVFJREJBVUdCd2dKQ2dzTURRNFBFQSJ9",
                 "request": {
                   "amount": "1000",
                   "currency": "0x1234567890123456789012345678901234567890",
@@ -207,6 +212,7 @@
                 "method": "tempo",
                 "intent": "charge",
                 "expires": "2030-01-01T00:00:00Z",
+                "opaque": "eyJfbXBwX25vbmNlIjoiQVFJREJBVUdCd2dKQ2dzTURRNFBFQSJ9",
                 "request": {
                   "amount": "1000",
                   "currency": "0x1234567890123456789012345678901234567890",
@@ -287,6 +293,7 @@
                 "method": "tempo",
                 "intent": "charge",
                 "expires": "2030-01-01T00:00:00Z",
+                "opaque": "eyJfbXBwX25vbmNlIjoiQVFJREJBVUdCd2dKQ2dzTURRNFBFQSJ9",
                 "request": {
                   "amount": "1000",
                   "currency": "0x1234567890123456789012345678901234567890",
@@ -335,6 +342,7 @@
                 "method": "tempo",
                 "intent": "charge",
                 "expires": "2030-01-01T00:00:00Z",
+                "opaque": "eyJfbXBwX25vbmNlIjoiQVFJREJBVUdCd2dKQ2dzTURRNFBFQSJ9",
                 "request": {
                   "amount": "1000",
                   "currency": "0x1234567890123456789012345678901234567890",
@@ -420,6 +428,7 @@
                 "method": "tempo",
                 "intent": "charge",
                 "expires": "2030-01-01T00:00:00Z",
+                "opaque": "eyJfbXBwX25vbmNlIjoiQVFJREJBVUdCd2dKQ2dzTURRNFBFQSJ9",
                 "request": {
                   "amount": "1000",
                   "currency": "0x1234567890123456789012345678901234567890",
@@ -507,6 +516,7 @@
                 "method": "tempo",
                 "intent": "charge",
                 "expires": "2030-01-01T00:00:00Z",
+                "opaque": "eyJfbXBwX25vbmNlIjoiQVFJREJBVUdCd2dKQ2dzTURRNFBFQSJ9",
                 "request": {
                   "amount": "1000",
                   "currency": "0x1234567890123456789012345678901234567890",
@@ -607,7 +617,6 @@
         }
       },
       "adapters": [
-        "typescript",
         "go",
         "rust",
         "ruby"
@@ -638,6 +647,7 @@
                 "method": "tempo",
                 "intent": "charge",
                 "expires": "2030-01-01T00:00:00Z",
+                "opaque": "eyJfbXBwX25vbmNlIjoiQVFJREJBVUdCd2dKQ2dzTURRNFBFQSJ9",
                 "request": {
                   "amount": "1000",
                   "currency": "0x1234567890123456789012345678901234567890",
@@ -686,6 +696,7 @@
                 "method": "tempo",
                 "intent": "charge",
                 "expires": "2030-01-01T00:00:00Z",
+                "opaque": "eyJfbXBwX25vbmNlIjoiQVFJREJBVUdCd2dKQ2dzTURRNFBFQSJ9",
                 "request": {
                   "amount": "1000",
                   "currency": "0x1234567890123456789012345678901234567890",

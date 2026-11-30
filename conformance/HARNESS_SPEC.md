@@ -209,6 +209,8 @@ Required for vector conformance:
 | `tempo.receipt.verify_sequence` | ordered `steps`, each a `tempo.receipt.verify` input | `{ "results": StepResult[] }` |
 | `tempo.proof.verify` | zero-amount Tempo proof credential plus AccountKeychain fixture | `{ "status": "success", "reference": string }` |
 | `stripe.external_id_binding` | Stripe request, credential payload, and PaymentIntent fixture | verification outcome |
+| `tempo.charge.credential` | a Tempo charge challenge | `{ "payload": object, "source"?: string }` |
+| `stripe.charge.verify` | Stripe route request, credential payload, PaymentIntent fixture, optional Connect settlement, challenge changes and attempts | `{ "results": Result[], "paymentIntents": PaymentIntentCreate[] }` |
 
 `tempo.receipt.verify` is an optional staged vector capability. Adapters that do
 not advertise it are skipped; passing it demonstrates conformance for supplied
@@ -231,6 +233,40 @@ other key reads as the zero key, expiry 0), and, for SDKs that check contract
 signatures first, the ERC-6492 universal validator as a node runs it for an
 account without code. Any other RPC call is an adapter failure, not a
 rejection.
+
+`tempo.charge.credential` is optional and staged. The adapter asks its SDK's
+client Tempo charge for the credential it sends for `challenge`, signing as
+the fixed payer key
+`0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80`
+(address `0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266`). Its node answers only
+`eth_chainId`, with the challenge's `methodDetails.chainId`: an SDK that
+needs the chain for the credential (a transaction or hash credential) fails
+with `unsupported_operation` rather than reaching a network. The result is the credential's `payload` and `source`, with the
+source's address in lowercase and a 65-byte signature's last byte as 27 or 28,
+so SDKs that differ only in those encodings compare equal.
+
+`stripe.charge.verify` is optional and staged. The adapter configures its
+SDK's server-side Stripe charge for the vector's `request` (and, when given,
+the server-side Connect settlement `connect`) with a stand-in Stripe API, and
+verifies through the server path a request takes: it asks the route for its
+challenge first, then builds the credential from that challenge. `challenge`
+changes it: `intent`, `expires` and `request` are re-signed with the
+server's secret, so the id is a valid HMAC; `id` replaces the id without
+signing. The same credential is presented `attempts` times (default 1) to the
+same server. The stand-in answers each PaymentIntent create with the vector's
+`paymentIntent` id and status, and with `idempotent-replayed: true` when the
+fixture sets `replayed` or the create repeats an earlier idempotency key, as
+Stripe does; any other Stripe call is an adapter failure. Each result is
+`{ "ok": true, "receipt": Receipt }` (timestamp fixed to
+`2026-01-29T12:00:30Z`) or `{ "ok": false }`. `paymentIntents` lists the
+distinct create calls in order: `amount`, `currency`, `confirm`,
+`shared_payment_granted_token`, `application_fee_amount`, `on_behalf_of`,
+`transfer_data` and `transfer_group` when sent, each value as Stripe's form
+encoding sends it (a string), the `Stripe-Account` context as
+`stripeAccount`, and `idempotencyKey` with `bindsChallengeId` and
+`bindsSpt`, whether the key contains the credential's challenge id and the
+SPT. An adapter whose SDK takes no server-side Connect settlement still
+declares the operation; Connect scenarios list the adapters they run on.
 
 Required for flow conformance:
 
