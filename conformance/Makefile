@@ -190,9 +190,9 @@ test-json:
 	@echo "→ Running conformance tests (JSON output)..."
 	$(RUNNER_PYTHON) scripts/vector_runner.py --output json
 
-# The gap report reads the mpp-specs branch that carries the requirement IDs vectors
-# claim, limited to the drafts this suite tracks. Override either, or pass SPECS_PATH.
-SPECS_REF ?= coverage/core-charge
+# The gap report reads mpp-specs at SPECS_REF, limited to the drafts this suite
+# tracks. Override either, or pass SPECS_PATH.
+SPECS_REF ?= main
 GAP_DRAFTS ?= core,intent-charge,tempo-charge,stripe-charge
 
 gap-report:
