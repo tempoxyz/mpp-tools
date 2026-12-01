@@ -63,13 +63,13 @@ jobs:
           persist-credentials: false
 
       - name: Setup Rust and Node.js
-        uses: ./.github/actions/setup-conformance # zizmor: ignore[self-repository] actionlint does not support $/ references yet.
+        uses: $/.github/actions/setup-conformance
         with:
           adapter: rust
           setup-node: "true"
 
       - name: Setup Go
-        uses: ./.github/actions/setup-conformance # zizmor: ignore[self-repository] actionlint does not support $/ references yet.
+        uses: $/.github/actions/setup-conformance
         with:
           adapter: go
 

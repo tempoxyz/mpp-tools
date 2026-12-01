@@ -58,7 +58,7 @@ concurrency:
 
 jobs:
   fuzz:
-    uses: ./.github/workflows/abnf-fuzz-adapters.yml # zizmor: ignore[self-repository] actionlint does not support $/ references yet.
+    uses: $/.github/workflows/abnf-fuzz-adapters.yml
     permissions:
       contents: read
       id-token: write
