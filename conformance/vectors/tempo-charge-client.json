@@ -299,7 +299,8 @@
         "memo"
       ],
       "sdkVersions": {
-        "python": ">0.27.1"
+        "python": ">0.27.1",
+        "rust": ">0.22.0"
       },
       "input": {
         "challenge": {
@@ -359,7 +360,8 @@
         "memo"
       ],
       "sdkVersions": {
-        "python": ">0.27.1"
+        "python": ">0.27.1",
+        "rust": ">0.22.0"
       },
       "input": {
         "challenge": {
@@ -414,7 +416,8 @@
         "memo"
       ],
       "sdkVersions": {
-        "python": ">0.27.1"
+        "python": ">0.27.1",
+        "rust": ">0.22.0"
       },
       "input": {
         "challenge": {
@@ -475,7 +478,8 @@
       ],
       "sdkVersions": {
         "go": ">0.11.0",
-        "python": ">0.27.1"
+        "python": ">0.27.1",
+        "rust": ">0.22.0"
       },
       "input": {
         "challenge": {
@@ -766,7 +770,8 @@
         "memo"
       ],
       "sdkVersions": {
-        "python": ">0.27.1"
+        "python": ">0.27.1",
+        "rust": ">0.22.0"
       },
       "input": {
         "challenge": {
