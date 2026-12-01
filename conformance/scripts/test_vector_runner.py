@@ -319,6 +319,57 @@ class VectorRunnerCapabilitySkipTest(unittest.TestCase):
         self.assertEqual(output["capability_skips"][0]["operation"], "tempo.fee_payer.cosign")
 
 
+class VectorRunnerTempoNodeTest(unittest.TestCase):
+    VECTOR = {
+        "version": "1.0.0",
+        "description": "Node fixture",
+        "spec_ref": "test",
+        "commands": {"operation": "tempo.charge.credential_node"},
+        "scenarios": [
+            {
+                "name": "one", "description": "d", "tags": ["a"],
+                "input": {"challenge": {"id": "x"}},
+                "expected": {"ok": True, "value": {"type": "hash", "transaction": {"calls": []}, "settled": True}},
+            },
+        ],
+    }
+    ADAPTER = AdapterConfig(name="python", command=["python"], capabilities=["tempo.charge.credential_node"])
+
+    def run_file(self, runner: VectorRunner) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            vector_path = Path(tmp) / "tempo-charge-client.json"
+            vector_path.write_text(json.dumps(self.VECTOR), encoding="utf-8")
+            with mock.patch("vector_runner.load_vector", return_value=self.VECTOR), contextlib.redirect_stdout(io.StringIO()):
+                runner.run_vector_file(self.ADAPTER, vector_path)
+
+    def test_node_vectors_skip_without_a_node(self) -> None:
+        runner = VectorRunner(output_format="json", tempo_node=False)
+        self.run_file(runner)
+        self.assertEqual(runner.results, [])
+        self.assertEqual(runner.node_skips, [{
+            "adapter": "python", "vector": "tempo-charge-client",
+            "operation": "tempo.charge.credential_node", "scenarios": 1,
+        }])
+
+    def test_node_vectors_pass_the_node_url_and_compare_the_decoded_view(self) -> None:
+        runner = VectorRunner(output_format="json", tempo_node=True, jobs=1)
+        node = mock.Mock(url="http://127.0.0.1:1")
+        calls = []
+
+        def fake_call(adapter, operation, input_value, **kwargs):
+            calls.append(input_value)
+            return {"ok": True, "value": {"payload": {"type": "hash", "hash": "0x01"}}}, 1.0
+
+        view = {"type": "hash", "transaction": {"calls": []}, "settled": True}
+        with mock.patch.object(runner._shared_node, "get", return_value=node), \
+                mock.patch.object(runner, "run_operation_timed", side_effect=fake_call), \
+                mock.patch("vector_runner.normalize_credential", return_value=view) as normalize:
+            self.run_file(runner)
+        self.assertEqual(calls, [{"challenge": {"id": "x"}, "rpcUrl": "http://127.0.0.1:1"}])
+        normalize.assert_called_once()
+        self.assertEqual([r.passed for r in runner.results], [True])
+
+
 class VectorRunnerJsonArtifactTest(unittest.TestCase):
     """The json output format must stay machine-readable on stdout."""
 
