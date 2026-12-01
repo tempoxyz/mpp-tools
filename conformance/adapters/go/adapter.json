@@ -34,6 +34,7 @@
     "tempo.receipt.verify",
     "tempo.receipt.verify_sequence",
     "tempo.proof.verify",
-    "tempo.proof.typed_data"
+    "tempo.proof.typed_data",
+    "tempo.charge.credential"
   ]
 }

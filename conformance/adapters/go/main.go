@@ -461,6 +461,10 @@ func handleAdapterRequest() {
 		printJSON(runTempoProofTypedData(request.Input))
 		return
 	}
+	if request.Op == "tempo.charge.credential" {
+		printJSON(runTempoChargeCredential(request.Input))
+		return
+	}
 
 	command, ok := legacyCommandForOperation(request.Op)
 	if !ok {

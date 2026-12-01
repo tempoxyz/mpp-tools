@@ -10,7 +10,9 @@
       "name": "same_hash_credential_twice_rejected",
       "requirements": [
         "req-tempo-charge-058",
-        "req-tempo-charge-060"
+        "req-tempo-charge-060",
+        "req-intent-charge-009",
+        "req-intent-charge-013"
       ],
       "description": "A hash credential is accepted once; presenting the same credential again is rejected, since the transfer it needs is already in the accepted-transfer record.",
       "tags": [

@@ -30,7 +30,9 @@
     "challenge.id",
     "tempo.fee_payer.cosign",
     "stripe.external_id_binding",
+    "stripe.charge.verify",
     "tempo.receipt.verify",
-    "tempo.receipt.verify_sequence"
+    "tempo.receipt.verify_sequence",
+    "tempo.charge.credential"
   ]
 }

@@ -36,6 +36,7 @@ import { Mppx, Request as ServerRequest, Store, stripe, tempo } from 'mppx/serve
 import {
 	type Hex,
 	createClient,
+	custom,
 	decodeAbiParameters,
 	decodeFunctionData,
 	encodeFunctionResult,
@@ -47,6 +48,7 @@ import {
 	size,
 	zeroAddress,
 } from 'viem'
+import { privateKeyToAccount } from 'viem/accounts'
 import { Secp256k1, Signature } from 'ox'
 import { tempo as tempoChain } from 'viem/chains'
 
@@ -251,6 +253,215 @@ async function verifyStripeExternalIdBinding(input: {
 		if (err instanceof Error && err.name === 'InvalidChallengeError')
 			return { ok: false, errorType: 'invalid_challenge' }
 		return { ok: false, errorType: 'verification_failed' }
+	}
+}
+
+
+type StripeChargeVerifyInput = {
+	request: {
+		amount: string
+		currency: string
+		description?: string
+		externalId?: string
+		methodDetails?: { metadata?: Record<string, string>; networkId?: string; paymentMethodTypes?: string[] }
+	}
+	payload: Record<string, unknown>
+	paymentIntent: { id: string; status: string; replayed?: boolean }
+	connect?: {
+		stripeAccount?: string
+		applicationFeeAmount?: number
+		onBehalfOf?: string
+		transferData?: { destination?: string; amount?: number }
+		transferGroup?: string
+	}
+	challenge?: { id?: string; intent?: string; expires?: string; request?: Record<string, unknown> }
+	attempts?: number
+}
+
+// PaymentIntent create parameters the stripe.charge.verify result reports, as
+// Stripe's form encoding sends them (every value a string). Other parameters,
+// such as metadata, vary by SDK and are not compared.
+const reportedPaymentIntentParams = [
+	'amount',
+	'currency',
+	'confirm',
+	'shared_payment_granted_token',
+	'application_fee_amount',
+	'on_behalf_of',
+	'transfer_group',
+] as const
+
+// Normalizes one PaymentIntent create call for stripe.charge.verify: the
+// compared parameters as form strings, transfer_data, the Stripe-Account
+// context and whether the idempotency key binds the challenge id and the SPT.
+function normalizePaymentIntentCreate(
+	params: Record<string, unknown>,
+	options: { idempotencyKey?: string; stripeAccount?: string },
+	challengeId: string,
+	spt: unknown,
+): Record<string, unknown> {
+	const call: Record<string, unknown> = {}
+	for (const key of reportedPaymentIntentParams)
+		if (params[key] !== undefined && params[key] !== null) call[key] = String(params[key])
+	const transferData = params.transfer_data as Record<string, unknown> | undefined
+	if (transferData && typeof transferData === 'object')
+		call.transfer_data = Object.fromEntries(
+			Object.entries(transferData)
+				.filter(([, value]) => value !== undefined && value !== null)
+				.map(([key, value]) => [key, String(value)]),
+		)
+	if (options.stripeAccount !== undefined) call.stripeAccount = options.stripeAccount
+	const key = options.idempotencyKey ?? ''
+	call.idempotencyKey = {
+		bindsChallengeId: key.length > 0 && key.includes(challengeId),
+		bindsSpt: key.length > 0 && typeof spt === 'string' && spt.length > 0 && key.includes(spt),
+	}
+	return call
+}
+
+// Verifies a Stripe charge credential through mppx's stripe/charge route
+// handler, the server path a request takes, against a stand-in Stripe client.
+// The route issues its challenge first; the credential answers that challenge,
+// or one the server signs with the vector's changed fields, or carries a
+// tampered id. It is presented `attempts` times to the same server. The
+// stand-in Stripe answers every PaymentIntent create with the vector's
+// paymentIntent fixture and, as Stripe does, marks a create that repeats an
+// earlier idempotency key as replayed.
+async function verifyStripeCharge(input: StripeChargeVerifyInput): Promise<AdapterResponse> {
+	const secretKey = 'conformance-stripe-secret-32-bytes-min'
+	const realm = 'conformance.local'
+	const expires = '2099-01-29T12:05:30Z'
+	const url = 'https://conformance.local/resource'
+	const { request } = input
+	const details = request.methodDetails ?? {}
+	const calls: { params: Record<string, unknown>; options: { idempotencyKey?: string; stripeAccount?: string } }[] = []
+	const seenKeys = new Set<string>()
+	const client = {
+		paymentIntents: {
+			async create(params: Record<string, unknown>, options: { idempotencyKey?: string; stripeAccount?: string } = {}) {
+				calls.push({ params, options })
+				const repeated = options.idempotencyKey !== undefined && seenKeys.has(options.idempotencyKey)
+				if (options.idempotencyKey !== undefined) seenKeys.add(options.idempotencyKey)
+				return {
+					id: input.paymentIntent.id,
+					status: input.paymentIntent.status,
+					lastResponse: {
+						headers: input.paymentIntent.replayed || repeated ? { 'idempotent-replayed': 'true' } : {},
+					},
+				}
+			},
+		},
+	}
+	const connect = input.connect
+		? {
+				...input.connect,
+				...(input.connect.transferData
+					? { transferData: { ...input.connect.transferData, destination: input.connect.transferData.destination as string } }
+					: {}),
+			}
+		: undefined
+	const mppx = Mppx.create({
+		realm,
+		secretKey,
+		methods: [
+			stripe.charge({
+				amount: request.amount,
+				client: client as never,
+				...(connect ? { connect } : {}),
+				currency: request.currency,
+				decimals: 0,
+				...(request.description !== undefined ? { description: request.description } : {}),
+				...(request.externalId !== undefined ? { externalId: request.externalId } : {}),
+				...(details.metadata !== undefined ? { metadata: details.metadata } : {}),
+				networkId: details.networkId ?? 'conformance',
+				paymentMethodTypes: details.paymentMethodTypes ?? ['card'],
+			}),
+		],
+	})
+	const handler = (mppx as unknown as Record<string, (options: unknown) => (request: Request) => Promise<any>>)[
+		'stripe/charge'
+	]!({ expires })
+	const unpaid = await handler(new Request(url))
+	if (unpaid.status !== 402) return adapterError(`route answered ${unpaid.status} without a credential`, 'unknown_error')
+	const issued = Challenge.fromResponse(unpaid.challenge as Response)
+	const changes = input.challenge ?? {}
+	const signed =
+		changes.intent !== undefined || changes.expires !== undefined || changes.request !== undefined
+			? Challenge.from({
+					secretKey,
+					realm: issued.realm,
+					method: issued.method,
+					intent: changes.intent ?? issued.intent,
+					request: (changes.request ?? issued.request) as never,
+					expires: changes.expires ?? issued.expires,
+					...(issued.description !== undefined ? { description: issued.description } : {}),
+					...(issued.digest !== undefined ? { digest: issued.digest } : {}),
+					...(issued.opaque !== undefined ? { opaque: issued.opaque } : {}),
+				} as never)
+			: issued
+	const challenge = changes.id !== undefined ? { ...signed, id: changes.id } : signed
+	const authorization = Credential.serialize(Credential.from({ challenge: challenge as never, payload: input.payload }))
+	const results: unknown[] = []
+	for (let attempt = 0; attempt < (input.attempts ?? 1); attempt++) {
+		const result = await handler(new Request(url, { headers: { Authorization: authorization } }))
+		if (result.status === 200) {
+			const response = result.withReceipt(new Response('ok')) as Response
+			const header = response.headers.get('Payment-Receipt')
+			if (!header) return adapterError('paid response has no Payment-Receipt header', 'unknown_error')
+			const receipt = Receipt.deserialize(header) as Record<string, unknown>
+			results.push({ ok: true, receipt: { ...receipt, timestamp: '2026-01-29T12:00:30Z' } })
+		} else results.push({ ok: false })
+	}
+	// A repeated create with the same parameters and idempotency key is one
+	// PaymentIntent to Stripe; an SDK may also reject a replay before calling it.
+	const paymentIntents = new Map<string, unknown>()
+	for (const { params, options } of calls) {
+		const call = normalizePaymentIntentCreate(params, options, challenge.id, input.payload.spt)
+		paymentIntents.set(JSON.stringify([call, options.idempotencyKey ?? null]), call)
+	}
+	return adapterSuccess({ results, paymentIntents: [...paymentIntents.values()] })
+}
+
+// The payer key tempo.charge.credential signs with: a well-known development
+// key, so every SDK signs as the same account.
+const tempoClientPrivateKey = '0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80'
+
+type TempoChargeCredentialInput = { challenge: TempoCredentialInput['challenge'] }
+
+// Builds the credential mppx's client Tempo charge sends for a challenge, as
+// the payer tempoClientPrivateKey, without a node: the client gets a viem
+// client on the challenge's chain whose transport answers only eth_chainId,
+// so a credential that needs the chain (a transaction or hash credential)
+// fails the operation instead of reaching a network. The result is the
+// credential's payload and source, with the source's address in lowercase.
+async function createTempoChargeCredential(input: TempoChargeCredentialInput): Promise<AdapterResponse> {
+	const account = privateKeyToAccount(tempoClientPrivateKey)
+	let rpcCall: string | undefined
+	const charge = Client.tempo.charge({
+		account,
+		getClient: ({ chainId }: { chainId?: number }) =>
+			createClient({
+				chain: { ...tempoChain, id: chainId ?? tempoChain.id },
+				transport: custom({
+					async request({ method }) {
+						if (method === 'eth_chainId') return `0x${(chainId ?? tempoChain.id).toString(16)}`
+						rpcCall ??= method
+						throw new Error(`no node: ${method}`)
+					},
+				}),
+			}),
+	} as never)
+	const method = (Array.isArray(charge) ? charge[0] : charge) as unknown as {
+		createCredential(parameters: { challenge: unknown }): Promise<string>
+	}
+	try {
+		const serialized = await method.createCredential({ challenge: Challenge.from(input.challenge as never) })
+		const credential = Credential.deserialize(serialized)
+		const source = typeof credential.source === 'string' ? credential.source.replace(/0x[0-9a-fA-F]{40}$/, (address) => address.toLowerCase()) : undefined
+		return adapterSuccess({ payload: credential.payload, ...(source === undefined ? {} : { source }) })
+	} catch (err) {
+		if (rpcCall) return adapterError(`client needed the chain (${rpcCall})`, 'unsupported_operation')
+		return adapterError(err instanceof Error ? err.message : String(err), 'generation_error')
 	}
 }
 
@@ -862,6 +1073,9 @@ async function runAdapterRequest(request: { op: string; input: unknown }): Promi
 	if (request.op === 'tempo.receipt.verify_sequence')
 		return verifyTempoReceiptSequence(request.input as TempoReceiptVerifySequenceInput)
 	if (request.op === 'tempo.proof.verify') return verifyTempoProof(request.input as TempoProofVerifyInput)
+	if (request.op === 'tempo.charge.credential')
+		return createTempoChargeCredential(request.input as TempoChargeCredentialInput)
+	if (request.op === 'stripe.charge.verify') return verifyStripeCharge(request.input as StripeChargeVerifyInput)
 	const command = OP_TO_COMMAND[request.op]
 	if (!command) return adapterError(`Unknown operation: ${request.op}`, 'unsupported_operation')
 	const result = await runCommand(command, commandInputForRequest(request.op, request.input))

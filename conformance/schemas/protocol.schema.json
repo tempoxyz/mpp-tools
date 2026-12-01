@@ -23,7 +23,9 @@
         "tempo.proof.verify",
         "http.payment_request",
         "http.server",
-        "stripe.external_id_binding"
+        "stripe.external_id_binding",
+        "stripe.charge.verify",
+        "tempo.charge.credential"
       ]
     },
     "ErrorType": {
@@ -179,6 +181,166 @@
           }
         }
       ]
+    },
+    "StripeChargeVerifyInput": {
+      "type": "object",
+      "required": ["request", "payload", "paymentIntent"],
+      "additionalProperties": false,
+      "properties": {
+        "request": {
+          "type": "object",
+          "description": "The route's Stripe charge request, as its challenge carries it.",
+          "required": ["amount", "currency"],
+          "additionalProperties": false,
+          "properties": {
+            "amount": { "type": "string" },
+            "currency": { "type": "string" },
+            "description": { "type": "string" },
+            "externalId": { "type": "string" },
+            "methodDetails": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "networkId": { "type": "string" },
+                "paymentMethodTypes": { "type": "array", "items": { "type": "string" }, "minItems": 1 },
+                "metadata": { "type": "object", "additionalProperties": { "type": "string" } }
+              }
+            }
+          }
+        },
+        "payload": { "$ref": "#/$defs/JsonObject" },
+        "paymentIntent": {
+          "type": "object",
+          "required": ["id", "status"],
+          "additionalProperties": false,
+          "properties": {
+            "id": { "type": "string", "minLength": 1 },
+            "status": { "type": "string", "minLength": 1 },
+            "replayed": { "type": "boolean" }
+          }
+        },
+        "connect": {
+          "type": "object",
+          "description": "Server-side Stripe Connect settlement configured on the route, passed to the SDK as given so invalid values reach its validation.",
+          "additionalProperties": false,
+          "properties": {
+            "stripeAccount": { "type": "string" },
+            "applicationFeeAmount": { "type": "number" },
+            "onBehalfOf": { "type": "string" },
+            "transferData": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "destination": { "type": "string" },
+                "amount": { "type": "number" }
+              }
+            },
+            "transferGroup": { "type": "string" }
+          }
+        },
+        "challenge": {
+          "type": "object",
+          "description": "How the credential's challenge differs from the one the route issues: intent, expires and request are signed by the server (a valid HMAC id); id replaces the id without signing.",
+          "additionalProperties": false,
+          "properties": {
+            "id": { "type": "string" },
+            "intent": { "type": "string" },
+            "expires": { "type": "string" },
+            "request": { "$ref": "#/$defs/JsonObject" }
+          }
+        },
+        "attempts": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 5,
+          "description": "How many times the same credential is presented to the same server; 1 when absent."
+        }
+      }
+    },
+    "StripePaymentIntentCreate": {
+      "type": "object",
+      "description": "One PaymentIntent create call: the compared parameters as Stripe's form encoding sends them, the Stripe-Account context, and whether the idempotency key contains the challenge id and the SPT.",
+      "required": ["amount", "currency", "confirm", "shared_payment_granted_token", "idempotencyKey"],
+      "additionalProperties": false,
+      "properties": {
+        "amount": { "type": "string" },
+        "currency": { "type": "string" },
+        "confirm": { "type": "string" },
+        "shared_payment_granted_token": { "type": "string" },
+        "application_fee_amount": { "type": "string" },
+        "on_behalf_of": { "type": "string" },
+        "transfer_group": { "type": "string" },
+        "transfer_data": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "destination": { "type": "string" },
+            "amount": { "type": "string" }
+          }
+        },
+        "stripeAccount": { "type": "string" },
+        "idempotencyKey": {
+          "type": "object",
+          "required": ["bindsChallengeId", "bindsSpt"],
+          "additionalProperties": false,
+          "properties": {
+            "bindsChallengeId": { "type": "boolean" },
+            "bindsSpt": { "type": "boolean" }
+          }
+        }
+      }
+    },
+    "StripeChargeVerifyOutput": {
+      "type": "object",
+      "required": ["results", "paymentIntents"],
+      "additionalProperties": false,
+      "properties": {
+        "results": {
+          "type": "array",
+          "items": {
+            "oneOf": [
+              {
+                "type": "object",
+                "required": ["ok", "receipt"],
+                "additionalProperties": false,
+                "properties": {
+                  "ok": { "const": true },
+                  "receipt": { "$ref": "#/$defs/Receipt" }
+                }
+              },
+              {
+                "type": "object",
+                "required": ["ok"],
+                "additionalProperties": false,
+                "properties": { "ok": { "const": false } }
+              }
+            ]
+          }
+        },
+        "paymentIntents": {
+          "type": "array",
+          "description": "The distinct PaymentIntent create calls, in order.",
+          "items": { "$ref": "#/$defs/StripePaymentIntentCreate" }
+        }
+      }
+    },
+    "TempoChargeCredentialInput": {
+      "type": "object",
+      "required": ["challenge"],
+      "additionalProperties": false,
+      "properties": {
+        "challenge": { "$ref": "#/$defs/Challenge" }
+      }
+    },
+    "TempoChargeCredentialOutput": {
+      "type": "object",
+      "description": "The credential's payload and source; the source's address is in lowercase and a signature's recovery byte is 27 or 28.",
+      "required": ["payload"],
+      "additionalProperties": false,
+      "properties": {
+        "payload": { "$ref": "#/$defs/JsonObject" },
+        "source": { "type": "string" }
+      }
     },
     "TempoProofInput": {
       "type": "object",

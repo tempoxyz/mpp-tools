@@ -1,0 +1,919 @@
+{
+  "version": "1.0.0",
+  "spec_ref": "draft-stripe-charge verification, settlement, Stripe Connect settlement and parameter integrity",
+  "description": "Server-side Stripe charge verification through the SDK's stripe charge route against a stand-in Stripe API (stripe.charge.verify): the route issues its challenge, and a credential answers it, or one the server signed with changed fields, or carries a tampered id. Each result is whether the credential settled (with its receipt) and every PaymentIntent the SDK created, with the compared create parameters as Stripe's form encoding sends them. The stand-in answers PaymentIntent creates with the vector's paymentIntent fixture and, as Stripe does, marks a create that repeats an idempotency key as replayed. Connect settlement scenarios run only for SDKs whose Stripe charge takes a server-side Connect configuration.",
+  "commands": {
+    "operation": "stripe.charge.verify"
+  },
+  "scenarios": [
+    {
+      "name": "succeeded_payment_intent_settles",
+      "requirements": ["req-stripe-charge-006", "req-stripe-charge-008", "req-stripe-charge-009"],
+      "description": "A valid credential creates one confirmed PaymentIntent for the challenge amount and currency with the SPT as shared_payment_granted_token and an idempotency key bound to the challenge id and the SPT; the succeeded PaymentIntent settles at once with a receipt that references it.",
+      "tags": ["happy-path", "stripe", "settlement"],
+      "input": {
+        "request": {
+          "amount": "2500",
+          "currency": "usd",
+          "methodDetails": {
+            "networkId": "profile_conformance",
+            "paymentMethodTypes": ["card"]
+          },
+          "externalId": "order_12345"
+        },
+        "payload": {
+          "spt": "spt_conformance_123",
+          "externalId": "order_12345"
+        },
+        "paymentIntent": {
+          "id": "pi_conformance_123",
+          "status": "succeeded"
+        }
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "results": [
+            {
+              "ok": true,
+              "receipt": {
+                "method": "stripe",
+                "reference": "pi_conformance_123",
+                "externalId": "order_12345",
+                "status": "success",
+                "timestamp": "2026-01-29T12:00:30Z"
+              }
+            }
+          ],
+          "paymentIntents": [
+            {
+              "amount": "2500",
+              "currency": "usd",
+              "confirm": "true",
+              "shared_payment_granted_token": "spt_conformance_123",
+              "idempotencyKey": {
+                "bindsChallengeId": true,
+                "bindsSpt": true
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "replayed_credential_rejected",
+      "requirements": ["req-stripe-charge-003", "req-stripe-charge-013", "req-intent-charge-009", "req-intent-charge-013"],
+      "description": "The same credential presented twice settles once: the second presentation is rejected, and no second PaymentIntent is created (an SDK may reject it locally or reuse the idempotency key, which Stripe answers as a replay).",
+      "tags": ["error", "stripe", "replay"],
+      "input": {
+        "request": {
+          "amount": "2500",
+          "currency": "usd",
+          "methodDetails": {
+            "networkId": "profile_conformance",
+            "paymentMethodTypes": ["card"]
+          }
+        },
+        "payload": {
+          "spt": "spt_conformance_123"
+        },
+        "paymentIntent": {
+          "id": "pi_conformance_123",
+          "status": "succeeded"
+        },
+        "attempts": 2
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "results": [
+            {
+              "ok": true,
+              "receipt": {
+                "method": "stripe",
+                "reference": "pi_conformance_123",
+                "status": "success",
+                "timestamp": "2026-01-29T12:00:30Z"
+              }
+            },
+            {
+              "ok": false
+            }
+          ],
+          "paymentIntents": [
+            {
+              "amount": "2500",
+              "currency": "usd",
+              "confirm": "true",
+              "shared_payment_granted_token": "spt_conformance_123",
+              "idempotencyKey": {
+                "bindsChallengeId": true,
+                "bindsSpt": true
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "tampered_challenge_id_rejected_before_stripe",
+      "requirements": ["req-stripe-charge-003", "req-stripe-charge-004", "req-stripe-charge-005"],
+      "description": "A credential whose challenge id was not issued for its parameters is rejected before the SPT reaches Stripe.",
+      "tags": ["error", "stripe", "challenge-binding"],
+      "input": {
+        "request": {
+          "amount": "2500",
+          "currency": "usd",
+          "methodDetails": {
+            "networkId": "profile_conformance",
+            "paymentMethodTypes": ["card"]
+          }
+        },
+        "payload": {
+          "spt": "spt_conformance_123"
+        },
+        "paymentIntent": {
+          "id": "pi_conformance_123",
+          "status": "succeeded"
+        },
+        "challenge": {
+          "id": "tampered-challenge-id-0000000000000000000000"
+        }
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "results": [
+            {
+              "ok": false
+            }
+          ],
+          "paymentIntents": []
+        }
+      }
+    },
+    {
+      "name": "expired_challenge_rejected_before_stripe",
+      "requirements": ["req-stripe-charge-003", "req-stripe-charge-004"],
+      "description": "A credential for a challenge the server issued with an expiry in the past is rejected before the SPT reaches Stripe.",
+      "tags": ["error", "stripe", "expiry"],
+      "input": {
+        "request": {
+          "amount": "2500",
+          "currency": "usd",
+          "methodDetails": {
+            "networkId": "profile_conformance",
+            "paymentMethodTypes": ["card"]
+          }
+        },
+        "payload": {
+          "spt": "spt_conformance_123"
+        },
+        "paymentIntent": {
+          "id": "pi_conformance_123",
+          "status": "succeeded"
+        },
+        "challenge": {
+          "expires": "2020-01-01T00:00:00Z"
+        }
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "results": [
+            {
+              "ok": false
+            }
+          ],
+          "paymentIntents": []
+        }
+      }
+    },
+    {
+      "name": "challenge_for_lower_amount_rejected",
+      "requirements": ["req-stripe-charge-005"],
+      "description": "A credential for a challenge the server signed for a lower amount than this route charges is rejected before the SPT reaches Stripe.",
+      "tags": ["error", "stripe", "challenge-binding"],
+      "input": {
+        "request": {
+          "amount": "2500",
+          "currency": "usd",
+          "methodDetails": {
+            "networkId": "profile_conformance",
+            "paymentMethodTypes": ["card"]
+          }
+        },
+        "payload": {
+          "spt": "spt_conformance_123"
+        },
+        "paymentIntent": {
+          "id": "pi_conformance_123",
+          "status": "succeeded"
+        },
+        "challenge": {
+          "request": {
+            "amount": "100",
+            "currency": "usd",
+            "methodDetails": {
+              "networkId": "profile_conformance",
+              "paymentMethodTypes": ["card"]
+            }
+          }
+        }
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "results": [
+            {
+              "ok": false
+            }
+          ],
+          "paymentIntents": []
+        }
+      }
+    },
+    {
+      "name": "challenge_for_other_currency_rejected",
+      "requirements": ["req-stripe-charge-005"],
+      "description": "A credential for a challenge the server signed for another currency than this route charges is rejected before the SPT reaches Stripe.",
+      "tags": ["error", "stripe", "challenge-binding"],
+      "input": {
+        "request": {
+          "amount": "2500",
+          "currency": "usd",
+          "methodDetails": {
+            "networkId": "profile_conformance",
+            "paymentMethodTypes": ["card"]
+          }
+        },
+        "payload": {
+          "spt": "spt_conformance_123"
+        },
+        "paymentIntent": {
+          "id": "pi_conformance_123",
+          "status": "succeeded"
+        },
+        "challenge": {
+          "request": {
+            "amount": "2500",
+            "currency": "eur",
+            "methodDetails": {
+              "networkId": "profile_conformance",
+              "paymentMethodTypes": ["card"]
+            }
+          }
+        }
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "results": [
+            {
+              "ok": false
+            }
+          ],
+          "paymentIntents": []
+        }
+      }
+    },
+    {
+      "name": "uppercase_intent_rejected",
+      "requirements": ["req-stripe-charge-001"],
+      "description": "The intent identifier is case-sensitive: a credential for a challenge the server signed with intent \"Charge\" does not answer this route's \"charge\" intent.",
+      "tags": ["error", "stripe", "intent"],
+      "sdkVersions": {"rust": ">0.22.0"},
+      "input": {
+        "request": {
+          "amount": "2500",
+          "currency": "usd",
+          "methodDetails": {
+            "networkId": "profile_conformance",
+            "paymentMethodTypes": ["card"]
+          }
+        },
+        "payload": {
+          "spt": "spt_conformance_123"
+        },
+        "paymentIntent": {
+          "id": "pi_conformance_123",
+          "status": "succeeded"
+        },
+        "challenge": {
+          "intent": "Charge"
+        }
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "results": [
+            {
+              "ok": false
+            }
+          ],
+          "paymentIntents": []
+        }
+      }
+    },
+    {
+      "name": "requires_action_payment_intent_rejected",
+      "requirements": ["req-stripe-charge-007"],
+      "description": "A PaymentIntent whose status is \"requires_action\" does not settle the charge: only \"succeeded\" does.",
+      "tags": ["error", "stripe", "settlement"],
+      "input": {
+        "request": {
+          "amount": "2500",
+          "currency": "usd",
+          "methodDetails": {
+            "networkId": "profile_conformance",
+            "paymentMethodTypes": ["card"]
+          }
+        },
+        "payload": {
+          "spt": "spt_conformance_123"
+        },
+        "paymentIntent": {
+          "id": "pi_conformance_123",
+          "status": "requires_action"
+        }
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "results": [
+            {
+              "ok": false
+            }
+          ],
+          "paymentIntents": [
+            {
+              "amount": "2500",
+              "currency": "usd",
+              "confirm": "true",
+              "shared_payment_granted_token": "spt_conformance_123",
+              "idempotencyKey": {
+                "bindsChallengeId": true,
+                "bindsSpt": true
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "requires_payment_method_payment_intent_rejected",
+      "requirements": ["req-stripe-charge-007"],
+      "description": "A PaymentIntent whose status is \"requires_payment_method\" does not settle the charge: only \"succeeded\" does.",
+      "tags": ["error", "stripe", "settlement"],
+      "input": {
+        "request": {
+          "amount": "2500",
+          "currency": "usd",
+          "methodDetails": {
+            "networkId": "profile_conformance",
+            "paymentMethodTypes": ["card"]
+          }
+        },
+        "payload": {
+          "spt": "spt_conformance_123"
+        },
+        "paymentIntent": {
+          "id": "pi_conformance_123",
+          "status": "requires_payment_method"
+        }
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "results": [
+            {
+              "ok": false
+            }
+          ],
+          "paymentIntents": [
+            {
+              "amount": "2500",
+              "currency": "usd",
+              "confirm": "true",
+              "shared_payment_granted_token": "spt_conformance_123",
+              "idempotencyKey": {
+                "bindsChallengeId": true,
+                "bindsSpt": true
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "processing_payment_intent_rejected",
+      "requirements": ["req-stripe-charge-007"],
+      "description": "A PaymentIntent whose status is \"processing\" does not settle the charge: only \"succeeded\" does.",
+      "tags": ["error", "stripe", "settlement"],
+      "input": {
+        "request": {
+          "amount": "2500",
+          "currency": "usd",
+          "methodDetails": {
+            "networkId": "profile_conformance",
+            "paymentMethodTypes": ["card"]
+          }
+        },
+        "payload": {
+          "spt": "spt_conformance_123"
+        },
+        "paymentIntent": {
+          "id": "pi_conformance_123",
+          "status": "processing"
+        }
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "results": [
+            {
+              "ok": false
+            }
+          ],
+          "paymentIntents": [
+            {
+              "amount": "2500",
+              "currency": "usd",
+              "confirm": "true",
+              "shared_payment_granted_token": "spt_conformance_123",
+              "idempotencyKey": {
+                "bindsChallengeId": true,
+                "bindsSpt": true
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "canceled_payment_intent_rejected",
+      "requirements": ["req-stripe-charge-007"],
+      "description": "A PaymentIntent whose status is \"canceled\" does not settle the charge: only \"succeeded\" does.",
+      "tags": ["error", "stripe", "settlement"],
+      "input": {
+        "request": {
+          "amount": "2500",
+          "currency": "usd",
+          "methodDetails": {
+            "networkId": "profile_conformance",
+            "paymentMethodTypes": ["card"]
+          }
+        },
+        "payload": {
+          "spt": "spt_conformance_123"
+        },
+        "paymentIntent": {
+          "id": "pi_conformance_123",
+          "status": "canceled"
+        }
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "results": [
+            {
+              "ok": false
+            }
+          ],
+          "paymentIntents": [
+            {
+              "amount": "2500",
+              "currency": "usd",
+              "confirm": "true",
+              "shared_payment_granted_token": "spt_conformance_123",
+              "idempotencyKey": {
+                "bindsChallengeId": true,
+                "bindsSpt": true
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "connect_settlement_applied",
+      "requirements": ["req-stripe-charge-006", "req-stripe-charge-010", "req-stripe-charge-015"],
+      "description": "Server-configured Stripe Connect settlement (account context, application fee, business of record, destination transfer and transfer group) within the PaymentIntent amount is applied to the PaymentIntent.",
+      "tags": ["happy-path", "stripe", "connect"],
+      "adapters": ["typescript", "python"],
+      "input": {
+        "request": {
+          "amount": "2500",
+          "currency": "usd",
+          "methodDetails": {
+            "networkId": "profile_conformance",
+            "paymentMethodTypes": ["card"]
+          }
+        },
+        "payload": {
+          "spt": "spt_conformance_123"
+        },
+        "paymentIntent": {
+          "id": "pi_conformance_123",
+          "status": "succeeded"
+        },
+        "connect": {
+          "stripeAccount": "acct_platform_conformance",
+          "applicationFeeAmount": 250,
+          "onBehalfOf": "acct_seller_conformance",
+          "transferData": {
+            "destination": "acct_seller_conformance",
+            "amount": 2000
+          },
+          "transferGroup": "order_12345"
+        }
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "results": [
+            {
+              "ok": true,
+              "receipt": {
+                "method": "stripe",
+                "reference": "pi_conformance_123",
+                "status": "success",
+                "timestamp": "2026-01-29T12:00:30Z"
+              }
+            }
+          ],
+          "paymentIntents": [
+            {
+              "amount": "2500",
+              "currency": "usd",
+              "confirm": "true",
+              "shared_payment_granted_token": "spt_conformance_123",
+              "application_fee_amount": "250",
+              "on_behalf_of": "acct_seller_conformance",
+              "transfer_group": "order_12345",
+              "transfer_data": {
+                "destination": "acct_seller_conformance",
+                "amount": "2000"
+              },
+              "stripeAccount": "acct_platform_conformance",
+              "idempotencyKey": {
+                "bindsChallengeId": true,
+                "bindsSpt": true
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "connect_application_fee_equal_to_amount_accepted",
+      "requirements": ["req-stripe-charge-018"],
+      "description": "An application fee equal to the PaymentIntent amount is within bounds and is applied.",
+      "tags": ["happy-path", "stripe", "connect"],
+      "adapters": ["typescript", "python"],
+      "input": {
+        "request": {
+          "amount": "2500",
+          "currency": "usd",
+          "methodDetails": {
+            "networkId": "profile_conformance",
+            "paymentMethodTypes": ["card"]
+          }
+        },
+        "payload": {
+          "spt": "spt_conformance_123"
+        },
+        "paymentIntent": {
+          "id": "pi_conformance_123",
+          "status": "succeeded"
+        },
+        "connect": {
+          "applicationFeeAmount": 2500
+        }
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "results": [
+            {
+              "ok": true,
+              "receipt": {
+                "method": "stripe",
+                "reference": "pi_conformance_123",
+                "status": "success",
+                "timestamp": "2026-01-29T12:00:30Z"
+              }
+            }
+          ],
+          "paymentIntents": [
+            {
+              "amount": "2500",
+              "currency": "usd",
+              "confirm": "true",
+              "shared_payment_granted_token": "spt_conformance_123",
+              "application_fee_amount": "2500",
+              "idempotencyKey": {
+                "bindsChallengeId": true,
+                "bindsSpt": true
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "connect_application_fee_above_amount_rejected",
+      "requirements": ["req-stripe-charge-015", "req-stripe-charge-018"],
+      "description": "An application fee above the PaymentIntent amount is rejected before any PaymentIntent is created.",
+      "tags": ["error", "stripe", "connect"],
+      "adapters": ["typescript", "python"],
+      "input": {
+        "request": {
+          "amount": "2500",
+          "currency": "usd",
+          "methodDetails": {
+            "networkId": "profile_conformance",
+            "paymentMethodTypes": ["card"]
+          }
+        },
+        "payload": {
+          "spt": "spt_conformance_123"
+        },
+        "paymentIntent": {
+          "id": "pi_conformance_123",
+          "status": "succeeded"
+        },
+        "connect": {
+          "applicationFeeAmount": 2501
+        }
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "results": [
+            {
+              "ok": false
+            }
+          ],
+          "paymentIntents": []
+        }
+      }
+    },
+    {
+      "name": "connect_application_fee_negative_rejected",
+      "requirements": ["req-stripe-charge-015", "req-stripe-charge-018"],
+      "description": "A negative application fee is rejected before any PaymentIntent is created.",
+      "tags": ["error", "stripe", "connect"],
+      "adapters": ["typescript", "python"],
+      "input": {
+        "request": {
+          "amount": "2500",
+          "currency": "usd",
+          "methodDetails": {
+            "networkId": "profile_conformance",
+            "paymentMethodTypes": ["card"]
+          }
+        },
+        "payload": {
+          "spt": "spt_conformance_123"
+        },
+        "paymentIntent": {
+          "id": "pi_conformance_123",
+          "status": "succeeded"
+        },
+        "connect": {
+          "applicationFeeAmount": -1
+        }
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "results": [
+            {
+              "ok": false
+            }
+          ],
+          "paymentIntents": []
+        }
+      }
+    },
+    {
+      "name": "connect_application_fee_not_integer_rejected",
+      "requirements": ["req-stripe-charge-015", "req-stripe-charge-018"],
+      "description": "An application fee that is not an integer is rejected before any PaymentIntent is created.",
+      "tags": ["error", "stripe", "connect"],
+      "adapters": ["typescript", "python"],
+      "input": {
+        "request": {
+          "amount": "2500",
+          "currency": "usd",
+          "methodDetails": {
+            "networkId": "profile_conformance",
+            "paymentMethodTypes": ["card"]
+          }
+        },
+        "payload": {
+          "spt": "spt_conformance_123"
+        },
+        "paymentIntent": {
+          "id": "pi_conformance_123",
+          "status": "succeeded"
+        },
+        "connect": {
+          "applicationFeeAmount": 1.5
+        }
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "results": [
+            {
+              "ok": false
+            }
+          ],
+          "paymentIntents": []
+        }
+      }
+    },
+    {
+      "name": "connect_transfer_data_without_destination_rejected",
+      "requirements": ["req-stripe-charge-015", "req-stripe-charge-017"],
+      "description": "Transfer data without a destination is rejected before any PaymentIntent is created.",
+      "tags": ["error", "stripe", "connect"],
+      "adapters": ["typescript", "python"],
+      "input": {
+        "request": {
+          "amount": "2500",
+          "currency": "usd",
+          "methodDetails": {
+            "networkId": "profile_conformance",
+            "paymentMethodTypes": ["card"]
+          }
+        },
+        "payload": {
+          "spt": "spt_conformance_123"
+        },
+        "paymentIntent": {
+          "id": "pi_conformance_123",
+          "status": "succeeded"
+        },
+        "connect": {
+          "transferData": {
+            "amount": 100
+          }
+        }
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "results": [
+            {
+              "ok": false
+            }
+          ],
+          "paymentIntents": []
+        }
+      }
+    },
+    {
+      "name": "connect_transfer_amount_above_amount_rejected",
+      "requirements": ["req-stripe-charge-015", "req-stripe-charge-019"],
+      "description": "A transfer amount above the PaymentIntent amount is rejected before any PaymentIntent is created.",
+      "tags": ["error", "stripe", "connect"],
+      "adapters": ["typescript", "python"],
+      "input": {
+        "request": {
+          "amount": "2500",
+          "currency": "usd",
+          "methodDetails": {
+            "networkId": "profile_conformance",
+            "paymentMethodTypes": ["card"]
+          }
+        },
+        "payload": {
+          "spt": "spt_conformance_123"
+        },
+        "paymentIntent": {
+          "id": "pi_conformance_123",
+          "status": "succeeded"
+        },
+        "connect": {
+          "transferData": {
+            "destination": "acct_seller_conformance",
+            "amount": 2501
+          }
+        }
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "results": [
+            {
+              "ok": false
+            }
+          ],
+          "paymentIntents": []
+        }
+      }
+    },
+    {
+      "name": "connect_transfer_amount_negative_rejected",
+      "requirements": ["req-stripe-charge-015", "req-stripe-charge-019"],
+      "description": "A negative transfer amount is rejected before any PaymentIntent is created.",
+      "tags": ["error", "stripe", "connect"],
+      "adapters": ["typescript", "python"],
+      "input": {
+        "request": {
+          "amount": "2500",
+          "currency": "usd",
+          "methodDetails": {
+            "networkId": "profile_conformance",
+            "paymentMethodTypes": ["card"]
+          }
+        },
+        "payload": {
+          "spt": "spt_conformance_123"
+        },
+        "paymentIntent": {
+          "id": "pi_conformance_123",
+          "status": "succeeded"
+        },
+        "connect": {
+          "transferData": {
+            "destination": "acct_seller_conformance",
+            "amount": -5
+          }
+        }
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "results": [
+            {
+              "ok": false
+            }
+          ],
+          "paymentIntents": []
+        }
+      }
+    },
+    {
+      "name": "client_connect_parameters_ignored",
+      "requirements": ["req-stripe-charge-021"],
+      "description": "Connect settlement parameters a client adds to its credential payload never reach the PaymentIntent: the server settles with its own (here, no) Connect settlement.",
+      "tags": ["security", "stripe", "connect"],
+      "input": {
+        "request": {
+          "amount": "2500",
+          "currency": "usd",
+          "methodDetails": {
+            "networkId": "profile_conformance",
+            "paymentMethodTypes": ["card"]
+          }
+        },
+        "payload": {
+          "spt": "spt_conformance_123",
+          "application_fee_amount": 0,
+          "on_behalf_of": "acct_client_chosen",
+          "stripeAccount": "acct_client_chosen",
+          "transfer_data": {
+            "destination": "acct_client_chosen"
+          },
+          "transfer_group": "client_group"
+        },
+        "paymentIntent": {
+          "id": "pi_conformance_123",
+          "status": "succeeded"
+        }
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "results": [
+            {
+              "ok": true,
+              "receipt": {
+                "method": "stripe",
+                "reference": "pi_conformance_123",
+                "status": "success",
+                "timestamp": "2026-01-29T12:00:30Z"
+              }
+            }
+          ],
+          "paymentIntents": [
+            {
+              "amount": "2500",
+              "currency": "usd",
+              "confirm": "true",
+              "shared_payment_granted_token": "spt_conformance_123",
+              "idempotencyKey": {
+                "bindsChallengeId": true,
+                "bindsSpt": true
+              }
+            }
+          ]
+        }
+      }
+    }
+  ]
+}
