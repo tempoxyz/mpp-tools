@@ -145,6 +145,26 @@ class WireNormalizationTest(unittest.TestCase):
         self.assertEqual(snapshot["receipt"], {"status": "success", "challengeId": pair_runner.MASK, "reference": "r"})
 
 
+class ExposedSecretsTest(unittest.TestCase):
+    CREDENTIAL = "eyJjaGFsbGVuZ2UiOnt9fQ"
+
+    def test_sent_credential_reads_either_field(self) -> None:
+        self.assertEqual(pair_runner.sent_credential({"Payment-Authorization": f"Payment {self.CREDENTIAL}"}), self.CREDENTIAL)
+        self.assertEqual(pair_runner.sent_credential({"authorization": f"Payment {self.CREDENTIAL}"}), self.CREDENTIAL)
+        self.assertIsNone(pair_runner.sent_credential({"Authorization": "Bearer app-token"}))
+        self.assertIsNone(pair_runner.sent_credential({"Authorization": "Payment e30"}))
+
+    def test_credential_counts_only_in_error_responses(self) -> None:
+        body = json.dumps({"detail": f"bad credential {self.CREDENTIAL}"})
+        self.assertEqual(pair_runner.exposed_secrets(402, [], body, self.CREDENTIAL), ["credential"])
+        self.assertEqual(pair_runner.exposed_secrets(200, [], body, self.CREDENTIAL), [])
+        self.assertEqual(pair_runner.exposed_secrets(402, [("X-Debug", self.CREDENTIAL)], "", self.CREDENTIAL), ["credential"])
+
+    def test_secret_key_counts_in_any_response(self) -> None:
+        self.assertEqual(pair_runner.exposed_secrets(200, {"X-Key": pair_runner.SECRET_KEY}, b"", None), ["secretKey"])
+        self.assertEqual(pair_runner.exposed_secrets(402, [], b"{}", None), [])
+
+
 class CompareTest(unittest.TestCase):
     scenario = {
         "name": "s",

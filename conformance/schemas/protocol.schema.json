@@ -446,7 +446,11 @@
       "additionalProperties": false,
       "properties": {
         "method": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
-        "intent": { "const": "charge" },
+        "intent": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]*$",
+          "description": "Intent of the stand-in method. A server adapter whose SDK serves only charge routes returns unsupported_operation for any other intent."
+        },
         "request": {
           "type": "object",
           "required": ["amount", "currency", "recipient"],
@@ -479,6 +483,16 @@
           "type": "array",
           "uniqueItems": true,
           "items": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" }
+        },
+        "bearerAuth": {
+          "type": "object",
+          "description": "Other authentication the route requires alongside payment, Authorization: Bearer <token>, run through the SDK's route identity verifiers so the SDK decides when it runs. A request without Authorization is missing it, another token is invalid, and deniedToken verifies but is denied by policy. A server adapter whose SDK has no route identity verifiers returns unsupported_operation.",
+          "required": ["token"],
+          "additionalProperties": false,
+          "properties": {
+            "token": { "type": "string", "minLength": 1 },
+            "deniedToken": { "type": "string", "minLength": 1 }
+          }
         }
       }
     },

@@ -1009,7 +1009,7 @@ def serve_http(input_value: dict) -> None:
 
     settled: set[str] = set()
 
-    def conformance_method(name: str) -> ServerMethod:
+    def conformance_method(name: str, intent: str) -> ServerMethod:
         async def verify(context) -> Receipt:
             payload = context.credential.payload
             signature = payload["signature"] if isinstance(payload, dict) else payload.signature
@@ -1028,7 +1028,7 @@ def serve_http(input_value: dict) -> None:
         return ServerMethod(
             method=Method(
                 name=name,
-                intent="charge",
+                intent=intent,
                 request_model=ChargeRequest,
                 payload_model=ChargePayload,
             ),
@@ -1036,9 +1036,12 @@ def serve_http(input_value: dict) -> None:
         )
 
     routes = input_value["routes"]
-    names = list(dict.fromkeys(offer["method"] for route in routes for offer in route["offers"]))
+    # One stand-in method per method/intent pair the routes offer.
+    keys = list(
+        dict.fromkeys((offer["method"], offer["intent"]) for route in routes for offer in route["offers"])
+    )
     server = Mpp(
-        methods=[conformance_method(name) for name in names],
+        methods=[conformance_method(name, intent) for name, intent in keys],
         realm=input_value["realm"],
         secret_key=input_value["secretKey"],
         requires_auth=bool(input_value.get("requiresAuth")),
@@ -1051,9 +1054,32 @@ def serve_http(input_value: dict) -> None:
                 options[key] = offer[key]
         return options
 
+    def bearer_verifier(auth: dict):
+        """The route's other authentication, as a pympp identity verifier: pympp runs it
+        before it issues a challenge or reads the Payment credential."""
+        from mpp import identity
+
+        async def verify(request):
+            header = request.headers.get("authorization")
+            if not header:
+                return identity.missing(headers={"WWW-Authenticate": "Bearer"})
+            if auth.get("deniedToken") is not None and header == f"Bearer {auth['deniedToken']}":
+                return identity.forbidden("token not allowed")
+            if header != f"Bearer {auth['token']}":
+                return identity.invalid(
+                    "invalid token", headers={"WWW-Authenticate": 'Bearer error="invalid_token"'}
+                )
+            return identity.Valid(auth["token"])
+
+        return identity.Verifier(verify=verify, authorization=True)
+
     handlers = {}
     for route in routes:
-        entries = [(f"{offer['method']}/charge", route_options(offer)) for offer in route["offers"]]
+        extra = {"identity": [bearer_verifier(route["bearerAuth"])]} if "bearerAuth" in route else {}
+        entries = [
+            (f"{offer['method']}/{offer['intent']}", {**route_options(offer), **extra})
+            for offer in route["offers"]
+        ]
         if len(entries) == 1:
             handler = server[entries[0][0]](**entries[0][1])
         else:

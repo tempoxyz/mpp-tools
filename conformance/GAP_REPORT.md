@@ -5,10 +5,10 @@
 ```bash
 make gap-report                             # clone the SPECS_REF branch of mpp-specs into a temp dir
 make gap-report SPECS_PATH=../mpp-specs     # use a local checkout
-make gap-report SPECS_REF=main GAP_DRAFTS=  # every draft on mpp-specs main
+make gap-report GAP_DRAFTS=                 # every draft on mpp-specs main
 ```
 
-- `SPECS_REF` (default `coverage/core-charge`) is the mpp-specs branch that carries the requirement IDs the vectors claim, until it merges into main.
+- `SPECS_REF` (default `main`) is the mpp-specs branch or tag to read requirement IDs from.
 - `GAP_DRAFTS` (default `core,intent-charge,tempo-charge,stripe-charge`) limits the report to the drafts this suite tracks; empty reports every draft.
 
 - It renders each draft with [kramdown-rfc](https://github.com/cabo/kramdown-rfc) and reads the XML, so it needs kramdown-rfc at the version mpp-specs' `Gemfile.lock` pins (`gem install kramdown-rfc -v 1.7.39`). With several versions installed it picks the pinned one; without it, it fails before writing anything. To use another command, run `python scripts/gap_report.py --kramdown-rfc "docker run --rm -i ietf-spec-tools kramdown-rfc"` (mpp-specs' image), for example.

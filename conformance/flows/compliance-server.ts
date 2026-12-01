@@ -369,7 +369,18 @@ const handler: http.RequestListener = async (req, res) => {
     ...flowRequest,
   })
 
-  const nodeRequest = Server.Request.fromNodeListener(req, res)
+  const listenerRequest = Server.Request.fromNodeListener(req, res)
+  // The body was read above, so give mppx a request that still carries it: since mppx 0.22
+  // the handler reads the body to check a Challenge's body digest.
+  const nodeRequest =
+    requestBody === undefined
+      ? listenerRequest
+      : new Request(listenerRequest.url, {
+          body: requestBody,
+          headers: listenerRequest.headers,
+          method: listenerRequest.method,
+          signal: listenerRequest.signal,
+        })
   const result = await handler(nodeRequest)
 
   if (result.status === 402) {

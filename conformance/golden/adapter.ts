@@ -935,18 +935,43 @@ async function runHttpPaymentRequest(input: HttpPaymentRequest): Promise<Adapter
 
 type HttpServerOffer = {
 	method: string
-	intent: 'charge'
+	intent: string
 	request: Record<string, string>
 	expires?: string
 	meta?: Record<string, string>
 }
+
+type HttpServerBearerAuth = { token: string; deniedToken?: string }
 
 type HttpServerInput = {
 	port?: number
 	realm: string
 	secretKey: string
 	requiresAuth?: boolean
-	routes: { path: string; offers: HttpServerOffer[]; echoHeaders?: string[] }[]
+	routes: { path: string; offers: HttpServerOffer[]; echoHeaders?: string[]; bearerAuth?: HttpServerBearerAuth }[]
+}
+
+// The route's other authentication, as an mppx identity verifier: mppx runs it
+// before it issues a challenge or reads the Payment credential, and answers a
+// rejection with its fixed status (401 missing or invalid, 403 forbidden).
+function bearerVerifier(auth: HttpServerBearerAuth) {
+	return {
+		authorization: true,
+		headers: { request: ['authorization'] },
+		verify(request: Request) {
+			const header = request.headers.get('authorization')
+			if (!header) return { status: 'missing' as const, headers: { 'WWW-Authenticate': 'Bearer' } }
+			if (auth.deniedToken !== undefined && header === `Bearer ${auth.deniedToken}`)
+				return { status: 'forbidden' as const, reason: 'token not allowed' }
+			if (header !== `Bearer ${auth.token}`)
+				return {
+					status: 'invalid' as const,
+					reason: 'invalid token',
+					headers: { 'WWW-Authenticate': 'Bearer error="invalid_token"' },
+				}
+			return { status: 'valid' as const, value: auth.token }
+		},
+	}
 }
 
 // Starts a payment-protected HTTP server for one http.server scenario. Every
@@ -957,11 +982,11 @@ type HttpServerInput = {
 // declines the signature 0xdecline, and returns a fixed receipt.
 async function startHttpServer(input: HttpServerInput): Promise<AdapterResponse> {
 	const settled = new Set<string>()
-	const conformanceMethod = (name: string) =>
+	const conformanceMethod = (name: string, intent: string) =>
 		Method.toServer(
 			Method.from({
 				name,
-				intent: 'charge',
+				intent,
 				schema: {
 					credential: {
 						payload: z.object({ type: z.literal('transaction'), signature: z.string() }),
@@ -989,8 +1014,14 @@ async function startHttpServer(input: HttpServerInput): Promise<AdapterResponse>
 				},
 			},
 		)
-	const names = [...new Set(input.routes.flatMap((route) => route.offers.map((offer) => offer.method)))]
-	const methods = names.map(conformanceMethod)
+	// One stand-in method per method/intent pair the routes offer.
+	const keys = [
+		...new Set(input.routes.flatMap((route) => route.offers.map((offer) => `${offer.method}/${offer.intent}`))),
+	]
+	const methods = keys.map((key) => {
+		const [name, intent] = key.split('/') as [string, string]
+		return conformanceMethod(name, intent)
+	})
 	const mppx = Mppx.create({
 		methods,
 		realm: input.realm,
@@ -1004,13 +1035,14 @@ async function startHttpServer(input: HttpServerInput): Promise<AdapterResponse>
 	}
 	const handlers = new Map(
 		input.routes.map((route) => {
+			const identity = route.bearerAuth ? { identity: [bearerVerifier(route.bearerAuth)] } : {}
 			const entries = route.offers.map(
-				({ method, intent: _intent, request, ...options }) =>
-					[methods[names.indexOf(method)]!, { ...request, ...options }] as const,
+				({ method, intent, request, ...options }) =>
+					[methods[keys.indexOf(`${method}/${intent}`)]!, { ...request, ...options, ...identity }] as const,
 			)
 			const handler =
 				entries.length === 1
-					? routeHandlers[`${entries[0]![0].name}/charge`]!(entries[0]![1])
+					? routeHandlers[`${entries[0]![0].name}/${entries[0]![0].intent}`]!(entries[0]![1])
 					: routeHandlers.compose(...entries)
 			return [route.path, { handler, route }] as const
 		}),

@@ -234,7 +234,7 @@ def skipped_flow(name: str, capability: str) -> dict[str, Any]:
 # bound into the challenge HMAC, so every issued id is unique by design and
 # cannot match a recorded golden. The id derivation is checked by the
 # challenge-id vectors, and success flows show the server accepts its own ids.
-ISSUANCE_NONCE_KEYS = frozenset({"_mppx_nonce"})
+ISSUANCE_NONCE_KEYS = frozenset({"_mpp_nonce", "_mppx_nonce"})
 NONCE_BOUND_ID = "<nonce-bound>"
 
 

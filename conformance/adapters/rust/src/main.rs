@@ -439,6 +439,9 @@ fn handle_adapter_request() {
                 let _ = io::stdout().flush();
                 server.serve();
             }
+            Err(message) if message.starts_with(http_server::UNSUPPORTED) => {
+                print_adapter_error(&message, "unsupported_operation")
+            }
             Err(message) => print_adapter_error(&message, "http_error"),
         }
         return;
