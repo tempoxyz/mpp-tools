@@ -1245,9 +1245,18 @@ async def create_tempo_charge_credential_node(input_value: dict):
     challenge = Challenge.from_www_authenticate(
         format_www_authenticate(challenge, challenge.realm)
     )
+    policy = input_value.get("policy") or {}
+    options: dict = {}
+    if "currencies" in policy:
+        options["currencies"] = tuple(policy["currencies"])
+    if "maxAtomicAmount" in policy:
+        options["max_atomic_amount"] = policy["maxAtomicAmount"]
+    if "recipients" in policy:
+        options["expected_recipients"] = tuple(policy["recipients"])
     method = tempo.charge(
         account=TempoAccount.from_key(TEMPO_CHARGE_PAYER_KEY),
         rpc_url=input_value["rpcUrl"],
+        **options,
     )
     try:
         serialized = await method.create_credential(CredentialParams(challenge=challenge))

@@ -567,8 +567,8 @@
     },
     {
       "name": "connect_settlement_not_in_challenge",
-      "requirements": ["req-stripe-charge-011"],
-      "description": "With server-side Connect settlement configured on the route, the challenge it issues carries only the charge request (amount, currency, method details): no account context, application fee, business of record, transfer data or transfer group.",
+      "requirements": ["req-stripe-charge-011", "req-intent-charge-005"],
+      "description": "With server-side Connect settlement and an expiry configured on the route, the challenge it issues carries only the charge request (amount, currency, method details): no account context, application fee, business of record, transfer data or transfer group, and no expires, which the expires auth-param carries.",
       "tags": ["stripe", "connect", "challenge"],
       "adapters": ["typescript"],
       "input": {

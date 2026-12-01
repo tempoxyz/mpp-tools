@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math/big"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
@@ -115,17 +116,33 @@ func runTempoChargeCredential(raw json.RawMessage) adapterResponse {
 func runTempoChargeCredentialNode(raw json.RawMessage) adapterResponse {
 	var input struct {
 		Challenge mpp.Challenge `json:"challenge"`
-		RPCURL    string        `json:"rpcUrl"`
+		Policy    *struct {
+			Currencies      []string `json:"currencies"`
+			MaxAtomicAmount string   `json:"maxAtomicAmount"`
+		} `json:"policy"`
+		RPCURL string `json:"rpcUrl"`
 	}
 	if err := json.Unmarshal(raw, &input); err != nil {
 		return adapterResponse{OK: false, Error: &adapterError{Type: "unknown_error", Message: err.Error()}}
 	}
+	// mpp-go refuses nonzero payments without a policy: without one in the
+	// input, allow every payment, as a client without spending limits does in
+	// mppx. A policy maps to MaxAtomicAmount, which also pins the currency.
+	policy := func(context.Context, tempo.ChargeRequest) error { return nil }
+	if input.Policy != nil {
+		if len(input.Policy.Currencies) != 1 || input.Policy.MaxAtomicAmount == "" {
+			return adapterResponse{OK: false, Error: &adapterError{Type: "unsupported_operation", Message: "mpp-go's MaxAtomicAmount policy takes one currency and a limit"}}
+		}
+		limit, ok := new(big.Int).SetString(input.Policy.MaxAtomicAmount, 10)
+		if !ok {
+			return adapterResponse{OK: false, Error: &adapterError{Type: "unknown_error", Message: "invalid maxAtomicAmount"}}
+		}
+		policy = tempoclient.MaxAtomicAmount(input.Policy.Currencies[0], limit)
+	}
 	method, err := tempoclient.New(tempoclient.Config{
-		PrivateKey: tempoClientPrivateKey,
-		RPCURL:     input.RPCURL,
-		// mpp-go refuses nonzero payments without a policy; allow every one,
-		// as a client without spending limits does in mppx.
-		PaymentPolicy: func(context.Context, tempo.ChargeRequest) error { return nil },
+		PrivateKey:    tempoClientPrivateKey,
+		RPCURL:        input.RPCURL,
+		PaymentPolicy: policy,
 	})
 	if err != nil {
 		return adapterResponse{OK: false, Error: &adapterError{Type: "generation_error", Message: err.Error()}}

@@ -470,7 +470,11 @@ async function createTempoChargeCredential(input: TempoChargeCredentialInput): P
 	}
 }
 
-type TempoChargeCredentialNodeInput = { challenge: TempoCredentialInput['challenge']; rpcUrl: string }
+type TempoChargeCredentialNodeInput = {
+	challenge: TempoCredentialInput['challenge']
+	policy?: { currencies?: string[]; maxAtomicAmount?: string; recipients?: string[] }
+	rpcUrl: string
+}
 
 // Builds the credential mppx's client Tempo charge sends for a challenge, as
 // the payer tempoClientPrivateKey, against the local Tempo node at rpcUrl: the
@@ -478,8 +482,12 @@ type TempoChargeCredentialNodeInput = { challenge: TempoCredentialInput['challen
 // The runner decodes the result into its comparable view.
 async function createTempoChargeCredentialNode(input: TempoChargeCredentialNodeInput): Promise<AdapterResponse> {
 	const account = privateKeyToAccount(tempoClientPrivateKey)
+	const { policy } = input
 	const charge = Client.tempo.charge({
 		account,
+		...(policy?.currencies ? { currencies: policy.currencies } : {}),
+		...(policy?.maxAtomicAmount ? { maxAtomicAmount: policy.maxAtomicAmount } : {}),
+		...(policy?.recipients ? { expectedRecipients: policy.recipients } : {}),
 		getClient: ({ chainId }: { chainId?: number }) =>
 			createClient({
 				chain: { ...tempoChain, id: chainId ?? tempoChain.id },

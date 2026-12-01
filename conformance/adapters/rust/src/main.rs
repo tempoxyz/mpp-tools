@@ -1026,8 +1026,24 @@ fn run_tempo_charge_credential_node(input: &Value) -> Result<Value, (&'static st
     let signer: mpp::PrivateKeySigner = TEMPO_CLIENT_PRIVATE_KEY.parse().map_err(
         |e: <mpp::PrivateKeySigner as std::str::FromStr>::Err| generation(e.to_string()),
     )?;
-    let provider =
+    let mut provider =
         mpp::client::TempoProvider::new(signer, rpc_url).map_err(|e| generation(e.to_string()))?;
+    if let Some(policy) = input.get("policy") {
+        if policy.get("recipients").is_some() {
+            return Err((
+                "unsupported_operation",
+                "TempoProvider has no expected-recipients option".to_string(),
+            ));
+        }
+        if let Some(currencies) = policy.get("currencies").and_then(Value::as_array) {
+            provider =
+                provider.with_currencies(currencies.iter().filter_map(Value::as_str).map(str::to_string));
+        }
+        if let Some(max) = policy.get("maxAtomicAmount").and_then(Value::as_str) {
+            let max: mpp::U256 = max.parse().map_err(|e| generation(format!("{e}")))?;
+            provider = provider.with_max_atomic_amount(max);
+        }
+    }
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()

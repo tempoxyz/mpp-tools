@@ -347,6 +347,16 @@
       "additionalProperties": false,
       "properties": {
         "challenge": { "$ref": "#/$defs/Challenge" },
+        "policy": {
+          "type": "object",
+          "description": "The client's payment policy, through its SDK's own options: accepted currencies, the most it pays in base units, and the recipients (primary and split) it expects.",
+          "additionalProperties": false,
+          "properties": {
+            "currencies": { "type": "array", "items": { "$ref": "#/$defs/Address" }, "minItems": 1 },
+            "maxAtomicAmount": { "type": "string", "pattern": "^[0-9]+$" },
+            "recipients": { "type": "array", "items": { "$ref": "#/$defs/Address" }, "minItems": 1 }
+          }
+        },
         "rpcUrl": { "type": "string", "description": "The local Tempo dev node the runner started; vectors leave it out and the runner adds it." }
       }
     },

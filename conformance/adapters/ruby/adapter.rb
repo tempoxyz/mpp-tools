@@ -815,9 +815,16 @@ end
 # broadcast.
 def create_tempo_charge_credential_node(input)
   challenge = challenge_from_h(input.fetch("challenge"))
+  policy = input.fetch("policy", {})
+  # mpp-rb's client checks expected recipients, but has no amount cap or
+  # client-side currency check.
+  unsupported = policy.keys - ["recipients"]
+  return error("mpp-rb has no client option for #{unsupported.join(", ")}", "unsupported_operation") if unsupported.any?
+
   method = Mpp::Methods::Tempo::TempoMethod.new(
     account: Mpp::Methods::Tempo::Account.from_key(TEMPO_CLIENT_PRIVATE_KEY),
-    rpc_url: input.fetch("rpcUrl")
+    rpc_url: input.fetch("rpcUrl"),
+    expected_recipients: policy["recipients"]
   )
   credential = method.create_credential(challenge)
   value = {payload: credential.payload.to_h.transform_keys(&:to_s)}
