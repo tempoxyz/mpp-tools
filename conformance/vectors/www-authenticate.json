@@ -151,8 +151,9 @@
     },
     {
       "name": "unescaped_quotes_in_description",
-      "description": "Unescaped quotes in description value — parsers truncate at quote boundary, remaining text is ignored",
+      "description": "Unescaped quotes in description value — parsers truncate at quote boundary, remaining text is ignored (SDK releases before the strict quoted-string rule)",
       "tags": ["happy-path", "edge-case", "permissive-parsing"],
+      "sdkVersions": { "typescript": "<0.22.0", "python": "<=0.26.0" },
       "object": {
         "description": "Payment for ",
         "id": "ch_special",
@@ -166,6 +167,20 @@
       "wire": "Payment id=\"ch_special\", realm=\"api.example.com\", method=\"tempo\", intent=\"charge\", request=\"eyJhbW91bnQiOiIxMDAifQ\", description=\"Payment for \"Premium\" service — 50% off!\"",
       "tests": {
         "parse": true
+      }
+    },
+    {
+      "name": "error_unescaped_quotes_in_description",
+      "description": "Rejects a description whose quoted-string is followed by more text: an unescaped quote ends the quoted-string",
+      "tags": ["error", "edge-case", "quoted-string"],
+      "adapters": ["typescript", "python"],
+      "sdkVersions": { "typescript": ">=0.22.0", "python": ">0.26.0" },
+      "wire": "Payment id=\"ch_special\", realm=\"api.example.com\", method=\"tempo\", intent=\"charge\", request=\"eyJhbW91bnQiOiIxMDAifQ\", description=\"Payment for \"Premium\" service — 50% off!\"",
+      "tests": {
+        "parse": {
+          "success": false,
+          "error_type": "parse_error"
+        }
       }
     },
     {
