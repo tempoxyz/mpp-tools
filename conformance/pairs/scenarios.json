@@ -113,6 +113,18 @@
             "fields": [
               "cacheControl"
             ]
+          },
+          {
+            "ids": [
+              "req-core-072"
+            ],
+            "steps": [
+              "unpaid",
+              "pay"
+            ],
+            "fields": [
+              "exposed"
+            ]
           }
         ],
         "client": [
@@ -204,14 +216,6 @@
             "receipt.timestamp"
           ],
           "reason": "mpp-go formats receipt timestamps with milliseconds (2026-01-01T00:00:00.000Z); mppx keeps the method's timestamp as given (2026-01-01T00:00:00Z)."
-        },
-        {
-          "client": "*",
-          "server": "go",
-          "steps": [
-            "replayed"
-          ],
-          "reason": "mpp-go answers a replayed credential with 403 verification-failed and no challenge (ErrCredentialReplayed); the core spec answers 402 invalid-challenge with a fresh challenge."
         },
         {
           "client": "*",
@@ -371,6 +375,17 @@
             ],
             "steps": [
               "other_realm"
+            ]
+          },
+          {
+            "ids": [
+              "req-core-070"
+            ],
+            "steps": [
+              "other_realm"
+            ],
+            "fields": [
+              "exposed"
             ]
           }
         ]
@@ -635,6 +650,19 @@
             ],
             "steps": [
               "tampered_id"
+            ]
+          },
+          {
+            "ids": [
+              "req-core-070",
+              "req-core-072"
+            ],
+            "steps": [
+              "tampered_id",
+              "tampered_amount"
+            ],
+            "fields": [
+              "exposed"
             ]
           }
         ]
@@ -963,7 +991,19 @@
           ],
           "reason": "mpp-go formats receipt timestamps with milliseconds (2026-01-01T00:00:00.000Z); mppx keeps the method's timestamp as given (2026-01-01T00:00:00Z)."
         }
-      ]
+      ],
+      "requirements": {
+        "client": [
+          {
+            "ids": [
+              "req-core-098"
+            ],
+            "steps": [
+              "pay"
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "malformed_authorization",
@@ -1590,6 +1630,711 @@
           }
         ]
       }
+    },
+    {
+      "name": "accept_payment_fallbacks",
+      "description": "Without Accept-Payment, with a malformed one, and with one no offer matches, a route offering two methods returns both challenges in server order.",
+      "server": {
+        "realm": "pairs.conformance",
+        "routes": [
+          {
+            "path": "/multi",
+            "offers": [
+              {
+                "method": "conformance",
+                "intent": "charge",
+                "request": {
+                  "amount": "5",
+                  "currency": "EUR",
+                  "recipient": "merchant"
+                },
+                "expires": "2099-01-01T00:00:00Z"
+              },
+              {
+                "method": "tempo",
+                "intent": "charge",
+                "request": {
+                  "amount": "1000",
+                  "currency": "USD",
+                  "recipient": "merchant"
+                },
+                "expires": "2099-01-01T00:00:00Z"
+              }
+            ]
+          }
+        ]
+      },
+      "steps": [
+        {
+          "name": "absent",
+          "kind": "request",
+          "path": "/multi"
+        },
+        {
+          "name": "malformed",
+          "kind": "request",
+          "path": "/multi",
+          "headers": {
+            "Accept-Payment": "not a payment range"
+          }
+        },
+        {
+          "name": "no_match",
+          "kind": "request",
+          "path": "/multi",
+          "headers": {
+            "Accept-Payment": "stripe/charge, solana/*;q=0.5"
+          }
+        }
+      ],
+      "requirements": {
+        "server": [
+          {
+            "ids": [
+              "req-core-051"
+            ],
+            "steps": [
+              "absent"
+            ],
+            "fields": [
+              "challenges"
+            ]
+          },
+          {
+            "ids": [
+              "req-core-052"
+            ],
+            "steps": [
+              "malformed"
+            ],
+            "fields": [
+              "challenges"
+            ]
+          },
+          {
+            "ids": [
+              "req-core-053"
+            ],
+            "steps": [
+              "no_match"
+            ],
+            "fields": [
+              "challenges"
+            ]
+          }
+        ]
+      },
+      "expectedFailures": [
+        {
+          "client": "*",
+          "server": "go",
+          "fields": [
+            "body",
+            "contentType"
+          ],
+          "reason": "mpp-go answers an unpaid request with a bare 402 (WWW-Authenticate and Cache-Control only, no body); mppx adds an application/problem+json payment-required body.",
+          "steps": [
+            "absent",
+            "malformed",
+            "no_match"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "accept_payment_examples",
+      "description": "The core spec's Accept-Payment examples against a route offering stripe/charge, solana/charge, tempo/session and tempo/charge in that order: ranked by q, by wildcard ranges, and with q=0 omitting tempo/session.",
+      "server": {
+        "realm": "pairs.conformance",
+        "routes": [
+          {
+            "path": "/offers",
+            "offers": [
+              {
+                "method": "stripe",
+                "intent": "charge",
+                "request": {
+                  "amount": "1000",
+                  "currency": "USD",
+                  "recipient": "merchant"
+                },
+                "expires": "2099-01-01T00:00:00Z"
+              },
+              {
+                "method": "solana",
+                "intent": "charge",
+                "request": {
+                  "amount": "1000",
+                  "currency": "USD",
+                  "recipient": "merchant"
+                },
+                "expires": "2099-01-01T00:00:00Z"
+              },
+              {
+                "method": "tempo",
+                "intent": "session",
+                "request": {
+                  "amount": "1000",
+                  "currency": "USD",
+                  "recipient": "merchant"
+                },
+                "expires": "2099-01-01T00:00:00Z"
+              },
+              {
+                "method": "tempo",
+                "intent": "charge",
+                "request": {
+                  "amount": "1000",
+                  "currency": "USD",
+                  "recipient": "merchant"
+                },
+                "expires": "2099-01-01T00:00:00Z"
+              }
+            ]
+          }
+        ]
+      },
+      "steps": [
+        {
+          "name": "all_offers",
+          "kind": "request",
+          "path": "/offers"
+        },
+        {
+          "name": "ranked",
+          "kind": "request",
+          "path": "/offers",
+          "headers": {
+            "Accept-Payment": "tempo/charge, tempo/session, stripe/charge;q=0.5, solana/charge;q=0.3"
+          }
+        },
+        {
+          "name": "wildcards",
+          "kind": "request",
+          "path": "/offers",
+          "headers": {
+            "Accept-Payment": "tempo/*, solana/*;q=0.6, stripe/charge;q=0.2"
+          }
+        },
+        {
+          "name": "session_excluded",
+          "kind": "request",
+          "path": "/offers",
+          "headers": {
+            "Accept-Payment": "tempo/charge, tempo/session;q=0, solana/charge;q=0.8, stripe/charge;q=0.4"
+          }
+        }
+      ],
+      "requirements": {
+        "server": [
+          {
+            "ids": [
+              "req-core-046",
+              "req-core-051",
+              "req-core-097"
+            ],
+            "steps": [
+              "all_offers"
+            ],
+            "fields": [
+              "status",
+              "challenges"
+            ]
+          },
+          {
+            "ids": [
+              "req-core-093"
+            ],
+            "steps": [
+              "ranked"
+            ],
+            "fields": [
+              "challenges"
+            ]
+          },
+          {
+            "ids": [
+              "req-core-095"
+            ],
+            "steps": [
+              "wildcards"
+            ],
+            "fields": [
+              "challenges"
+            ]
+          },
+          {
+            "ids": [
+              "req-core-096"
+            ],
+            "steps": [
+              "session_excluded"
+            ],
+            "fields": [
+              "challenges"
+            ]
+          }
+        ]
+      },
+      "expectedFailures": [
+        {
+          "client": "*",
+          "server": "python",
+          "steps": [
+            "ranked",
+            "wildcards",
+            "session_excluded"
+          ],
+          "fields": [
+            "challenges"
+          ],
+          "reason": "pympp's server ignores Accept-Payment (only pympp's client sends it) and returns every offer in server order; the core spec says servers SHOULD filter and order challenges by the client's ranges, as mppx does."
+        },
+        {
+          "client": "*",
+          "server": "go",
+          "steps": [
+            "all_offers",
+            "ranked",
+            "wildcards",
+            "session_excluded"
+          ],
+          "reason": "The Go adapter skips this scenario (unsupported_operation): mpp-go's ChargeMiddleware and ComposeMiddleware serve only the charge intent. Listed so its claims do not count for mpp-go."
+        },
+        {
+          "client": "*",
+          "server": "rust",
+          "steps": [
+            "all_offers",
+            "ranked",
+            "wildcards",
+            "session_excluded"
+          ],
+          "reason": "The Rust adapter skips this scenario (unsupported_operation): its routes serve only the charge intent. Listed so its claims do not count for mpp-rs."
+        }
+      ]
+    },
+    {
+      "name": "unknown_intent",
+      "description": "A route offers only an intent the client does not implement, for a method it does: the client treats the challenge as unsupported and pays nothing.",
+      "server": {
+        "realm": "pairs.conformance",
+        "routes": [
+          {
+            "path": "/authorize",
+            "offers": [
+              {
+                "method": "tempo",
+                "intent": "authorize",
+                "request": {
+                  "amount": "1000",
+                  "currency": "USD",
+                  "recipient": "merchant"
+                },
+                "expires": "2099-01-01T00:00:00Z"
+              }
+            ]
+          }
+        ]
+      },
+      "steps": [
+        {
+          "name": "unpaid",
+          "kind": "request",
+          "path": "/authorize"
+        },
+        {
+          "name": "pay_unknown_intent",
+          "kind": "pay",
+          "path": "/authorize"
+        }
+      ],
+      "requirements": {
+        "client": [
+          {
+            "ids": [
+              "req-core-047"
+            ],
+            "steps": [
+              "pay_unknown_intent"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "other_authentication",
+      "description": "A route requires a bearer token as well as payment. The server checks the token first: without it, with a wrong one or with a denied one it answers 401 or 403 with no Payment challenge, does not settle or consume a credential sent alongside, and accepts that credential once the token is right.",
+      "server": {
+        "realm": "pairs.conformance",
+        "requiresAuth": true,
+        "routes": [
+          {
+            "path": "/private",
+            "offers": [
+              {
+                "method": "tempo",
+                "intent": "charge",
+                "request": {
+                  "amount": "1000",
+                  "currency": "USD",
+                  "recipient": "merchant"
+                },
+                "expires": "2099-01-01T00:00:00Z"
+              }
+            ],
+            "echoHeaders": [
+              "authorization"
+            ],
+            "bearerAuth": {
+              "token": "app-token",
+              "deniedToken": "denied-token"
+            }
+          }
+        ]
+      },
+      "steps": [
+        {
+          "name": "no_auth",
+          "kind": "request",
+          "path": "/private"
+        },
+        {
+          "name": "invalid_token",
+          "kind": "request",
+          "path": "/private",
+          "headers": {
+            "Authorization": "Bearer wrong-token"
+          }
+        },
+        {
+          "name": "denied_token",
+          "kind": "request",
+          "path": "/private",
+          "headers": {
+            "Authorization": "Bearer denied-token"
+          }
+        },
+        {
+          "name": "authenticated",
+          "kind": "request",
+          "path": "/private",
+          "headers": {
+            "Authorization": "Bearer app-token"
+          }
+        },
+        {
+          "name": "paid_invalid_token",
+          "kind": "request",
+          "path": "/private",
+          "headers": {
+            "Authorization": "Bearer wrong-token"
+          },
+          "credential": {
+            "from": "authenticated"
+          }
+        },
+        {
+          "name": "paid_denied_token",
+          "kind": "request",
+          "path": "/private",
+          "headers": {
+            "Authorization": "Bearer denied-token"
+          },
+          "credential": {
+            "from": "authenticated"
+          }
+        },
+        {
+          "name": "paid_resent",
+          "kind": "request",
+          "path": "/private",
+          "headers": {
+            "Authorization": "Bearer app-token"
+          },
+          "credential": {
+            "from": "authenticated"
+          }
+        },
+        {
+          "name": "pay",
+          "kind": "pay",
+          "path": "/private",
+          "headers": {
+            "Authorization": "Bearer app-token"
+          }
+        }
+      ],
+      "requirements": {
+        "server": [
+          {
+            "ids": [
+              "req-core-007"
+            ],
+            "steps": [
+              "no_auth",
+              "invalid_token",
+              "denied_token"
+            ],
+            "fields": [
+              "status"
+            ]
+          },
+          {
+            "ids": [
+              "req-core-010"
+            ],
+            "steps": [
+              "no_auth",
+              "invalid_token",
+              "denied_token",
+              "authenticated"
+            ],
+            "fields": [
+              "status",
+              "challenges"
+            ]
+          },
+          {
+            "ids": [
+              "req-core-011"
+            ],
+            "steps": [
+              "no_auth",
+              "invalid_token",
+              "denied_token",
+              "paid_invalid_token",
+              "paid_denied_token"
+            ],
+            "fields": [
+              "status",
+              "challenges"
+            ]
+          },
+          {
+            "ids": [
+              "req-core-012"
+            ],
+            "steps": [
+              "paid_invalid_token",
+              "paid_denied_token",
+              "paid_resent"
+            ],
+            "fields": [
+              "status",
+              "receipt"
+            ]
+          },
+          {
+            "ids": [
+              "req-core-015"
+            ],
+            "steps": [
+              "paid_resent"
+            ],
+            "fields": [
+              "status",
+              "receipt"
+            ]
+          },
+          {
+            "ids": [
+              "req-core-070"
+            ],
+            "steps": [
+              "paid_invalid_token",
+              "paid_denied_token"
+            ],
+            "fields": [
+              "exposed"
+            ]
+          }
+        ]
+      },
+      "expectedFailures": [
+        {
+          "client": "*",
+          "server": "go",
+          "steps": [
+            "no_auth",
+            "invalid_token",
+            "denied_token",
+            "authenticated",
+            "paid_invalid_token",
+            "paid_denied_token",
+            "paid_resent",
+            "pay"
+          ],
+          "reason": "The Go adapter skips this scenario (unsupported_operation): mpp-go has no route identity verifiers to run other authentication before payment. Listed so its claims do not count for mpp-go."
+        },
+        {
+          "client": "*",
+          "server": "rust",
+          "steps": [
+            "no_auth",
+            "invalid_token",
+            "denied_token",
+            "authenticated",
+            "paid_invalid_token",
+            "paid_denied_token",
+            "paid_resent",
+            "pay"
+          ],
+          "reason": "The Rust adapter skips this scenario (unsupported_operation): the tower middleware it serves with has no route identity verifiers. Listed so its claims do not count for mpp-rs."
+        }
+      ]
+    },
+    {
+      "name": "body_digest",
+      "description": "A credential whose challenge binds a request body digest (rebound with the server's secret, as if the server had issued it) is rejected with a body that does not match and accepted with the body it names.",
+      "server": {
+        "realm": "pairs.conformance",
+        "routes": [
+          {
+            "path": "/upload",
+            "offers": [
+              {
+                "method": "tempo",
+                "intent": "charge",
+                "request": {
+                  "amount": "1000",
+                  "currency": "USD",
+                  "recipient": "merchant"
+                },
+                "expires": "2099-01-01T00:00:00Z"
+              }
+            ]
+          }
+        ]
+      },
+      "steps": [
+        {
+          "name": "unpaid",
+          "kind": "request",
+          "path": "/upload",
+          "method": "POST",
+          "body": "hello"
+        },
+        {
+          "name": "digest_mismatch",
+          "kind": "request",
+          "path": "/upload",
+          "method": "POST",
+          "body": "tampered",
+          "credential": {
+            "from": "unpaid",
+            "mutate": {
+              "digest": "sha-256=:LPJNul+wow4m6DsqxbninhsWHlwfp0JecwQzYpOLmCQ=:"
+            },
+            "rebind": true
+          }
+        },
+        {
+          "name": "digest_match",
+          "kind": "request",
+          "path": "/upload",
+          "method": "POST",
+          "body": "hello",
+          "credential": {
+            "from": "unpaid",
+            "mutate": {
+              "digest": "sha-256=:LPJNul+wow4m6DsqxbninhsWHlwfp0JecwQzYpOLmCQ=:"
+            },
+            "rebind": true
+          }
+        }
+      ],
+      "requirements": {
+        "server": [
+          {
+            "ids": [
+              "req-core-035"
+            ],
+            "steps": [
+              "digest_mismatch",
+              "digest_match"
+            ],
+            "fields": [
+              "status"
+            ]
+          },
+          {
+            "ids": [
+              "req-core-070"
+            ],
+            "steps": [
+              "digest_mismatch"
+            ],
+            "fields": [
+              "exposed"
+            ]
+          }
+        ]
+      },
+      "expectedFailures": [
+        {
+          "client": "*",
+          "server": "python",
+          "steps": [
+            "digest_match"
+          ],
+          "reason": "pympp pins a credential's digest to the route's own body option and this route sets none, so it rejects the digest the challenge binds even when the body matches; mppx verifies the digest the challenge binds against the request body."
+        },
+        {
+          "client": "*",
+          "server": "python",
+          "steps": [
+            "digest_mismatch"
+          ],
+          "fields": [
+            "body"
+          ],
+          "reason": "pympp rejects the mismatched body with payment-required; mppx with invalid-challenge."
+        },
+        {
+          "client": "*",
+          "server": "go",
+          "steps": [
+            "unpaid"
+          ],
+          "fields": [
+            "body",
+            "contentType"
+          ],
+          "reason": "mpp-go answers an unpaid request with a bare 402 (WWW-Authenticate and Cache-Control only, no body); mppx adds an application/problem+json payment-required body."
+        },
+        {
+          "client": "*",
+          "server": "go",
+          "steps": [
+            "unpaid",
+            "digest_mismatch"
+          ],
+          "fields": [
+            "challenges"
+          ],
+          "reason": "mpp-go binds the digest of a request's body into each challenge it issues for it, as the core spec recommends; mppx issues challenges without a digest."
+        },
+        {
+          "client": "*",
+          "server": "go",
+          "steps": [
+            "digest_match"
+          ],
+          "fields": [
+            "receipt.timestamp"
+          ],
+          "reason": "mpp-go formats receipt timestamps with milliseconds (2026-01-01T00:00:00.000Z); mppx keeps the method's timestamp as given (2026-01-01T00:00:00Z)."
+        },
+        {
+          "client": "*",
+          "server": "rust",
+          "steps": [
+            "digest_match"
+          ],
+          "reason": "Adapter gap: the Rust adapter's tower route verifier does not pass the request body to mpp-rs (it reads the body but builds an http::Request<()> and verify_credential ignores the body), so mpp-rs cannot compare the challenge digest and rejects the credential as invalid-challenge."
+        }
+      ]
     }
   ]
 }

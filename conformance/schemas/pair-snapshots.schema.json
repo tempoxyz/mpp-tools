@@ -46,7 +46,17 @@
             "contentType": {
               "type": "string"
             },
-            "body": true
+            "body": true,
+            "exposed": {
+              "type": "array",
+              "description": "Present only when the response carries a secret it must not: credential (the Payment credential the step sent, in a non-2xx response) or secretKey (the server's challenge-binding secret, in any response).",
+              "items": {
+                "enum": [
+                  "credential",
+                  "secretKey"
+                ]
+              }
+            }
           },
           "additionalProperties": false
         }

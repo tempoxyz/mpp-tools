@@ -276,8 +276,35 @@ def normalize_response(status: int, headers: Any, body: bytes | str) -> dict[str
     return snapshot
 
 
-def http_request(url: str, headers: dict[str, str]) -> tuple[int, Any, bytes]:
-    request = urllib.request.Request(url, method="GET", headers=headers)
+def exposed_secrets(status: int, headers: Any, body: bytes | str, credential: str | None) -> list[str]:
+    """The secrets a response must not carry: the credential the request sent, in an
+    error response, and the server's challenge-binding secret, in any response."""
+    text = body.decode("utf-8", "replace") if isinstance(body, bytes) else body
+    items = headers.items() if hasattr(headers, "items") else headers
+    haystack = text + "\n" + "\n".join(str(value) for _, value in items)
+    exposed = []
+    if credential and not 200 <= status < 300 and credential in haystack:
+        exposed.append("credential")
+    if SECRET_KEY in haystack:
+        exposed.append("secretKey")
+    return exposed
+
+
+def sent_credential(headers: dict[str, str]) -> str | None:
+    """The base64url token of a Payment credential a request sends, long enough to search for."""
+    for name, value in headers.items():
+        if name.lower() in {"authorization", "payment-authorization"} and value.startswith("Payment "):
+            token = value[len("Payment ") :].split(",", 1)[0].strip()
+            if len(token) >= 16:
+                return token
+    return None
+
+
+def http_request(url: str, headers: dict[str, str], method: str = "GET", body: str | None = None) -> tuple[int, Any, bytes]:
+    data = None if body is None else body.encode("utf-8")
+    if data is not None and not any(name.lower() == "content-type" for name in headers):
+        headers = {**headers, "Content-Type": "text/plain"}
+    request = urllib.request.Request(url, data=data, method=method, headers=headers)
     try:
         with urllib.request.urlopen(request, timeout=15) as response:
             return response.status, response.headers, response.read()
@@ -330,7 +357,9 @@ class ScenarioRun:
             if not response.get("ok"):
                 return {"error": (response.get("error") or {}).get("type", "unknown_error")}
             value = response["value"]
-            return normalize_response(value["status"], value["headers"], value["body"])
+            snapshot = normalize_response(value["status"], value["headers"], value["body"])
+            exposed = exposed_secrets(value["status"], value["headers"], value["body"], None)
+            return {**snapshot, "exposed": exposed} if exposed else snapshot
 
         headers = dict(step.get("headers", {}))
         if "replay" in step:
@@ -341,9 +370,11 @@ class ScenarioRun:
             name, value = self.build_credential(step["credential"])
             headers[name] = value
         self.sent[step["name"]] = headers
-        status, response_headers, body = http_request(url, headers)
+        status, response_headers, body = http_request(url, headers, step.get("method", "GET"), step.get("body"))
         self.responses[step["name"]] = (status, response_headers, body)
-        return normalize_response(status, response_headers, body)
+        snapshot = normalize_response(status, response_headers, body)
+        exposed = exposed_secrets(status, response_headers, body, sent_credential(headers))
+        return {**snapshot, "exposed": exposed} if exposed else snapshot
 
     def build_credential(self, spec: dict[str, Any]) -> tuple[str, str]:
         _, headers, _ = self.responses[spec["from"]]

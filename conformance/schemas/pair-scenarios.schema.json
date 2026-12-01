@@ -115,6 +115,17 @@
         "headers": {
           "$ref": "#/$defs/Headers"
         },
+        "method": {
+          "enum": [
+            "GET",
+            "POST"
+          ],
+          "description": "request only: the HTTP method; GET when absent."
+        },
+        "body": {
+          "type": "string",
+          "description": "request only: the request body, sent as text/plain unless headers set Content-Type."
+        },
         "signature": {
           "type": "string",
           "description": "Payload signature of the stand-in charge method; 0xdecline makes the server decline."
@@ -185,6 +196,16 @@
                 {
                   "required": [
                     "credential"
+                  ]
+                },
+                {
+                  "required": [
+                    "method"
+                  ]
+                },
+                {
+                  "required": [
+                    "body"
                   ]
                 }
               ]
@@ -344,7 +365,7 @@
           "uniqueItems": true,
           "items": {
             "type": "string",
-            "pattern": "^(status|challenges|receipt|cacheControl|contentType|body|error)(\\.[^.]+)*$"
+            "pattern": "^(status|challenges|receipt|cacheControl|contentType|body|error|exposed)(\\.[^.]+)*$"
           },
           "description": "Dotted fields of those steps' snapshots that decide the rules, such as cacheControl; an expected failure limited to other fields leaves the claim counting. Without fields the whole steps decide them."
         }

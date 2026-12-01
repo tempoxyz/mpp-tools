@@ -25,7 +25,14 @@ type httpServerRoute struct {
 	Path        string            `json:"path"`
 	Offers      []httpServerOffer `json:"offers"`
 	EchoHeaders []string          `json:"echoHeaders,omitempty"`
+	BearerAuth  json.RawMessage   `json:"bearerAuth,omitempty"`
 }
+
+// errUnsupported marks scenario features mpp-go's server cannot serve, so the
+// pair runner skips the scenario instead of failing it.
+type errUnsupported struct{ reason string }
+
+func (e errUnsupported) Error() string { return e.reason }
 
 type httpServerInput struct {
 	Port         int               `json:"port"`
@@ -121,10 +128,15 @@ func newHTTPServerHandler(input httpServerInput) (http.Handler, error) {
 		if len(route.Offers) == 0 {
 			return nil, fmt.Errorf("route %s has no offers", route.Path)
 		}
+		if len(route.BearerAuth) > 0 {
+			// mpp-go has no route identity verifiers to run other authentication before payment.
+			return nil, errUnsupported{"bearerAuth needs route identity verifiers, which mpp-go does not have"}
+		}
 		offers := make([]server.Offer, 0, len(route.Offers))
 		for _, offer := range route.Offers {
 			if offer.Intent != "" && offer.Intent != "charge" {
-				return nil, fmt.Errorf("unsupported intent %q", offer.Intent)
+				// ChargeMiddleware and ComposeMiddleware serve only the charge intent.
+				return nil, errUnsupported{fmt.Sprintf("unsupported intent %q", offer.Intent)}
 			}
 			offers = append(offers, server.Offer{
 				Mpp: payments[offer.Method],
@@ -178,7 +190,11 @@ func handleHTTPServer(raw json.RawMessage) {
 	}
 	handler, err := newHTTPServerHandler(input)
 	if err != nil {
-		printJSON(adapterResponse{OK: false, Error: &adapterError{Type: "http_error", Message: err.Error()}})
+		errorType := "http_error"
+		if _, ok := err.(errUnsupported); ok {
+			errorType = "unsupported_operation"
+		}
+		printJSON(adapterResponse{OK: false, Error: &adapterError{Type: errorType, Message: err.Error()}})
 		return
 	}
 	listener, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", input.Port))
