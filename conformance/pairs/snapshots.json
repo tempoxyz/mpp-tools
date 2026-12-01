@@ -569,6 +569,33 @@
         }
       }
     ],
+    "denied_after_payment": [
+      {
+        "name": "pay_denied",
+        "status": 403,
+        "contentType": "application/problem+json",
+        "body": {
+          "type": "about:blank",
+          "status": 403
+        }
+      },
+      {
+        "name": "pay_again",
+        "status": 200,
+        "receipt": {
+          "method": "tempo",
+          "reference": "ref-0xabc123",
+          "status": "success",
+          "timestamp": "2026-01-01T00:00:00Z"
+        },
+        "cacheControl": "private",
+        "contentType": "application/json",
+        "body": {
+          "ok": true,
+          "path": "/guarded"
+        }
+      }
+    ],
     "expired_challenge": [
       {
         "name": "issued_expired",
@@ -1101,6 +1128,10 @@
     "pay_expired_challenge": [
       {
         "name": "pay_expired",
+        "error": "http_error"
+      },
+      {
+        "name": "pay_expired_accept_payment",
         "error": "http_error"
       }
     ],

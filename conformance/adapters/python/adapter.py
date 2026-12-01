@@ -1086,6 +1086,8 @@ def serve_http(input_value: dict) -> None:
             handler = server.compose(*entries)
         handlers[route["path"]] = (handler, route)
 
+    # Paid requests each route's policy has denied so far.
+    denials: dict[str, int] = {}
     loop = asyncio.new_event_loop()
 
     async def respond(method: str, url: str, headers, body: bytes | None) -> Response:
@@ -1097,6 +1099,22 @@ def serve_http(input_value: dict) -> None:
         result = await handler(request)
         if result.status != 200:
             return result.challenge
+        # The resource's own policy denies the first paid requests after the
+        # payment verified: a 403 with no challenge and no receipt.
+        if denials.get(route["path"], 0) < route.get("deniedPaidRequests", 0):
+            denials[route["path"]] = denials.get(route["path"], 0) + 1
+            return Response(
+                status=403,
+                headers={"Content-Type": "application/problem+json"},
+                body=json.dumps(
+                    {
+                        "type": "about:blank",
+                        "title": "Forbidden",
+                        "status": 403,
+                        "detail": "payment verified; access denied by policy",
+                    }
+                ),
+            )
         echoed = {name: request.headers.get(name) for name in route.get("echoHeaders", [])}
         return result.with_receipt(Response.json({"ok": True, "path": route["path"], **echoed}))
 

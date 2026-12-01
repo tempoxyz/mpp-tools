@@ -46,6 +46,22 @@
           "token": "app-token",
           "deniedToken": "denied-token"
         }
+      },
+      {
+        "path": "/guarded",
+        "offers": [
+          {
+            "method": "tempo",
+            "intent": "charge",
+            "request": {
+              "amount": "1000",
+              "currency": "USD",
+              "recipient": "merchant"
+            },
+            "expires": "2099-01-01T00:00:00Z"
+          }
+        ],
+        "deniedPaidRequests": 1
       }
     ]
   }

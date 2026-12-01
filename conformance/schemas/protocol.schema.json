@@ -493,6 +493,11 @@
             "token": { "type": "string", "minLength": 1 },
             "deniedToken": { "type": "string", "minLength": 1 }
           }
+        },
+        "deniedPaidRequests": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "How many paid requests the route's own resource answers with 403 application/problem+json (no challenge, no receipt) after the SDK verified the payment, as a resource whose policy denies access. Later paid requests get the paid 200."
         }
       }
     },

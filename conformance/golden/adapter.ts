@@ -948,7 +948,13 @@ type HttpServerInput = {
 	realm: string
 	secretKey: string
 	requiresAuth?: boolean
-	routes: { path: string; offers: HttpServerOffer[]; echoHeaders?: string[]; bearerAuth?: HttpServerBearerAuth }[]
+	routes: {
+		path: string
+		offers: HttpServerOffer[]
+		echoHeaders?: string[]
+		bearerAuth?: HttpServerBearerAuth
+		deniedPaidRequests?: number
+	}[]
 }
 
 // The route's other authentication, as an mppx identity verifier: mppx runs it
@@ -1047,12 +1053,24 @@ async function startHttpServer(input: HttpServerInput): Promise<AdapterResponse>
 			return [route.path, { handler, route }] as const
 		}),
 	)
+	// Paid requests each route's policy has denied so far.
+	const denials = new Map<string, number>()
 	const server = createServer(
 		ServerRequest.toNodeListener(async (request) => {
 			const entry = handlers.get(new URL(request.url).pathname)
 			if (!entry) return new Response('not found', { status: 404 })
 			const result = await entry.handler(request)
 			if (result.status === 402) return result.challenge as Response
+			// The resource's own policy denies the first paid requests after the
+			// payment verified: a 403 with no challenge and no receipt.
+			const denied = denials.get(entry.route.path) ?? 0
+			if (denied < (entry.route.deniedPaidRequests ?? 0)) {
+				denials.set(entry.route.path, denied + 1)
+				return Response.json(
+					{ type: 'about:blank', title: 'Forbidden', status: 403, detail: 'payment verified; access denied by policy' },
+					{ status: 403, headers: { 'Content-Type': 'application/problem+json' } },
+				)
+			}
 			const echoed = Object.fromEntries(
 				(entry.route.echoHeaders ?? []).map((name) => [name, request.headers.get(name)]),
 			)
