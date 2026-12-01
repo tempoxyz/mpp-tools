@@ -298,6 +298,9 @@
         "pull",
         "memo"
       ],
+      "sdkVersions": {
+        "python": ">0.27.1"
+      },
       "input": {
         "challenge": {
           "id": "kM9xPqWvT2nJrHsY4aDfEb",
@@ -355,6 +358,9 @@
         "pull",
         "memo"
       ],
+      "sdkVersions": {
+        "python": ">0.27.1"
+      },
       "input": {
         "challenge": {
           "id": "kM9xPqWvT2nJrHsY4aDfEb",
@@ -407,6 +413,9 @@
         "pull",
         "memo"
       ],
+      "sdkVersions": {
+        "python": ">0.27.1"
+      },
       "input": {
         "challenge": {
           "id": "kM9xPqWvT2nJrHsY4aDfEb",
@@ -465,7 +474,8 @@
         "negative"
       ],
       "sdkVersions": {
-        "go": ">0.11.0"
+        "go": ">0.11.0",
+        "python": ">0.27.1"
       },
       "input": {
         "challenge": {
@@ -501,10 +511,9 @@
         "req-tempo-charge-011",
         "req-tempo-charge-013",
         "req-tempo-charge-014",
-        "req-tempo-charge-017",
-        "req-tempo-charge-047"
+        "req-tempo-charge-017"
       ],
-      "description": "Two splits: the primary recipient receives amount minus the split total (940000) with the attribution memo, the first split a plain transfer of 50000 (split transfers use only splits[i].memo), and the second a transferWithMemo of 10000 with its splits[i].memo, all on the currency, in one transaction.",
+      "description": "Two splits, each with its own memo: the primary recipient receives amount minus the split total (940000) with the attribution memo, and each split a transferWithMemo of its amount with its splits[i].memo, all on the currency, in one transaction.",
       "tags": [
         "tempo",
         "client",
@@ -512,6 +521,87 @@
         "pull",
         "splits"
       ],
+      "input": {
+        "challenge": {
+          "id": "kM9xPqWvT2nJrHsY4aDfEb",
+          "realm": "api.example.com",
+          "method": "tempo",
+          "intent": "charge",
+          "expires": "2030-01-01T00:00:00Z",
+          "request": {
+            "amount": "1000000",
+            "currency": "0x20c0000000000000000000000000000000000000",
+            "recipient": "0x742d35cc6634c0532925a3b844bc9e7595f8fe00",
+            "methodDetails": {
+              "chainId": 1337,
+              "splits": [
+                {
+                  "amount": "50000",
+                  "memo": "0x00000000000000000000000000000000000000000000000000000000000000aa",
+                  "recipient": "0xa1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2"
+                },
+                {
+                  "amount": "10000",
+                  "memo": "0x0000000000000000000000000000000000000000000000000000000000c0ffee",
+                  "recipient": "0xc4d5e6f7a8b9c4d5e6f7a8b9c4d5e6f7a8b9c4d5"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "type": "transaction",
+          "source": "did:pkh:eip155:1337:0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+          "transaction": {
+            "calls": [
+              {
+                "to": "0x20c0000000000000000000000000000000000000",
+                "function": "transferWithMemo",
+                "recipient": "0x742d35cc6634c0532925a3b844bc9e7595f8fe00",
+                "amount": "940000",
+                "memo": "0xef1ed712011ece072f76bd8b82350e000000000000000000001128fb265e760d"
+              },
+              {
+                "to": "0x20c0000000000000000000000000000000000000",
+                "function": "transferWithMemo",
+                "recipient": "0xa1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2",
+                "amount": "50000",
+                "memo": "0x00000000000000000000000000000000000000000000000000000000000000aa"
+              },
+              {
+                "to": "0x20c0000000000000000000000000000000000000",
+                "function": "transferWithMemo",
+                "recipient": "0xc4d5e6f7a8b9c4d5e6f7a8b9c4d5e6f7a8b9c4d5",
+                "amount": "10000",
+                "memo": "0x0000000000000000000000000000000000000000000000000000000000c0ffee"
+              }
+            ],
+            "chainId": 1337,
+            "feePayer": "none"
+          },
+          "settled": true
+        }
+      }
+    },
+    {
+      "name": "split_without_memo_paid_with_plain_transfer",
+      "requirements": [
+        "req-tempo-charge-047"
+      ],
+      "description": "A split without splits[i].memo is paid with a plain transfer: split transfers use only splits[i].memo, never the primary's attribution memo or methodDetails.memo.",
+      "tags": [
+        "tempo",
+        "client",
+        "pull",
+        "splits",
+        "memo"
+      ],
+      "sdkVersions": {
+        "python": ">0.27.1"
+      },
       "input": {
         "challenge": {
           "id": "kM9xPqWvT2nJrHsY4aDfEb",
@@ -610,6 +700,7 @@
               "splits": [
                 {
                   "amount": "50000",
+                  "memo": "0x00000000000000000000000000000000000000000000000000000000000000aa",
                   "recipient": "0xa1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2"
                 },
                 {
@@ -638,9 +729,10 @@
               },
               {
                 "to": "0x20c0000000000000000000000000000000000000",
-                "function": "transfer",
+                "function": "transferWithMemo",
                 "recipient": "0xa1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2",
-                "amount": "50000"
+                "amount": "50000",
+                "memo": "0x00000000000000000000000000000000000000000000000000000000000000aa"
               },
               {
                 "to": "0x20c0000000000000000000000000000000000000",
@@ -673,6 +765,9 @@
         "splits",
         "memo"
       ],
+      "sdkVersions": {
+        "python": ">0.27.1"
+      },
       "input": {
         "challenge": {
           "id": "kM9xPqWvT2nJrHsY4aDfEb",
@@ -911,6 +1006,7 @@
               "splits": [
                 {
                   "amount": "50000",
+                  "memo": "0x00000000000000000000000000000000000000000000000000000000000000aa",
                   "recipient": "0xa1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2"
                 }
               ]
@@ -934,9 +1030,10 @@
               },
               {
                 "to": "0x20c0000000000000000000000000000000000001",
-                "function": "transfer",
+                "function": "transferWithMemo",
                 "recipient": "0xa1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2",
-                "amount": "50000"
+                "amount": "50000",
+                "memo": "0x00000000000000000000000000000000000000000000000000000000000000aa"
               }
             ],
             "chainId": 1337,
@@ -975,6 +1072,7 @@
               "splits": [
                 {
                   "amount": "050000",
+                  "memo": "0x00000000000000000000000000000000000000000000000000000000000000aa",
                   "recipient": "0xa1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2"
                 }
               ]
@@ -998,9 +1096,10 @@
               },
               {
                 "to": "0x20c0000000000000000000000000000000000000",
-                "function": "transfer",
+                "function": "transferWithMemo",
                 "recipient": "0xa1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2",
-                "amount": "50000"
+                "amount": "50000",
+                "memo": "0x00000000000000000000000000000000000000000000000000000000000000aa"
               }
             ],
             "chainId": 1337,
@@ -1205,6 +1304,7 @@
               "splits": [
                 {
                   "amount": "50000",
+                  "memo": "0x00000000000000000000000000000000000000000000000000000000000000aa",
                   "recipient": "0xa1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2"
                 }
               ]
@@ -1234,9 +1334,10 @@
               },
               {
                 "to": "0x20c0000000000000000000000000000000000000",
-                "function": "transfer",
+                "function": "transferWithMemo",
                 "recipient": "0xa1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2",
-                "amount": "50000"
+                "amount": "50000",
+                "memo": "0x00000000000000000000000000000000000000000000000000000000000000aa"
               }
             ],
             "chainId": 1337,
