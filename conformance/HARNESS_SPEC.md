@@ -260,6 +260,13 @@ the node at `TEMPO_RPC_URL`. Node scenarios run only with
 `TEMPO_RPC_URL`); otherwise they are reported as skipped. They run one at a
 time, since every SDK pays from the same account.
 
+`policy`, when given, is the client's payment policy, set through the SDK's
+own options: `currencies` it accepts, `maxAtomicAmount` (the most it pays,
+in base units, including splits) and `recipients` it expects (primary and
+split). An adapter whose SDK has no such option answers
+`unsupported_operation`, and the scenarios that use it list the adapters
+they run on.
+
 The runner compares a decoded view of the credential, not its bytes:
 
 ```json
@@ -318,7 +325,10 @@ distinct create calls in order: `amount`, `currency`, `confirm`,
 encoding sends it (a string), the `Stripe-Account` context as
 `stripeAccount`, and `idempotencyKey` with `bindsChallengeId` and
 `bindsSpt`, whether the key contains the credential's challenge id and the
-SPT. An adapter whose SDK takes no server-side Connect settlement still
+SPT. With `issuedRequest: true`, the result also carries `issuedRequest`,
+the decoded request of the challenge the route issued, so a vector can check
+what the server put in it; declare it only where the SDK, not the adapter,
+builds that request from the route's configuration. An adapter whose SDK takes no server-side Connect settlement still
 declares the operation; Connect scenarios list the adapters they run on.
 
 Required for flow conformance:
