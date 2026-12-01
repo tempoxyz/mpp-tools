@@ -1460,7 +1460,7 @@
     },
     {
       "name": "pay_expired_challenge",
-      "description": "A route issues only an expired challenge: the client does not submit a credential for it.",
+      "description": "A route issues only an expired challenge: the client does not submit a credential for it, also when it sent Accept-Payment and the challenge matches it.",
       "server": {
         "realm": "pairs.conformance",
         "routes": [
@@ -1486,6 +1486,14 @@
           "name": "pay_expired",
           "kind": "pay",
           "path": "/expired"
+        },
+        {
+          "name": "pay_expired_accept_payment",
+          "kind": "pay",
+          "path": "/expired",
+          "headers": {
+            "Accept-Payment": "tempo/charge"
+          }
         }
       ],
       "expectedFailures": [
@@ -1493,7 +1501,8 @@
           "client": "python",
           "server": "*",
           "steps": [
-            "pay_expired"
+            "pay_expired",
+            "pay_expired_accept_payment"
           ],
           "reason": "pympp's client does not pay an expired challenge either, but returns the 402 it answered (with an empty body) instead of failing; mppx fails with 'Challenge expired'."
         }
@@ -1506,6 +1515,14 @@
             ],
             "steps": [
               "pay_expired"
+            ]
+          },
+          {
+            "ids": [
+              "req-core-054"
+            ],
+            "steps": [
+              "pay_expired_accept_payment"
             ]
           }
         ]
@@ -1599,18 +1616,6 @@
             "contentType"
           ],
           "reason": "mpp-go answers an unpaid request with a bare 402 (WWW-Authenticate and Cache-Control only, no body); mppx adds an application/problem+json payment-required body."
-        },
-        {
-          "client": "*",
-          "server": "rust",
-          "steps": [
-            "ordered_by_q",
-            "q_zero_excluded"
-          ],
-          "fields": [
-            "challenges"
-          ],
-          "reason": "mpp-rs has no server-side Accept-Payment negotiation (only its client sends the header), so the route returns every offer in server order; the core spec says servers SHOULD drop challenges the client gives q=0 and order the rest by its q values, as mppx does."
         }
       ],
       "requirements": {
@@ -1691,7 +1696,8 @@
         "server": [
           {
             "ids": [
-              "req-core-051"
+              "req-core-051",
+              "req-core-097"
             ],
             "steps": [
               "absent"
@@ -1900,17 +1906,6 @@
             "session_excluded"
           ],
           "reason": "The Go adapter skips this scenario (unsupported_operation): mpp-go's ChargeMiddleware and ComposeMiddleware serve only the charge intent. Listed so its claims do not count for mpp-go."
-        },
-        {
-          "client": "*",
-          "server": "rust",
-          "steps": [
-            "all_offers",
-            "ranked",
-            "wildcards",
-            "session_excluded"
-          ],
-          "reason": "The Rust adapter skips this scenario (unsupported_operation): its routes serve only the charge intent. Listed so its claims do not count for mpp-rs."
         }
       ]
     },
@@ -2171,16 +2166,9 @@
           "client": "*",
           "server": "rust",
           "steps": [
-            "no_auth",
-            "invalid_token",
-            "denied_token",
-            "authenticated",
-            "paid_invalid_token",
-            "paid_denied_token",
-            "paid_resent",
             "pay"
           ],
-          "reason": "The Rust adapter skips this scenario (unsupported_operation): the tower middleware it serves with has no route identity verifiers. Listed so its claims do not count for mpp-rs."
+          "reason": "mpp-rs issues the same challenge (same id) on every 402 of a route, with no per-issuance nonce, so a second payment after one settled reuses a settled challenge and is answered as a replay (403 verification-failed); mppx binds a random _mpp_nonce in opaque, so each 402 has a fresh challenge."
         }
       ]
     },
@@ -2325,16 +2313,81 @@
             "receipt.timestamp"
           ],
           "reason": "mpp-go formats receipt timestamps with milliseconds (2026-01-01T00:00:00.000Z); mppx keeps the method's timestamp as given (2026-01-01T00:00:00Z)."
+        }
+      ]
+    },
+    {
+      "name": "denied_after_payment",
+      "description": "The route's own policy answers the first paid request with 403 after the payment verified. The client returns that 403 instead of resending the credential or paying again; a later payment gets 200.",
+      "server": {
+        "realm": "pairs.conformance",
+        "routes": [
+          {
+            "path": "/guarded",
+            "offers": [
+              {
+                "method": "tempo",
+                "intent": "charge",
+                "request": {
+                  "amount": "1000",
+                  "currency": "USD",
+                  "recipient": "merchant"
+                },
+                "expires": "2099-01-01T00:00:00Z"
+              }
+            ],
+            "deniedPaidRequests": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "name": "pay_denied",
+          "kind": "pay",
+          "path": "/guarded"
+        },
+        {
+          "name": "pay_again",
+          "kind": "pay",
+          "path": "/guarded"
+        }
+      ],
+      "expectedFailures": [
+        {
+          "client": "*",
+          "server": "go",
+          "steps": [
+            "pay_again"
+          ],
+          "fields": [
+            "receipt.timestamp"
+          ],
+          "reason": "mpp-go formats receipt timestamps with milliseconds (2026-01-01T00:00:00.000Z); mppx keeps the method's timestamp as given (2026-01-01T00:00:00Z)."
         },
         {
           "client": "*",
           "server": "rust",
           "steps": [
-            "digest_match"
+            "pay_again"
           ],
-          "reason": "Adapter gap: the Rust adapter's tower route verifier does not pass the request body to mpp-rs (it reads the body but builds an http::Request<()> and verify_credential ignores the body), so mpp-rs cannot compare the challenge digest and rejects the credential as invalid-challenge."
+          "reason": "mpp-rs issues the same challenge (same id) on every 402 of a route, with no per-issuance nonce, so a second payment after one settled reuses a settled challenge and is answered as a replay (403 verification-failed); mppx binds a random _mpp_nonce in opaque, so each 402 has a fresh challenge."
         }
-      ]
+      ],
+      "requirements": {
+        "client": [
+          {
+            "ids": [
+              "req-core-016"
+            ],
+            "steps": [
+              "pay_denied"
+            ],
+            "fields": [
+              "status"
+            ]
+          }
+        ]
+      }
     }
   ]
 }

@@ -349,7 +349,7 @@ Optional for client-server pair conformance:
 
 | Operation | Input | Output |
 |---|---|---|
-| `http.server` | realm, secret key, port, `requiresAuth` and routes of offers, optionally with `bearerAuth` | `{ "url": string }` |
+| `http.server` | realm, secret key, port, `requiresAuth` and routes of offers, optionally with `bearerAuth` and `deniedPaidRequests` | `{ "url": string }` |
 
 A pair client needs `http.payment_request`, `challenge.parse`, `challenge.id`
 and `credential.format`; a pair server needs `http.server`. Adapters declaring
@@ -527,7 +527,13 @@ verifiers returns `unsupported_operation`, and the pair runner skips that
 scenario for it. A paid
 response is the SDK's receipt-wrapped `200` with the JSON body
 `{ "ok": true, "path": <path> }` plus each `echoHeaders` request header's value
-(or `null`); every other response is returned as the SDK builds it.
+(or `null`); every other response is returned as the SDK builds it. A route's
+optional `deniedPaidRequests` (an integer, default `0`) stands for a resource
+whose own policy denies access after the payment verified: the route answers
+that many paid requests, counted per route, with `403`
+`application/problem+json` (`{ "type": "about:blank", "title": "Forbidden",
+"status": 403, "detail": … }`), no challenge and no receipt, in place of the
+paid `200`.
 
 The pair runner's `request` steps ([`pairs/scenarios.json`](./pairs/scenarios.json))
 send `GET` by default, or `POST` with a text `body`, so a scenario can bind a

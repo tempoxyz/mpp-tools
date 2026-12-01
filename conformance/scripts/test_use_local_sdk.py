@@ -86,6 +86,31 @@ class RustSdkConfigurationTest(unittest.TestCase):
                 manifest.read_text(encoding="utf-8"),
             )
 
+    def test_matches_adapter_axum_to_checkout(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            manifest = root / "conformance" / "adapters" / "rust" / "Cargo.toml"
+            manifest.parent.mkdir(parents=True)
+            manifest.write_text(
+                '[dependencies]\n'
+                'axum = { version = "0.8", default-features = false }\n'
+                'mpp = { version = "=0.22.0", features = ["axum", "server"] }\n',
+                encoding="utf-8",
+            )
+            sdk_path = root / "sdk"
+            sdk_path.mkdir()
+            (sdk_path / "Cargo.toml").write_text(
+                '[package]\nname = "mpp"\n\n[dependencies]\n'
+                'axum = { version = "0.9", optional = true, default-features = false }\n',
+                encoding="utf-8",
+            )
+
+            configure_rust(root / "conformance", sdk_path)
+
+            text = manifest.read_text(encoding="utf-8")
+            self.assertIn('axum = { version = "0.9", default-features = false }', text)
+            self.assertIn(f'mpp = {{ path = "{sdk_path}", features = ["axum", "server"] }}', text)
+
 
 class GoSdkVersionTest(unittest.TestCase):
     def test_reads_declared_checkout_version(self) -> None:
