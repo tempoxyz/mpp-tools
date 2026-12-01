@@ -210,6 +210,7 @@ Required for vector conformance:
 | `tempo.proof.verify` | zero-amount Tempo proof credential plus AccountKeychain fixture | `{ "status": "success", "reference": string }` |
 | `stripe.external_id_binding` | Stripe request, credential payload, and PaymentIntent fixture | verification outcome |
 | `tempo.charge.credential` | a Tempo charge challenge | `{ "payload": object, "source"?: string }` |
+| `tempo.charge.credential_node` | a Tempo charge challenge plus the runner's `rpcUrl` | `{ "payload": object, "source"?: string }`, compared as its decoded view |
 | `stripe.charge.verify` | Stripe route request, credential payload, PaymentIntent fixture, optional Connect settlement, challenge changes and attempts | `{ "results": Result[], "paymentIntents": PaymentIntentCreate[] }` |
 
 `tempo.receipt.verify` is an optional staged vector capability. Adapters that do
@@ -245,6 +246,65 @@ with `unsupported_operation` rather than reaching a network. The result is the c
 source's address in lowercase and a 65-byte signature's last byte as 27 or 28,
 so SDKs that differ only in those encodings compare equal.
 
+`tempo.charge.credential_node` is optional and staged. It covers what the
+client builds when it pays a non-zero challenge, which needs a chain. The
+adapter configures its SDK's client Tempo charge with the same fixed payer key
+and `rpcUrl` as its RPC, with no spending limits, and returns the credential
+it sends for `challenge` (payload and source, the source's address in
+lowercase); in push mode the SDK broadcasts the transaction itself. Vectors
+leave `rpcUrl` out: the runner starts one local Tempo dev node
+(`ghcr.io/tempoxyz/tempo:1.17.0`, chain ID 1337, whose genesis funds the
+payer with pathUSD and the other test stablecoins) and adds its URL, or uses
+the node at `TEMPO_RPC_URL`. Node scenarios run only with
+`vector_runner.py --tempo-node` (or `MPP_CONFORMANCE_TEMPO_NODE=1` or
+`TEMPO_RPC_URL`); otherwise they are reported as skipped. They run one at a
+time, since every SDK pays from the same account.
+
+`policy`, when given, is the client's payment policy, set through the SDK's
+own options: `currencies` it accepts, `maxAtomicAmount` (the most it pays,
+in base units, including splits) and `recipients` it expects (primary and
+split). An adapter whose SDK has no such option answers
+`unsupported_operation`, and the scenarios that use it list the adapters
+they run on.
+
+The runner compares a decoded view of the credential, not its bytes:
+
+```json
+{
+  "type": "transaction",
+  "source": "did:pkh:eip155:1337:0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+  "transaction": {
+    "calls": [
+      { "to": "<token>", "function": "transferWithMemo", "recipient": "<address>", "amount": "1000000", "memo": "0x…" }
+    ],
+    "chainId": 1337,
+    "feePayer": "none"
+  },
+  "settled": true
+}
+```
+
+- `transaction` is decoded from a `type="transaction"` credential's
+  signature, or, for `type="hash"`, from the transaction the node holds
+  under that hash (`eth_getRawTransactionByHash`).
+- `calls` lists each call as `transfer` or `transferWithMemo` with its
+  token (`to`), recipient, amount and memo, in the order the transaction
+  makes them; any other call is `{ "to", "data" }`. An attribution memo
+  has its clientId segment (bytes 15 to 24) zeroed, since the client chooses
+  it.
+- `feePayer` is `none`, `pending` (the `0x00` placeholder, the `0x78`
+  fee payer format, or a `0x76` transaction followed by the sender and the
+  `feefeefeefee` marker) or `signed`. `feeToken` (an address or `null`)
+  is reported only when `feePayer` is not `none`.
+- `validBeforeWithinExpires` (validBefore is set and at most one second past
+  the challenge's `expires`) is reported only in scenarios whose expected
+  view lists it.
+- `settled` is whether the transaction succeeded on the node: the runner
+  broadcasts a `type="transaction"` credential that needs no fee payer, as
+  a server would, and reads a `type="hash"` credential's receipt.
+
+Nonces, gas, fees and signatures are not compared.
+
 `stripe.charge.verify` is optional and staged. The adapter configures its
 SDK's server-side Stripe charge for the vector's `request` (and, when given,
 the server-side Connect settlement `connect`) with a stand-in Stripe API, and
@@ -265,7 +325,10 @@ distinct create calls in order: `amount`, `currency`, `confirm`,
 encoding sends it (a string), the `Stripe-Account` context as
 `stripeAccount`, and `idempotencyKey` with `bindsChallengeId` and
 `bindsSpt`, whether the key contains the credential's challenge id and the
-SPT. An adapter whose SDK takes no server-side Connect settlement still
+SPT. With `issuedRequest: true`, the result also carries `issuedRequest`,
+the decoded request of the challenge the route issued, so a vector can check
+what the server put in it; declare it only where the SDK, not the adapter,
+builds that request from the route's configuration. An adapter whose SDK takes no server-side Connect settlement still
 declares the operation; Connect scenarios list the adapters they run on.
 
 Required for flow conformance:

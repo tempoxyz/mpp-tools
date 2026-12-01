@@ -34,6 +34,7 @@ from deepdiff import DeepDiff
 from conformance_checks import make_check
 from harness import AdapterClient, AdapterConfig, build_adapter, discover_adapters, load_vector
 from sdk_version import installed_version
+from tempo_node import NODE_OPERATIONS, NodeError, SharedNode, node_requested, normalize_credential
 from version_constraints import matches_constraint
 
 
@@ -184,6 +185,7 @@ class VectorRunner:
         output_format: str = "text",
         sdk_version_resolver: Callable[[str], str] | None = None,
         jobs: int | None = None,
+        tempo_node: bool | None = None,
     ):
         self.verbose = verbose
         self.output_format = output_format
@@ -198,7 +200,17 @@ class VectorRunner:
         # Vector files skipped because the adapter does not advertise the
         # vector's operation; reported so they cannot vanish from a green run.
         self.capability_skips: list[dict[str, Any]] = []
+        # Node vectors (tempo.charge.credential_node) run only when a Tempo
+        # node is requested (--tempo-node or TEMPO_RPC_URL); otherwise they
+        # are reported as skipped, like capability skips.
+        self.tempo_node = tempo_node if tempo_node is not None else node_requested()
+        self._shared_node = SharedNode()
+        self.node_skips: list[dict[str, Any]] = []
     
+    def stop_tempo_node(self) -> None:
+        """Stop the Tempo node this run started, if any."""
+        self._shared_node.stop()
+
     @property
     def capability_skipped(self) -> int:
         return sum(skip["scenarios"] for skip in self.capability_skips)
@@ -610,6 +622,20 @@ class VectorRunner:
                 )
             return
 
+        if operation in NODE_OPERATIONS and not self.tempo_node:
+            if runnable:
+                self.node_skips.append({
+                    "adapter": adapter.name,
+                    "vector": vector_name,
+                    "operation": operation,
+                    "scenarios": len(runnable),
+                })
+                self.log(
+                    f"  {vector_name}.json SKIPPED (needs a Tempo node: pass --tempo-node, "
+                    f"{len(runnable)} scenario(s))"
+                )
+            return
+
         context = dict(
             vector_name=vector_name,
             spec_ref=spec_ref,
@@ -643,7 +669,10 @@ class VectorRunner:
             finally:
                 del self._local.results
 
-        timed = [self.duration_limit_ms(s, adapter) is not None for s in scenarios]
+        # Node scenarios share one payer account on one chain: run them one
+        # at a time so an SDK's nonces and broadcasts never race each other.
+        sequential = context.get("operation") in NODE_OPERATIONS
+        timed = [sequential or self.duration_limit_ms(s, adapter) is not None for s in scenarios]
         results: list[list[TestResult] | None] = [None] * len(scenarios)
         parallel = [i for i, is_timed in enumerate(timed) if not is_timed]
         if self.jobs > 1 and len(parallel) > 1:
@@ -683,14 +712,41 @@ class VectorRunner:
 
         if operation:
             expected = scenario["expected"]
+            input_value = scenario["input"]
+            node = None
+            if operation in NODE_OPERATIONS:
+                try:
+                    node = self._shared_node.get()
+                except NodeError as exc:
+                    self._record_result(
+                        vector_file=vector_name,
+                        test_type=TestType.OPERATION,
+                        test_name=name,
+                        adapter=adapter.name,
+                        passed=False,
+                        expected=expected,
+                        actual=None,
+                        error=f"Tempo node unavailable: {exc}",
+                    )
+                    return
+                input_value = {**input_value, "rpcUrl": node.url}
             result, elapsed_ms = self.run_operation_timed(
                 adapter,
                 operation,
-                scenario["input"],
+                input_value,
                 context={"caseName": name, "vectorName": vector_name},
                 timeout=command_timeout,
                 validate_input=not expects_failure(expected, "ok"),
             )
+            if node is not None and result.get("ok") is True:
+                try:
+                    expected_tx = ((expected.get("value") or {}).get("transaction") or {})
+                    result = {**result, "value": normalize_credential(
+                        node, result.get("value") or {}, (input_value.get("challenge") or {}).get("expires"),
+                        check_valid_before="validBeforeWithinExpires" in expected_tx)}
+                except Exception as exc:
+                    result = {"ok": False, "error": {"type": "decode_failed", "message": f"{type(exc).__name__}: {exc}"},
+                              "raw": result.get("value")}
             passed, error = self.compare_adapter_response(expected, result)
             if passed:
                 passed, error = self.compare_duration(duration_limit_ms, elapsed_ms)
@@ -1055,6 +1111,8 @@ class VectorRunner:
             "skipped": self.version_skips,
             "capability_skipped": self.capability_skipped,
             "capability_skips": self.capability_skips,
+            "node_skipped": sum(skip["scenarios"] for skip in self.node_skips),
+            "node_skips": self.node_skips,
             "checks": [r.to_check() for r in self.results],
             "errors": errors,
         }
@@ -1091,6 +1149,15 @@ class VectorRunner:
                     f"needs {skip['operation']}"
                 )
 
+        if self.node_skips:
+            self.log("")
+            self.log(
+                f"Skipped: {sum(skip['scenarios'] for skip in self.node_skips)} scenario(s) "
+                "that need a Tempo node (run with --tempo-node)"
+            )
+            for skip in self.node_skips:
+                self.log(f"  {skip['adapter']}::{skip['vector']} ({skip['scenarios']} scenario(s))")
+
 
 def main():
     parser = argparse.ArgumentParser(description="Run conformance tests for MPP tooling")
@@ -1125,6 +1192,12 @@ def main():
         help="Scenarios to run at once (default: CPU count)",
     )
     parser.add_argument(
+        "--tempo-node",
+        action="store_true",
+        default=None,
+        help="Run node vectors against a local Tempo dev node (docker, or TEMPO_RPC_URL)",
+    )
+    parser.add_argument(
         "--tag",
         type=str,
         help="Run only scenarios with the specified tag",
@@ -1134,8 +1207,11 @@ def main():
     adapter_names = args.adapters if args.adapters else None
     vector_names = [args.vector] if args.vector else None
 
-    runner = VectorRunner(verbose=args.verbose, output_format=args.output, jobs=args.jobs)
-    success = runner.run(adapter_names=adapter_names, vector_names=vector_names, tag_filter=args.tag)
+    runner = VectorRunner(verbose=args.verbose, output_format=args.output, jobs=args.jobs, tempo_node=args.tempo_node)
+    try:
+        success = runner.run(adapter_names=adapter_names, vector_names=vector_names, tag_filter=args.tag)
+    finally:
+        runner.stop_tempo_node()
     sys.exit(0 if success else 1)
 
 

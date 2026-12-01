@@ -1,7 +1,7 @@
 # Conformance Testing Makefile
 # Cross-SDK protocol compatibility testing for MPP implementations
 
-.PHONY: all update-locks update-java install install-runner install-java use-local-sdk test test-all test-sdk test-typescript test-rust test-python test-go test-ruby test-java test-json flow flow-sdk flow-typescript flow-rust flow-python flow-go flow-ruby flow-java server-verify server-verify-sdk server-verify-go pair pair-sdk update-pair-snapshots update-flow-golden gap-report abnf-fuzz clean help
+.PHONY: all update-locks update-java install install-runner install-java use-local-sdk test test-all test-sdk test-typescript test-rust test-python test-go test-ruby test-java test-json test-tempo-node flow flow-sdk flow-typescript flow-rust flow-python flow-go flow-ruby flow-java server-verify server-verify-sdk server-verify-go pair pair-sdk update-pair-snapshots update-flow-golden gap-report abnf-fuzz clean help
 
 RUBY ?= ruby
 BUNDLE ?= bundle
@@ -162,6 +162,12 @@ test-all:
 	@echo "→ Running conformance tests for all adapters..."
 	$(RUNNER_PYTHON) scripts/vector_runner.py
 
+# Client transaction vectors (tempo.charge.credential_node) against a local
+# Tempo dev node in docker; set TEMPO_RPC_URL to use a running fresh node.
+test-tempo-node:
+	@echo "→ Running Tempo node vectors..."
+	$(RUNNER_PYTHON) scripts/vector_runner.py --tempo-node --vector tempo-charge-client $(if $(ADAPTER),--adapter "$(ADAPTER)")
+
 test-typescript:
 	@echo "→ Testing TypeScript (golden) adapter..."
 	$(RUNNER_PYTHON) scripts/vector_runner.py --adapter typescript
@@ -254,6 +260,7 @@ help:
 	@echo "  use-local-sdk    Point one adapter at SDK_PATH, e.g. ADAPTER=rust SDK_PATH=../mpp-rs"
 	@echo "  test             Run conformance tests for all adapters"
 	@echo "  test-sdk         Run vector tests for ADAPTER"
+	@echo "  test-tempo-node  Run client transaction vectors on a local Tempo node (docker; ADAPTER optional)"
 	@echo "  flow             Run flow conformance tests"
 	@echo "  flow-sdk         Run flow tests for ADAPTER"
 	@echo "  server-verify    Run server verification conformance tests"

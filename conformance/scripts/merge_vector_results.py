@@ -60,6 +60,8 @@ def main() -> int:
         "skipped": 0,
         "capability_skipped": 0,
         "capability_skips": [],
+        "node_skipped": 0,
+        "node_skips": [],
         "errors": [],
     }
     errors = merged["errors"]
@@ -104,6 +106,10 @@ def main() -> int:
         capability_skips = merged["capability_skips"]
         assert isinstance(capability_skips, list)
         capability_skips.extend(result.get("capability_skips", []))
+        merged["node_skipped"] = int(merged["node_skipped"]) + int(result.get("node_skipped", 0))
+        node_skips = merged["node_skips"]
+        assert isinstance(node_skips, list)
+        node_skips.extend(result.get("node_skips", []))
         merged["num_checks"] = int(merged["num_checks"]) + int(result.get("num_checks", 0))
         errors.extend(result.get("errors", []))
 

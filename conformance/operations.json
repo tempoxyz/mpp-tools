@@ -98,6 +98,14 @@
       "comparison": "exact",
       "description": "Build the credential the SDK's client Tempo charge sends for a challenge, as a fixed payer, against a node that answers only eth_chainId. An optional staged capability; it covers credentials that need no chain access (zero-amount proofs)."
     },
+    "tempo.charge.credential_node": {
+      "category": "vector",
+      "inputRef": "protocol.schema.json#/$defs/TempoChargeCredentialNodeInput",
+      "successRef": "protocol.schema.json#/$defs/TempoChargeCredentialOutput",
+      "errorTypes": ["generation_error", "unsupported_operation"],
+      "comparison": "exact",
+      "description": "Build the credential the SDK's client Tempo charge sends for a positive-amount challenge, as a fixed payer, against a local Tempo dev node the runner starts and names in rpcUrl. The runner compares its decoded view (type, source, chain ID, fee token, fee payer marker, TIP-20 calls, and whether it settled), not the raw bytes. An optional staged capability; it needs docker or TEMPO_RPC_URL."
+    },
     "tempo.proof.typed_data": {
       "category": "vector",
       "inputRef": "protocol.schema.json#/$defs/TempoProofInput",
