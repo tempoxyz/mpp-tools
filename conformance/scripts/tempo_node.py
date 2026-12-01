@@ -81,7 +81,7 @@ class TempoNode:
             try:
                 if self.rpc("eth_blockNumber", []):
                     break
-            except Exception:
+            except (OSError, ValueError, NodeError):
                 time.sleep(0.5)
         else:
             raise NodeError(f"Tempo node did not come up at {self.url}")
@@ -137,7 +137,7 @@ class SharedNode:
             if self._node is None and self._error is None:
                 try:
                     self._node = TempoNode()
-                except Exception as exc:  # reported on every scenario that needs it
+                except (OSError, subprocess.SubprocessError, NodeError) as exc:  # reported on every scenario that needs it
                     self._error = f"{type(exc).__name__}: {exc}"
             if self._node is None:
                 raise NodeError(self._error or "Tempo node unavailable")
@@ -228,7 +228,7 @@ def _expires_epoch(expires: str | None) -> int | None:
     if not expires:
         return None
     from datetime import datetime
-    return int(datetime.fromisoformat(expires.replace("Z", "+00:00")).timestamp())
+    return int(datetime.fromisoformat(expires).timestamp())
 
 
 def decode_transaction(raw_hex: str, expires: str | None = None) -> dict[str, Any]:
@@ -238,7 +238,7 @@ def decode_transaction(raw_hex: str, expires: str | None = None) -> dict[str, An
     or the 0x78 format's sender address, both awaiting a fee payer's
     signature) or "signed".
     """
-    raw = bytes.fromhex(raw_hex[2:] if raw_hex.startswith("0x") else raw_hex)
+    raw = bytes.fromhex(raw_hex.removeprefix("0x"))
     if not raw or raw[0] not in (0x76, 0x78):
         raise ValueError(f"not a Tempo transaction (type byte {raw[:1].hex() or 'missing'})")
     body = raw[1:]

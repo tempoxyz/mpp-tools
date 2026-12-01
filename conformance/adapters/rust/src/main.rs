@@ -1036,8 +1036,12 @@ fn run_tempo_charge_credential_node(input: &Value) -> Result<Value, (&'static st
             ));
         }
         if let Some(currencies) = policy.get("currencies").and_then(Value::as_array) {
-            provider =
-                provider.with_currencies(currencies.iter().filter_map(Value::as_str).map(str::to_string));
+            provider = provider.with_currencies(
+                currencies
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_string),
+            );
         }
         if let Some(max) = policy.get("maxAtomicAmount").and_then(Value::as_str) {
             let max: mpp::U256 = max.parse().map_err(|e| generation(format!("{e}")))?;
