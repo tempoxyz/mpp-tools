@@ -184,7 +184,8 @@ OP_TO_COMMAND = {
   "stripe.charge.verify" => "verify-stripe-charge",
   "tempo.receipt.verify" => "verify-tempo-receipt",
   "tempo.receipt.verify_sequence" => "verify-tempo-receipt-sequence",
-  "tempo.charge.credential" => "create-tempo-charge-credential"
+  "tempo.charge.credential" => "create-tempo-charge-credential",
+  "tempo.charge.credential_node" => "create-tempo-charge-credential-node"
 }.freeze
 
 def command_input_for_request(op, input)
@@ -809,6 +810,24 @@ def create_tempo_charge_credential(input)
   success(value)
 end
 
+# Builds the credential mpp-rb's client sends for a challenge against the
+# local Tempo node at rpcUrl; the runner decodes the transaction it signed or
+# broadcast.
+def create_tempo_charge_credential_node(input)
+  challenge = challenge_from_h(input.fetch("challenge"))
+  method = Mpp::Methods::Tempo::TempoMethod.new(
+    account: Mpp::Methods::Tempo::Account.from_key(TEMPO_CLIENT_PRIVATE_KEY),
+    rpc_url: input.fetch("rpcUrl")
+  )
+  credential = method.create_credential(challenge)
+  value = {payload: credential.payload.to_h.transform_keys(&:to_s)}
+  source = credential.source
+  value[:source] = source.sub(/0x[0-9a-fA-F]{40}\z/) { |address| address.downcase } if source
+  success(value)
+rescue StandardError => e
+  error(e.message, "generation_error")
+end
+
 def run_adapter_request(request)
   op = request.fetch("op")
   input = request.fetch("input")
@@ -892,6 +911,8 @@ def run_command(command, input)
     verify_tempo_receipt_sequence(JSON.parse(input))
   when "create-tempo-charge-credential"
     create_tempo_charge_credential(JSON.parse(input))
+  when "create-tempo-charge-credential-node"
+    create_tempo_charge_credential_node(JSON.parse(input))
   else
     error("Unknown command: #{command}")
   end

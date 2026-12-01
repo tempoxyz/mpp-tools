@@ -487,6 +487,14 @@ fn handle_adapter_request() {
         return;
     }
 
+    if op == "tempo.charge.credential_node" {
+        match run_tempo_charge_credential_node(&input_value) {
+            Ok(value) => print_adapter_success(value),
+            Err((error_type, message)) => print_adapter_error(&message, error_type),
+        }
+        return;
+    }
+
     if op == "tempo.proof.verify" {
         match run_tempo_proof_verify(&input_value) {
             Ok(value) => print_adapter_success(value),
@@ -998,6 +1006,36 @@ fn run_tempo_charge_credential(input: &Value) -> Result<Value, (&'static str, St
         payload["signature"] = json!(normalize_signature_v(signature));
     }
     let mut value = json!({ "payload": payload });
+    if let Some(source) = credential.source {
+        value["source"] = json!(lowercase_trailing_address(&source));
+    }
+    Ok(value)
+}
+
+/// Ask the SDK's client Tempo charge (`TempoProvider`) for the credential it
+/// sends for the challenge against the local Tempo node at `rpcUrl`; the
+/// runner decodes the transaction it signed or broadcast.
+fn run_tempo_charge_credential_node(input: &Value) -> Result<Value, (&'static str, String)> {
+    let generation = |message: String| ("generation_error", message);
+    let challenge_value = input.get("challenge").cloned().unwrap_or(json!({}));
+    let challenge: PaymentChallenge = challenge_from_json(&challenge_value).map_err(generation)?;
+    let rpc_url = input
+        .get("rpcUrl")
+        .and_then(Value::as_str)
+        .ok_or_else(|| generation("rpcUrl is required".to_string()))?;
+    let signer: mpp::PrivateKeySigner = TEMPO_CLIENT_PRIVATE_KEY.parse().map_err(
+        |e: <mpp::PrivateKeySigner as std::str::FromStr>::Err| generation(e.to_string()),
+    )?;
+    let provider =
+        mpp::client::TempoProvider::new(signer, rpc_url).map_err(|e| generation(e.to_string()))?;
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| generation(e.to_string()))?;
+    let credential = runtime
+        .block_on(provider.pay(&challenge))
+        .map_err(|e| generation(e.to_string()))?;
+    let mut value = json!({ "payload": credential.payload });
     if let Some(source) = credential.source {
         value["source"] = json!(lowercase_trailing_address(&source));
     }

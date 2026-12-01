@@ -276,6 +276,7 @@ type StripeChargeVerifyInput = {
 	}
 	challenge?: { id?: string; intent?: string; expires?: string; request?: Record<string, unknown> }
 	attempts?: number
+	issuedRequest?: boolean
 }
 
 // PaymentIntent create parameters the stripe.charge.verify result reports, as
@@ -419,7 +420,11 @@ async function verifyStripeCharge(input: StripeChargeVerifyInput): Promise<Adapt
 		const call = normalizePaymentIntentCreate(params, options, challenge.id, input.payload.spt)
 		paymentIntents.set(JSON.stringify([call, options.idempotencyKey ?? null]), call)
 	}
-	return adapterSuccess({ results, paymentIntents: [...paymentIntents.values()] })
+	return adapterSuccess({
+		results,
+		...(input.issuedRequest ? { issuedRequest: issued.request } : {}),
+		paymentIntents: [...paymentIntents.values()],
+	})
 }
 
 // The payer key tempo.charge.credential signs with: a well-known development
@@ -461,6 +466,35 @@ async function createTempoChargeCredential(input: TempoChargeCredentialInput): P
 		return adapterSuccess({ payload: credential.payload, ...(source === undefined ? {} : { source }) })
 	} catch (err) {
 		if (rpcCall) return adapterError(`client needed the chain (${rpcCall})`, 'unsupported_operation')
+		return adapterError(err instanceof Error ? err.message : String(err), 'generation_error')
+	}
+}
+
+type TempoChargeCredentialNodeInput = { challenge: TempoCredentialInput['challenge']; rpcUrl: string }
+
+// Builds the credential mppx's client Tempo charge sends for a challenge, as
+// the payer tempoClientPrivateKey, against the local Tempo node at rpcUrl: the
+// client prepares, signs and, in push mode, broadcasts the transaction there.
+// The runner decodes the result into its comparable view.
+async function createTempoChargeCredentialNode(input: TempoChargeCredentialNodeInput): Promise<AdapterResponse> {
+	const account = privateKeyToAccount(tempoClientPrivateKey)
+	const charge = Client.tempo.charge({
+		account,
+		getClient: ({ chainId }: { chainId?: number }) =>
+			createClient({
+				chain: { ...tempoChain, id: chainId ?? tempoChain.id },
+				transport: http(input.rpcUrl, { retryCount: 0 }),
+			}),
+	} as never)
+	const method = (Array.isArray(charge) ? charge[0] : charge) as unknown as {
+		createCredential(parameters: { challenge: unknown }): Promise<string>
+	}
+	try {
+		const serialized = await method.createCredential({ challenge: Challenge.from(input.challenge as never) })
+		const credential = Credential.deserialize(serialized)
+		const source = typeof credential.source === 'string' ? credential.source.replace(/0x[0-9a-fA-F]{40}$/, (address) => address.toLowerCase()) : undefined
+		return adapterSuccess({ payload: credential.payload, ...(source === undefined ? {} : { source }) })
+	} catch (err) {
 		return adapterError(err instanceof Error ? err.message : String(err), 'generation_error')
 	}
 }
@@ -1075,6 +1109,8 @@ async function runAdapterRequest(request: { op: string; input: unknown }): Promi
 	if (request.op === 'tempo.proof.verify') return verifyTempoProof(request.input as TempoProofVerifyInput)
 	if (request.op === 'tempo.charge.credential')
 		return createTempoChargeCredential(request.input as TempoChargeCredentialInput)
+	if (request.op === 'tempo.charge.credential_node')
+		return createTempoChargeCredentialNode(request.input as TempoChargeCredentialNodeInput)
 	if (request.op === 'stripe.charge.verify') return verifyStripeCharge(request.input as StripeChargeVerifyInput)
 	const command = OP_TO_COMMAND[request.op]
 	if (!command) return adapterError(`Unknown operation: ${request.op}`, 'unsupported_operation')

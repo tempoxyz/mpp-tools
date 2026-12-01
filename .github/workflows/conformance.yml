@@ -136,12 +136,16 @@ jobs:
       - name: Install adapter dependencies
         run: make ${{ matrix.install-target }}
 
+      # --tempo-node runs the client transaction vectors against a local
+      # Tempo dev node in docker, started only if the adapter declares
+      # tempo.charge.credential_node.
       - name: Run vector conformance
         env:
           ADAPTER: ${{ matrix.adapter }}
         run: |
           uv run --locked python scripts/vector_runner.py \
             --adapter "$ADAPTER" \
+            --tempo-node \
             --output json \
             > "results-${ADAPTER}.json" \
             2> "stderr-${ADAPTER}.log"

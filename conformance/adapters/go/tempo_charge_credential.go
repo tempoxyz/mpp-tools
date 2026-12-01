@@ -12,6 +12,7 @@ import (
 	"sync"
 
 	"github.com/tempoxyz/mpp-go/pkg/mpp"
+	"github.com/tempoxyz/mpp-go/pkg/tempo"
 	tempoclient "github.com/tempoxyz/mpp-go/pkg/tempo/client"
 )
 
@@ -100,6 +101,42 @@ func runTempoChargeCredential(raw json.RawMessage) adapterResponse {
 	}
 	if signature, ok := payload["signature"].(string); ok {
 		payload["signature"] = normalizeSignatureV(signature)
+	}
+	value := map[string]any{"payload": payload}
+	if credential.Source != "" {
+		value["source"] = proofSourceAddress.ReplaceAllStringFunc(credential.Source, strings.ToLower)
+	}
+	return adapterResponse{OK: true, Value: value}
+}
+
+// runTempoChargeCredentialNode asks mpp-go's client Tempo charge for the
+// credential it sends for the challenge against the local Tempo node at
+// rpcUrl; the runner decodes the transaction it signed or broadcast.
+func runTempoChargeCredentialNode(raw json.RawMessage) adapterResponse {
+	var input struct {
+		Challenge mpp.Challenge `json:"challenge"`
+		RPCURL    string        `json:"rpcUrl"`
+	}
+	if err := json.Unmarshal(raw, &input); err != nil {
+		return adapterResponse{OK: false, Error: &adapterError{Type: "unknown_error", Message: err.Error()}}
+	}
+	method, err := tempoclient.New(tempoclient.Config{
+		PrivateKey: tempoClientPrivateKey,
+		RPCURL:     input.RPCURL,
+		// mpp-go refuses nonzero payments without a policy; allow every one,
+		// as a client without spending limits does in mppx.
+		PaymentPolicy: func(context.Context, tempo.ChargeRequest) error { return nil },
+	})
+	if err != nil {
+		return adapterResponse{OK: false, Error: &adapterError{Type: "generation_error", Message: err.Error()}}
+	}
+	credential, err := method.CreateCredential(context.Background(), &input.Challenge)
+	if err != nil {
+		return adapterResponse{OK: false, Error: &adapterError{Type: "generation_error", Message: err.Error()}}
+	}
+	payload := make(map[string]any, len(credential.Payload))
+	for key, value := range credential.Payload {
+		payload[key] = value
 	}
 	value := map[string]any{"payload": payload}
 	if credential.Source != "" {

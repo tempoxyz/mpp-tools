@@ -1,0 +1,87 @@
+"""Tests for the Tempo node view the runner compares in node vectors."""
+
+from __future__ import annotations
+
+import unittest
+
+from tempo_node import decode_call, decode_transaction, normalize_memo, rlp_decode
+
+TOKEN = bytes.fromhex("20c0000000000000000000000000000000000000")
+RECIPIENT = bytes.fromhex("742d35cc6634c0532925a3b844bc9e7595f8fe00")
+SENDER = bytes.fromhex("f39fd6e51aad88f6f4ce6ab8827279cfffb92266")
+MEMO = bytes.fromhex("ef1ed712011ece072f76bd8b82350e3a180fb9d0177aa2f3711128fb265e760d")
+
+
+def rlp(item) -> bytes:
+    if isinstance(item, list):
+        body = b"".join(rlp(i) for i in item)
+        return (bytes([0xC0 + len(body)]) if len(body) < 56 else
+                bytes([0xF7 + len(_be(len(body)))]) + _be(len(body))) + body
+    if len(item) == 1 and item[0] < 0x80:
+        return item
+    return (bytes([0x80 + len(item)]) if len(item) < 56 else
+            bytes([0xB7 + len(_be(len(item)))]) + _be(len(item))) + item
+
+
+def _be(n: int) -> bytes:
+    return n.to_bytes((n.bit_length() + 7) // 8 or 1, "big")
+
+
+def transfer_with_memo(amount: int) -> bytes:
+    return (bytes.fromhex("95777d59") + RECIPIENT.rjust(32, b"\0") + amount.to_bytes(32, "big") + MEMO)
+
+
+def tx(fee_token: bytes, fee_payer, prefix: int = 0x76, valid_before: int = 1_700_000_000) -> str:
+    fields = [_be(1337), b"", _be(100), _be(50000), [[TOKEN, b"", transfer_with_memo(1_000_000)]], [],
+              b"", b"", _be(valid_before), b"", fee_token, fee_payer, [], b"\x01" * 65]
+    return "0x" + (bytes([prefix]) + rlp(fields)).hex()
+
+
+class DecodeTest(unittest.TestCase):
+    def test_plain_transaction(self) -> None:
+        view = decode_transaction(tx(TOKEN, b""))
+        self.assertEqual(view, {
+            "calls": [{
+                "to": "0x" + TOKEN.hex(), "function": "transferWithMemo", "recipient": "0x" + RECIPIENT.hex(),
+                "amount": "1000000",
+                "memo": "0xef1ed712011ece072f76bd8b82350e000000000000000000001128fb265e760d",
+            }],
+            "chainId": 1337,
+            "feePayer": "none",
+        })
+
+    def test_fee_payer_placeholder_and_formats(self) -> None:
+        placeholder = decode_transaction(tx(b"", b"\x00"))
+        self.assertEqual((placeholder["feePayer"], placeholder["feeToken"]), ("pending", None))
+        hinted = decode_transaction(tx(b"", SENDER, prefix=0x78))
+        self.assertEqual((hinted["feePayer"], hinted["feeToken"]), ("pending", None))
+        trailer = decode_transaction(tx(b"", b"\x00") + SENDER.hex() + "feefeefeefee")
+        self.assertEqual((trailer["feePayer"], trailer["feeToken"]), ("pending", None))
+        self.assertEqual(decode_transaction(tx(TOKEN, [b"\x01", b"\x02", b"\x03"]))["feePayer"], "signed")
+
+    def test_rejects_other_encodings(self) -> None:
+        with self.assertRaises(ValueError):
+            decode_transaction("0x02" + tx(TOKEN, b"")[4:])
+        with self.assertRaises(ValueError):
+            decode_transaction(tx(TOKEN, b"") + "00")
+        with self.assertRaises(ValueError):
+            decode_transaction(tx(TOKEN, SENDER))  # a sender hint only in the 0x78 format
+
+    def test_valid_before_against_expires(self) -> None:
+        expires = "2023-11-14T22:13:20Z"  # 1700000000
+        self.assertTrue(decode_transaction(tx(TOKEN, b"", valid_before=1_700_000_001), expires)["validBeforeWithinExpires"])
+        self.assertFalse(decode_transaction(tx(TOKEN, b"", valid_before=1_700_000_002), expires)["validBeforeWithinExpires"])
+        self.assertFalse(decode_transaction(tx(TOKEN, b"", valid_before=0), expires)["validBeforeWithinExpires"])
+        self.assertNotIn("validBeforeWithinExpires", decode_transaction(tx(TOKEN, b"")))
+
+    def test_calls_and_memos(self) -> None:
+        data = bytes.fromhex("a9059cbb") + RECIPIENT.rjust(32, b"\0") + (5).to_bytes(32, "big")
+        self.assertEqual(decode_call(TOKEN, b"", data)["function"], "transfer")
+        self.assertEqual(decode_call(TOKEN, b"", b"\x12\x34"), {"to": "0x" + TOKEN.hex(), "data": "0x1234"})
+        other = "0x" + "11" * 32
+        self.assertEqual(normalize_memo(other), other)
+        self.assertEqual(rlp_decode(rlp([b"a", [b"bc"]])), [b"a", [b"bc"]])
+
+
+if __name__ == "__main__":
+    unittest.main()
