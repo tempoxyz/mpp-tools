@@ -7,7 +7,7 @@
         "status": 200
       },
       "challenge": {
-        "id": "7H8SUMwUK9KOZ0-Bd2g5be_mG7KVRysWZT2HhaYvpgA",
+        "id": "<nonce-bound>",
         "method": "tempo",
         "intent": "charge",
         "realm": "conformance",
@@ -41,7 +41,7 @@
         "content_type": "application/problem+json"
       },
       "challenge": {
-        "id": "JY6LLxTufkkxLngvENpb-3ClJOO7jI0jJTbr6Kkp2kg",
+        "id": "<nonce-bound>",
         "method": "tempo",
         "intent": "charge",
         "realm": "conformance",
@@ -74,7 +74,7 @@
         "content_type": "application/problem+json"
       },
       "challenge": {
-        "id": "VyKKoZEUP9RAsDWk-nb1E9f6tKCDkU7BeXNl7GAssBQ",
+        "id": "<nonce-bound>",
         "method": "tempo",
         "intent": "charge",
         "realm": "conformance",
@@ -107,7 +107,7 @@
         "content_type": "application/problem+json"
       },
       "challenge": {
-        "id": "nyYA-rwsgJowGbgzllgxv43gRg8DKHq28cwabqVvAZc",
+        "id": "<nonce-bound>",
         "method": "tempo",
         "intent": "charge",
         "realm": "conformance",
@@ -140,7 +140,7 @@
         "content_type": "application/problem+json"
       },
       "challenge": {
-        "id": "pUp8zalM_banuT44BnPosJbXdYVqQVPrLGWo0sh27HA",
+        "id": "<nonce-bound>",
         "method": "tempo",
         "intent": "charge",
         "realm": "conformance",
@@ -173,7 +173,7 @@
         "content_type": "application/problem+json"
       },
       "challenge": {
-        "id": "9cqUV5Sz-JCyCtTJWppR-AliVppViIIRuBZMt5ff-Kw",
+        "id": "<nonce-bound>",
         "method": "tempo",
         "intent": "charge",
         "realm": "conformance",
@@ -194,7 +194,7 @@
         "type": "https://paymentauth.org/problems/invalid-challenge",
         "title": "Invalid Challenge",
         "status": 402,
-        "detail": "Challenge \"9cqUV5Sz-JCyCtTJWppR-AliVppViIIRuBZMt5ff-Kw\" is invalid: challenge was not issued by this server."
+        "detail": "Challenge \"LSctKhunp44PX40lZulcZ4wTCWxYclwK2_1zJaT776Y\" is invalid: challenge was not issued by this server."
       }
     },
     {
@@ -239,7 +239,7 @@
         "content_type": "application/problem+json"
       },
       "challenge": {
-        "id": "GI3PTg48YakOnx3JlrgaotgGLt3Ja_0dC2r6wWuDGeU",
+        "id": "<nonce-bound>",
         "method": "tempo",
         "intent": "charge",
         "realm": "conformance",
@@ -260,7 +260,7 @@
         "type": "https://paymentauth.org/problems/invalid-challenge",
         "title": "Invalid Challenge",
         "status": 402,
-        "detail": "Challenge \"GI3PTg48YakOnx3JlrgaotgGLt3Ja_0dC2r6wWuDGeU\" is invalid: challenge was not issued by this server."
+        "detail": "Challenge \"K7h04SGfj-rrLvnua2UFGRwZrU1iTnRzLeFyT6MCLdo\" is invalid: challenge was not issued by this server."
       }
     },
     {
@@ -270,7 +270,7 @@
         "status": 200
       },
       "challenge": {
-        "id": "Oiqlqik8aZVlPuRXAtCawfgrmxbEQnz4gWbOKsFLbyg",
+        "id": "<nonce-bound>",
         "method": "tempo",
         "intent": "charge",
         "realm": "conformance",
@@ -329,7 +329,7 @@
         "content_type": "application/problem+json"
       },
       "challenge": {
-        "id": "einFTxRF_SijPTOWfGo3glqQ-fuCmg-5jFk7tj_ocho",
+        "id": "<nonce-bound>",
         "method": "tempo",
         "intent": "charge",
         "realm": "conformance",
@@ -362,7 +362,7 @@
         "content_type": "application/problem+json"
       },
       "challenge": {
-        "id": "wBYOA_9zdiM_71nv8NlF2WONYZVdsh4dmXsq4qstSUs",
+        "id": "<nonce-bound>",
         "method": "tempo",
         "intent": "charge",
         "realm": "conformance",
@@ -395,7 +395,7 @@
         "content_type": "application/problem+json"
       },
       "challenge": {
-        "id": "08Vi4WlovozfsLTVlxQ85hcy22RyfVZ96kESIPMXCeA",
+        "id": "<nonce-bound>",
         "method": "tempo",
         "intent": "charge",
         "realm": "conformance",
@@ -426,7 +426,7 @@
         "status": 200
       },
       "challenge": {
-        "id": "3xgpIS2m4R82RmJR0sermmrFKc_EZYFDeggxK2s0LJ0",
+        "id": "<nonce-bound>",
         "method": "tempo",
         "intent": "charge",
         "realm": "conformance",
@@ -458,7 +458,7 @@
         "status": 200
       },
       "challenge": {
-        "id": "Pz_DXFpL82UucoGpJlbL2UpnJhF-9uHTjkEn-erppo0",
+        "id": "<nonce-bound>",
         "method": "tempo",
         "intent": "charge",
         "realm": "conformance",
@@ -487,17 +487,66 @@
     {
       "name": "body_digest_match",
       "outcome": {
-        "ok": false,
-        "status": 0,
-        "error_type": "case_error: timed out"
-      }
+        "ok": true,
+        "status": 200
+      },
+      "challenge": {
+        "id": "<nonce-bound>",
+        "method": "tempo",
+        "intent": "charge",
+        "realm": "conformance",
+        "request": {
+          "amount": "1600",
+          "currency": "USD",
+          "expires": "2099-01-01T00:00:00Z",
+          "recipient": "merchant"
+        }
+      },
+      "credential": {
+        "payload": {
+          "type": "transaction",
+          "signature": "0xdigestmatch"
+        }
+      },
+      "receipt": {
+        "status": "success",
+        "reference": "ref-digest-match",
+        "method": "tempo",
+        "timestamp": "2026-01-01T00:00:00Z"
+      },
+      "accept_payment_observed": null
     },
     {
       "name": "body_digest_mismatch",
       "outcome": {
         "ok": false,
-        "status": 0,
-        "error_type": "case_error: timed out"
+        "status": 402,
+        "error_type": "payment_required",
+        "content_type": "application/problem+json"
+      },
+      "challenge": {
+        "id": "<nonce-bound>",
+        "method": "tempo",
+        "intent": "charge",
+        "realm": "conformance",
+        "request": {
+          "amount": "1700",
+          "currency": "USD",
+          "expires": "2099-01-01T00:00:00Z",
+          "recipient": "merchant"
+        }
+      },
+      "credential": {
+        "payload": {
+          "type": "transaction",
+          "signature": "0xdigestmismatch"
+        }
+      },
+      "problem_details": {
+        "type": "https://paymentauth.org/problems/invalid-challenge",
+        "title": "Invalid Challenge",
+        "status": 402,
+        "detail": "Challenge \"Z7yZE-PSHdRB4QlKlhFEQHcBPjDyqBzAFkwAqiNpCFI\" is invalid: request body does not match the challenge digest."
       }
     },
     {
@@ -507,7 +556,7 @@
         "status": 200
       },
       "challenge": {
-        "id": "TfFsfhO56dw5UKYa1qTc5pAIyvmdawlpwT0z3M6sXdY",
+        "id": "<nonce-bound>",
         "method": "tempo",
         "intent": "charge",
         "realm": "conformance",
@@ -543,7 +592,7 @@
         "content_type": "application/problem+json"
       },
       "challenge": {
-        "id": "XfLe0P7PKxpowZDCsMNbHyuauV-AZ66sYhWo9Z40pvI",
+        "id": "<nonce-bound>",
         "method": "tempo",
         "intent": "charge",
         "realm": "conformance",
@@ -578,7 +627,7 @@
         "status": 200
       },
       "challenge": {
-        "id": "fsmGvDPgmzm7AsUPT8emPdBL6aZO9jfWkI7ycvHrNUc",
+        "id": "<nonce-bound>",
         "method": "tempo",
         "intent": "charge",
         "realm": "conformance",
@@ -646,7 +695,7 @@
         "status": 200
       },
       "challenge": {
-        "id": "01LMkkS-rd7FiVDMzMtO72rHJziZ0rEtzBa5woR6WOI",
+        "id": "<nonce-bound>",
         "method": "tempo",
         "intent": "charge",
         "realm": "conformance",
@@ -680,7 +729,7 @@
         "status": 200
       },
       "challenge": {
-        "id": "3s3DbYrLsNwzbcfjNVkRiVufO39cnEsabiC4vIaoWzE",
+        "id": "<nonce-bound>",
         "method": "tempo",
         "intent": "charge",
         "realm": "conformance",
@@ -715,7 +764,7 @@
         "content_type": "application/problem+json"
       },
       "challenge": {
-        "id": "9OuKel2UX9rEzpP7-CcVQbz8-9l2VmP1V5hpwiQrNPI",
+        "id": "<nonce-bound>",
         "method": "tempo",
         "intent": "charge",
         "realm": "conformance",
@@ -737,7 +786,7 @@
         "type": "https://paymentauth.org/problems/invalid-challenge",
         "title": "Invalid Challenge",
         "status": 402,
-        "detail": "Challenge \"9OuKel2UX9rEzpP7-CcVQbz8-9l2VmP1V5hpwiQrNPI\" is invalid: credential amount does not match this route's requirements."
+        "detail": "Challenge \"8geunxSLWJqKIipjGVfrDn2BUoMHwI1RNSN130jRHNc\" is invalid: credential amount does not match this route's requirements."
       }
     },
     {
@@ -747,7 +796,7 @@
         "status": 200
       },
       "challenge": {
-        "id": "Y2lXfECyJ8UwmPj_ZGIMzFYDKTXYiPIK8Zg6L62hwzA",
+        "id": "<nonce-bound>",
         "method": "tempo",
         "intent": "charge",
         "realm": "conformance",
@@ -781,7 +830,7 @@
         "error_type": "payment_required"
       },
       "challenge": {
-        "id": "0kvMD8PDC6lWnP-nGg-OXBTNzaMsvrsR5g7eL-4qlks",
+        "id": "<nonce-bound>",
         "method": "tempo",
         "intent": "charge",
         "realm": "conformance",
@@ -808,7 +857,7 @@
         "status": 200
       },
       "challenge": {
-        "id": "guT11L1nOTCQ6u2xlEW0WgSbEDJ-vu7j6XAPyoxCd2M",
+        "id": "<nonce-bound>",
         "method": "tempo",
         "intent": "charge",
         "realm": "conformance",

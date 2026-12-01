@@ -145,6 +145,7 @@ def opaque(meta: dict[str, str]) -> str:
 class IssuanceNonceTests(unittest.TestCase):
     def test_detects_reserved_nonce_in_opaque(self) -> None:
         self.assertTrue(has_issuance_nonce({"opaque": opaque({"_mppx_nonce": "0xabc", "order": "1"})}))
+        self.assertTrue(has_issuance_nonce({"opaque": opaque({"_mpp_nonce": "AQIDBAUGBwgJCgsMDQ4PEA"})}))
 
     def test_ignores_other_or_missing_opaque(self) -> None:
         self.assertFalse(has_issuance_nonce({"opaque": opaque({"order": "1"})}))
