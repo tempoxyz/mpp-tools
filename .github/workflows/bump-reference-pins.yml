@@ -41,7 +41,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup adapters
-        uses: ./.github/actions/setup-conformance # zizmor: ignore[self-repository] actionlint does not support $/ references yet.
+        uses: $/.github/actions/setup-conformance
         with:
           adapter: all
           # The Gemfile changes below; install from it after the bump.
