@@ -34,7 +34,7 @@ jobs:
         working-directory: conformance
     steps:
       - name: Secure runner
-        uses: tempoxyz/gh-actions/actions/secure-runner@35019557465e3c38ee3468be171771fd73577584 # 2026-10-20T06-22-38Z-35019557
+        uses: tempoxyz/gh-actions/actions/secure-runner@ae362fbb5b5ff1100269c86935b781a09845144e # 2026-12-01T02-58-01Z-ae362fbb
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -109,7 +109,7 @@ jobs:
       - name: Fetch GitHub token via STS
         if: steps.body.outputs.changed == 'true'
         id: sts
-        uses: tempoxyz/gh-actions/actions/github-sts@35019557465e3c38ee3468be171771fd73577584 # 2026-10-20T06-22-38Z-35019557
+        uses: tempoxyz/gh-actions/actions/github-sts@ae362fbb5b5ff1100269c86935b781a09845144e # 2026-12-01T02-58-01Z-ae362fbb
         with:
           policy: bump-reference-pins
           ttl: 15m
@@ -123,7 +123,7 @@ jobs:
 
       - name: Open or update the pull request
         if: steps.body.outputs.changed == 'true'
-        uses: tempoxyz/gh-actions/actions/create-pull-request@df5b18a2b274a1a4b57981cbf7749709434250b2 # 2026-11-02T08-25-40Z-df5b18a2
+        uses: tempoxyz/gh-actions/actions/create-pull-request@ae362fbb5b5ff1100269c86935b781a09845144e # 2026-12-01T02-58-01Z-ae362fbb
         with:
           token: ${{ steps.sts.outputs.token }}
           branch: automation/bump-reference-pins

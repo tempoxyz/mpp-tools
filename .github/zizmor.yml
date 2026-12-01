@@ -5,7 +5,3 @@ rules:
       # outputs into shell commands.
       - conformance-monitor.yml
       - conformance.yml
-  ref-version-mismatch:
-    # tempoxyz/gh-actions has no version tags, so comments on its SHA pins
-    # cannot match a tag. Third-party pin correctness is handled separately.
-    disable: true
