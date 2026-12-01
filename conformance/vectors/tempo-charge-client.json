@@ -73,7 +73,8 @@
         "validity"
       ],
       "sdkVersions": {
-        "go": ">0.11.0"
+        "go": ">0.11.0",
+        "ruby": ">0.1.10"
       },
       "input": {
         "challenge": {
@@ -133,6 +134,9 @@
         "happy-path",
         "push"
       ],
+      "sdkVersions": {
+        "ruby": ">0.1.10"
+      },
       "input": {
         "challenge": {
           "id": "kM9xPqWvT2nJrHsY4aDfEb",
@@ -188,6 +192,9 @@
         "push",
         "memo"
       ],
+      "sdkVersions": {
+        "ruby": ">0.1.10"
+      },
       "input": {
         "challenge": {
           "id": "Xq3vN8bR2mKtW7yZpL4sHd",
@@ -300,7 +307,8 @@
       ],
       "sdkVersions": {
         "python": ">0.27.1",
-        "rust": ">0.22.0"
+        "rust": ">0.22.0",
+        "ruby": ">0.1.10"
       },
       "input": {
         "challenge": {
@@ -361,7 +369,8 @@
       ],
       "sdkVersions": {
         "python": ">0.27.1",
-        "rust": ">0.22.0"
+        "rust": ">0.22.0",
+        "ruby": ">0.1.10"
       },
       "input": {
         "challenge": {
@@ -417,7 +426,8 @@
       ],
       "sdkVersions": {
         "python": ">0.27.1",
-        "rust": ">0.22.0"
+        "rust": ">0.22.0",
+        "ruby": ">0.1.10"
       },
       "input": {
         "challenge": {
@@ -479,7 +489,8 @@
       "sdkVersions": {
         "go": ">0.11.0",
         "python": ">0.27.1",
-        "rust": ">0.22.0"
+        "rust": ">0.22.0",
+        "ruby": ">0.1.10"
       },
       "input": {
         "challenge": {
@@ -525,6 +536,9 @@
         "pull",
         "splits"
       ],
+      "sdkVersions": {
+        "ruby": ">0.1.10"
+      },
       "input": {
         "challenge": {
           "id": "kM9xPqWvT2nJrHsY4aDfEb",
@@ -604,7 +618,8 @@
         "memo"
       ],
       "sdkVersions": {
-        "python": ">0.27.1"
+        "python": ">0.27.1",
+        "ruby": ">0.1.10"
       },
       "input": {
         "challenge": {
@@ -685,6 +700,9 @@
         "push",
         "splits"
       ],
+      "sdkVersions": {
+        "ruby": ">0.1.10"
+      },
       "input": {
         "challenge": {
           "id": "kM9xPqWvT2nJrHsY4aDfEb",
@@ -771,7 +789,8 @@
       ],
       "sdkVersions": {
         "python": ">0.27.1",
-        "rust": ">0.22.0"
+        "rust": ">0.22.0",
+        "ruby": ">0.1.10"
       },
       "input": {
         "challenge": {
@@ -853,6 +872,9 @@
         "splits",
         "negative"
       ],
+      "sdkVersions": {
+        "ruby": ">0.1.10"
+      },
       "input": {
         "challenge": {
           "id": "kM9xPqWvT2nJrHsY4aDfEb",
@@ -900,6 +922,9 @@
         "splits",
         "negative"
       ],
+      "sdkVersions": {
+        "ruby": ">0.1.10"
+      },
       "input": {
         "challenge": {
           "id": "kM9xPqWvT2nJrHsY4aDfEb",
@@ -995,6 +1020,9 @@
         "pull",
         "splits"
       ],
+      "sdkVersions": {
+        "ruby": ">0.1.10"
+      },
       "input": {
         "challenge": {
           "id": "kM9xPqWvT2nJrHsY4aDfEb",
@@ -1061,6 +1089,9 @@
         "splits",
         "edge-case"
       ],
+      "sdkVersions": {
+        "ruby": ">0.1.10"
+      },
       "input": {
         "challenge": {
           "id": "kM9xPqWvT2nJrHsY4aDfEb",
@@ -1293,6 +1324,9 @@
         "python",
         "ruby"
       ],
+      "sdkVersions": {
+        "ruby": ">0.1.10"
+      },
       "input": {
         "challenge": {
           "id": "kM9xPqWvT2nJrHsY4aDfEb",
