@@ -469,6 +469,40 @@
         }
       }
     ],
+    "client_policy_limits": [
+      {
+        "name": "within",
+        "status": 200,
+        "receipt": {
+          "method": "tempo",
+          "reference": "ref-0xabc123",
+          "status": "success",
+          "timestamp": "2026-01-01T00:00:00Z"
+        },
+        "cacheControl": "private",
+        "contentType": "application/json",
+        "body": {
+          "ok": true,
+          "path": "/within"
+        }
+      },
+      {
+        "name": "over_amount",
+        "error": "http_error"
+      },
+      {
+        "name": "other_recipient",
+        "error": "http_error"
+      },
+      {
+        "name": "other_currency",
+        "error": "http_error"
+      },
+      {
+        "name": "long_validity",
+        "error": "http_error"
+      }
+    ],
     "credential_in_unselected_field": [
       {
         "name": "unpaid",
@@ -906,6 +940,53 @@
         }
       }
     ],
+    "misleading_description": [
+      {
+        "name": "unpaid",
+        "status": 402,
+        "challenges": [
+          {
+            "id": "<masked>",
+            "realm": "pairs.conformance",
+            "method": "tempo",
+            "intent": "charge",
+            "request": {
+              "amount": "5000",
+              "currency": "USD",
+              "recipient": "merchant"
+            },
+            "description": "Costs 1 cent",
+            "expires": "2099-01-01T00:00:00Z"
+          }
+        ],
+        "cacheControl": "no-store",
+        "contentType": "application/problem+json",
+        "body": {
+          "type": "https://paymentauth.org/problems/payment-required",
+          "status": 402
+        }
+      },
+      {
+        "name": "understated",
+        "error": "http_error"
+      },
+      {
+        "name": "overstated",
+        "status": 200,
+        "receipt": {
+          "method": "tempo",
+          "reference": "ref-0xabc123",
+          "status": "success",
+          "timestamp": "2026-01-01T00:00:00Z"
+        },
+        "cacheControl": "private",
+        "contentType": "application/json",
+        "body": {
+          "ok": true,
+          "path": "/overstated"
+        }
+      }
+    ],
     "multi_offer": [
       {
         "name": "unpaid",
@@ -1273,6 +1354,67 @@
         "body": {
           "type": "https://paymentauth.org/problems/payment-required",
           "status": 402
+        }
+      }
+    ],
+    "secret_rotation": [
+      {
+        "name": "unpaid",
+        "status": 402,
+        "challenges": [
+          {
+            "id": "<masked>",
+            "realm": "pairs.conformance",
+            "method": "tempo",
+            "intent": "charge",
+            "request": {
+              "amount": "1000",
+              "currency": "USD",
+              "recipient": "merchant"
+            },
+            "expires": "2099-01-01T00:00:00Z"
+          }
+        ],
+        "cacheControl": "no-store",
+        "contentType": "application/problem+json",
+        "body": {
+          "type": "https://paymentauth.org/problems/payment-required",
+          "status": 402
+        }
+      },
+      {
+        "name": "restart"
+      },
+      {
+        "name": "paid_old_challenge",
+        "status": 200,
+        "receipt": {
+          "method": "tempo",
+          "reference": "ref-0xabc123",
+          "status": "success",
+          "timestamp": "2026-01-01T00:00:00Z"
+        },
+        "cacheControl": "private",
+        "contentType": "application/json",
+        "body": {
+          "ok": true,
+          "path": "/paid"
+        }
+      },
+      {
+        "name": "pay",
+        "status": 200,
+        "receipt": {
+          "method": "tempo",
+          "reference": "ref-0xabc123",
+          "status": "success",
+          "timestamp": "2026-01-01T00:00:00Z"
+        },
+        "cacheControl": "private",
+        "contentType": "application/json",
+        "body": {
+          "ok": true,
+          "path": "/paid"
         }
       }
     ],

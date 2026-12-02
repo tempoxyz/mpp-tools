@@ -1049,7 +1049,7 @@ def serve_http(input_value: dict) -> None:
 
     def route_options(offer: dict) -> dict:
         options = dict(offer["request"])
-        for key in ("expires", "meta"):
+        for key in ("expires", "description", "meta"):
             if key in offer:
                 options[key] = offer[key]
         return options
