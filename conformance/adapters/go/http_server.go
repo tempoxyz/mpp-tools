@@ -18,7 +18,9 @@ type httpServerOffer struct {
 	Intent  string            `json:"intent"`
 	Request map[string]string `json:"request"`
 	Expires string            `json:"expires,omitempty"`
-	Meta    map[string]string `json:"meta,omitempty"`
+	// Description is the offer's human-readable description parameter.
+	Description string            `json:"description,omitempty"`
+	Meta        map[string]string `json:"meta,omitempty"`
 }
 
 type httpServerRoute struct {
@@ -215,11 +217,12 @@ func newHTTPServerHandler(input httpServerInput) (http.Handler, error) {
 			offers = append(offers, server.Offer{
 				Mpp: payments[offer.Method],
 				Params: server.ChargeParams{
-					Amount:    offer.Request["amount"],
-					Currency:  offer.Request["currency"],
-					Recipient: offer.Request["recipient"],
-					Expires:   offer.Expires,
-					Meta:      offer.Meta,
+					Amount:      offer.Request["amount"],
+					Currency:    offer.Request["currency"],
+					Recipient:   offer.Request["recipient"],
+					Expires:     offer.Expires,
+					Description: offer.Description,
+					Meta:        offer.Meta,
 				},
 			})
 		}

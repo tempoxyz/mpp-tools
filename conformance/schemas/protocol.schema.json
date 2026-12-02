@@ -452,7 +452,19 @@
             }
           }
         },
-        "mode": { "$ref": "#/$defs/HttpPaymentMode" }
+        "mode": { "$ref": "#/$defs/HttpPaymentMode" },
+        "policy": { "$ref": "#/$defs/HttpPaymentPolicy" }
+      }
+    },
+    "HttpPaymentPolicy": {
+      "type": "object",
+      "description": "What the paying client accepts, set through the SDK's client spending options. The client refuses a challenge outside any limit given, before it creates a credential, and reports http_error. A client adapter whose SDK has no such options ignores it and pays.",
+      "additionalProperties": false,
+      "properties": {
+        "maxAmount": { "type": "string", "pattern": "^[0-9]+$", "description": "Largest amount one payment may request, in the request's own units." },
+        "currencies": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 }, "description": "Currencies the client pays in." },
+        "recipients": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 }, "description": "Recipients the client pays." },
+        "maxValiditySeconds": { "type": "integer", "minimum": 0, "description": "Longest a challenge may stay valid from now: one that expires later, or never, is refused." }
       }
     },
     "HttpResponse": {
@@ -490,6 +502,7 @@
           }
         },
         "expires": { "type": "string", "format": "date-time" },
+        "description": { "type": "string", "minLength": 1 },
         "meta": {
           "type": "object",
           "additionalProperties": { "type": "string" }
@@ -542,6 +555,11 @@
         "port": { "type": "integer", "minimum": 0, "maximum": 65535 },
         "realm": { "type": "string", "minLength": 1 },
         "secretKey": { "type": "string", "minLength": 32 },
+        "previousSecretKeys": {
+          "type": "array",
+          "description": "Earlier challenge-binding secrets the server still verifies challenges under, after a rotation to secretKey; it issues new challenges under secretKey only. A server adapter whose SDK takes one secret ignores them.",
+          "items": { "type": "string", "minLength": 32 }
+        },
         "requiresAuth": { "type": "boolean" },
         "routes": {
           "type": "array",

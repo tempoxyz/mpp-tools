@@ -97,8 +97,7 @@
       "type": "object",
       "required": [
         "name",
-        "kind",
-        "path"
+        "kind"
       ],
       "additionalProperties": false,
       "properties": {
@@ -108,9 +107,10 @@
         "kind": {
           "enum": [
             "pay",
-            "request"
+            "request",
+            "restart"
           ],
-          "description": "pay: the client adapter's http.payment_request. request: one plain HTTP request the runner sends."
+          "description": "pay: the client adapter's http.payment_request. request: one plain HTTP request the runner sends. restart: stop the server adapter and start it again with a new challenge-binding secret and the old one in previousSecretKeys."
         },
         "path": {
           "type": "string",
@@ -139,6 +139,10 @@
           "minimum": 2,
           "maximum": 16,
           "description": "request only: send this many copies of the request at once; the step's snapshot holds their response snapshots, sorted, as responses."
+        },
+        "policy": {
+          "$ref": "protocol.schema.json#/$defs/HttpPaymentPolicy",
+          "description": "pay only: the client's spending policy, passed to http.payment_request."
         },
         "authorization": {
           "type": "string",
@@ -265,6 +269,56 @@
                 ]
               }
             ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "pay",
+                  "request"
+                ]
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "path"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "request"
+              }
+            }
+          },
+          "then": {
+            "not": {
+              "required": [
+                "policy"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "restart"
+              }
+            }
+          },
+          "then": {
+            "propertyNames": {
+              "enum": [
+                "name",
+                "kind"
+              ]
+            }
           }
         }
       ]

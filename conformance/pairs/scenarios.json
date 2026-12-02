@@ -2427,6 +2427,486 @@
       }
     },
     {
+      "name": "client_policy_limits",
+      "description": "A client given limits (largest amount, allowed recipients and currencies, longest validity window) pays a challenge within them and refuses, without paying, one that exceeds any of them.",
+      "server": {
+        "realm": "pairs.conformance",
+        "routes": [
+          {
+            "path": "/within",
+            "offers": [
+              {
+                "method": "tempo",
+                "intent": "charge",
+                "request": {
+                  "amount": "1000",
+                  "currency": "USD",
+                  "recipient": "merchant"
+                },
+                "expires": "2099-01-01T00:00:00Z"
+              }
+            ]
+          },
+          {
+            "path": "/over-amount",
+            "offers": [
+              {
+                "method": "tempo",
+                "intent": "charge",
+                "request": {
+                  "amount": "5000",
+                  "currency": "USD",
+                  "recipient": "merchant"
+                },
+                "expires": "2099-01-01T00:00:00Z"
+              }
+            ]
+          },
+          {
+            "path": "/other-recipient",
+            "offers": [
+              {
+                "method": "tempo",
+                "intent": "charge",
+                "request": {
+                  "amount": "1000",
+                  "currency": "USD",
+                  "recipient": "stranger"
+                },
+                "expires": "2099-01-01T00:00:00Z"
+              }
+            ]
+          },
+          {
+            "path": "/other-currency",
+            "offers": [
+              {
+                "method": "tempo",
+                "intent": "charge",
+                "request": {
+                  "amount": "1000",
+                  "currency": "EUR",
+                  "recipient": "merchant"
+                },
+                "expires": "2099-01-01T00:00:00Z"
+              }
+            ]
+          },
+          {
+            "path": "/long-validity",
+            "offers": [
+              {
+                "method": "tempo",
+                "intent": "charge",
+                "request": {
+                  "amount": "1000",
+                  "currency": "USD",
+                  "recipient": "merchant"
+                },
+                "expires": "2099-01-01T00:00:00Z"
+              }
+            ]
+          }
+        ]
+      },
+      "steps": [
+        {
+          "name": "within",
+          "kind": "pay",
+          "path": "/within",
+          "policy": {
+            "maxAmount": "1000",
+            "currencies": [
+              "USD"
+            ],
+            "recipients": [
+              "merchant"
+            ],
+            "maxValiditySeconds": 3000000000
+          }
+        },
+        {
+          "name": "over_amount",
+          "kind": "pay",
+          "path": "/over-amount",
+          "policy": {
+            "maxAmount": "1000",
+            "currencies": [
+              "USD"
+            ],
+            "recipients": [
+              "merchant"
+            ],
+            "maxValiditySeconds": 3000000000
+          }
+        },
+        {
+          "name": "other_recipient",
+          "kind": "pay",
+          "path": "/other-recipient",
+          "policy": {
+            "maxAmount": "1000",
+            "currencies": [
+              "USD"
+            ],
+            "recipients": [
+              "merchant"
+            ],
+            "maxValiditySeconds": 3000000000
+          }
+        },
+        {
+          "name": "other_currency",
+          "kind": "pay",
+          "path": "/other-currency",
+          "policy": {
+            "maxAmount": "1000",
+            "currencies": [
+              "USD"
+            ],
+            "recipients": [
+              "merchant"
+            ],
+            "maxValiditySeconds": 3000000000
+          }
+        },
+        {
+          "name": "long_validity",
+          "kind": "pay",
+          "path": "/long-validity",
+          "policy": {
+            "maxAmount": "1000",
+            "currencies": [
+              "USD"
+            ],
+            "recipients": [
+              "merchant"
+            ],
+            "maxValiditySeconds": 3600
+          }
+        }
+      ],
+      "expectedFailures": [
+        {
+          "client": "*",
+          "server": "go",
+          "steps": [
+            "within"
+          ],
+          "fields": [
+            "receipt.timestamp"
+          ],
+          "reason": "mpp-go formats receipt timestamps with milliseconds (2026-01-01T00:00:00.000Z); mppx keeps the method's timestamp as given (2026-01-01T00:00:00Z)."
+        },
+        {
+          "client": "python",
+          "server": "*",
+          "steps": [
+            "over_amount",
+            "other_recipient",
+            "other_currency",
+            "long_validity"
+          ],
+          "reason": "pympp's client has no spending options independent of the payment method: its limits (max_atomic_amount, expected_recipients, currencies) belong to its Tempo charge client, so the stand-in method pays whatever the challenge asks."
+        },
+        {
+          "client": "rust",
+          "server": "*",
+          "steps": [
+            "over_amount",
+            "other_recipient",
+            "other_currency",
+            "long_validity"
+          ],
+          "reason": "mpp-rs's client has no spending options independent of the payment method: its limits belong to its Tempo provider, so the stand-in method pays whatever the challenge asks."
+        },
+        {
+          "client": "go",
+          "server": "*",
+          "steps": [
+            "over_amount",
+            "other_recipient",
+            "other_currency",
+            "long_validity"
+          ],
+          "reason": "mpp-go's client has no spending options independent of the payment method: PaymentPolicy belongs to its Tempo charge method, so the stand-in method pays whatever the challenge asks."
+        }
+      ],
+      "requirements": {
+        "client": [
+          {
+            "ids": [
+              "req-core-079"
+            ],
+            "steps": [
+              "within",
+              "over_amount",
+              "other_recipient",
+              "other_currency",
+              "long_validity"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "misleading_description",
+      "description": "A challenge's description does not change what the client verifies: it refuses a challenge whose description understates an amount over its limit, and pays one whose description overstates an amount within it.",
+      "server": {
+        "realm": "pairs.conformance",
+        "routes": [
+          {
+            "path": "/understated",
+            "offers": [
+              {
+                "method": "tempo",
+                "intent": "charge",
+                "request": {
+                  "amount": "5000",
+                  "currency": "USD",
+                  "recipient": "merchant"
+                },
+                "expires": "2099-01-01T00:00:00Z",
+                "description": "Costs 1 cent"
+              }
+            ]
+          },
+          {
+            "path": "/overstated",
+            "offers": [
+              {
+                "method": "tempo",
+                "intent": "charge",
+                "request": {
+                  "amount": "1000",
+                  "currency": "USD",
+                  "recipient": "merchant"
+                },
+                "expires": "2099-01-01T00:00:00Z",
+                "description": "Costs 500 dollars"
+              }
+            ]
+          }
+        ]
+      },
+      "steps": [
+        {
+          "name": "unpaid",
+          "kind": "request",
+          "path": "/understated"
+        },
+        {
+          "name": "understated",
+          "kind": "pay",
+          "path": "/understated",
+          "policy": {
+            "maxAmount": "1000",
+            "currencies": [
+              "USD"
+            ]
+          }
+        },
+        {
+          "name": "overstated",
+          "kind": "pay",
+          "path": "/overstated",
+          "policy": {
+            "maxAmount": "1000",
+            "currencies": [
+              "USD"
+            ]
+          }
+        }
+      ],
+      "expectedFailures": [
+        {
+          "client": "*",
+          "server": "go",
+          "steps": [
+            "unpaid"
+          ],
+          "fields": [
+            "body",
+            "contentType"
+          ],
+          "reason": "mpp-go answers an unpaid request with a bare 402 (WWW-Authenticate and Cache-Control only, no body); mppx adds an application/problem+json payment-required body."
+        },
+        {
+          "client": "*",
+          "server": "go",
+          "steps": [
+            "overstated"
+          ],
+          "fields": [
+            "receipt.timestamp"
+          ],
+          "reason": "mpp-go formats receipt timestamps with milliseconds (2026-01-01T00:00:00.000Z); mppx keeps the method's timestamp as given (2026-01-01T00:00:00Z)."
+        },
+        {
+          "client": "python",
+          "server": "*",
+          "steps": [
+            "understated"
+          ],
+          "reason": "pympp's client has no spending options independent of the payment method: its limits (max_atomic_amount, expected_recipients, currencies) belong to its Tempo charge client, so the stand-in method pays whatever the challenge asks."
+        },
+        {
+          "client": "rust",
+          "server": "*",
+          "steps": [
+            "understated"
+          ],
+          "reason": "mpp-rs's client has no spending options independent of the payment method: its limits belong to its Tempo provider, so the stand-in method pays whatever the challenge asks."
+        },
+        {
+          "client": "go",
+          "server": "*",
+          "steps": [
+            "understated"
+          ],
+          "reason": "mpp-go's client has no spending options independent of the payment method: PaymentPolicy belongs to its Tempo charge method, so the stand-in method pays whatever the challenge asks."
+        }
+      ],
+      "requirements": {
+        "client": [
+          {
+            "ids": [
+              "req-core-080"
+            ],
+            "steps": [
+              "understated",
+              "overstated"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "secret_rotation",
+      "description": "A server restarted with a new challenge-binding secret, keeping the old one as previous, still accepts a credential for a challenge issued before the restart, and issues new challenges under the new secret.",
+      "server": {
+        "realm": "pairs.conformance",
+        "routes": [
+          {
+            "path": "/paid",
+            "offers": [
+              {
+                "method": "tempo",
+                "intent": "charge",
+                "request": {
+                  "amount": "1000",
+                  "currency": "USD",
+                  "recipient": "merchant"
+                },
+                "expires": "2099-01-01T00:00:00Z"
+              }
+            ]
+          }
+        ]
+      },
+      "steps": [
+        {
+          "name": "unpaid",
+          "kind": "request",
+          "path": "/paid"
+        },
+        {
+          "name": "restart",
+          "kind": "restart"
+        },
+        {
+          "name": "paid_old_challenge",
+          "kind": "request",
+          "path": "/paid",
+          "credential": {
+            "from": "unpaid"
+          }
+        },
+        {
+          "name": "pay",
+          "kind": "pay",
+          "path": "/paid"
+        }
+      ],
+      "expectedFailures": [
+        {
+          "client": "*",
+          "server": "go",
+          "steps": [
+            "unpaid"
+          ],
+          "fields": [
+            "body",
+            "contentType"
+          ],
+          "reason": "mpp-go answers an unpaid request with a bare 402 (WWW-Authenticate and Cache-Control only, no body); mppx adds an application/problem+json payment-required body."
+        },
+        {
+          "client": "*",
+          "server": "go",
+          "steps": [
+            "pay"
+          ],
+          "fields": [
+            "receipt.timestamp"
+          ],
+          "reason": "mpp-go formats receipt timestamps with milliseconds (2026-01-01T00:00:00.000Z); mppx keeps the method's timestamp as given (2026-01-01T00:00:00Z)."
+        },
+        {
+          "client": "*",
+          "server": "typescript",
+          "steps": [
+            "restart",
+            "paid_old_challenge"
+          ],
+          "sdkVersions": {
+            "typescript": "<0.22.4"
+          },
+          "reason": "mppx takes several challenge-binding secrets (secretKey: [current, ...previous]) from 0.22.4; earlier releases take one, so a challenge issued before the rotation no longer verifies."
+        },
+        {
+          "client": "*",
+          "server": "python",
+          "steps": [
+            "paid_old_challenge"
+          ],
+          "reason": "pympp takes one challenge-binding secret, so after a rotation it rejects a challenge issued under the previous secret."
+        },
+        {
+          "client": "*",
+          "server": "rust",
+          "steps": [
+            "paid_old_challenge"
+          ],
+          "reason": "mpp-rs takes one challenge-binding secret, so after a rotation it rejects a challenge issued under the previous secret."
+        },
+        {
+          "client": "*",
+          "server": "go",
+          "steps": [
+            "paid_old_challenge"
+          ],
+          "reason": "mpp-go takes one challenge-binding secret, so after a rotation it rejects a challenge issued under the previous secret."
+        }
+      ],
+      "requirements": {
+        "server": [
+          {
+            "ids": [
+              "req-core-073"
+            ],
+            "steps": [
+              "paid_old_challenge"
+            ],
+            "fields": [
+              "status",
+              "receipt"
+            ]
+          }
+        ]
+      }
+    },
+    {
       "name": "unpaid_no_side_effects",
       "description": "Requests without a payment, and with one the method declines, run none of the resource's side effects and settle nothing; a paid request runs them once and settles once.",
       "server": {
