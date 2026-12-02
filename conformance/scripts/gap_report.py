@@ -2250,6 +2250,127 @@ def build_report(
     }
 
 
+def load_exclusions(path: Path) -> dict[str, str]:
+    """Return the requirement IDs an exclusions file lists as not testable, with reasons.
+
+    The file is {"exclusions": [{"id": "req-core-004", "reason": "..."}]}. Every ID must
+    be well formed and listed once, and every reason a non-empty line, so a stale or
+    unexplained exclusion fails the run instead of quietly lowering the bar.
+    """
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:
+        raise ValueError(f"cannot read exclusions {path}: {error}") from None
+    entries = data.get("exclusions") if isinstance(data, dict) else None
+    if not isinstance(entries, list):
+        raise ValueError(f"{path}: expected an object with an exclusions array")
+    exclusions: dict[str, str] = {}
+    for index, entry in enumerate(entries):
+        where = f"{path}: exclusions[{index}]"
+        if not isinstance(entry, dict) or set(entry) != {"id", "reason"}:
+            raise ValueError(f"{where}: expected an object with id and reason only")
+        req_id, reason = entry["id"], entry["reason"]
+        if not isinstance(req_id, str) or not REQ_ID_RE.match(req_id):
+            raise ValueError(f"{where}: id is not a req-<draft>-<nnn> ID")
+        if not isinstance(reason, str) or not reason.strip() or "\n" in reason:
+            raise ValueError(f"{where}: reason must be one non-empty line")
+        if req_id in exclusions:
+            raise ValueError(f"{where}: {req_id} is listed twice")
+        exclusions[req_id] = reason.strip()
+    return exclusions
+
+
+def apply_exclusions(
+    report: dict[str, Any],
+    exclusions: dict[str, str],
+    only_drafts: frozenset[str] | None = None,
+) -> None:
+    """Move excluded uncovered rules out of each draft's uncovered list, in place.
+
+    Each draft entry gets an excluded list (the rule with its reason) and totals an
+    excluded count, so --fail-under can count coverage over the testable rules alone. An
+    excluded ID that a claim covers stays covered, and one that names no rule the report
+    read is ignored; both are reported as warnings so the file can be corrected.
+    """
+    found: set[str] = set()
+    for entry in report["drafts"]:
+        kept: list[dict[str, Any]] = []
+        excluded: list[dict[str, Any]] = []
+        for rule in entry["uncovered"]:
+            reason = exclusions.get(rule["key"])
+            if reason is None or rule.get("id_problem"):
+                kept.append(rule)
+            else:
+                excluded.append({**rule, "reason": reason})
+                found.add(rule["key"])
+        entry["uncovered"] = kept
+        entry["excluded"] = excluded
+    for req_id in sorted(exclusions):
+        if req_id in found:
+            continue
+        if req_id in report["coverage"]:
+            report["warnings"].append(
+                f"{req_id} is excluded as not testable but a claim covers it; "
+                "drop it from the exclusions"
+            )
+        elif not skipped_draft(req_id, only_drafts):
+            report["warnings"].append(f"{req_id} is excluded but names no rule; drop it from the exclusions")
+    report["totals"]["excluded"] = sum(len(entry["excluded"]) for entry in report["drafts"])
+
+
+# A --fail-under threshold: a draft short name and the covered rules it needs, as a
+# count ("core=64") or a percentage of its testable rules ("core=80%").
+FAIL_UNDER_RE = re.compile(r"^([a-z0-9]+(?:-[a-z0-9]+)*)=([0-9]+(?:\.[0-9]+)?)(%?)$")
+
+
+def parse_fail_under(value: str) -> tuple[str, float, bool]:
+    """Parse a --fail-under value into (draft, threshold, is_percentage)."""
+    match = FAIL_UNDER_RE.match(value.strip())
+    if not match:
+        raise argparse.ArgumentTypeError(
+            f"expected <draft>=<covered rules> or <draft>=<percent>%, such as core=64, not {value!r}"
+        )
+    draft, number, percent = match.groups()
+    threshold = float(number)
+    if percent and threshold > 100:
+        raise argparse.ArgumentTypeError(f"{value!r}: a percentage is at most 100%")
+    return draft, threshold, bool(percent)
+
+
+def check_fail_under(
+    report: dict[str, Any], thresholds: Sequence[tuple[str, float, bool]]
+) -> tuple[list[str], list[str]]:
+    """Check each draft's coverage against its threshold.
+
+    A draft's testable rules are its rules less the excluded ones. Returns one status
+    line per threshold and the lines of those that fail, including a threshold for a
+    draft the report did not read.
+    """
+    drafts = {entry["draft"]: entry for entry in report["drafts"]}
+    lines: list[str] = []
+    failures: list[str] = []
+    for draft, threshold, percent in thresholds:
+        entry = drafts.get(draft)
+        if entry is None:
+            line = f"{draft}: not in the report, so its coverage cannot be checked"
+            lines.append(line)
+            failures.append(line)
+            continue
+        excluded = len(entry.get("excluded", []))
+        testable = entry["rules"] - excluded
+        covered = entry["covered"]
+        share = 100 * covered / testable if testable else 100.0
+        wanted = f"{threshold:g}%" if percent else f"{threshold:g}"
+        line = (
+            f"{draft}: {covered}/{testable} testable rules covered ({share:.1f}%, "
+            f"{excluded} excluded); at least {wanted} required"
+        )
+        lines.append(line)
+        if (share if percent else covered) < threshold:
+            failures.append(line)
+    return lines, failures
+
+
 # ASCII punctuation that Markdown can read as syntax inside a line: emphasis, code,
 # links and images, HTML and entities, strikethrough and table pipes. Line-start syntax
 # (list markers, numbered lists, headings) needs no escape, as render_markdown never
@@ -2296,13 +2417,26 @@ def render_markdown(report: dict[str, Any]) -> str:
         "",
         f"{totals['rules']} rules, {totals['tagged']} tagged with an ID, {totals['covered']} covered by a vector or flow.",
         f"{totals['table_rows']} table rows also carry a keyword; they are counted, not extracted.",
-        "",
-        "| Draft | Rules | Tagged | Covered | Table rows |",
-        "|-------|------:|-------:|--------:|-----------:|",
     ]
+    # The Excluded column and section appear only for a report made with --exclude.
+    excluding = "excluded" in totals
+    if excluding:
+        lines.append(f"{totals['excluded']} rules are excluded as not testable.")
+        lines += [
+            "",
+            "| Draft | Rules | Tagged | Covered | Excluded | Table rows |",
+            "|-------|------:|-------:|--------:|---------:|-----------:|",
+        ]
+    else:
+        lines += [
+            "",
+            "| Draft | Rules | Tagged | Covered | Table rows |",
+            "|-------|------:|-------:|--------:|-----------:|",
+        ]
     for entry in report["drafts"]:
+        excluded = f" {len(entry.get('excluded', []))} |" if excluding else ""
         lines.append(
-            f"| {md_text(entry['draft'])} | {entry['rules']} | {entry['tagged']} | {entry['covered']} | {entry['table_rows']} |"
+            f"| {md_text(entry['draft'])} | {entry['rules']} | {entry['tagged']} | {entry['covered']} |{excluded} {entry['table_rows']} |"
         )
     if report["profiles"]:
         lines += [
@@ -2335,6 +2469,16 @@ def render_markdown(report: dict[str, Any]) -> str:
             text = md_text(rule["excerpt"])
             problem = f" [{md_text(rule['id_problem'])} ID, not credited]" if rule.get("id_problem") else ""
             lines.append(f"- {md_code(rule['key'])} (line {rule['line']}){problem}: {text}")
+    if excluding and totals["excluded"]:
+        lines += ["", "## Excluded rules"]
+        for entry in report["drafts"]:
+            if not entry.get("excluded"):
+                continue
+            lines += ["", f"### {md_text(entry['draft'])} ({md_text(entry['file'])})", ""]
+            lines += [
+                f"- {md_code(rule['key'])} (line {rule['line']}): {md_text(rule['reason'])}"
+                for rule in entry["excluded"]
+            ]
     return "\n".join(lines) + "\n"
 
 
@@ -2539,6 +2683,22 @@ def main(argv: list[str] | None = None) -> int:
         help="comma-separated draft short names to report on, such as "
         "core,intent-charge,tempo-charge (default, or when empty: every draft)",
     )
+    parser.add_argument(
+        "--exclude",
+        type=Path,
+        help="JSON file of requirement IDs that are not testable, each with a reason "
+        "(such as requirements-exclusions.json); they leave the uncovered list and the "
+        "rules --fail-under counts",
+    )
+    parser.add_argument(
+        "--fail-under",
+        type=parse_fail_under,
+        action="append",
+        default=[],
+        metavar="DRAFT=N",
+        help="exit 1 when a draft covers fewer than N of its testable rules (rules less "
+        "excluded ones), or less than N%% of them with a trailing %%; repeatable",
+    )
     args = parser.parse_args(argv)
 
     try:
@@ -2553,6 +2713,8 @@ def main(argv: list[str] | None = None) -> int:
                 report = generate(
                     specs_dir, f"{SPECS_REPOSITORY}@{args.ref}", render, args.drafts
                 )
+        if args.exclude:
+            apply_exclusions(report, load_exclusions(args.exclude), args.drafts)
     except ValueError as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
@@ -2565,6 +2727,13 @@ def main(argv: list[str] | None = None) -> int:
         f"wrote {args.json} and {args.markdown}",
         file=sys.stderr,
     )
+    lines, failures = check_fail_under(report, args.fail_under)
+    for line in lines:
+        print(line, file=sys.stderr)
+    if failures:
+        drafts = ", ".join(line.split(":", 1)[0] for line in failures)
+        print(f"error: coverage fell below --fail-under for {drafts}", file=sys.stderr)
+        return 1
     return 0
 
 
