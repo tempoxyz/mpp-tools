@@ -6,13 +6,15 @@
 //! with the route's challenges ranked by `compose` from the request's
 //! `Accept-Payment`, or the Credential's verification and settlement.
 //! Connections are read and written here, one request each, like the
-//! adapter's other local servers.
+//! adapter's other local servers. GET `/.counters` answers the server's
+//! running totals of paid resource responses and settlements.
 
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::pin::Pin;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use axum::body::Body;
@@ -29,7 +31,7 @@ use mpp::server::axum::{
     ChallengeOptions, ChargeChallenger, ChargeConfig, MppCharge, MppChargeWithBody, WithReceipt,
 };
 use mpp::server::{compose, Mpp};
-use mpp::{ChargeMethod, ErrorCode, MppError, VerificationError};
+use mpp::{ChargeMethod, ChargeValidation, ErrorCode, MppError, VerificationError};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -38,6 +40,32 @@ const RECEIPT_TIMESTAMP: &str = "2026-01-01T00:00:00Z";
 
 /// The problem body a route's own handler answers a denied paid request with.
 const DENIED_PAID_BODY: &str = r#"{"type":"about:blank","title":"Forbidden","status":403,"detail":"payment verified; access denied by policy"}"#;
+
+/// The problem body a route answers a validated paid request with while its
+/// resource is missing.
+const GONE_PAID_BODY: &str =
+    r#"{"type":"about:blank","title":"Not Found","status":404,"detail":"resource not found"}"#;
+
+/// Where the server reports its counters; route paths cannot contain a dot.
+const COUNTERS_PATH: &str = "/.counters";
+
+/// The server's running totals: paid resource responses its routes produced
+/// and settlements its stand-in method made.
+#[derive(Default)]
+struct Counters {
+    handled: AtomicU64,
+    settled: AtomicU64,
+}
+
+impl Counters {
+    fn to_json(&self) -> String {
+        json!({
+            "handled": self.handled.load(Ordering::SeqCst),
+            "settled": self.settled.load(Ordering::SeqCst),
+        })
+        .to_string()
+    }
+}
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -62,6 +90,8 @@ struct RouteInput {
     bearer_auth: Option<BearerAuthInput>,
     #[serde(default)]
     denied_paid_requests: u64,
+    #[serde(default)]
+    gone_paid_requests: u64,
 }
 
 /// A route's other authentication: the bearer token it accepts and, when
@@ -95,6 +125,9 @@ struct OfferInput {
 /// The stand-in charge method every offer uses: its payload is
 /// `{ type: "transaction", signature }`, it declines the signature
 /// `0xdecline`, settles each challenge once and returns a fixed receipt.
+/// Its `validate` stage only reads the settled set, so mpp-rs's
+/// `validate_credential` checks a credential without settling it;
+/// `broadcast` settles.
 ///
 /// mpp-rs's expected-request verification runs Tempo transfer checks on any
 /// credential whose method is `tempo`, which the stand-in's request (recipient
@@ -105,14 +138,18 @@ struct ConformanceChargeMethod {
     name: String,
     route_request: ChargeRequest,
     settled: Arc<Mutex<HashSet<String>>>,
+    counters: Arc<Counters>,
 }
 
 impl ConformanceChargeMethod {
-    fn settle(
+    /// The non-mutating checks: the route's request, the payload's shape,
+    /// the declined signature and a challenge already settled. Returns the
+    /// signature.
+    fn check<'a>(
         &self,
-        credential: &PaymentCredential,
+        credential: &'a PaymentCredential,
         request: &ChargeRequest,
-    ) -> Result<Receipt, VerificationError> {
+    ) -> Result<&'a str, VerificationError> {
         if request.amount != self.route_request.amount
             || request.currency != self.route_request.currency
             || request.recipient != self.route_request.recipient
@@ -138,10 +175,38 @@ impl ConformanceChargeMethod {
         if signature == "0xdecline" {
             return Err(VerificationError::new("payment declined"));
         }
+        let used = self
+            .settled
+            .lock()
+            .map(|settled| settled.contains(&credential.challenge.id))
+            .unwrap_or(true);
+        if used {
+            return Err(VerificationError::with_code(
+                "credential already used",
+                ErrorCode::CredentialReplayed,
+            ));
+        }
+        Ok(signature)
+    }
+
+    fn settle(
+        &self,
+        credential: &PaymentCredential,
+        request: &ChargeRequest,
+    ) -> Result<Receipt, VerificationError> {
+        let signature = self.check(credential, request)?;
+        // Checked and recorded under one lock, so of concurrent requests with
+        // one credential only the first settles.
         let first_use = self
             .settled
             .lock()
-            .map(|mut settled| settled.insert(credential.challenge.id.clone()))
+            .map(|mut settled| {
+                let first = settled.insert(credential.challenge.id.clone());
+                if first {
+                    self.counters.settled.fetch_add(1, Ordering::SeqCst);
+                }
+                first
+            })
             .unwrap_or(false);
         if !first_use {
             return Err(VerificationError::with_code(
@@ -158,6 +223,29 @@ impl ConformanceChargeMethod {
 impl ChargeMethod for ConformanceChargeMethod {
     fn method(&self) -> &str {
         &self.name
+    }
+
+    fn supports_validation(&self) -> bool {
+        true
+    }
+
+    fn validate(
+        &self,
+        credential: &PaymentCredential,
+        request: &ChargeRequest,
+    ) -> impl Future<Output = Result<ChargeValidation, VerificationError>> + Send {
+        let validation = self
+            .check(credential, request)
+            .map(|_| ChargeValidation::new(credential, request, Value::Null));
+        std::future::ready(validation)
+    }
+
+    fn broadcast(
+        &self,
+        credential: &PaymentCredential,
+        request: &ChargeRequest,
+    ) -> impl Future<Output = Result<Receipt, VerificationError>> + Send {
+        std::future::ready(self.settle(credential, request))
     }
 
     fn verify(
@@ -376,12 +464,18 @@ struct Route {
     echo_headers: Vec<String>,
     /// How many more paid requests the route's own handler refuses.
     denied_paid_requests: Mutex<u64>,
+    /// How many more validated paid requests the route answers as gone.
+    gone_paid_requests: Mutex<u64>,
+    counters: Arc<Counters>,
 }
 
 impl Route {
     /// Run mpp-rs's extractor for `request`, then answer with the paid
     /// response and its receipt, or with mpp-rs's rejection.
     async fn respond(&self, mut request: http::Request<Body>, has_body: bool) -> Response {
+        if let Some(response) = self.gone(&mut request, has_body).await {
+            return response;
+        }
         let accept_payment = request
             .headers()
             .get("accept-payment")
@@ -415,6 +509,61 @@ impl Route {
             .into_response(),
             Err(rejection) => rejection.into_response(),
         }
+    }
+
+    /// While the route has gone paid requests left, a 404 problem with no
+    /// challenge for a request whose Payment credential mpp-rs validates
+    /// without settling it, so the same credential pays once the resource is
+    /// back. Any other request goes on to the route's normal flow.
+    async fn gone(&self, request: &mut http::Request<Body>, has_body: bool) -> Option<Response> {
+        let left = |gone: &Mutex<u64>| gone.lock().map(|left| *left).unwrap_or(0);
+        if left(&self.gone_paid_requests) == 0 {
+            return None;
+        }
+        let header = request
+            .headers()
+            .get(self.credential_header.as_str())
+            .and_then(|value| value.to_str().ok())
+            .filter(|value| {
+                value
+                    .get(..8)
+                    .is_some_and(|scheme| scheme.eq_ignore_ascii_case("payment "))
+            })?
+            .to_string();
+        let credential = parse_authorization(&header).ok()?;
+        let payment = &offer_for(&self.offers, &credential).payment;
+        let validated = if has_body {
+            let body = std::mem::take(request.body_mut());
+            let bytes = axum::body::to_bytes(body, usize::MAX).await.ok()?;
+            *request.body_mut() = Body::from(bytes.clone());
+            payment
+                .validate_credential_with_body(&credential, &bytes)
+                .await
+        } else {
+            payment.validate_credential(&credential).await
+        };
+        validated.ok()?;
+        let counted = self
+            .gone_paid_requests
+            .lock()
+            .map(|mut left| match left.checked_sub(1) {
+                Some(rest) => {
+                    *left = rest;
+                    true
+                }
+                None => false,
+            })
+            .unwrap_or(false);
+        if !counted {
+            return None;
+        }
+        let mut response = Response::new(Body::from(GONE_PAID_BODY));
+        *response.status_mut() = http::StatusCode::NOT_FOUND;
+        response.headers_mut().insert(
+            http::header::CONTENT_TYPE,
+            http::HeaderValue::from_static("application/problem+json"),
+        );
+        Some(response)
     }
 
     /// Each echoed request header's value, or null.
@@ -454,6 +603,7 @@ impl Route {
             );
             return response;
         }
+        self.counters.handled.fetch_add(1, Ordering::SeqCst);
         let mut body = serde_json::Map::new();
         body.insert("ok".into(), json!(true));
         body.insert("path".into(), json!(self.path));
@@ -467,7 +617,10 @@ impl Route {
     }
 }
 
-fn build_routes(input: HttpServerInput) -> Result<HashMap<String, Arc<Route>>, String> {
+fn build_routes(
+    input: HttpServerInput,
+    counters: &Arc<Counters>,
+) -> Result<HashMap<String, Arc<Route>>, String> {
     let settled = Arc::new(Mutex::new(HashSet::new()));
     let mut routes = HashMap::new();
     for route in input.routes {
@@ -487,6 +640,7 @@ fn build_routes(input: HttpServerInput) -> Result<HashMap<String, Arc<Route>>, S
                 name: offer.method,
                 route_request: offer.request,
                 settled: Arc::clone(&settled),
+                counters: Arc::clone(counters),
             };
             let mut payment = Mpp::new(method, input.realm.as_str(), input.secret_key.as_str())
                 .with_requires_auth(input.requires_auth);
@@ -517,16 +671,19 @@ fn build_routes(input: HttpServerInput) -> Result<HashMap<String, Arc<Route>>, S
             identity,
             echo_headers: route.echo_headers,
             denied_paid_requests: Mutex::new(route.denied_paid_requests),
+            gone_paid_requests: Mutex::new(route.gone_paid_requests),
+            counters: Arc::clone(counters),
         };
         routes.insert(route.path, Arc::new(served));
     }
     Ok(routes)
 }
 
-/// A started `http.server`: its listener and routes.
+/// A started `http.server`: its listener, routes and counters.
 pub struct HttpServer {
     listener: TcpListener,
     routes: Arc<HashMap<String, Arc<Route>>>,
+    counters: Arc<Counters>,
 }
 
 impl HttpServer {
@@ -535,11 +692,13 @@ impl HttpServer {
         let input: HttpServerInput =
             serde_json::from_value(input.clone()).map_err(|e| e.to_string())?;
         let port = input.port;
-        let routes = build_routes(input)?;
+        let counters = Arc::new(Counters::default());
+        let routes = build_routes(input, &counters)?;
         let listener = TcpListener::bind(("127.0.0.1", port)).map_err(|e| e.to_string())?;
         Ok(Self {
             listener,
             routes: Arc::new(routes),
+            counters,
         })
     }
 
@@ -549,19 +708,29 @@ impl HttpServer {
         Ok(format!("http://{address}"))
     }
 
+    /// The URL answering GET with the server's counters.
+    pub fn counters_url(&self) -> Result<String, String> {
+        Ok(format!("{}{COUNTERS_PATH}", self.url()?))
+    }
+
     /// Serve one request per connection until the process is terminated.
     pub fn serve(self) {
         for stream in self.listener.incoming() {
             let Ok(stream) = stream else { continue };
             let routes = Arc::clone(&self.routes);
+            let counters = Arc::clone(&self.counters);
             std::thread::spawn(move || {
-                let _ = answer(stream, &routes);
+                let _ = answer(stream, &routes, &counters);
             });
         }
     }
 }
 
-fn answer(stream: TcpStream, routes: &HashMap<String, Arc<Route>>) -> io::Result<()> {
+fn answer(
+    stream: TcpStream,
+    routes: &HashMap<String, Arc<Route>>,
+    counters: &Counters,
+) -> io::Result<()> {
     let invalid = |e: http::Error| io::Error::new(io::ErrorKind::InvalidData, e);
     let mut reader = BufReader::new(stream.try_clone()?);
     let mut request_line = String::new();
@@ -595,6 +764,10 @@ fn answer(stream: TcpStream, routes: &HashMap<String, Arc<Route>>) -> io::Result
 
     let path = target.split('?').next().unwrap_or("/");
     let response = match routes.get(path) {
+        None if path == COUNTERS_PATH => http::Response::builder()
+            .header(http::header::CONTENT_TYPE, "application/json")
+            .body(counters.to_json().into_bytes())
+            .map_err(invalid)?,
         Some(route) => {
             let runtime = tokio::runtime::Builder::new_current_thread()
                 .enable_all()

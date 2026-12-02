@@ -29,7 +29,7 @@ import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { createInterface } from 'node:readline'
 
-import { Challenge, Credential, Errors, Method, Receipt, z } from 'mppx'
+import { BodyDigest, Challenge, Credential, Errors, Method, Receipt, z } from 'mppx'
 import * as Client from 'mppx/client'
 import { Proof } from 'mppx/tempo'
 import { Mppx, Request as ServerRequest, Store, stripe, tempo } from 'mppx/server'
@@ -1036,6 +1036,7 @@ type HttpServerInput = {
 		echoHeaders?: string[]
 		bearerAuth?: HttpServerBearerAuth
 		deniedPaidRequests?: number
+		gonePaidRequests?: number
 		digest?: boolean
 	}[]
 }
@@ -1068,9 +1069,14 @@ function bearerVerifier(auth: HttpServerBearerAuth) {
 // the pair runner exercises mppx's challenge issuance, credential parsing and
 // binding checks without a chain. The method settles each challenge once
 // (a replayed challenge id gets invalid-challenge, as the core spec says),
-// declines the signature 0xdecline, and returns a fixed receipt.
+// declines the signature 0xdecline, and returns a fixed receipt. Its validate
+// stage only reads that state, so mppx.validateCredential() checks a
+// credential without settling it; broadcast settles.
 async function startHttpServer(input: HttpServerInput): Promise<AdapterResponse> {
 	const settled = new Set<string>()
+	// What the runner reads at countersUrl: paid resource responses the routes
+	// produced (their side effects) and settlements the stand-in method made.
+	const counters = { handled: 0, settled: 0 }
 	const conformanceMethod = (name: string, intent: string) =>
 		Method.toServer(
 			Method.from({
@@ -1088,12 +1094,22 @@ async function startHttpServer(input: HttpServerInput): Promise<AdapterResponse>
 				},
 			}),
 			{
-				async verify({ credential }) {
+				async validate({ credential }) {
 					const { signature } = credential.payload as { signature: string }
 					if (signature === '0xdecline') throw new Errors.VerificationFailedError({ reason: 'payment declined' })
 					if (settled.has(credential.challenge.id))
 						throw new Errors.InvalidChallengeError({ id: credential.challenge.id, reason: 'credential already used' })
+					return { challenge: credential.challenge, credential, details: undefined, intent, method: name } as never
+				},
+				async broadcast({ credential }) {
+					const { signature } = credential.payload as { signature: string }
+					if (signature === '0xdecline') throw new Errors.VerificationFailedError({ reason: 'payment declined' })
+					// Checked and recorded with no await between, so of concurrent
+					// requests with one credential only the first settles.
+					if (settled.has(credential.challenge.id))
+						throw new Errors.InvalidChallengeError({ id: credential.challenge.id, reason: 'credential already used' })
 					settled.add(credential.challenge.id)
+					counters.settled++
 					return Receipt.from({
 						method: name,
 						status: 'success',
@@ -1141,12 +1157,47 @@ async function startHttpServer(input: HttpServerInput): Promise<AdapterResponse>
 			return [route.path, { handler, route }] as const
 		}),
 	)
-	// Paid requests each route's policy has denied so far.
+	// Paid requests each route's policy has denied, and each route has answered as gone, so far.
 	const denials = new Map<string, number>()
+	const gone = new Map<string, number>()
 	const server = createServer(
 		ServerRequest.toNodeListener(async (request) => {
-			const entry = handlers.get(new URL(request.url).pathname)
+			const pathname = new URL(request.url).pathname
+			if (pathname === COUNTERS_PATH) return Response.json(counters)
+			const entry = handlers.get(pathname)
 			if (!entry) return new Response('not found', { status: 404 })
+			// The resource is missing after the payment verified: mppx validates the
+			// credential without settling it, and the route answers 404 with no
+			// challenge, so the same credential pays once the resource is back.
+			// validateCredential() never sees the request, so the body digest the
+			// challenge binds is compared here, as the route handler does; a
+			// mismatch falls through to the handler's 402 and takes no slot.
+			const limit = entry.route.gonePaidRequests ?? 0
+			if ((gone.get(entry.route.path) ?? 0) < limit) {
+				const header = request.headers.get(input.requiresAuth ? 'payment-authorization' : 'authorization')
+				const validates = async (offer: HttpServerOffer) =>
+					mppx
+						.validateCredential(header!, { request: offer.request, ...(offer.meta ? { meta: offer.meta } : {}) })
+						.then(
+							() => true,
+							() => false,
+						)
+				const valid =
+					header !== null &&
+					/^Payment\s/i.test(header) &&
+					(await Promise.all(entry.route.offers.map(validates))).some(Boolean) &&
+					(await matchesBodyDigest(request, header))
+				// Checked again after the awaits and recorded with none between, so
+				// concurrent copies of one credential take at most `limit` slots.
+				const goneSoFar = gone.get(entry.route.path) ?? 0
+				if (valid && goneSoFar < limit) {
+					gone.set(entry.route.path, goneSoFar + 1)
+					return Response.json(
+						{ type: 'about:blank', title: 'Not Found', status: 404, detail: 'resource not found' },
+						{ status: 404, headers: { 'Content-Type': 'application/problem+json' } },
+					)
+				}
+			}
 			const result = await entry.handler(request)
 			if (result.status === 402) return result.challenge as Response
 			// The resource's own policy denies the first paid requests after the
@@ -1159,6 +1210,7 @@ async function startHttpServer(input: HttpServerInput): Promise<AdapterResponse>
 					{ status: 403, headers: { 'Content-Type': 'application/problem+json' } },
 				)
 			}
+			counters.handled++
 			const echoed = Object.fromEntries(
 				(entry.route.echoHeaders ?? []).map((name) => [name, request.headers.get(name)]),
 			)
@@ -1168,8 +1220,25 @@ async function startHttpServer(input: HttpServerInput): Promise<AdapterResponse>
 	await new Promise<void>((resolve) => server.listen(input.port ?? 0, '127.0.0.1', resolve))
 	const { port } = server.address() as AddressInfo
 	process.once('SIGTERM', () => server.close(() => process.exit(0)))
-	return adapterSuccess({ url: `http://127.0.0.1:${port}` })
+	return adapterSuccess({ url: `http://127.0.0.1:${port}`, countersUrl: `http://127.0.0.1:${port}${COUNTERS_PATH}` })
 }
+
+// Whether a request's body matches the digest its Payment credential's
+// challenge binds, as mppx's route handler checks it: true when the challenge
+// binds no digest, false for a credential that does not parse.
+async function matchesBodyDigest(request: Request, header: string): Promise<boolean> {
+	try {
+		const { digest } = Credential.deserialize(header).challenge
+		if (digest === undefined) return true
+		// The request's own bytes: text() would replace invalid UTF-8 and drop a BOM.
+		return BodyDigest.verify(digest as never, new Uint8Array(await request.clone().arrayBuffer()))
+	} catch {
+		return false
+	}
+}
+
+// Where a server reports its counters; route paths cannot contain a dot.
+const COUNTERS_PATH = '/.counters'
 
 
 async function runAdapterRequest(request: { op: string; input: unknown }): Promise<AdapterResponse> {

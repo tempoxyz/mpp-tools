@@ -977,6 +977,10 @@ async def run_server_verify(input_value: dict) -> dict:
     return {"ok": True, "receipt": receipt_to_dict(receipt)}
 
 
+# Where http.server reports its counters; route paths cannot contain a dot.
+COUNTERS_PATH = "/.counters"
+
+
 def serve_http(input_value: dict) -> None:
     """Serve a payment-protected route set until terminated (http.server).
 
@@ -985,10 +989,13 @@ def serve_http(input_value: dict) -> None:
     credential parsing and binding checks without a chain. Like pympp's own
     charge methods, it settles each challenge once (a replay raises
     CredentialReplayedError), declines the signature 0xdecline, and returns a
-    fixed receipt. Writes the adapter response, then serves until SIGTERM.
+    fixed receipt. Its validate hook only reads that state, so
+    Mpp.validate_credential checks a credential without settling it; broadcast
+    settles. Writes the adapter response, then serves until SIGTERM.
     """
+    import threading
     from datetime import UTC, datetime
-    from http.server import BaseHTTPRequestHandler, HTTPServer
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
     from typing import Literal
     from urllib.parse import urlsplit
 
@@ -996,7 +1003,7 @@ def serve_http(input_value: dict) -> None:
 
     from mpp.errors import CredentialReplayedError, VerificationFailedError
     from mpp.methods import Method
-    from mpp.server import Mpp, Request, Response, ServerMethod
+    from mpp.server import Mpp, Request, Response, ServerMethod, Validation
 
     class ChargeRequest(BaseModel):
         amount: str
@@ -1008,16 +1015,39 @@ def serve_http(input_value: dict) -> None:
         signature: str
 
     settled: set[str] = set()
+    # Guards the settlement check-and-record, so of concurrent requests with one
+    # credential only the first settles.
+    settle_lock = threading.Lock()
+    # What the runner reads at countersUrl: paid resource responses the routes
+    # produced (their side effects) and settlements the stand-in method made.
+    counters = {"handled": 0, "settled": 0}
+
+    def signature_of(context) -> str:
+        payload = context.credential.payload
+        return payload["signature"] if isinstance(payload, dict) else payload.signature
 
     def conformance_method(name: str, intent: str) -> ServerMethod:
-        async def verify(context) -> Receipt:
-            payload = context.credential.payload
-            signature = payload["signature"] if isinstance(payload, dict) else payload.signature
-            if signature == "0xdecline":
+        async def validate(context) -> Validation:
+            if signature_of(context) == "0xdecline":
                 raise VerificationFailedError("payment declined")
             if context.credential.challenge.id in settled:
                 raise CredentialReplayedError("credential already used")
-            settled.add(context.credential.challenge.id)
+            return Validation(
+                credential=context.credential,
+                details=None,
+                intent=intent,
+                request=context.request,
+            )
+
+        async def broadcast(context) -> Receipt:
+            signature = signature_of(context)
+            if signature == "0xdecline":
+                raise VerificationFailedError("payment declined")
+            with settle_lock:
+                if context.credential.challenge.id in settled:
+                    raise CredentialReplayedError("credential already used")
+                settled.add(context.credential.challenge.id)
+                counters["settled"] += 1
             return Receipt(
                 status="success",
                 timestamp=datetime(2026, 1, 1, tzinfo=UTC),
@@ -1032,7 +1062,8 @@ def serve_http(input_value: dict) -> None:
                 request_model=ChargeRequest,
                 payload_model=ChargePayload,
             ),
-            verify=verify,
+            validate=validate,
+            broadcast=broadcast,
         )
 
     routes = input_value["routes"]
@@ -1086,16 +1117,66 @@ def serve_http(input_value: dict) -> None:
             handler = server.compose(*entries)
         handlers[route["path"]] = (handler, route)
 
-    # Paid requests each route's policy has denied so far.
+    # Paid requests each route's policy has denied, and each route has answered as gone, so far.
     denials: dict[str, int] = {}
+    gone: dict[str, int] = {}
+    credential_header = (
+        "payment-authorization" if input_value.get("requiresAuth") else "authorization"
+    )
+    # One event loop serves every request; the server's threads hand their
+    # requests to it, so concurrent requests interleave in the SDK.
     loop = asyncio.new_event_loop()
+    threading.Thread(target=loop.run_forever, daemon=True).start()
+
+    async def validates(request: Request, offer: dict) -> bool:
+        """Whether pympp accepts the request's Payment credential without settling it."""
+        header = request.headers.get(credential_header)
+        if header is None or not header.lower().startswith("payment "):
+            return False
+        try:
+            await server.validate_credential(
+                header,
+                request=offer["request"],
+                meta=offer.get("meta"),
+                http_request=request,
+            )
+        except Exception:
+            return False
+        return True
 
     async def respond(method: str, url: str, headers, body: bytes | None) -> Response:
-        entry = handlers.get(urlsplit(url).path)
+        path = urlsplit(url).path
+        if path == COUNTERS_PATH:
+            return Response.json(dict(counters))
+        entry = handlers.get(path)
         if entry is None:
             return Response(status=404, body="not found")
         handler, route = entry
         request = Request(method, url, headers=headers, body=body)
+        # The resource is missing after the payment verified: pympp validates the
+        # credential without settling it, and the route answers 404 with no
+        # challenge, so the same credential pays once the resource is back.
+        limit = route.get("gonePaidRequests", 0)
+        if (
+            gone.get(path, 0) < limit
+            and any([await validates(request, offer) for offer in route["offers"]])
+            # Checked again after the awaits and recorded with none between, so
+            # concurrent copies of one credential take at most `limit` slots.
+            and gone.get(path, 0) < limit
+        ):
+            gone[path] = gone.get(path, 0) + 1
+            return Response(
+                status=404,
+                headers={"Content-Type": "application/problem+json"},
+                body=json.dumps(
+                    {
+                        "type": "about:blank",
+                        "title": "Not Found",
+                        "status": 404,
+                        "detail": "resource not found",
+                    }
+                ),
+            )
         result = await handler(request)
         if result.status != 200:
             return result.challenge
@@ -1115,6 +1196,7 @@ def serve_http(input_value: dict) -> None:
                     }
                 ),
             )
+        counters["handled"] += 1
         echoed = {name: request.headers.get(name) for name in route.get("echoHeaders", [])}
         return result.with_receipt(Response.json({"ok": True, "path": route["path"], **echoed}))
 
@@ -1124,9 +1206,9 @@ def serve_http(input_value: dict) -> None:
             body = self.rfile.read(length) if length else None
             url = f"http://{self.server.server_address[0]}:{self.server.server_address[1]}{self.path}"
             try:
-                response = loop.run_until_complete(
-                    respond(self.command, url, list(self.headers.items()), body)
-                )
+                response = asyncio.run_coroutine_threadsafe(
+                    respond(self.command, url, list(self.headers.items()), body), loop
+                ).result()
             except Exception as exc:
                 # Surface a crash as a 500 the snapshot shows, not a dropped connection.
                 print(f"http.server error: {exc!r}", file=sys.stderr)
@@ -1145,9 +1227,13 @@ def serve_http(input_value: dict) -> None:
         def log_message(self, format, *args) -> None:
             return None
 
-    httpd = HTTPServer(("127.0.0.1", int(input_value.get("port") or 0)), Handler)
+    httpd = ThreadingHTTPServer(("127.0.0.1", int(input_value.get("port") or 0)), Handler)
     host, port = httpd.server_address[:2]
-    print(json.dumps(adapter_success({"url": f"http://{host}:{port}"})), flush=True)
+    url = f"http://{host}:{port}"
+    print(
+        json.dumps(adapter_success({"url": url, "countersUrl": f"{url}{COUNTERS_PATH}"})),
+        flush=True,
+    )
     httpd.serve_forever()
 
 

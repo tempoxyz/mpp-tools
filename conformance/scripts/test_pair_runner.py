@@ -7,7 +7,9 @@ import base64
 import copy
 import json
 import sys
+import http.server
 import tempfile
+import threading
 import unittest
 from unittest import mock
 from pathlib import Path
@@ -125,6 +127,73 @@ class LoadScenariosTest(unittest.TestCase):
         )
         with self.assertRaisesRegex(ValueError, "failed schema validation"):
             self.load(document)
+
+
+class CountersTest(unittest.TestCase):
+    """A stub server that settles the first request with a credential and counts like an adapter."""
+
+    def setUp(self) -> None:
+        counters = {"handled": 0, "settled": 0}
+        self.counters = counters
+        lock = threading.Lock()
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *args: object) -> None:
+                pass
+
+            def do_GET(self) -> None:
+                if self.path == "/.counters":
+                    return self.reply(200, counters)
+                if not self.headers.get("Authorization"):
+                    return self.reply(402, {"status": 402})
+                with lock:
+                    first = counters["settled"] == 0
+                    if first:
+                        counters["settled"] += 1
+                        counters["handled"] += 1
+                self.reply(200 if first else 402, {"status": 200 if first else 402})
+
+            def reply(self, status: int, body: object) -> None:
+                data = json.dumps(body).encode()
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.url = f"http://127.0.0.1:{self.server.server_address[1]}"
+
+    def tearDown(self) -> None:
+        self.server.shutdown()
+        self.server.server_close()
+
+    def test_records_counter_changes(self) -> None:
+        scenario = {
+            "name": "s",
+            "server": {"realm": "r", "counters": True, "routes": []},
+            "steps": [
+                {"name": "unpaid", "kind": "request", "path": "/paid"},
+                {"name": "paid", "kind": "request", "path": "/paid", "authorization": "Payment x"},
+                {"name": "replayed", "kind": "request", "path": "/paid", "authorization": "Payment x"},
+            ],
+        }
+        run = pair_runner.ScenarioRun(AdapterClient(adapter("fake", [])), self.url, scenario, counters_url=self.url + "/.counters")
+        snapshots = run.run()
+        self.assertEqual(
+            [(step["name"], step["status"], step["handled"], step["settled"]) for step in snapshots],
+            [("unpaid", 402, 0, 0), ("paid", 200, 1, 1), ("replayed", 402, 0, 0)],
+        )
+
+    def test_counters_must_be_integers(self) -> None:
+        run = pair_runner.ScenarioRun(AdapterClient(adapter("fake", [])), self.url, {"steps": []}, counters_url=self.url + "/.counters")
+        self.assertEqual(run.read_counters(), {"handled": 0, "settled": 0})
+        for bad in (True, "1", 1.0, None):
+            with self.subTest(bad=bad):
+                self.counters["handled"] = bad
+                with self.assertRaisesRegex(ValueError, "not integer handled and settled totals"):
+                    run.read_counters()
 
 
 class ScenarioRunTest(unittest.TestCase):
@@ -323,6 +392,19 @@ class CompareTest(unittest.TestCase):
         self.assertEqual(receipt.status, "fail")
         self.assertIn("step pay:", str(receipt.detail))
 
+    def test_fields_index_lists(self) -> None:
+        snapshot = {"challenges": [{"status": 200, "receipt": {"timestamp": "a"}}, {"status": 402}]}
+        self.assertEqual(pair_runner.field_value(snapshot, "challenges.0.receipt.timestamp"), "a")
+        self.assertIs(pair_runner.field_value(snapshot, "challenges.2.status"), pair_runner.MISSING)
+        # One spelling per index, so the gap report's literal match agrees; no other digits.
+        for field in ("challenges.00.status", "challenges.+0.status", "challenges.\u00b2.status", "challenges.\u0661.status"):
+            with self.subTest(field=field):
+                self.assertIs(pair_runner.field_value(snapshot, field), pair_runner.MISSING)
+        self.assertEqual(
+            pair_runner.without_fields(snapshot, ["challenges.0.receipt.timestamp"]),
+            {"challenges": [{"status": 200, "receipt": {}}, {"status": 402}]},
+        )
+
     def test_expected_failure_whose_fields_match_is_stale(self) -> None:
         run = self.fields_run(receipt={"timestamp": "2026-01-01T00:00:00Z"})
         result = pair_runner.compare(self.fields_scenario, self.fields_expected, run, "go", "go")
@@ -471,7 +553,7 @@ class StartAdapterProcessTest(unittest.TestCase):
     def test_returns_running_process_until_stopped(self) -> None:
         script = (
             "import json, sys, time; json.load(sys.stdin); "
-            "print(json.dumps({'ok': True, 'value': {'url': 'http://127.0.0.1:1'}}), flush=True); time.sleep(60)"
+            "print(json.dumps({'ok': True, 'value': {'url': 'http://127.0.0.1:1', 'countersUrl': 'http://127.0.0.1:1/c'}}), flush=True); time.sleep(60)"
         )
         response, process = self.client(script).start("http.server", self.config)
         self.assertEqual(response["value"]["url"], "http://127.0.0.1:1")
@@ -480,6 +562,18 @@ class StartAdapterProcessTest(unittest.TestCase):
         self.assertIsNone(process.poll())
         stop_adapter_process(process)
         self.assertIsNotNone(process.poll())
+
+    def test_server_without_counters_url_is_an_error(self) -> None:
+        # countersUrl is required, so no server skips a counters scenario.
+        script = (
+            "import json, sys, time; json.load(sys.stdin); "
+            "print(json.dumps({'ok': True, 'value': {'url': 'http://127.0.0.1:1'}}), flush=True); time.sleep(60)"
+        )
+        response, process = self.client(script).start("http.server", self.config)
+        if process is not None:
+            stop_adapter_process(process)
+        self.assertIsNone(process)
+        self.assertIn("countersUrl", response["error"]["message"])
 
     def test_silent_exit_is_an_error(self) -> None:
         response, process = self.client("import sys; sys.stderr.write('boom')").start("http.server", self.config)

@@ -66,6 +66,9 @@ ADAPTER_TIMEOUT = 60
 # scenarios check.
 RESERVED_OPAQUE_KEYS = frozenset({"_mpp_nonce", "_mppx_nonce", "_mppx_scope"})
 RESERVED_REQUEST_KEYS = frozenset({"_mppx_scope"})
+# Per-step server counters of scenarios with server.counters: paid resource
+# responses the routes produced, and settlements the stand-in method made.
+COUNTERS = ("handled", "settled")
 
 
 class ScenarioSkipped(Exception):
@@ -350,10 +353,12 @@ class ScenarioRun:
         base_url: str,
         scenario: dict[str, Any],
         restart: Callable[[], str] | None = None,
+        counters_url: str | None = None,
     ):
         self.client = client
         self.base_url = base_url
         self.scenario = scenario
+        self.counters_url = counters_url
         # Restarts the server with ROTATED_SECRET_KEY and SECRET_KEY as its previous
         # secret, and returns its new URL.
         self.restart = restart
@@ -361,11 +366,30 @@ class ScenarioRun:
         self.responses: dict[str, tuple[int, Any, bytes]] = {}
         self.sent: dict[str, dict[str, str]] = {}
 
+    def read_counters(self) -> dict[str, int]:
+        """The server's running handled and settled totals, read from its countersUrl."""
+        assert self.counters_url is not None
+        with urllib.request.urlopen(self.counters_url, timeout=15) as response:
+            value = json.loads(response.read())
+        if not isinstance(value, dict) or any(type(value.get(key)) is not int for key in COUNTERS):
+            raise ValueError(f"countersUrl answered {value!r}, not integer handled and settled totals")
+        return {key: value[key] for key in COUNTERS}
+
     def run(self) -> list[dict[str, Any]]:
         snapshots: list[dict[str, Any]] = []
+        before = self.read_counters() if self.counters_url else None
         for step in self.scenario["steps"]:
             try:
-                snapshots.append({"name": step["name"], **self.run_step(step)})
+                snapshot = {"name": step["name"], **self.run_step(step)}
+                if before is not None and step["kind"] == "restart":
+                    # A restarted server counts from its own start.
+                    before = self.read_counters()
+                elif before is not None:
+                    # What the step made the server do: resources it served and payments it settled.
+                    after = self.read_counters()
+                    snapshot.update({key: after[key] - before[key] for key in COUNTERS})
+                    before = after
+                snapshots.append(snapshot)
             except Exception as exc:
                 raise StepFailed(step["name"], snapshots, exc) from exc
         return snapshots
@@ -481,6 +505,7 @@ def run_scenario(
     if scenario["server"].get("requiresAuth"):
         config["requiresAuth"] = True
     processes: list[Any] = []
+    counters_urls: list[str] = []
 
     def start(config: dict[str, Any], restarted: bool = False) -> str:
         response, process = server.start(
@@ -492,16 +517,25 @@ def run_scenario(
                 raise ScenarioSkipped(str(error.get("message")))
             raise RuntimeError(f"{server.adapter.name} http.server failed: {error.get('type')}: {error.get('message')}")
         processes.append(process)
+        if scenario["server"].get("counters"):
+            # The schema requires countersUrl of every http.server, so no server skips
+            # a counters scenario and the gap report credits its claims as it runs them.
+            counters_urls.append(response["value"]["countersUrl"])
         return response["value"]["url"]
 
     def restart() -> str:
         # A restart keeps nothing but what the SDK derives from its configuration:
         # the new process gets the rotated secret and the old one as previous.
         stop_adapter_process(processes.pop())
-        return start({**config, "secretKey": ROTATED_SECRET_KEY, "previousSecretKeys": [SECRET_KEY]}, restarted=True)
+        url = start({**config, "secretKey": ROTATED_SECRET_KEY, "previousSecretKeys": [SECRET_KEY]}, restarted=True)
+        if counters_urls:
+            run.counters_url = counters_urls[-1]
+        return url
 
     try:
-        return ScenarioRun(client, start(config), scenario, restart).run()
+        url = start(config)
+        run = ScenarioRun(client, url, scenario, restart, counters_urls[-1] if counters_urls else None)
+        return run.run()
     finally:
         for process in processes:
             stop_adapter_process(process)
@@ -566,22 +600,39 @@ def recorded_until_expected_failure(
 
 MISSING = object()
 
+# A list index in a dotted field, in one spelling only (challenges.0, never
+# challenges.00), so the gap report's literal field match agrees with masking.
+LIST_INDEX = re.compile(r"0|[1-9][0-9]*")
+# A member name below a list, such as challenges.digest, reaches every element;
+# any other key (challenges.00, challenges.+0) names nothing.
+MEMBER_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+
+
+def child(value: Any, key: str) -> Any:
+    """The member of a dict, or the item of a list at a numeric key (challenges.0), or MISSING."""
+    if isinstance(value, dict):
+        return value.get(key, MISSING)
+    if isinstance(value, list) and LIST_INDEX.fullmatch(key) and int(key) < len(value):
+        return value[int(key)]
+    return MISSING
+
 
 def field_value(snapshot: dict[str, Any], field: str) -> Any:
     """The value at a dotted field of a step snapshot, such as receipt.timestamp, or MISSING.
 
-    A field below a list, such as challenges.digest, is the list of that field
-    of each element.
+    A numeric key picks a list item (challenges.0). A member name below a list,
+    such as challenges.digest, is the list of that field of each element.
     """
 
     def at(value: Any, keys: list[str]) -> Any:
         if not keys:
             return value
-        if isinstance(value, list):
+        if isinstance(value, list) and MEMBER_NAME.fullmatch(keys[0]):
             return [at(item, keys) for item in value]
-        if not isinstance(value, dict) or keys[0] not in value:
+        value = child(value, keys[0])
+        if value is MISSING:
             return MISSING
-        return at(value[keys[0]], keys[1:])
+        return at(value, keys[1:])
 
     return at(snapshot, field.split("."))
 
@@ -593,9 +644,12 @@ def without_fields(snapshot: dict[str, Any], fields: list[str]) -> dict[str, Any
     """
 
     def remove(value: Any, keys: list[str]) -> None:
-        if isinstance(value, list):
+        if isinstance(value, list) and MEMBER_NAME.fullmatch(keys[0]):
             for item in value:
                 remove(item, keys)
+        elif isinstance(value, list):
+            if len(keys) > 1:
+                remove(child(value, keys[0]), keys[1:])
         elif isinstance(value, dict):
             if len(keys) == 1:
                 value.pop(keys[0], None)
