@@ -2438,6 +2438,17 @@
       "expectedFailures": [
         {
           "client": "*",
+          "server": "typescript",
+          "steps": [
+            "unpaid"
+          ],
+          "sdkVersions": {
+            "typescript": "<0.22.4"
+          },
+          "reason": "mppx before 0.22.4 has no HTTPS-only mode (requireHttps, MPP_REQUIRE_HTTPS): it issues a challenge over plain HTTP to a non-loopback host."
+        },
+        {
+          "client": "*",
           "server": "go",
           "steps": [
             "unpaid"
@@ -2481,7 +2492,8 @@
         "server": [
           {
             "ids": [
-              "req-core-069"
+              "req-core-069",
+              "req-core-103"
             ],
             "steps": [
               "unpaid"
@@ -2526,6 +2538,17 @@
       ],
       "expectedFailures": [
         {
+          "client": "typescript",
+          "server": "*",
+          "steps": [
+            "pay"
+          ],
+          "sdkVersions": {
+            "typescript": "<0.22.4"
+          },
+          "reason": "mppx before 0.22.4 has no HTTPS-only mode (requireHttps, MPP_REQUIRE_HTTPS): its client pays a challenge over plain HTTP to a non-loopback host."
+        },
+        {
           "client": "go",
           "server": "*",
           "steps": [
@@ -2554,7 +2577,8 @@
         "client": [
           {
             "ids": [
-              "req-core-069"
+              "req-core-069",
+              "req-core-103"
             ],
             "steps": [
               "pay"
@@ -2607,7 +2631,8 @@
         "server": [
           {
             "ids": [
-              "req-core-069"
+              "req-core-069",
+              "req-core-103"
             ],
             "steps": [
               "unpaid",
@@ -2618,14 +2643,40 @@
         "client": [
           {
             "ids": [
-              "req-core-069"
+              "req-core-069",
+              "req-core-103"
             ],
             "steps": [
               "pay"
             ]
           }
         ]
-      }
+      },
+      "expectedFailures": [
+        {
+          "client": "*",
+          "server": "go",
+          "steps": [
+            "unpaid"
+          ],
+          "fields": [
+            "body",
+            "contentType"
+          ],
+          "reason": "mpp-go answers an unpaid request with a bare 402 (WWW-Authenticate and Cache-Control only, no body); mppx adds an application/problem+json payment-required body."
+        },
+        {
+          "client": "*",
+          "server": "go",
+          "steps": [
+            "pay"
+          ],
+          "fields": [
+            "receipt.timestamp"
+          ],
+          "reason": "mpp-go formats receipt timestamps with milliseconds (2026-01-01T00:00:00.000Z); mppx keeps the method's timestamp as given (2026-01-01T00:00:00Z)."
+        }
+      ]
     },
     {
       "name": "https_only_loopback",
@@ -2664,6 +2715,31 @@
           "name": "pay",
           "kind": "pay",
           "path": "/paid"
+        }
+      ],
+      "expectedFailures": [
+        {
+          "client": "*",
+          "server": "go",
+          "steps": [
+            "unpaid"
+          ],
+          "fields": [
+            "body",
+            "contentType"
+          ],
+          "reason": "mpp-go answers an unpaid request with a bare 402 (WWW-Authenticate and Cache-Control only, no body); mppx adds an application/problem+json payment-required body."
+        },
+        {
+          "client": "*",
+          "server": "go",
+          "steps": [
+            "pay"
+          ],
+          "fields": [
+            "receipt.timestamp"
+          ],
+          "reason": "mpp-go formats receipt timestamps with milliseconds (2026-01-01T00:00:00.000Z); mppx keeps the method's timestamp as given (2026-01-01T00:00:00Z)."
         }
       ]
     }
