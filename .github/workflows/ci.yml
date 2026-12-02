@@ -99,3 +99,73 @@ jobs:
 
       - name: Run script tests
         run: uv run --locked python -m unittest discover -s scripts -p "test_*.py"
+
+  requirement-coverage:
+    name: Requirement coverage
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    defaults:
+      run:
+        working-directory: conformance
+    env:
+      # Core rules vectors, flows and pairs must cover, out of the rules that are
+      # not in requirements-exclusions.json. Raise it when coverage rises.
+      CORE_COVERAGE_FLOOR: "64"
+
+    steps:
+      - name: Secure runner
+        uses: tempoxyz/gh-actions/actions/secure-runner@ae362fbb5b5ff1100269c86935b781a09845144e # 2026-12-01T02-58-01Z-ae362fbb
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Checkout mpp-specs
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: tempoxyz/mpp-specs
+          ref: main
+          path: mpp-specs
+          persist-credentials: false
+
+      - name: Setup Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Setup uv
+        uses: tempoxyz/gh-actions/vendor/astral-sh/setup-uv@ae362fbb5b5ff1100269c86935b781a09845144e # 2026-12-01T02-58-01Z-ae362fbb
+        with:
+          version: "0.12.11"
+          enable-cache: true
+          save-cache: ${{ github.ref == 'refs/heads/main' }}
+          cache-dependency-glob: conformance/uv.lock
+
+      # Installs kramdown-rfc from mpp-specs' Gemfile.lock (1.7.39), the version
+      # the report requires.
+      - name: Setup Ruby and kramdown-rfc
+        uses: tempoxyz/gh-actions/vendor/ruby/setup-ruby@ae362fbb5b5ff1100269c86935b781a09845144e # 2026-12-01T02-58-01Z-ae362fbb
+        with:
+          ruby-version: "3.3"
+          bundler-cache: true
+          working-directory: mpp-specs
+
+      - name: Install runner dependencies
+        run: uv sync --locked
+
+      - name: Check core requirement coverage
+        env:
+          BUNDLE_GEMFILE: ${{ github.workspace }}/mpp-specs/Gemfile
+        # Only core is gated, so only core is read: another draft that mpp-specs
+        # renames or removes does not fail this job.
+        run: bundle exec make gap-report SPECS_PATH=../mpp-specs GAP_DRAFTS=core GAP_FAIL_UNDER="core=$CORE_COVERAGE_FLOOR"
+
+      - name: Write summary
+        if: always()
+        run: |
+          if [ -f gap-report.md ]; then
+            # The totals before the first section, then the Warnings section (such as a
+            # stale exclusion), whichever sections the report has between them.
+            awk '/^## /{section=$0} section=="" || section=="## Warnings"' gap-report.md >> "$GITHUB_STEP_SUMMARY"
+          fi

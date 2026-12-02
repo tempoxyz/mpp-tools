@@ -1,0 +1,97 @@
+{
+  "description": "Requirements the conformance suite does not test: optional behavior (MAY), advice with no observable result, rules about deployment or handling the wire cannot show, and rules addressed to method or intent specifications. gap_report.py --exclude leaves them out of the denominator --fail-under checks.",
+  "exclusions": [
+    {
+      "id": "req-core-004",
+      "reason": "Explains why 402, 401 and 403 differ; the status rules it summarizes carry their own IDs."
+    },
+    {
+      "id": "req-core-006",
+      "reason": "MAY: lists when a server may return 402."
+    },
+    {
+      "id": "req-core-009",
+      "reason": "MAY: a resource may require other authentication; the ordering rules carry their own IDs."
+    },
+    {
+      "id": "req-core-017",
+      "reason": "MAY and a SHOULD addressed to other authentication mechanisms, which this specification does not define."
+    },
+    {
+      "id": "req-core-021",
+      "reason": "Intent registration is an IANA registry fact, not SDK behavior."
+    },
+    {
+      "id": "req-core-031",
+      "reason": "MAY: the binding mechanism is implementation-defined."
+    },
+    {
+      "id": "req-core-048",
+      "reason": "MAY: clients may send Accept-Payment."
+    },
+    {
+      "id": "req-core-057",
+      "reason": "SHOULD with no fixed value: when to retry is server policy."
+    },
+    {
+      "id": "req-core-058",
+      "reason": "Defines what payment method specifications must contain."
+    },
+    {
+      "id": "req-core-060",
+      "reason": "MAY: addressed to payment method specifications."
+    },
+    {
+      "id": "req-core-061",
+      "reason": "MAY: implementations may define custom parameters."
+    },
+    {
+      "id": "req-core-065",
+      "reason": "SHOULD on deployment configuration: the realm value is the operator's choice."
+    },
+    {
+      "id": "req-core-066",
+      "reason": "SHOULD on localization: no required observable result."
+    },
+    {
+      "id": "req-core-067",
+      "reason": "Transport requirement: TLS versions are the deployment's, not the SDK's."
+    },
+    {
+      "id": "req-core-068",
+      "reason": "Transport requirement: TLS is the deployment's, not the SDK's."
+    },
+    {
+      "id": "req-core-071",
+      "reason": "Credential handling in memory has no observable behavior on the wire."
+    },
+    {
+      "id": "req-core-078",
+      "reason": "SHOULD on implementation technique: atomic operations or locks have no observable behavior of their own."
+    },
+    {
+      "id": "req-core-082",
+      "reason": "SHOULD addressed to payment methods."
+    },
+    {
+      "id": "req-core-084",
+      "reason": "Treating headers as sensitive has no observable behavior on the wire."
+    },
+    {
+      "id": "req-core-086",
+      "reason": "Advice about intermediaries, which the suite does not run."
+    },
+    {
+      "id": "req-core-091",
+      "reason": "SHOULD on wallet user interface: displaying the origin and asking for confirmation."
+    },
+    {
+      "id": "req-core-092",
+      "reason": "SHOULD on rate limiting: thresholds are server policy."
+    },
+    {
+      "id": "req-core-094",
+      "reason": "MAY: servers may order equally preferred challenges by their own policy."
+    }
+  ]
+}
