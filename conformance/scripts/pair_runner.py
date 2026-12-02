@@ -15,6 +15,7 @@ from __future__ import annotations
 import argparse
 import base64
 import binascii
+import codecs
 import json
 import os
 import re
@@ -73,6 +74,8 @@ RESERVED_REQUEST_KEYS = frozenset({"_mppx_scope"})
 HTTPS_ONLY_ENV = "MPP_REQUIRE_HTTPS"
 # Base64url tokens long enough to hold a Payment credential.
 TOKEN = re.compile(r"[A-Za-z0-9_-]{32,}")
+# Token characters at the end of a log piece, which the next write may continue.
+TRAILING_TOKEN = re.compile(r"[A-Za-z0-9_-]+\Z")
 
 
 class ScenarioSkipped(Exception):
@@ -484,6 +487,40 @@ def scenario_env(scenario: dict[str, Any], side: str) -> dict[str, str]:
     return {HTTPS_ONLY_ENV: "1" if scenario.get("httpsOnly", {}).get(side) else "0"}
 
 
+class ServerLog:
+    """Reads what a server adapter writes to its stderr file, in pieces.
+
+    Reads with pread, so the shared file offset the server writes at never
+    moves. Bytes that are not UTF-8 become replacement characters. Each piece
+    holds back a trailing run of token characters, which a later write may
+    continue, so a credential split across reads is found whole in the next one.
+    """
+
+    # The longest held-back run; a longer one is returned as it is.
+    MAX_HELD = 1 << 16
+
+    def __init__(self, fd: int, offset: int = 0):
+        self.fd = fd
+        self.offset = offset
+        self.decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
+        self.held = ""
+
+    def read(self, final: bool = False) -> str:
+        """What the server wrote since the last read; final returns everything left."""
+        chunks = []
+        while chunk := os.pread(self.fd, 1 << 16, self.offset):
+            self.offset += len(chunk)
+            chunks.append(chunk)
+        text = self.held + self.decoder.decode(b"".join(chunks), final=final)
+        self.held = ""
+        if not final:
+            match = TRAILING_TOKEN.search(text)
+            if match and 0 < len(match.group()) <= self.MAX_HELD:
+                self.held = match.group()
+                text = text[: match.start()]
+        return text
+
+
 def run_scenario(
     client: AdapterClient,
     server: AdapterClient,
@@ -514,7 +551,7 @@ def run_scenario(
     }
     if scenario["server"].get("requiresAuth"):
         config["requiresAuth"] = True
-    with tempfile.TemporaryFile(mode="w+") as stderr:
+    with tempfile.TemporaryFile() as stderr:
         response, process = server.start(
             SERVER_CAPABILITY, config, context={"caseName": scenario["name"]}, timeout=ADAPTER_TIMEOUT, stderr=stderr
         )
@@ -523,15 +560,7 @@ def run_scenario(
             if error.get("type") == "unsupported_operation":
                 raise ScenarioSkipped(str(error.get("message")))
             raise RuntimeError(f"{server.adapter.name} http.server failed: {error.get('type')}: {error.get('message')}")
-        offset = stderr.tell()
-
-        def server_log() -> str:
-            nonlocal offset
-            stderr.flush()
-            stderr.seek(offset)
-            text = stderr.read()
-            offset = stderr.tell()
-            return text
+        server_log = ServerLog(stderr.fileno(), stderr.tell())
 
         origin = None
         try:
@@ -539,7 +568,7 @@ def run_scenario(
             if address is not None:
                 origin = ProxyOrigin(int(url.rsplit(":", 1)[1].split("/", 1)[0]), address, ca)
                 url = origin.url
-            run = ScenarioRun(client, url, scenario, client_ssl_context(ca) if ca else None, server_log)
+            run = ScenarioRun(client, url, scenario, client_ssl_context(ca) if ca else None, server_log.read)
             snapshots = run.run()
         finally:
             if origin is not None:
@@ -549,7 +578,7 @@ def run_scenario(
             trailing = stop_adapter_process(process)
         if snapshots:
             last = snapshots[-1]
-            snapshots[-1] = run.with_logged(last, last["name"], trailing + server_log())
+            snapshots[-1] = run.with_logged(last, last["name"], trailing + server_log.read(final=True))
         return snapshots
 
 

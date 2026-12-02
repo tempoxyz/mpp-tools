@@ -7,12 +7,14 @@ import base64
 import copy
 import http.server
 import json
+import os
 import sys
 import tempfile
 import threading
 import unittest
 from unittest import mock
 from pathlib import Path
+from typing import Any
 
 import pair_origins
 import pair_runner
@@ -427,6 +429,71 @@ class LoggedCredentialTest(unittest.TestCase):
         snapshots = pair_runner.run_scenario(AdapterClient(adapter("c", [])), server, scenario, 0)
         self.assertNotIn("exposed", snapshots[0])
         self.assertEqual(snapshots[1]["exposed"], ["logged"])
+
+
+class ServerLogTest(unittest.TestCase):
+    CREDENTIAL = LoggedCredentialTest.CREDENTIAL
+
+    def log(self) -> tuple[pair_runner.ServerLog, Any]:
+        file = tempfile.TemporaryFile()
+        self.addCleanup(file.close)
+        return pair_runner.ServerLog(file.fileno()), file
+
+    def write(self, file: Any, data: bytes) -> None:
+        os.write(file.fileno(), data)
+
+    def test_replaces_bytes_that_are_not_utf8(self) -> None:
+        log, file = self.log()
+        self.write(file, b"bad \xff\xfe byte\n")
+        self.assertEqual(log.read(), "bad \ufffd\ufffd byte\n")
+        # A character split across reads decodes whole.
+        self.write(file, "caf\u00e9".encode()[:-1])
+        self.assertEqual(log.read(), "")
+        self.write(file, "caf\u00e9".encode()[-1:] + b"\n")
+        self.assertEqual(log.read(), "caf\u00e9\n")
+
+    def test_finds_a_credential_split_across_reads(self) -> None:
+        log, file = self.log()
+        self.write(file, f"auth: Payment {self.CREDENTIAL[:20]}".encode())
+        first = log.read()
+        self.assertFalse(pair_runner.logged_credential(first, None))
+        self.write(file, f"{self.CREDENTIAL[20:]}\n".encode())
+        self.assertTrue(pair_runner.logged_credential(log.read(), None))
+
+    def test_final_read_returns_the_held_back_token(self) -> None:
+        log, file = self.log()
+        self.write(file, f"auth: Payment {self.CREDENTIAL}".encode())
+        self.assertEqual(log.read(), "auth: Payment ")
+        self.assertEqual(log.read(final=True), self.CREDENTIAL)
+
+    def test_never_moves_the_offset_the_server_writes_at(self) -> None:
+        log, file = self.log()
+        self.write(file, b"one\n")
+        self.assertEqual(log.read(), "one\n")
+        self.write(file, b"two\n")
+        self.assertEqual(os.lseek(file.fileno(), 0, os.SEEK_CUR), 8)
+        self.assertEqual(log.read(), "two\n")
+
+
+class NonUtf8ServerOutputTest(unittest.TestCase):
+    def test_trailing_stdout_is_read_past_bytes_that_are_not_utf8(self) -> None:
+        credential = LoggedCredentialTest.CREDENTIAL
+        script = (
+            "import json, sys, time; json.load(sys.stdin); "
+            "print(json.dumps({'ok': True, 'value': {'url': 'http://127.0.0.1:1'}}), flush=True); "
+            f"sys.stdout.buffer.write(b'\\xff\\xfe {credential}\\n'); sys.stdout.flush(); time.sleep(60)"
+        )
+        response, process = StartAdapterProcessTest().client(script).start("http.server", StartAdapterProcessTest.config)
+        self.assertTrue(response["ok"])
+        assert process is not None
+        trailing = stop_adapter_process(process)
+        self.assertTrue(pair_runner.logged_credential(trailing, None))
+
+    def test_silent_exit_with_stderr_that_is_not_utf8_is_an_error(self) -> None:
+        script = "import sys; sys.stderr.buffer.write(b'boom \\xff')"
+        response, process = StartAdapterProcessTest().client(script).start("http.server", StartAdapterProcessTest.config)
+        self.assertIsNone(process)
+        self.assertEqual(response["error"], {"type": "unknown_error", "message": "boom \ufffd"})
 
 
 class HttpsOnlyEnvTest(unittest.TestCase):

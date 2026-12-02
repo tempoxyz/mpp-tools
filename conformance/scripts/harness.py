@@ -361,15 +361,16 @@ class AdapterClient:
         input_value: Any,
         context: dict[str, Any] | None = None,
         timeout: float = 60,
-        stderr: IO[str] | None = None,
+        stderr: IO[bytes] | None = None,
     ) -> tuple[dict[str, Any], subprocess.Popen[str] | None]:
         """Start a long-running operation such as http.server.
 
         The adapter writes one response line and keeps running until it is
         terminated. Returns the validated response and, when it is ok, the
         running process; stop it with stop_adapter_process(). The process's
-        stderr goes to the stderr file when given, so the caller can read what
-        it logged, and to an anonymous temporary file otherwise.
+        stderr goes to the stderr file (binary) when given, so the caller can
+        read what it logged, and to an anonymous temporary file otherwise.
+        Output that is not UTF-8 is decoded with replacement characters.
         """
         if op not in self.adapter.capabilities:
             return {
@@ -387,13 +388,15 @@ class AdapterClient:
 
         env = self._env()
         # The child keeps its own descriptor of the (already unlinked) file.
-        with contextlib.nullcontext(stderr) if stderr is not None else tempfile.TemporaryFile(mode="w+") as stderr:
+        with contextlib.nullcontext(stderr) if stderr is not None else tempfile.TemporaryFile() as stderr:
             process = subprocess.Popen(
                 self.adapter.command,
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
                 stderr=stderr,
                 text=True,
+                # A server may write anything after its response line; never fail on it.
+                errors="replace",
                 cwd=self.adapter.cwd,
                 env=env,
                 start_new_session=True,
@@ -410,7 +413,7 @@ class AdapterClient:
             if not line.strip():
                 stop_adapter_process(process)
                 stderr.seek(0)
-                message = stderr.read().strip() or f"{self.adapter.name} {op} wrote no response"
+                message = stderr.read().decode("utf-8", errors="replace").strip() or f"{self.adapter.name} {op} wrote no response"
                 return {"ok": False, "error": {"type": "unknown_error", "message": message}}, None
             try:
                 response = json.loads(line)
