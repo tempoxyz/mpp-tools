@@ -960,12 +960,10 @@
       {
         "name": "pay",
         "error": "http_error",
-        "observed": {
-          "statuses": [
-            402
-          ],
-          "credentials": 0
-        }
+        "handled": 0,
+        "settled": 0,
+        "credentials": 0,
+        "challenged": 1
       }
     ],
     "https_only_plain_http_server": [

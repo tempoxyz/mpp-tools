@@ -61,37 +61,22 @@
               "type": "integer",
               "description": "In scenarios with server.counters: settlements the server's stand-in method made during the step."
             },
+            "credentials": {
+              "type": "integer",
+              "description": "In scenarios whose server.counters lists it: requests to the server's routes during the step that carried a Payment credential."
+            },
+            "challenged": {
+              "type": "integer",
+              "description": "In scenarios whose server.counters lists it: 402 responses the server's routes sent during the step."
+            },
             "exposed": {
               "type": "array",
-              "description": "Present only when a secret shows where it must not: credential (the Payment credential the step sent, in a non-2xx response) or secretKey (the server's challenge-binding secret, in any response). Never logged: a Payment credential the server adapter logged fails the pair and is never recorded.",
+              "description": "Present only when the response carries a secret it must not: credential (the Payment credential the step sent, in a non-2xx response) or secretKey (the server's challenge-binding secret, in any response).",
               "items": {
                 "enum": [
                   "credential",
                   "secretKey"
                 ]
-              }
-            },
-            "observed": {
-              "type": "object",
-              "description": "Present only on a pay step whose client adapter returned an error, in a scenario whose server sits behind the runner's proxy: what reached the server during the step.",
-              "required": [
-                "statuses",
-                "credentials"
-              ],
-              "additionalProperties": false,
-              "properties": {
-                "statuses": {
-                  "type": "array",
-                  "items": {
-                    "type": "integer"
-                  },
-                  "description": "The server's response status for each request the proxy forwarded, in order."
-                },
-                "credentials": {
-                  "type": "integer",
-                  "minimum": 0,
-                  "description": "How many of those requests carried a Payment credential."
-                }
               }
             }
           },

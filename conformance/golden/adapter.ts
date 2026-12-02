@@ -1075,8 +1075,9 @@ function bearerVerifier(auth: HttpServerBearerAuth) {
 async function startHttpServer(input: HttpServerInput): Promise<AdapterResponse> {
 	const settled = new Set<string>()
 	// What the runner reads at countersUrl: paid resource responses the routes
-	// produced (their side effects) and settlements the stand-in method made.
-	const counters = { handled: 0, settled: 0 }
+	// produced (their side effects), settlements the stand-in method made,
+	// route requests that carried a Payment credential, and 402s the routes sent.
+	const counters = { handled: 0, settled: 0, credentials: 0, challenged: 0 }
 	const conformanceMethod = (name: string, intent: string) =>
 		Method.toServer(
 			Method.from({
@@ -1166,6 +1167,8 @@ async function startHttpServer(input: HttpServerInput): Promise<AdapterResponse>
 			if (pathname === COUNTERS_PATH) return Response.json(counters)
 			const entry = handlers.get(pathname)
 			if (!entry) return new Response('not found', { status: 404 })
+			const header = request.headers.get(input.requiresAuth ? 'payment-authorization' : 'authorization')
+			if (header !== null && /^Payment\s/i.test(header)) counters.credentials++
 			// The resource is missing after the payment verified: mppx validates the
 			// credential without settling it, and the route answers 404 with no
 			// challenge, so the same credential pays once the resource is back.
@@ -1174,7 +1177,6 @@ async function startHttpServer(input: HttpServerInput): Promise<AdapterResponse>
 			// mismatch falls through to the handler's 402 and takes no slot.
 			const limit = entry.route.gonePaidRequests ?? 0
 			if ((gone.get(entry.route.path) ?? 0) < limit) {
-				const header = request.headers.get(input.requiresAuth ? 'payment-authorization' : 'authorization')
 				const validates = async (offer: HttpServerOffer) =>
 					mppx
 						.validateCredential(header!, { request: offer.request, ...(offer.meta ? { meta: offer.meta } : {}) })
@@ -1199,7 +1201,12 @@ async function startHttpServer(input: HttpServerInput): Promise<AdapterResponse>
 				}
 			}
 			const result = await entry.handler(request)
-			if (result.status === 402) return result.challenge as Response
+			if (result.status === 402) {
+				// Only a 402 counts as a challenge sent: HTTPS-only mode answers plain HTTP with an error.
+				const challenge = result.challenge as Response
+				if (challenge.status === 402) counters.challenged++
+				return challenge
+			}
 			// The resource's own policy denies the first paid requests after the
 			// payment verified: a 403 with no challenge and no receipt.
 			const denied = denials.get(entry.route.path) ?? 0

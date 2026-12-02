@@ -49,12 +49,15 @@ const GONE_PAID_BODY: &str =
 /// Where the server reports its counters; route paths cannot contain a dot.
 const COUNTERS_PATH: &str = "/.counters";
 
-/// The server's running totals: paid resource responses its routes produced
-/// and settlements its stand-in method made.
+/// The server's running totals: paid resource responses its routes produced,
+/// settlements its stand-in method made, route requests that carried a
+/// Payment credential, and 402 responses its routes sent.
 #[derive(Default)]
 struct Counters {
     handled: AtomicU64,
     settled: AtomicU64,
+    credentials: AtomicU64,
+    challenged: AtomicU64,
 }
 
 impl Counters {
@@ -62,6 +65,8 @@ impl Counters {
         json!({
             "handled": self.handled.load(Ordering::SeqCst),
             "settled": self.settled.load(Ordering::SeqCst),
+            "credentials": self.credentials.load(Ordering::SeqCst),
+            "challenged": self.challenged.load(Ordering::SeqCst),
         })
         .to_string()
     }
@@ -769,16 +774,29 @@ fn answer(
             .body(counters.to_json().into_bytes())
             .map_err(invalid)?,
         Some(route) => {
+            let credential = request
+                .headers()
+                .get(route.credential_header.as_str())
+                .and_then(|value| value.to_str().ok())
+                .and_then(|value| value.get(..8))
+                .is_some_and(|scheme| scheme.eq_ignore_ascii_case("payment "));
+            if credential {
+                counters.credentials.fetch_add(1, Ordering::SeqCst);
+            }
             let runtime = tokio::runtime::Builder::new_current_thread()
                 .enable_all()
                 .build()?;
-            runtime.block_on(async {
+            let response = runtime.block_on(async {
                 let (parts, body) = route.respond(request, has_body).await.into_parts();
                 let body = axum::body::to_bytes(body, usize::MAX)
                     .await
                     .map_err(io::Error::other)?;
                 Ok::<_, io::Error>(http::Response::from_parts(parts, body.to_vec()))
-            })?
+            })?;
+            if response.status() == http::StatusCode::PAYMENT_REQUIRED {
+                counters.challenged.fetch_add(1, Ordering::SeqCst);
+            }
+            response
         }
         None => http::Response::builder()
             .status(http::StatusCode::NOT_FOUND)

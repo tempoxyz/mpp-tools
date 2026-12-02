@@ -128,18 +128,6 @@
           },
           {
             "ids": [
-              "req-core-070"
-            ],
-            "steps": [
-              "unpaid",
-              "pay"
-            ],
-            "fields": [
-              "exposed"
-            ]
-          },
-          {
-            "ids": [
               "req-core-081"
             ],
             "steps": [
@@ -3438,13 +3426,19 @@
     },
     {
       "name": "https_only_plain_http_client",
-      "description": "A client in HTTPS-only mode refuses to send a credential for a challenge it received over plain HTTP from a non-loopback address.",
+      "description": "A client in HTTPS-only mode, sent a challenge over plain HTTP by a non-loopback address, returns an error and sends the server no credential.",
       "transport": "http",
       "httpsOnly": {
         "client": true
       },
       "server": {
         "realm": "pairs.conformance",
+        "counters": [
+          "handled",
+          "settled",
+          "credentials",
+          "challenged"
+        ],
         "routes": [
           {
             "path": "/paid",

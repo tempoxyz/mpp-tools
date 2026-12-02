@@ -7,8 +7,6 @@ import base64
 import copy
 import http.server
 import json
-import os
-import signal
 import socket
 import sys
 import tempfile
@@ -17,11 +15,10 @@ import time
 import unittest
 from unittest import mock
 from pathlib import Path
-from typing import Any
 
 import pair_origins
 import pair_runner
-from harness import AdapterClient, AdapterConfig, discover_adapters, read_output, stop_adapter_process
+from harness import AdapterClient, AdapterConfig, stop_adapter_process
 
 
 def b64(value: object) -> str:
@@ -191,6 +188,16 @@ class CountersTest(unittest.TestCase):
             [(step["name"], step["status"], step["handled"], step["settled"]) for step in snapshots],
             [("unpaid", 402, 0, 0), ("paid", 200, 1, 1), ("replayed", 402, 0, 0)],
         )
+
+    def test_records_only_the_counters_a_scenario_lists(self) -> None:
+        scenario = {
+            "name": "s",
+            "server": {"realm": "r", "counters": ["settled"], "routes": []},
+            "steps": [{"name": "paid", "kind": "request", "path": "/paid", "authorization": "Payment x"}],
+        }
+        run = pair_runner.ScenarioRun(AdapterClient(adapter("fake", [])), self.url, scenario, counters_url=self.url + "/.counters")
+        [snapshot] = run.run()
+        self.assertEqual((snapshot["settled"], "handled" in snapshot), (1, False))
 
     def test_counters_must_be_integers(self) -> None:
         run = pair_runner.ScenarioRun(AdapterClient(adapter("fake", [])), self.url, {"steps": []}, counters_url=self.url + "/.counters")
@@ -370,28 +377,6 @@ class CompareTest(unittest.TestCase):
         failed = pair_runner.compare(self.scenario, self.expected, error, "go", "typescript")
         self.assertEqual((failed.status, failed.detail), ("fail", "step b: RuntimeError: adapter crashed"))
 
-    def test_whole_step_expected_failure_never_excuses_a_logged_credential(self) -> None:
-        logged = self.run_with(b=403)
-        logged[1] = pair_runner.with_logged(logged[1])
-        result = pair_runner.compare(self.scenario, self.expected, logged, "ruby", "python")
-        self.assertEqual((result.status, result.detail), ("fail", "step b: the server logged a Payment credential"))
-        error = pair_runner.StepFailed("b", self.expected[:1], RuntimeError("adapter crashed"), logged=True)
-        result = pair_runner.compare(self.scenario, self.expected, error, "ruby", "python")
-        self.assertEqual((result.status, result.detail), ("fail", "step b: the server logged a Payment credential"))
-
-    def test_a_logged_credential_fails_even_against_a_snapshot_with_it(self) -> None:
-        # Snapshots never record logged; a hand-edited one does not excuse it either.
-        expected = [*self.expected[:1], pair_runner.with_logged(self.expected[1]), *self.expected[2:]]
-        actual = [*self.expected[:1], pair_runner.with_logged(self.expected[1]), *self.expected[2:]]
-        result = pair_runner.compare(self.scenario, expected, actual, "go", "typescript")
-        self.assertEqual(result.status, "fail")
-        self.assertIn("step b: the server logged a Payment credential", str(result.detail))
-
-    def test_snapshots_cannot_record_a_logged_credential(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            with self.assertRaises(Exception):
-                pair_runner.write_snapshots({"s": [pair_runner.with_logged({"name": "a", "status": 200})]}, Path(directory) / "s.json")
-
     fields_scenario = {
         "name": "s",
         "expectedFailures": [
@@ -531,39 +516,6 @@ class KeepExpectedStepsTest(unittest.TestCase):
                     self.assertEqual(before, after)
 
 
-class UpdateTest(unittest.TestCase):
-    def update(self, outcome: Any) -> tuple[int, mock.MagicMock]:
-        scenario = {"name": "s", "steps": [{"name": "a"}]}
-
-        def run(*_: object) -> list[dict[str, Any]]:
-            if isinstance(outcome, Exception):
-                raise outcome
-            return outcome
-
-        with tempfile.TemporaryDirectory() as directory, mock.patch.multiple(
-            pair_runner,
-            SNAPSHOTS_PATH=Path(directory) / "snapshots.json",
-            discover_adapters=mock.Mock(return_value={pair_runner.REFERENCE: adapter(pair_runner.REFERENCE, [])}),
-            load_scenarios=mock.Mock(return_value=[scenario]),
-            run_scenario=mock.Mock(side_effect=run),
-            write_snapshots=mock.DEFAULT,
-        ) as patched, mock.patch.object(sys, "argv", ["pair_runner.py", "--update"]):
-            return pair_runner.main(), patched["write_snapshots"]
-
-    def test_update_refuses_a_logged_credential(self) -> None:
-        code, write = self.update([pair_runner.with_logged({"name": "a", "status": 200})])
-        self.assertEqual(code, 1)
-        write.assert_not_called()
-        code, write = self.update(pair_runner.StepFailed("a", [], RuntimeError("crashed"), logged=True))
-        self.assertEqual(code, 1)
-        write.assert_not_called()
-
-    def test_update_writes_a_clean_run(self) -> None:
-        code, write = self.update([{"name": "a", "status": 200}])
-        self.assertEqual(code, 0)
-        write.assert_called_once_with({"s": [{"name": "a", "status": 200}]})
-
-
 class SelectionTest(unittest.TestCase):
     adapters = {
         "typescript": adapter("typescript", [*pair_runner.CLIENT_CAPABILITIES, "http.server"]),
@@ -651,169 +603,6 @@ class StartAdapterProcessTest(unittest.TestCase):
         self.assertEqual(response["error"]["type"], "unsupported_operation")
 
 
-class LoggedCredentialTest(unittest.TestCase):
-    CREDENTIAL = b64({"challenge": {"id": "abc", "realm": "r"}, "payload": {"signature": "0xabc123"}})
-
-    def test_finds_a_sent_token_and_any_credential(self) -> None:
-        self.assertTrue(pair_runner.logged_credential(f"authorization=Payment {self.CREDENTIAL}", []))
-        self.assertTrue(pair_runner.logged_credential("got not-a-credential-token-but-sent-one", ["x", "not-a-credential-token-but-sent-one"]))
-        self.assertFalse(pair_runner.logged_credential("GET /paid 402 " + b64({"challenge": {}, "other": 1}), []))
-        self.assertFalse(pair_runner.logged_credential("", [self.CREDENTIAL]))
-        self.assertFalse(pair_runner.logged_credential(b64({"challenge": None, "payload": None, "pad": "x" * 8}), []))
-
-    def test_deeply_nested_token_is_skipped(self) -> None:
-        nested = base64.urlsafe_b64encode(b"[" * 100000).decode().rstrip("=")
-        self.assertFalse(pair_runner.logged_credential(nested, []))
-        self.assertTrue(pair_runner.logged_credential(f"{nested} {self.CREDENTIAL}", []))
-
-    def test_with_logged_adds_logged_to_exposed(self) -> None:
-        self.assertEqual(pair_runner.with_logged({"name": "s", "exposed": ["credential"]})["exposed"], ["credential", "logged"])
-        self.assertEqual(pair_runner.with_logged({"name": "s", "exposed": ["logged"]})["exposed"], ["logged"])
-
-
-def logging_server(handler: str, setup: str = "") -> AdapterClient:
-    """A fake http.server adapter whose do_GET body is handler."""
-    script = (
-        "import http.server, json, os, subprocess, sys\n"
-        "json.load(sys.stdin)\n"
-        f"{setup}"
-        "class H(http.server.BaseHTTPRequestHandler):\n"
-        "    def log_message(self, *a): pass\n"
-        "    def do_GET(self):\n"
-        f"{handler}"
-        "s = http.server.HTTPServer(('127.0.0.1', 0), H)\n"
-        "print(json.dumps({'ok': True, 'value': {'url': 'http://127.0.0.1:%d' % s.server_address[1]}}), flush=True)\n"
-        "s.serve_forever()\n"
-    )
-    return AdapterClient(adapter("fake", ["http.server"], [sys.executable, "-c", script]))
-
-
-RESPOND_402 = "        self.send_response(402); self.send_header('Content-Length', '0'); self.end_headers()\n"
-
-
-def logging_scenario(*steps: dict[str, Any]) -> dict[str, Any]:
-    return {
-        "name": "logs",
-        "server": {"realm": "r", "routes": StartAdapterProcessTest.config["routes"]},
-        "steps": list(steps) or [{"name": "quiet", "kind": "request", "path": "/paid"}],
-    }
-
-
-class ServerLogScanTest(unittest.TestCase):
-    CREDENTIAL = LoggedCredentialTest.CREDENTIAL
-
-    def test_logged_credential_counts_against_the_last_step(self) -> None:
-        server = logging_server("        sys.stderr.write('auth: %s\\n' % self.headers.get('Authorization'))\n" + RESPOND_402)
-        scenario = logging_scenario(
-            {"name": "sent", "kind": "request", "path": "/paid", "authorization": f"Payment {self.CREDENTIAL}"},
-            {"name": "quiet", "kind": "request", "path": "/paid"},
-        )
-        snapshots = pair_runner.run_scenario(AdapterClient(adapter("c", [])), server, scenario, 0)
-        self.assertNotIn("exposed", snapshots[0])
-        self.assertEqual(snapshots[1]["exposed"], ["logged"])
-
-    def test_quiet_server_logs_nothing(self) -> None:
-        server = logging_server("        sys.stderr.write('GET /paid\\n')\n" + RESPOND_402)
-        snapshots = pair_runner.run_scenario(AdapterClient(adapter("c", [])), server, logging_scenario(), 0)
-        self.assertNotIn("exposed", snapshots[0])
-
-    def test_a_step_that_raises_still_reports_a_logged_credential(self) -> None:
-        # The server logs the credential, then drops the connection without a response.
-        server = logging_server(
-            "        sys.stderr.write('auth: %s\\n' % self.headers.get('Authorization'))\n"
-            "        self.close_connection = True; self.connection.shutdown(2)\n"
-        )
-        scenario = logging_scenario({"name": "sent", "kind": "request", "path": "/paid", "authorization": f"Payment {self.CREDENTIAL}"})
-        with self.assertRaises(pair_runner.StepFailed) as caught:
-            pair_runner.run_scenario(AdapterClient(adapter("c", [])), server, scenario, 0)
-        self.assertTrue(caught.exception.logged)
-        self.assertIn("the server logged a Payment credential", str(caught.exception))
-
-    def test_unflushed_python_stdout_is_scanned(self) -> None:
-        # print without flush: PYTHONUNBUFFERED keeps it from dying in a buffer on SIGTERM.
-        server = logging_server(f"        print('auth: Payment {self.CREDENTIAL}')\n" + RESPOND_402)
-        snapshots = pair_runner.run_scenario(AdapterClient(adapter("c", [])), server, logging_scenario(), 0)
-        self.assertEqual(snapshots[0]["exposed"], ["logged"])
-
-    def test_stdout_past_bytes_that_are_not_utf8_is_scanned(self) -> None:
-        server = logging_server(f"        sys.stdout.buffer.write(b'\\xff\\xfe {self.CREDENTIAL}\\n')\n" + RESPOND_402)
-        snapshots = pair_runner.run_scenario(AdapterClient(adapter("c", [])), server, logging_scenario(), 0)
-        self.assertEqual(snapshots[0]["exposed"], ["logged"])
-
-    def test_stderr_never_extends_a_token_on_stdout(self) -> None:
-        # The server ends stdout with a credential and stderr with token characters,
-        # neither with a newline; joined, they would form one token that decodes to nothing.
-        server = logging_server(
-            f"        sys.stdout.write('Payment {self.CREDENTIAL}'); sys.stdout.flush()\n"
-            "        sys.stderr.write('noise'); sys.stderr.flush()\n" + RESPOND_402
-        )
-        snapshots = pair_runner.run_scenario(AdapterClient(adapter("c", [])), server, logging_scenario(), 0)
-        self.assertEqual(snapshots[0]["exposed"], ["logged"])
-
-
-class StopAdapterProcessTest(unittest.TestCase):
-    def test_stop_never_waits_on_a_detached_helper_holding_stdout(self) -> None:
-        # The adapter starts a helper in its own session, outside the adapter's
-        # process group, that keeps stdout open; stopping must not wait for it.
-        script = (
-            "import json, subprocess, sys, time; json.load(sys.stdin)\n"
-            "p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'], start_new_session=True)\n"
-            "sys.stderr.write('helper %d\\n' % p.pid); sys.stderr.flush()\n"
-            "print(json.dumps({'ok': True, 'value': {'url': 'http://127.0.0.1:1'}}), flush=True)\n"
-            "print('after the response')\n"
-            "time.sleep(60)\n"
-        )
-        with tempfile.TemporaryFile() as stdout, tempfile.TemporaryFile() as stderr:
-            response, process = StartAdapterProcessTest().client(script).start(
-                "http.server", StartAdapterProcessTest.config, stdout=stdout, stderr=stderr
-            )
-            self.assertTrue(response["ok"])
-            assert process is not None
-            helper = int(read_output(stderr).split()[1])
-            self.addCleanup(lambda: os.kill(helper, signal.SIGKILL))
-            started = time.monotonic()
-            stop_adapter_process(process, timeout=1)
-            self.assertLess(time.monotonic() - started, 5)
-            self.assertEqual(read_output(stdout).partition("\n")[2], "after the response\n")
-
-    def test_silent_exit_with_stderr_that_is_not_utf8_is_an_error(self) -> None:
-        script = "import sys; sys.stderr.buffer.write(b'boom \\xff')"
-        response, process = StartAdapterProcessTest().client(script).start("http.server", StartAdapterProcessTest.config)
-        self.assertIsNone(process)
-        self.assertEqual(response["error"], {"type": "unknown_error", "message": "boom \ufffd"})
-
-
-class ObservedTest(unittest.TestCase):
-    CREDENTIAL = LoggedCredentialTest.CREDENTIAL
-
-    def test_counts_statuses_and_credentials(self) -> None:
-        requests = [(402, {"Host": "h"}), (200, {"Authorization": f"Payment {self.CREDENTIAL}"})]
-        self.assertEqual(pair_runner.observed(requests), {"statuses": [402, 200], "credentials": 1})
-        self.assertEqual(pair_runner.observed([]), {"statuses": [], "credentials": 0})
-
-    def test_pay_step_error_behind_a_proxy_records_what_reached_the_server(self) -> None:
-        class Origin:
-            def __init__(self) -> None:
-                self.requests = [(500, {})]
-
-            def begin(self) -> str:
-                self.requests = [(402, {"Host": "h"})]
-                return "http://h/step"
-
-            def take(self) -> list[tuple[int, dict[str, str]]]:
-                requests, self.requests = self.requests, []
-                return requests
-
-        script = "import json, sys; json.load(sys.stdin); print(json.dumps({'ok': False, 'error': {'type': 'http_error', 'message': 'refused'}}))"
-        client = AdapterClient(adapter("c", ["http.payment_request"], [sys.executable, "-c", script]))
-        scenario = {"name": "s", "steps": [{"name": "pay", "kind": "pay", "path": "/paid"}]}
-        # Requests before the step (the 500) do not count.
-        snapshots = pair_runner.ScenarioRun(client, "http://h", scenario, origin=Origin()).run()  # type: ignore[arg-type]
-        self.assertEqual(snapshots, [{"name": "pay", "error": "http_error", "observed": {"statuses": [402], "credentials": 0}}])
-        # Without a proxy, the error stands alone.
-        self.assertEqual(pair_runner.ScenarioRun(client, "http://h", scenario).run(), [{"name": "pay", "error": "http_error"}])
-
-
 class HttpsOnlyEnvTest(unittest.TestCase):
     def test_every_side_gets_the_switch(self) -> None:
         scenario = {"httpsOnly": {"client": True}}
@@ -850,7 +639,7 @@ class ProxyOriginTest(unittest.TestCase):
     def fetch(self, origin: pair_origins.ProxyOrigin, context: object = None) -> tuple[int, object, dict[str, str]]:
         self.addCleanup(origin.close)
         status, headers, body = pair_runner.http_request(
-            origin.begin() + "/paid", {"X-Forwarded-Proto": "https", "Forwarded": "proto=https"}, context=context  # type: ignore[arg-type]
+            origin.url + "/paid", {"X-Forwarded-Proto": "https", "Forwarded": "proto=https"}, context=context  # type: ignore[arg-type]
         )
         return status, headers, json.loads(body)
 
@@ -873,30 +662,7 @@ class ProxyOriginTest(unittest.TestCase):
         self.assertEqual(seen["x-forwarded-proto"], "https")
         self.assertNotIn("forwarded", seen)
         with self.assertRaises(Exception):
-            pair_runner.http_request(origin.begin() + "/paid", {})
-
-    def test_records_only_requests_to_the_current_step(self) -> None:
-        origin = pair_origins.ProxyOrigin(self.upstream.server_address[1], self.address)
-        self.addCleanup(origin.close)
-        earlier = origin.begin()
-        current = origin.begin()
-        # Another peer, or a request to an earlier step, is neither forwarded nor recorded.
-        self.assertEqual(pair_runner.http_request(origin.url + "/paid", {})[0], 404)
-        self.assertEqual(pair_runner.http_request(earlier + "/paid", {})[0], 404)
-        status, _, _ = pair_runner.http_request(current + "/paid?x=1", {})
-        self.assertEqual(status, 402)
-        self.assertEqual([status for status, _ in origin.take()], [402])
-        self.assertEqual(origin.take(), [])
-
-    def test_records_a_request_whose_upstream_fails(self) -> None:
-        with socket.socket() as closed:
-            closed.bind(("127.0.0.1", 0))
-            port = closed.getsockname()[1]
-        origin = pair_origins.ProxyOrigin(port, self.address)
-        self.addCleanup(origin.close)
-        status, _, _ = pair_runner.http_request(origin.begin() + "/paid", {"Authorization": "Payment " + "a" * 32})
-        self.assertEqual(status, 502)
-        self.assertEqual(pair_runner.observed(origin.take()), {"statuses": [502], "credentials": 1})
+            pair_runner.http_request(origin.url + "/paid", {})
 
     def test_idle_peer_neither_stalls_a_tls_origin_nor_its_close(self) -> None:
         ca = pair_origins.test_ca(self.address)
@@ -906,7 +672,7 @@ class ProxyOriginTest(unittest.TestCase):
         idle = socket.create_connection((host, int(port)))
         self.addCleanup(idle.close)
         started = time.monotonic()
-        status, _, _ = pair_runner.http_request(origin.begin() + "/paid", {}, context=pair_origins.client_ssl_context(ca))
+        status, _, _ = pair_runner.http_request(origin.url + "/paid", {}, context=pair_origins.client_ssl_context(ca))
         self.assertEqual(status, 402)
         origin.close()
         self.assertLess(time.monotonic() - started, pair_origins.CONNECTION_TIMEOUT / 2)

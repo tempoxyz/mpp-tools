@@ -57,8 +57,25 @@
               "type": "boolean"
             },
             "counters": {
-              "type": "boolean",
-              "description": "Read the server adapter's countersUrl after every step and record what the step changed as handled (paid resource responses) and settled (stand-in method settlements)."
+              "description": "Read the server adapter's countersUrl after every step and record what the step changed: for true, handled (paid resource responses) and settled (stand-in method settlements); for a list, the counters it names, which may also be credentials (route requests that carried a Payment credential) and challenged (402 responses the routes sent).",
+              "oneOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "array",
+                  "minItems": 1,
+                  "uniqueItems": true,
+                  "items": {
+                    "enum": [
+                      "handled",
+                      "settled",
+                      "credentials",
+                      "challenged"
+                    ]
+                  }
+                }
+              ]
             },
             "routes": {
               "type": "array",

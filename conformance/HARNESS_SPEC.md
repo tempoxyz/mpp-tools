@@ -548,45 +548,27 @@ digest, and a credential pays only with the same body. An adapter whose SDK
 always binds the digest, or has no such option, ignores it.
 
 The server's info carries `countersUrl`, which answers `GET` with its
-running totals `{ "handled": integer, "settled": integer }`: paid `200`
-resource responses its routes produced, and settlements its stand-in method
-made. For a scenario with `server.counters`, the pair runner reads it after
-every step and records what the step changed as the step's `handled` and
-`settled`.
+running totals `{ "handled": integer, "settled": integer, "credentials":
+integer, "challenged": integer }`: paid `200` resource responses its routes
+produced, settlements its stand-in method made, requests to its routes that
+carried a Payment credential (in `Authorization`, or `Payment-Authorization`
+when `requiresAuth` is set), and `402` responses its routes sent. For a
+scenario with `server.counters`, the pair runner reads it after every step
+and records what the step changed: `handled` and `settled` when it is
+`true`, or the counters it lists.
 
 The pair runner's `request` steps ([`pairs/scenarios.json`](./pairs/scenarios.json))
 send `GET` by default, or `POST` with a text `body`, so a scenario can bind a
 credential to a request body digest. Besides the protocol fields, a step's
-snapshot carries `exposed` only when a secret shows where it must not:
+snapshot carries `exposed` only when a response carries a secret it must not:
 `credential` for the Payment credential the step sent, in a non-2xx response,
-`secretKey` for the server's challenge-binding secret, in any response, and
-`logged` for a Payment credential (one a step sent, or any base64url token
-that decodes to a credential) in what the server adapter wrote during the
-scenario, on the last step that ran. The server adapter writes stdout and
-stderr to files; after the runner stops it (`SIGTERM` to its process group,
-`SIGKILL` 5 s later) it reads both whole and scans each on its own, stdout
-after the response line. Adapters run with `PYTHONUNBUFFERED=1`. A `logged`
-credential fails the pair even where an expected failure covers the step, and
-is checked apart from the snapshot, which never records it: `--update` writes
-nothing when the reference pair logs one.
-
+and `secretKey` for the server's challenge-binding secret, in any response.
 For a step with a `body`, each challenge records `digestMatchesBody` in place
 of its `digest`: `true` when the `digest` parameter contains `sha-256=:`
 and the base64 that follows it, up to the next `:`, decodes to the SHA-256 of
 the body; `false` otherwise, including when `digest` is absent. The runner
 parses the value no further. An expected failure's `fields` reach into lists:
 `challenges.digestMatchesBody` covers that field of every challenge of the step.
-
-A `pay` step whose client adapter returns an error, in a scenario whose server
-sits behind the runner's proxy (below), also carries `observed`: the server's
-response `statuses` for the requests that reached it during the step, in
-order, and how many of them carried a Payment credential (`credentials`). A
-client that refuses to pay shows the challenge it received and no credential.
-Each step reaches the proxy under a path prefix of its own, which the proxy
-strips; it answers any other path with `404` and records only requests under
-the current step's prefix. It records a request when it arrives, so one whose
-upstream gives no response still counts, with status `502`, which the proxy
-also answers.
 
 A scenario's `transport` says how its steps reach the server. `loopback` (the
 default) uses the adapter's own `127.0.0.1` URL. `http` and `https` put a

@@ -581,7 +581,7 @@
         "countersUrl": {
           "type": "string",
           "pattern": "^http://127\\.0\\.0\\.1:[0-9]+/",
-          "description": "URL answering GET with the server's running totals { \"handled\": integer, \"settled\": integer }: paid resource responses its routes produced, and settlements its stand-in method made. Scenarios with server.counters read it."
+          "description": "URL answering GET with the server's running totals { \"handled\": integer, \"settled\": integer, \"credentials\": integer, \"challenged\": integer }: paid resource responses its routes produced, settlements its stand-in method made, requests to its routes that carried a Payment credential (in Authorization, or Payment-Authorization when requiresAuth is set), and 402 responses its routes sent. Scenarios with server.counters read it."
         }
       }
     },

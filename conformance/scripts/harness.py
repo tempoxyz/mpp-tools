@@ -1,9 +1,9 @@
 from __future__ import annotations
 
-import contextlib
 import json
 import os
 import queue
+import selectors
 import signal
 import subprocess
 import tempfile
@@ -11,7 +11,7 @@ import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import IO, Any
+from typing import Any
 
 from jsonschema import Draft202012Validator, FormatChecker, RefResolver
 
@@ -360,18 +360,12 @@ class AdapterClient:
         input_value: Any,
         context: dict[str, Any] | None = None,
         timeout: float = 60,
-        stdout: IO[bytes] | None = None,
-        stderr: IO[bytes] | None = None,
-    ) -> tuple[dict[str, Any], subprocess.Popen[bytes] | None]:
+    ) -> tuple[dict[str, Any], subprocess.Popen[str] | None]:
         """Start a long-running operation such as http.server.
 
         The adapter writes one response line and keeps running until it is
         terminated. Returns the validated response and, when it is ok, the
-        running process; stop it with stop_adapter_process(). The process
-        writes stdout and stderr to the given binary files, or to anonymous
-        temporary files, never to pipes, so nothing it or a child leaves
-        running can block the runner; read them with read_output() after
-        stopping it.
+        running process; stop it with stop_adapter_process().
         """
         if op not in self.adapter.capabilities:
             return {
@@ -387,27 +381,31 @@ class AdapterClient:
             request["context"] = context
         validate_value(request, "adapter-request.schema.json", f"{self.adapter.name} request")
 
-        with contextlib.ExitStack() as stack:
-            # The child keeps its own descriptors of the (already unlinked) files.
-            stdout = stdout if stdout is not None else stack.enter_context(tempfile.TemporaryFile())
-            stderr = stderr if stderr is not None else stack.enter_context(tempfile.TemporaryFile())
+        # The child keeps its own descriptor of the (already unlinked) file.
+        with tempfile.TemporaryFile(mode="w+") as stderr:
             process = subprocess.Popen(
                 self.adapter.command,
                 stdin=subprocess.PIPE,
-                stdout=stdout,
+                stdout=subprocess.PIPE,
                 stderr=stderr,
+                text=True,
                 cwd=self.adapter.cwd,
                 env=self._env(),
                 start_new_session=True,
             )
-            assert process.stdin is not None
-            process.stdin.write(json.dumps(request).encode("utf-8"))
+            assert process.stdin is not None and process.stdout is not None
+            process.stdin.write(json.dumps(request))
             process.stdin.close()
 
-            line = _first_line(stdout, process, timeout)
+            line = ""
+            with selectors.DefaultSelector() as selector:
+                selector.register(process.stdout, selectors.EVENT_READ)
+                if selector.select(timeout=timeout):
+                    line = process.stdout.readline()
             if not line.strip():
                 stop_adapter_process(process)
-                message = read_output(stderr).strip() or f"{self.adapter.name} {op} wrote no response"
+                stderr.seek(0)
+                message = stderr.read().strip() or f"{self.adapter.name} {op} wrote no response"
                 return {"ok": False, "error": {"type": "unknown_error", "message": message}}, None
             try:
                 response = json.loads(line)
@@ -428,8 +426,6 @@ class AdapterClient:
         if self.adapter.env:
             env.update(self.adapter.env)
         env.update(self.env)
-        # Python adapters write each line as they print it, so a killed process loses none.
-        env["PYTHONUNBUFFERED"] = "1"
         return env
 
     def _exchange(self, request: dict[str, Any], timeout: float) -> str | dict[str, Any]:
@@ -471,7 +467,7 @@ class AdapterClient:
         return legacy_response_for_operation(op, response)
 
 
-def _kill_process_group(process: subprocess.Popen[Any], timeout: float) -> None:
+def _kill_process_group(process: subprocess.Popen[str], timeout: float) -> None:
     """SIGTERM a session leader's process group, then SIGKILL what is left.
 
     Adapters may run their work in a child, such as uv run's Python, that
@@ -492,35 +488,11 @@ def _kill_process_group(process: subprocess.Popen[Any], timeout: float) -> None:
     process.wait()
 
 
-def _first_line(file: IO[bytes], process: subprocess.Popen[bytes], timeout: float) -> str:
-    """The first line a process writes to file, waiting until it ends the line, exits or times out."""
-    deadline = time.monotonic() + timeout
-    while True:
-        exited = process.poll() is not None
-        data = os.pread(file.fileno(), 1 << 20, 0)
-        end = data.find(b"\n")
-        if end >= 0 or exited or time.monotonic() >= deadline:
-            return (data if end < 0 else data[: end + 1]).decode("utf-8", errors="replace")
-        time.sleep(0.02)
-
-
-def read_output(file: IO[bytes]) -> str:
-    """Everything written to a file an adapter process wrote to, decoded with replacement characters."""
-    chunks = []
-    offset = 0
-    while chunk := os.pread(file.fileno(), 1 << 20, offset):
-        chunks.append(chunk)
-        offset += len(chunk)
-    return b"".join(chunks).decode("utf-8", errors="replace")
-
-
-def stop_adapter_process(process: subprocess.Popen[Any], timeout: float = 5) -> None:
-    """Terminate a process started by AdapterClient.start, with its process group.
-
-    Waits at most timeout for it to exit after SIGTERM, then SIGKILLs the group;
-    its output goes to files, so stopping never waits on a reader.
-    """
+def stop_adapter_process(process: subprocess.Popen[str], timeout: float = 5) -> None:
+    """Terminate a process started by AdapterClient.start, with its children."""
     _kill_process_group(process, timeout)
+    if process.stdout is not None:
+        process.stdout.close()
 
 
 class AdapterSession(AdapterClient):
