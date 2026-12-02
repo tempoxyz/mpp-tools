@@ -1189,6 +1189,12 @@
         }
       },
       {
+        "name": "token_in_opaque",
+        "status": 401,
+        "cacheControl": "no-store",
+        "contentType": "text/plain"
+      },
+      {
         "name": "pay",
         "status": 200,
         "receipt": {
