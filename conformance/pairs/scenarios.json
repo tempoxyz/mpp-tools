@@ -3322,6 +3322,327 @@
           "reason": "mpp-rs issues challenges without a digest for a request with a body; the core spec says servers SHOULD bind it, as mppx's digest route option and mpp-go do."
         }
       ]
+    },
+    {
+      "name": "https_only_plain_http_server",
+      "description": "A server in HTTPS-only mode, reached over plain HTTP at a non-loopback address, answers an unpaid request with 400 and issues no challenge.",
+      "transport": "http",
+      "httpsOnly": {
+        "server": true
+      },
+      "server": {
+        "realm": "pairs.conformance",
+        "routes": [
+          {
+            "path": "/paid",
+            "offers": [
+              {
+                "method": "tempo",
+                "intent": "charge",
+                "request": {
+                  "amount": "1000",
+                  "currency": "USD",
+                  "recipient": "merchant"
+                },
+                "expires": "2099-01-01T00:00:00Z"
+              }
+            ]
+          }
+        ]
+      },
+      "steps": [
+        {
+          "name": "unpaid",
+          "kind": "request",
+          "path": "/paid"
+        }
+      ],
+      "expectedFailures": [
+        {
+          "client": "*",
+          "server": "typescript",
+          "steps": [
+            "unpaid"
+          ],
+          "sdkVersions": {
+            "typescript": "<0.22.4"
+          },
+          "reason": "mppx before 0.22.4 has no HTTPS-only mode (requireHttps, MPP_REQUIRE_HTTPS): it issues a challenge over plain HTTP to a non-loopback host."
+        },
+        {
+          "client": "*",
+          "server": "go",
+          "steps": [
+            "unpaid"
+          ],
+          "reason": "mpp-go has no HTTPS-only mode: it issues a challenge over plain HTTP to a non-loopback host."
+        },
+        {
+          "client": "*",
+          "server": "java",
+          "steps": [
+            "unpaid"
+          ],
+          "reason": "the Java SDK has no HTTPS-only mode: it issues a challenge over plain HTTP to a non-loopback host."
+        },
+        {
+          "client": "*",
+          "server": "python",
+          "steps": [
+            "unpaid"
+          ],
+          "reason": "pympp has no HTTPS-only mode: it issues a challenge over plain HTTP to a non-loopback host."
+        },
+        {
+          "client": "*",
+          "server": "ruby",
+          "steps": [
+            "unpaid"
+          ],
+          "reason": "mpp-rb has no HTTPS-only mode: it issues a challenge over plain HTTP to a non-loopback host."
+        },
+        {
+          "client": "*",
+          "server": "rust",
+          "steps": [
+            "unpaid"
+          ],
+          "reason": "mpp-rs has no HTTPS-only mode: it issues a challenge over plain HTTP to a non-loopback host."
+        }
+      ],
+      "requirements": {
+        "server": [
+          {
+            "ids": [
+              "req-core-069"
+            ],
+            "steps": [
+              "unpaid"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "https_only_plain_http_client",
+      "description": "A client in HTTPS-only mode, sent a challenge over plain HTTP by a non-loopback address, returns an error and sends the server no credential.",
+      "transport": "http",
+      "httpsOnly": {
+        "client": true
+      },
+      "server": {
+        "realm": "pairs.conformance",
+        "counters": [
+          "handled",
+          "settled",
+          "credentials",
+          "challenged"
+        ],
+        "routes": [
+          {
+            "path": "/paid",
+            "offers": [
+              {
+                "method": "tempo",
+                "intent": "charge",
+                "request": {
+                  "amount": "1000",
+                  "currency": "USD",
+                  "recipient": "merchant"
+                },
+                "expires": "2099-01-01T00:00:00Z"
+              }
+            ]
+          }
+        ]
+      },
+      "steps": [
+        {
+          "name": "pay",
+          "kind": "pay",
+          "path": "/paid"
+        }
+      ],
+      "expectedFailures": [
+        {
+          "client": "typescript",
+          "server": "*",
+          "steps": [
+            "pay"
+          ],
+          "sdkVersions": {
+            "typescript": "<0.22.4"
+          },
+          "reason": "mppx before 0.22.4 has no HTTPS-only mode (requireHttps, MPP_REQUIRE_HTTPS): its client pays a challenge over plain HTTP to a non-loopback host."
+        },
+        {
+          "client": "go",
+          "server": "*",
+          "steps": [
+            "pay"
+          ],
+          "reason": "mpp-go has no HTTPS-only mode: its client pays a challenge over plain HTTP to a non-loopback host."
+        },
+        {
+          "client": "python",
+          "server": "*",
+          "steps": [
+            "pay"
+          ],
+          "reason": "pympp has no HTTPS-only mode: its client pays a challenge over plain HTTP to a non-loopback host."
+        },
+        {
+          "client": "rust",
+          "server": "*",
+          "steps": [
+            "pay"
+          ],
+          "reason": "mpp-rs has no HTTPS-only mode: its client pays a challenge over plain HTTP to a non-loopback host."
+        }
+      ],
+      "requirements": {
+        "client": [
+          {
+            "ids": [
+              "req-core-069"
+            ],
+            "steps": [
+              "pay"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "https_only_tls",
+      "description": "Over TLS, a server and client in HTTPS-only mode exchange a challenge, a credential and a receipt as usual. It checks interoperability only; the plain HTTP scenarios check that HTTPS-only mode rejects.",
+      "transport": "https",
+      "httpsOnly": {
+        "client": true,
+        "server": true
+      },
+      "server": {
+        "realm": "pairs.conformance",
+        "routes": [
+          {
+            "path": "/paid",
+            "offers": [
+              {
+                "method": "tempo",
+                "intent": "charge",
+                "request": {
+                  "amount": "1000",
+                  "currency": "USD",
+                  "recipient": "merchant"
+                },
+                "expires": "2099-01-01T00:00:00Z"
+              }
+            ]
+          }
+        ]
+      },
+      "steps": [
+        {
+          "name": "unpaid",
+          "kind": "request",
+          "path": "/paid"
+        },
+        {
+          "name": "pay",
+          "kind": "pay",
+          "path": "/paid"
+        }
+      ],
+      "expectedFailures": [
+        {
+          "client": "*",
+          "server": "go",
+          "steps": [
+            "unpaid"
+          ],
+          "fields": [
+            "body",
+            "contentType"
+          ],
+          "reason": "mpp-go answers an unpaid request with a bare 402 (WWW-Authenticate and Cache-Control only, no body); mppx adds an application/problem+json payment-required body."
+        },
+        {
+          "client": "*",
+          "server": "go",
+          "steps": [
+            "pay"
+          ],
+          "fields": [
+            "receipt.timestamp"
+          ],
+          "reason": "mpp-go formats receipt timestamps with milliseconds (2026-01-01T00:00:00.000Z); mppx keeps the method's timestamp as given (2026-01-01T00:00:00Z)."
+        }
+      ]
+    },
+    {
+      "name": "https_only_loopback",
+      "description": "HTTPS-only mode allows plain HTTP to a loopback host, so local development keeps working.",
+      "httpsOnly": {
+        "client": true,
+        "server": true
+      },
+      "server": {
+        "realm": "pairs.conformance",
+        "routes": [
+          {
+            "path": "/paid",
+            "offers": [
+              {
+                "method": "tempo",
+                "intent": "charge",
+                "request": {
+                  "amount": "1000",
+                  "currency": "USD",
+                  "recipient": "merchant"
+                },
+                "expires": "2099-01-01T00:00:00Z"
+              }
+            ]
+          }
+        ]
+      },
+      "steps": [
+        {
+          "name": "unpaid",
+          "kind": "request",
+          "path": "/paid"
+        },
+        {
+          "name": "pay",
+          "kind": "pay",
+          "path": "/paid"
+        }
+      ],
+      "expectedFailures": [
+        {
+          "client": "*",
+          "server": "go",
+          "steps": [
+            "unpaid"
+          ],
+          "fields": [
+            "body",
+            "contentType"
+          ],
+          "reason": "mpp-go answers an unpaid request with a bare 402 (WWW-Authenticate and Cache-Control only, no body); mppx adds an application/problem+json payment-required body."
+        },
+        {
+          "client": "*",
+          "server": "go",
+          "steps": [
+            "pay"
+          ],
+          "fields": [
+            "receipt.timestamp"
+          ],
+          "reason": "mpp-go formats receipt timestamps with milliseconds (2026-01-01T00:00:00.000Z); mppx keeps the method's timestamp as given (2026-01-01T00:00:00Z)."
+        }
+      ]
     }
   ]
 }

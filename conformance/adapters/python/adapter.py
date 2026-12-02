@@ -1019,8 +1019,9 @@ def serve_http(input_value: dict) -> None:
     # credential only the first settles.
     settle_lock = threading.Lock()
     # What the runner reads at countersUrl: paid resource responses the routes
-    # produced (their side effects) and settlements the stand-in method made.
-    counters = {"handled": 0, "settled": 0}
+    # produced (their side effects), settlements the stand-in method made,
+    # route requests that carried a Payment credential, and 402s the routes sent.
+    counters = {"handled": 0, "settled": 0, "credentials": 0, "challenged": 0}
 
     def signature_of(context) -> str:
         payload = context.credential.payload
@@ -1153,6 +1154,9 @@ def serve_http(input_value: dict) -> None:
             return Response(status=404, body="not found")
         handler, route = entry
         request = Request(method, url, headers=headers, body=body)
+        header = request.headers.get(credential_header)
+        if header is not None and header.lower().startswith("payment "):
+            counters["credentials"] += 1
         # The resource is missing after the payment verified: pympp validates the
         # credential without settling it, and the route answers 404 with no
         # challenge, so the same credential pays once the resource is back.
@@ -1179,6 +1183,8 @@ def serve_http(input_value: dict) -> None:
             )
         result = await handler(request)
         if result.status != 200:
+            if result.challenge.status == 402:
+                counters["challenged"] += 1
             return result.challenge
         # The resource's own policy denies the first paid requests after the
         # payment verified: a 403 with no challenge and no receipt.

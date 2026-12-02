@@ -17,7 +17,9 @@ import base64
 import binascii
 import hashlib
 import json
+import os
 import re
+import ssl
 import sys
 import threading
 import urllib.error
@@ -26,6 +28,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
+from urllib.parse import urlsplit
 
 from deepdiff import DeepDiff
 
@@ -38,6 +41,7 @@ from harness import (
     stop_adapter_process,
     validate_value,
 )
+from pair_origins import OriginUnavailable, ProxyOrigin, ca_env, client_ssl_context, non_loopback_address, test_ca
 from sdk_version import installed_version
 from version_constraints import matches_constraint
 
@@ -66,8 +70,13 @@ ADAPTER_TIMEOUT = 60
 # scenarios check.
 RESERVED_OPAQUE_KEYS = frozenset({"_mpp_nonce", "_mppx_nonce", "_mppx_scope"})
 RESERVED_REQUEST_KEYS = frozenset({"_mppx_scope"})
-# Per-step server counters of scenarios with server.counters: paid resource
-# responses the routes produced, and settlements the stand-in method made.
+# The environment variable that turns on an SDK's HTTPS-only mode (mppx's
+# requireHttps). Every adapter gets it, 0 unless the scenario's httpsOnly turns
+# it on for that side, so a value in the runner's environment changes nothing.
+HTTPS_ONLY_ENV = "MPP_REQUIRE_HTTPS"
+# Per-step server counters of scenarios with server.counters true: paid resource
+# responses the routes produced, and settlements the stand-in method made. A
+# scenario may list others instead, such as credentials and challenged.
 COUNTERS = ("handled", "settled")
 
 
@@ -325,13 +334,21 @@ def sent_credential(headers: dict[str, str]) -> str | None:
     return None
 
 
-def http_request(url: str, headers: dict[str, str], method: str = "GET", body: str | None = None) -> tuple[int, Any, bytes]:
+def http_request(
+    url: str,
+    headers: dict[str, str],
+    method: str = "GET",
+    body: str | None = None,
+    context: ssl.SSLContext | None = None,
+) -> tuple[int, Any, bytes]:
     data = None if body is None else body.encode("utf-8")
     if data is not None and not any(name.lower() == "content-type" for name in headers):
         headers = {**headers, "Content-Type": "text/plain"}
     request = urllib.request.Request(url, data=data, method=method, headers=headers)
+    # Steps go to the server directly, never through a proxy from the environment.
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), urllib.request.HTTPSHandler(context=context))
     try:
-        with urllib.request.urlopen(request, timeout=15) as response:
+        with opener.open(request, timeout=15) as response:
             return response.status, response.headers, response.read()
     except urllib.error.HTTPError as exc:
         return exc.code, exc.headers, exc.read()
@@ -353,6 +370,7 @@ class ScenarioRun:
         base_url: str,
         scenario: dict[str, Any],
         restart: Callable[[], str] | None = None,
+        context: ssl.SSLContext | None = None,
         counters_url: str | None = None,
     ):
         self.client = client
@@ -363,17 +381,24 @@ class ScenarioRun:
         # secret, and returns its new URL.
         self.restart = restart
         self.secret = SECRET_KEY
+        self.context = context
         self.responses: dict[str, tuple[int, Any, bytes]] = {}
         self.sent: dict[str, dict[str, str]] = {}
+
+    def counter_names(self) -> tuple[str, ...]:
+        """The counters the scenario records: the ones server.counters lists, else handled and settled."""
+        counters = self.scenario.get("server", {}).get("counters")
+        return tuple(counters) if isinstance(counters, list) else COUNTERS
 
     def read_counters(self) -> dict[str, int]:
         """The server's running handled and settled totals, read from its countersUrl."""
         assert self.counters_url is not None
         with urllib.request.urlopen(self.counters_url, timeout=15) as response:
             value = json.loads(response.read())
-        if not isinstance(value, dict) or any(type(value.get(key)) is not int for key in COUNTERS):
-            raise ValueError(f"countersUrl answered {value!r}, not integer handled and settled totals")
-        return {key: value[key] for key in COUNTERS}
+        names = self.counter_names()
+        if not isinstance(value, dict) or any(type(value.get(key)) is not int for key in names):
+            raise ValueError(f"countersUrl answered {value!r}, not integer {' and '.join(names)} totals")
+        return {key: value[key] for key in names}
 
     def run(self) -> list[dict[str, Any]]:
         snapshots: list[dict[str, Any]] = []
@@ -387,7 +412,7 @@ class ScenarioRun:
                 elif before is not None:
                     # What the step made the server do: resources it served and payments it settled.
                     after = self.read_counters()
-                    snapshot.update({key: after[key] - before[key] for key in COUNTERS})
+                    snapshot.update({key: after[key] - before[key] for key in after})
                     before = after
                 snapshots.append(snapshot)
             except Exception as exc:
@@ -435,7 +460,7 @@ class ScenarioRun:
             name, value = self.build_credential(step["credential"])
             headers[name] = value
         self.sent[step["name"]] = headers
-        status, response_headers, body = http_request(url, headers, step.get("method", "GET"), step.get("body"))
+        status, response_headers, body = http_request(url, headers, step.get("method", "GET"), step.get("body"), self.context)
         self.responses[step["name"]] = (status, response_headers, body)
         snapshot = normalize_response(status, response_headers, body, step.get("body"))
         exposed = exposed_secrets(status, response_headers, body, sent_credential(headers))
@@ -490,12 +515,33 @@ class PortPool:
         return port
 
 
+def scenario_env(scenario: dict[str, Any], side: str) -> dict[str, str]:
+    """The HTTPS-only switch for one side of a scenario, as an environment variable."""
+    return {HTTPS_ONLY_ENV: "1" if scenario.get("httpsOnly", {}).get(side) else "0"}
+
+
 def run_scenario(
     client: AdapterClient,
     server: AdapterClient,
     scenario: dict[str, Any],
     port: int,
 ) -> list[dict[str, Any]]:
+    transport = scenario.get("transport", "loopback")
+    address = ca = None
+    client_env = scenario_env(scenario, "client")
+    if transport != "loopback":
+        try:
+            address = non_loopback_address()
+            # Clients reach the origin directly, never through a proxy from the environment.
+            bypass = ",".join(filter(None, [os.environ.get("NO_PROXY") or os.environ.get("no_proxy"), address]))
+            client_env.update({"NO_PROXY": bypass, "no_proxy": bypass})
+            if transport == "https":
+                ca = test_ca(address)
+                client_env.update(ca_env(ca))
+        except OriginUnavailable as exc:
+            raise ScenarioSkipped(str(exc)) from exc
+    client = AdapterClient(client.adapter, env={**client.env, **client_env})
+    server = AdapterClient(server.adapter, env={**server.env, **scenario_env(scenario, "server")})
     config: dict[str, Any] = {
         "port": port,
         "realm": scenario["server"]["realm"],
@@ -505,6 +551,7 @@ def run_scenario(
     if scenario["server"].get("requiresAuth"):
         config["requiresAuth"] = True
     processes: list[Any] = []
+    origin: ProxyOrigin | None = None
     counters_urls: list[str] = []
 
     def start(config: dict[str, Any], restarted: bool = False) -> str:
@@ -517,11 +564,16 @@ def run_scenario(
                 raise ScenarioSkipped(str(error.get("message")))
             raise RuntimeError(f"{server.adapter.name} http.server failed: {error.get('type')}: {error.get('message')}")
         processes.append(process)
+        url = response["value"]["url"]
         if scenario["server"].get("counters"):
             # The schema requires countersUrl of every http.server, so no server skips
             # a counters scenario and the gap report credits its claims as it runs them.
             counters_urls.append(response["value"]["countersUrl"])
-        return response["value"]["url"]
+        if origin is not None:
+            # A restarted server keeps the proxy in front of it.
+            origin.upstream_port = urlsplit(url).port or 80
+            return origin.url
+        return url
 
     def restart() -> str:
         # A restart keeps nothing but what the SDK derives from its configuration:
@@ -534,9 +586,21 @@ def run_scenario(
 
     try:
         url = start(config)
-        run = ScenarioRun(client, url, scenario, restart, counters_urls[-1] if counters_urls else None)
+        if address is not None:
+            origin = ProxyOrigin(urlsplit(url).port or 80, address, ca)
+            url = origin.url
+        run = ScenarioRun(
+            client,
+            url,
+            scenario,
+            restart,
+            context=client_ssl_context(ca) if ca else None,
+            counters_url=counters_urls[-1] if counters_urls else None,
+        )
         return run.run()
     finally:
+        if origin is not None:
+            origin.close()
         for process in processes:
             stop_adapter_process(process)
 

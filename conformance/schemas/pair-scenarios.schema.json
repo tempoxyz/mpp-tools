@@ -57,8 +57,25 @@
               "type": "boolean"
             },
             "counters": {
-              "type": "boolean",
-              "description": "Read the server adapter's countersUrl after every step and record what the step changed as handled (paid resource responses) and settled (stand-in method settlements)."
+              "description": "Read the server adapter's countersUrl after every step and record what the step changed: for true, handled (paid resource responses) and settled (stand-in method settlements); for a list, the counters it names, which may also be credentials (route requests that carried a Payment credential) and challenged (402 responses the routes sent).",
+              "oneOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "array",
+                  "minItems": 1,
+                  "uniqueItems": true,
+                  "items": {
+                    "enum": [
+                      "handled",
+                      "settled",
+                      "credentials",
+                      "challenged"
+                    ]
+                  }
+                }
+              ]
             },
             "routes": {
               "type": "array",
@@ -66,6 +83,27 @@
               "items": {
                 "$ref": "protocol.schema.json#/$defs/HttpServerRoute"
               }
+            }
+          }
+        },
+        "transport": {
+          "enum": [
+            "loopback",
+            "http",
+            "https"
+          ],
+          "description": "How steps reach the server: loopback (the default) at the adapter's own 127.0.0.1 URL; http through a plain HTTP proxy at a non-loopback address of the runner's machine; https through a TLS-terminating proxy there, with a certificate from a test CA the adapters trust and X-Forwarded-Proto: https."
+        },
+        "httpsOnly": {
+          "type": "object",
+          "description": "Sides whose SDK runs in HTTPS-only mode (MPP_REQUIRE_HTTPS=1); every other adapter gets MPP_REQUIRE_HTTPS=0.",
+          "additionalProperties": false,
+          "properties": {
+            "client": {
+              "type": "boolean"
+            },
+            "server": {
+              "type": "boolean"
             }
           }
         },

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -56,12 +57,15 @@ const countersPath = "/.counters"
 
 // settledChallenges records the challenge ids the stand-in methods settled, so
 // a replayed credential is rejected as mpp-go's own charge methods reject one,
-// and counts the settlements and the paid resource responses for countersPath.
+// and counts the settlements, the paid resource responses, the route requests
+// that carried a Payment credential and the 402s the routes sent for countersPath.
 type settledChallenges struct {
-	mu      sync.Mutex
-	ids     map[string]bool
-	settled int
-	handled int
+	mu          sync.Mutex
+	ids         map[string]bool
+	settled     int
+	handled     int
+	credentials int
+	challenged  int
 }
 
 // claim checks and records a challenge id under one lock, so of concurrent
@@ -91,11 +95,49 @@ func (s *settledChallenges) handle() {
 	s.handled++
 }
 
+// request counts a route request: whether it carried a Payment credential,
+// and whether the route answered it with a 402.
+func (s *settledChallenges) request(credential bool, status int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if credential {
+		s.credentials++
+	}
+	if status == http.StatusPaymentRequired {
+		s.challenged++
+	}
+}
+
 // counters returns the running totals the server reports at countersPath.
 func (s *settledChallenges) counters() map[string]int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return map[string]int{"handled": s.handled, "settled": s.settled}
+	return map[string]int{
+		"handled":     s.handled,
+		"settled":     s.settled,
+		"credentials": s.credentials,
+		"challenged":  s.challenged,
+	}
+}
+
+// statusRecorder remembers the status a handler wrote.
+type statusRecorder struct {
+	http.ResponseWriter
+	status int
+}
+
+func (r *statusRecorder) WriteHeader(status int) {
+	if r.status == 0 {
+		r.status = status
+	}
+	r.ResponseWriter.WriteHeader(status)
+}
+
+func (r *statusRecorder) Write(b []byte) (int, error) {
+	if r.status == 0 {
+		r.status = http.StatusOK
+	}
+	return r.ResponseWriter.Write(b)
 }
 
 // conformanceServerMethod is the stand-in charge method every http.server offer
@@ -310,7 +352,15 @@ func newHTTPServerHandler(input httpServerInput) (http.Handler, error) {
 			http.Error(w, "not found", http.StatusNotFound)
 			return
 		}
-		handler.ServeHTTP(w, r)
+		header := "Authorization"
+		if input.RequiresAuth {
+			header = "Payment-Authorization"
+		}
+		value := r.Header.Get(header)
+		credential := len(value) > len("Payment ") && strings.EqualFold(value[:len("Payment ")], "Payment ")
+		recorder := &statusRecorder{ResponseWriter: w}
+		handler.ServeHTTP(recorder, r)
+		settled.request(credential, recorder.status)
 	})
 	return mux, nil
 }

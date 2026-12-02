@@ -548,11 +548,14 @@ digest, and a credential pays only with the same body. An adapter whose SDK
 always binds the digest, or has no such option, ignores it.
 
 The server's info carries `countersUrl`, which answers `GET` with its
-running totals `{ "handled": integer, "settled": integer }`: paid `200`
-resource responses its routes produced, and settlements its stand-in method
-made. For a scenario with `server.counters`, the pair runner reads it after
-every step and records what the step changed as the step's `handled` and
-`settled`.
+running totals `{ "handled": integer, "settled": integer, "credentials":
+integer, "challenged": integer }`: paid `200` resource responses its routes
+produced, settlements its stand-in method made, requests to its routes that
+carried a Payment credential (in `Authorization`, or `Payment-Authorization`
+when `requiresAuth` is set), and `402` responses its routes sent. For a
+scenario with `server.counters`, the pair runner reads it after every step
+and records what the step changed: `handled` and `settled` when it is
+`true`, or the counters it lists.
 
 The pair runner's `request` steps ([`pairs/scenarios.json`](./pairs/scenarios.json))
 send `GET` by default, or `POST` with a text `body`, so a scenario can bind a
@@ -566,6 +569,22 @@ and the base64 that follows it, up to the next `:`, decodes to the SHA-256 of
 the body; `false` otherwise, including when `digest` is absent. The runner
 parses the value no further. An expected failure's `fields` reach into lists:
 `challenges.digestMatchesBody` covers that field of every challenge of the step.
+
+A scenario's `transport` says how its steps reach the server. `loopback` (the
+default) uses the adapter's own `127.0.0.1` URL. `http` and `https` put a
+reverse proxy in front of it at a non-loopback IPv4 address of the runner's
+machine, passing `Host` through: `http` serves plain HTTP and drops `Forwarded`
+and `X-Forwarded-*` request headers; `https` terminates TLS 1.2 or later with a
+certificate for that address from a test CA the runner creates with `openssl`,
+and sets `X-Forwarded-Proto: https`, as a TLS-terminating proxy in front of a
+server does. The proxy does each TLS handshake in the connection's own thread,
+drops a connection that stays silent for 10 s, and closes every connection when
+the scenario ends. Client adapters trust the CA through `NODE_EXTRA_CA_CERTS`,
+`SSL_CERT_FILE` and `REQUESTS_CA_BUNDLE`, and reach the address without an
+environment proxy (`NO_PROXY`). The runner skips such a scenario on a machine
+with no non-loopback IPv4 address. A scenario's `httpsOnly` (`client`, `server`)
+starts that side's adapter with `MPP_REQUIRE_HTTPS=1`, the switch for the SDK's
+HTTPS-only mode; every other adapter process gets `MPP_REQUIRE_HTTPS=0`.
 
 ## Canonical Values
 

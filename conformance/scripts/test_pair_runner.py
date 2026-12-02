@@ -5,15 +5,18 @@ from __future__ import annotations
 
 import base64
 import copy
-import json
-import sys
 import http.server
+import json
+import socket
+import sys
 import tempfile
 import threading
+import time
 import unittest
 from unittest import mock
 from pathlib import Path
 
+import pair_origins
 import pair_runner
 from harness import AdapterClient, AdapterConfig, stop_adapter_process
 
@@ -185,6 +188,16 @@ class CountersTest(unittest.TestCase):
             [(step["name"], step["status"], step["handled"], step["settled"]) for step in snapshots],
             [("unpaid", 402, 0, 0), ("paid", 200, 1, 1), ("replayed", 402, 0, 0)],
         )
+
+    def test_records_only_the_counters_a_scenario_lists(self) -> None:
+        scenario = {
+            "name": "s",
+            "server": {"realm": "r", "counters": ["settled"], "routes": []},
+            "steps": [{"name": "paid", "kind": "request", "path": "/paid", "authorization": "Payment x"}],
+        }
+        run = pair_runner.ScenarioRun(AdapterClient(adapter("fake", [])), self.url, scenario, counters_url=self.url + "/.counters")
+        [snapshot] = run.run()
+        self.assertEqual((snapshot["settled"], "handled" in snapshot), (1, False))
 
     def test_counters_must_be_integers(self) -> None:
         run = pair_runner.ScenarioRun(AdapterClient(adapter("fake", [])), self.url, {"steps": []}, counters_url=self.url + "/.counters")
@@ -588,6 +601,84 @@ class StartAdapterProcessTest(unittest.TestCase):
         response, process = self.client(script).start("http.server", self.config)
         self.assertIsNone(process)
         self.assertEqual(response["error"]["type"], "unsupported_operation")
+
+
+class HttpsOnlyEnvTest(unittest.TestCase):
+    def test_every_side_gets_the_switch(self) -> None:
+        scenario = {"httpsOnly": {"client": True}}
+        self.assertEqual(pair_runner.scenario_env(scenario, "client"), {"MPP_REQUIRE_HTTPS": "1"})
+        self.assertEqual(pair_runner.scenario_env(scenario, "server"), {"MPP_REQUIRE_HTTPS": "0"})
+        self.assertEqual(pair_runner.scenario_env({}, "client"), {"MPP_REQUIRE_HTTPS": "0"})
+
+
+class ProxyOriginTest(unittest.TestCase):
+    def setUp(self) -> None:
+        try:
+            self.address = pair_origins.non_loopback_address()
+        except pair_origins.OriginUnavailable as exc:
+            self.skipTest(str(exc))
+
+        class Echo(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *args: object) -> None:
+                return
+
+            def do_GET(self) -> None:
+                body = json.dumps({name.lower(): value for name, value in self.headers.items()}).encode()
+                self.send_response(402)
+                self.send_header("WWW-Authenticate", 'Payment id="a"')
+                self.send_header("WWW-Authenticate", 'Payment id="b"')
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+        self.upstream = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Echo)
+        threading.Thread(target=self.upstream.serve_forever, daemon=True).start()
+        self.addCleanup(self.upstream.server_close)
+        self.addCleanup(self.upstream.shutdown)
+
+    def fetch(self, origin: pair_origins.ProxyOrigin, context: object = None) -> tuple[int, object, dict[str, str]]:
+        self.addCleanup(origin.close)
+        status, headers, body = pair_runner.http_request(
+            origin.url + "/paid", {"X-Forwarded-Proto": "https", "Forwarded": "proto=https"}, context=context  # type: ignore[arg-type]
+        )
+        return status, headers, json.loads(body)
+
+    def test_plain_origin_forwards_without_forwarding_headers(self) -> None:
+        origin = pair_origins.ProxyOrigin(self.upstream.server_address[1], self.address)
+        self.assertTrue(origin.url.startswith(f"http://{self.address}:"))
+        status, headers, seen = self.fetch(origin)
+        self.assertEqual(status, 402)
+        self.assertEqual(pair_runner.header_values(headers, "WWW-Authenticate"), ['Payment id="a"', 'Payment id="b"'])
+        self.assertEqual(seen["host"], origin.url.removeprefix("http://"))
+        self.assertNotIn("x-forwarded-proto", seen)
+        self.assertNotIn("forwarded", seen)
+
+    def test_tls_origin_sets_x_forwarded_proto(self) -> None:
+        ca = pair_origins.test_ca(self.address)
+        origin = pair_origins.ProxyOrigin(self.upstream.server_address[1], self.address, ca)
+        self.assertTrue(origin.url.startswith(f"https://{self.address}:"))
+        status, _, seen = self.fetch(origin, pair_origins.client_ssl_context(ca))
+        self.assertEqual(status, 402)
+        self.assertEqual(seen["x-forwarded-proto"], "https")
+        self.assertNotIn("forwarded", seen)
+        with self.assertRaises(Exception):
+            pair_runner.http_request(origin.url + "/paid", {})
+
+    def test_idle_peer_neither_stalls_a_tls_origin_nor_its_close(self) -> None:
+        ca = pair_origins.test_ca(self.address)
+        origin = pair_origins.ProxyOrigin(self.upstream.server_address[1], self.address, ca)
+        host, port = origin.url.removeprefix("https://").split(":")
+        # A peer that connects and never starts a TLS handshake.
+        idle = socket.create_connection((host, int(port)))
+        self.addCleanup(idle.close)
+        started = time.monotonic()
+        status, _, _ = pair_runner.http_request(origin.url + "/paid", {}, context=pair_origins.client_ssl_context(ca))
+        self.assertEqual(status, 402)
+        origin.close()
+        self.assertLess(time.monotonic() - started, pair_origins.CONNECTION_TIMEOUT / 2)
+        # close() closed the idle peer's connection too.
+        idle.settimeout(5)
+        self.assertEqual(idle.recv(1), b"")
 
 
 if __name__ == "__main__":

@@ -292,8 +292,10 @@ def legacy_response_for_operation(op: str, response: dict[str, Any]) -> dict[str
 
 
 class AdapterClient:
-    def __init__(self, adapter: AdapterConfig):
+    def __init__(self, adapter: AdapterConfig, env: dict[str, str] | None = None):
+        """env: extra environment variables for every adapter process, over the manifest's."""
         self.adapter = adapter
+        self.env = dict(env or {})
 
     def call(
         self,
@@ -379,9 +381,6 @@ class AdapterClient:
             request["context"] = context
         validate_value(request, "adapter-request.schema.json", f"{self.adapter.name} request")
 
-        env = os.environ.copy()
-        if self.adapter.env:
-            env.update(self.adapter.env)
         # The child keeps its own descriptor of the (already unlinked) file.
         with tempfile.TemporaryFile(mode="w+") as stderr:
             process = subprocess.Popen(
@@ -391,7 +390,7 @@ class AdapterClient:
                 stderr=stderr,
                 text=True,
                 cwd=self.adapter.cwd,
-                env=env,
+                env=self._env(),
                 start_new_session=True,
             )
             assert process.stdin is not None and process.stdout is not None
@@ -426,6 +425,7 @@ class AdapterClient:
         env = os.environ.copy()
         if self.adapter.env:
             env.update(self.adapter.env)
+        env.update(self.env)
         return env
 
     def _exchange(self, request: dict[str, Any], timeout: float) -> str | dict[str, Any]:
