@@ -142,6 +142,15 @@ def load_scenarios(path: Path = SCENARIOS_PATH) -> list[dict[str, Any]]:
                         raise ValueError(
                             f"{path} scenario {name} client requirement claim names request steps the client adapter takes no part in: {', '.join(passive)}"
                         )
+                # The stand-in method settles a challenge id at most once, so the
+                # counters of parallel copies of one credential read the same
+                # whatever the server SDK does: they cannot decide a claim alone.
+                if side == "server" and "fields" in claim and set(claim["fields"]) <= set(COUNTERS):
+                    parallel = [step for step in claim["steps"] if "parallel" in steps[step]]
+                    if parallel:
+                        raise ValueError(
+                            f"{path} scenario {name} server requirement claim rests only on the counters of parallel steps: {', '.join(parallel)}"
+                        )
     return document["scenarios"]
 
 
@@ -339,7 +348,9 @@ class ScenarioRun:
         assert self.counters_url is not None
         with urllib.request.urlopen(self.counters_url, timeout=15) as response:
             value = json.loads(response.read())
-        return {key: int(value[key]) for key in COUNTERS}
+        if not isinstance(value, dict) or any(type(value.get(key)) is not int for key in COUNTERS):
+            raise ValueError(f"countersUrl answered {value!r}, not integer handled and settled totals")
+        return {key: value[key] for key in COUNTERS}
 
     def run(self) -> list[dict[str, Any]]:
         snapshots: list[dict[str, Any]] = []
@@ -399,7 +410,8 @@ class ScenarioRun:
 
     def send_parallel(self, step: dict[str, Any], url: str, headers: dict[str, str]) -> dict[str, Any]:
         """Send `parallel` copies of one request at once; their snapshots, sorted, are the step's responses."""
-        count = step["parallel"]
+        # The schema accepts a whole-number float such as 5.0 as an integer.
+        count = int(step["parallel"])
         barrier = threading.Barrier(count)
 
         def send(_: int) -> tuple[int, Any, bytes]:
@@ -544,12 +556,16 @@ def keep_expected_steps(
 
 MISSING = object()
 
+# A list index in a dotted field, in one spelling only (responses.0, never
+# responses.00), so the gap report's literal field match agrees with masking.
+LIST_INDEX = re.compile(r"0|[1-9][0-9]*")
+
 
 def child(value: Any, key: str) -> Any:
     """The member of a dict, or the item of a list at a numeric key (responses.0), or MISSING."""
     if isinstance(value, dict):
         return value.get(key, MISSING)
-    if isinstance(value, list) and key.isdigit() and int(key) < len(value):
+    if isinstance(value, list) and LIST_INDEX.fullmatch(key) and int(key) < len(value):
         return value[int(key)]
     return MISSING
 

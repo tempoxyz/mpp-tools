@@ -547,7 +547,10 @@ The server's info may carry `countersUrl`, which answers `GET` with its
 running totals `{ "handled": integer, "settled": integer }`: paid `200`
 resource responses its routes produced, and settlements its stand-in method
 made. The method checks and records a settled challenge id atomically, so
-concurrent requests with one credential settle at most once. For a scenario
+concurrent requests with one credential settle at most once. The counters of a
+`parallel` step that repeats one credential therefore show the stand-in's
+single use, not the SDK's, and a scenario claims no requirement on them alone.
+For a scenario
 with `server.counters`, the pair runner reads it after every step and records
 what the step changed as the step's `handled` and `settled`; a server adapter
 without `countersUrl` skips the scenario.

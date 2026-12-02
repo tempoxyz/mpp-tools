@@ -97,6 +97,18 @@ class LoadScenariosTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "takes no part in: unpaid, replayed"):
             self.load(document)
 
+    def test_server_claim_cannot_rest_only_on_parallel_counters(self) -> None:
+        # The stand-in method settles a challenge id at most once, so parallel
+        # copies of one credential read handled 1, settled 1 whatever the SDK does.
+        document = copy.deepcopy(self.document)
+        scenario = next(entry for entry in document["scenarios"] if entry["name"] == "concurrent_credential")
+        self.assertNotIn("requirements", scenario)
+        scenario["requirements"] = {"server": [{"ids": ["req-core-077"], "steps": ["paid_parallel"], "fields": ["handled", "settled"]}]}
+        with self.assertRaisesRegex(ValueError, "rests only on the counters of parallel steps: paid_parallel"):
+            self.load(document)
+        scenario["requirements"] = {"server": [{"ids": ["req-core-077"], "steps": ["paid_parallel"], "fields": ["responses", "settled"]}]}
+        self.load(document)
+
     def test_pay_step_cannot_carry_a_credential(self) -> None:
         document = copy.deepcopy(self.document)
         document["scenarios"][0]["steps"].append(
@@ -125,6 +137,7 @@ class CountersAndParallelTest(unittest.TestCase):
 
     def setUp(self) -> None:
         counters = {"handled": 0, "settled": 0}
+        self.counters = counters
         lock = threading.Lock()
 
         class Handler(http.server.BaseHTTPRequestHandler):
@@ -172,6 +185,25 @@ class CountersAndParallelTest(unittest.TestCase):
         snapshots = run.run()
         self.assertEqual([(step["name"], step["handled"], step["settled"]) for step in snapshots], [("unpaid", 0, 0), ("paid", 1, 1)])
         self.assertEqual([response["status"] for response in snapshots[1]["responses"]], [200, 402, 402])
+
+    def test_whole_number_float_parallel_count_sends_that_many(self) -> None:
+        # Draft 2020-12 accepts 3.0 where the schema asks for an integer.
+        scenario = {
+            "name": "s",
+            "server": {"realm": "r", "counters": True, "routes": []},
+            "steps": [{"name": "paid", "kind": "request", "path": "/paid", "authorization": "Payment x", "parallel": 3.0}],
+        }
+        run = pair_runner.ScenarioRun(AdapterClient(adapter("fake", [])), self.url, scenario, self.url + "/.counters")
+        self.assertEqual(len(run.run()[0]["responses"]), 3)
+
+    def test_counters_must_be_integers(self) -> None:
+        run = pair_runner.ScenarioRun(AdapterClient(adapter("fake", [])), self.url, {"steps": []}, self.url + "/.counters")
+        self.assertEqual(run.read_counters(), {"handled": 0, "settled": 0})
+        for bad in (True, "1", 1.0, None):
+            with self.subTest(bad=bad):
+                self.counters["handled"] = bad
+                with self.assertRaisesRegex(ValueError, "not integer handled and settled totals"):
+                    run.read_counters()
 
 
 class WireNormalizationTest(unittest.TestCase):
@@ -320,6 +352,10 @@ class CompareTest(unittest.TestCase):
         snapshot = {"responses": [{"status": 200, "receipt": {"timestamp": "a"}}, {"status": 402}]}
         self.assertEqual(pair_runner.field_value(snapshot, "responses.0.receipt.timestamp"), "a")
         self.assertIs(pair_runner.field_value(snapshot, "responses.2.status"), pair_runner.MISSING)
+        # One spelling per index, so the gap report's literal match agrees; no other digits.
+        for field in ("responses.00.status", "responses.+0.status", "responses.\u00b2.status", "responses.\u0661.status"):
+            with self.subTest(field=field):
+                self.assertIs(pair_runner.field_value(snapshot, field), pair_runner.MISSING)
         self.assertEqual(
             pair_runner.without_fields(snapshot, ["responses.0.receipt.timestamp"]),
             {"responses": [{"status": 200, "receipt": {}}, {"status": 402}]},

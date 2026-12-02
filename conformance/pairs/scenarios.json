@@ -2535,7 +2535,7 @@
     },
     {
       "name": "concurrent_credential",
-      "description": "Five copies of one credential sent at once settle the payment at most once and deliver the resource at most once.",
+      "description": "Five copies of one credential sent at once settle the payment at most once and deliver the resource at most once. It claims no server requirement: the stand-in method settles a challenge id at most once, so its counters read the same whatever the SDK does with replays.",
       "server": {
         "realm": "pairs.conformance",
         "counters": true,
@@ -2573,22 +2573,6 @@
           "parallel": 5
         }
       ],
-      "requirements": {
-        "server": [
-          {
-            "ids": [
-              "req-core-077"
-            ],
-            "steps": [
-              "paid_parallel"
-            ],
-            "fields": [
-              "handled",
-              "settled"
-            ]
-          }
-        ]
-      },
       "expectedFailures": [
         {
           "client": "*",
