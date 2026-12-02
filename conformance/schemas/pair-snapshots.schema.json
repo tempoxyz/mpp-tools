@@ -49,13 +49,36 @@
             "body": true,
             "exposed": {
               "type": "array",
-              "description": "Present only when a secret shows where it must not: credential (the Payment credential the step sent, in a non-2xx response), secretKey (the server's challenge-binding secret, in any response) or logged (a Payment credential in what the server adapter wrote to stderr or stdout while the step ran).",
+              "description": "Present only when a secret shows where it must not: credential (the Payment credential the step sent, in a non-2xx response), secretKey (the server's challenge-binding secret, in any response) or logged (a Payment credential anywhere in what the server adapter wrote to stdout after its response line or to stderr during the scenario; on the scenario's last step).",
               "items": {
                 "enum": [
                   "credential",
                   "secretKey",
                   "logged"
                 ]
+              }
+            },
+            "observed": {
+              "type": "object",
+              "description": "Present only on a pay step whose client adapter returned an error, in a scenario whose server sits behind the runner's proxy: what reached the server during the step.",
+              "required": [
+                "statuses",
+                "credentials"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "statuses": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer"
+                  },
+                  "description": "The server's response status for each request the proxy forwarded, in order."
+                },
+                "credentials": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "How many of those requests carried a Payment credential."
+                }
               }
             }
           },

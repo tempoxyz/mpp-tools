@@ -781,7 +781,13 @@
     "https_only_plain_http_client": [
       {
         "name": "pay",
-        "error": "http_error"
+        "error": "http_error",
+        "observed": {
+          "statuses": [
+            402
+          ],
+          "credentials": 0
+        }
       }
     ],
     "https_only_plain_http_server": [

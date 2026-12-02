@@ -127,6 +127,10 @@ class ProxyOrigin:
 
     def __init__(self, upstream_port: int, address: str, tls: TestCa | None = None):
         origin_tls = tls
+        # Each forwarded request's response status and request headers, until take().
+        self.requests: list[tuple[int, dict[str, str]]] = []
+        self.lock = threading.Lock()
+        record = self.record
 
         class Handler(http.server.BaseHTTPRequestHandler):
             protocol_version = "HTTP/1.1"
@@ -153,6 +157,8 @@ class ProxyOrigin:
                     upstream.endheaders(body)
                     response = upstream.getresponse()
                     payload = response.read()
+                    # Recorded before the client sees the response, so take() after it finds it.
+                    record(response.status, dict(self.headers.items()))
                     self.send_response_only(response.status, response.reason)
                     for name, value in response.getheaders():
                         if name.lower() in HOP_BY_HOP or name.lower() == "content-length":
@@ -177,6 +183,16 @@ class ProxyOrigin:
         self.url = f"{'https' if tls else 'http'}://{address}:{port}"
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
+
+    def record(self, status: int, headers: dict[str, str]) -> None:
+        with self.lock:
+            self.requests.append((status, headers))
+
+    def take(self) -> list[tuple[int, dict[str, str]]]:
+        """The requests forwarded since the last call, with their response statuses."""
+        with self.lock:
+            requests, self.requests = self.requests, []
+        return requests
 
     def close(self) -> None:
         self.server.shutdown()

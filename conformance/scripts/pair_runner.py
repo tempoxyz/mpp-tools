@@ -15,7 +15,6 @@ from __future__ import annotations
 import argparse
 import base64
 import binascii
-import codecs
 import json
 import os
 import re
@@ -25,6 +24,7 @@ import tempfile
 import threading
 import urllib.error
 import urllib.request
+from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
@@ -38,6 +38,7 @@ from harness import (
     build_adapter,
     discover_adapters,
     load_json,
+    read_output,
     stop_adapter_process,
     validate_value,
 )
@@ -74,8 +75,6 @@ RESERVED_REQUEST_KEYS = frozenset({"_mppx_scope"})
 HTTPS_ONLY_ENV = "MPP_REQUIRE_HTTPS"
 # Base64url tokens long enough to hold a Payment credential.
 TOKEN = re.compile(r"[A-Za-z0-9_-]{32,}")
-# Token characters at the end of a log piece, which the next write may continue.
-TRAILING_TOKEN = re.compile(r"[A-Za-z0-9_-]+\Z")
 
 
 class ScenarioSkipped(Exception):
@@ -89,7 +88,7 @@ class StepFailed(Exception):
         super().__init__(f"{type(error).__name__}: {error}")
         self.step = step
         self.completed = completed
-        # Whether the server logged a Payment credential while the step ran.
+        # Whether the server logged a Payment credential during the scenario.
         self.logged = logged
 
     def __str__(self) -> str:
@@ -295,18 +294,18 @@ def normalize_response(status: int, headers: Any, body: bytes | str) -> dict[str
     return snapshot
 
 
-def logged_credential(log: str, sent: str | None) -> bool:
-    """Whether server output carries a Payment credential: the token a request step
+def logged_credential(log: str, sent: Iterable[str]) -> bool:
+    """Whether server output carries a Payment credential: a token a request step
     sent, or any base64url token that decodes to a credential (one with challenge
     and payload), such as the one a client adapter sent in a pay step."""
     if not log:
         return False
-    if sent and sent in log:
+    if any(token in log for token in sent):
         return True
     for token in TOKEN.findall(log):
         try:
             value = b64url_json(token)
-        except (ValueError, binascii.Error, UnicodeDecodeError):
+        except (ValueError, binascii.Error, UnicodeDecodeError, RecursionError):
             continue
         if isinstance(value, dict) and isinstance(value.get("challenge"), dict) and isinstance(value.get("payload"), dict):
             return True
@@ -373,14 +372,14 @@ class ScenarioRun:
         base_url: str,
         scenario: dict[str, Any],
         context: ssl.SSLContext | None = None,
-        server_log: Callable[[], str] = lambda: "",
+        origin: ProxyOrigin | None = None,
     ):
         self.client = client
         self.base_url = base_url
         self.scenario = scenario
         self.context = context
-        # What the server adapter logged since the last call.
-        self.server_log = server_log
+        # The proxy in front of the server, which records the requests it forwards.
+        self.origin = origin
         self.responses: dict[str, tuple[int, Any, bytes]] = {}
         self.sent: dict[str, dict[str, str]] = {}
 
@@ -388,22 +387,19 @@ class ScenarioRun:
         snapshots: list[dict[str, Any]] = []
         for step in self.scenario["steps"]:
             try:
-                snapshot = {"name": step["name"], **self.run_step(step)}
+                snapshots.append({"name": step["name"], **self.run_step(step)})
             except Exception as exc:
-                logged = logged_credential(self.server_log(), sent_credential(self.sent.get(step["name"], {})))
-                raise StepFailed(step["name"], snapshots, exc, logged) from exc
-            snapshots.append(self.with_logged(snapshot, step["name"], self.server_log()))
+                raise StepFailed(step["name"], snapshots, exc) from exc
         return snapshots
 
-    def with_logged(self, snapshot: dict[str, Any], step: str, log: str) -> dict[str, Any]:
-        """The snapshot, with logged in exposed when the server logged a credential while it ran."""
-        if not logged_credential(log, sent_credential(self.sent.get(step, {}))):
-            return snapshot
-        exposed = [item for item in snapshot.get("exposed", []) if item != "logged"] + ["logged"]
-        return {**snapshot, "exposed": exposed}
+    def sent_credentials(self) -> list[str]:
+        """The Payment credentials the request steps sent."""
+        return [token for headers in self.sent.values() if (token := sent_credential(headers))]
 
     def run_step(self, step: dict[str, Any]) -> dict[str, Any]:
         url = self.base_url + step["path"]
+        if self.origin is not None:
+            self.origin.take()
         if step["kind"] == "pay":
             response = self.client.call(
                 "http.payment_request",
@@ -419,7 +415,10 @@ class ScenarioRun:
                 timeout=ADAPTER_TIMEOUT,
             )
             if not response.get("ok"):
-                return {"error": (response.get("error") or {}).get("type", "unknown_error")}
+                snapshot: dict[str, Any] = {"error": (response.get("error") or {}).get("type", "unknown_error")}
+                if self.origin is not None:
+                    snapshot["observed"] = observed(self.origin.take())
+                return snapshot
             value = response["value"]
             snapshot = normalize_response(value["status"], value["headers"], value["body"])
             exposed = exposed_secrets(value["status"], value["headers"], value["body"], None)
@@ -494,38 +493,18 @@ def scenario_env(scenario: dict[str, Any], side: str) -> dict[str, str]:
     return {HTTPS_ONLY_ENV: "1" if scenario.get("httpsOnly", {}).get(side) else "0"}
 
 
-class ServerLog:
-    """Reads what a server adapter writes to its stderr file, in pieces.
+def observed(requests: list[tuple[int, dict[str, str]]]) -> dict[str, Any]:
+    """What reached the server through the proxy: each response status, in order,
+    and how many requests carried a Payment credential."""
+    return {
+        "statuses": [status for status, _ in requests],
+        "credentials": sum(1 for _, headers in requests if sent_credential(headers)),
+    }
 
-    Reads with pread, so the shared file offset the server writes at never
-    moves. Bytes that are not UTF-8 become replacement characters. Each piece
-    holds back a trailing run of token characters, which a later write may
-    continue, so a credential split across reads is found whole in the next one.
-    """
 
-    # The longest held-back run; a longer one is returned as it is.
-    MAX_HELD = 1 << 16
-
-    def __init__(self, fd: int, offset: int = 0):
-        self.fd = fd
-        self.offset = offset
-        self.decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
-        self.held = ""
-
-    def read(self, final: bool = False) -> str:
-        """What the server wrote since the last read; final returns everything left."""
-        chunks = []
-        while chunk := os.pread(self.fd, 1 << 16, self.offset):
-            self.offset += len(chunk)
-            chunks.append(chunk)
-        text = self.held + self.decoder.decode(b"".join(chunks), final=final)
-        self.held = ""
-        if not final:
-            match = TRAILING_TOKEN.search(text)
-            if match and 0 < len(match.group()) <= self.MAX_HELD:
-                self.held = match.group()
-                text = text[: match.start()]
-        return text
+def with_logged(snapshot: dict[str, Any]) -> dict[str, Any]:
+    """The snapshot, with logged in exposed."""
+    return {**snapshot, "exposed": [item for item in snapshot.get("exposed", []) if item != "logged"] + ["logged"]}
 
 
 def run_scenario(
@@ -558,26 +537,30 @@ def run_scenario(
     }
     if scenario["server"].get("requiresAuth"):
         config["requiresAuth"] = True
-    with tempfile.TemporaryFile() as stderr:
+    with tempfile.TemporaryFile() as stdout, tempfile.TemporaryFile() as stderr:
         response, process = server.start(
-            SERVER_CAPABILITY, config, context={"caseName": scenario["name"]}, timeout=ADAPTER_TIMEOUT, stderr=stderr
+            SERVER_CAPABILITY,
+            config,
+            context={"caseName": scenario["name"]},
+            timeout=ADAPTER_TIMEOUT,
+            stdout=stdout,
+            stderr=stderr,
         )
         if process is None:
             error = response.get("error") or {}
             if error.get("type") == "unsupported_operation":
                 raise ScenarioSkipped(str(error.get("message")))
             raise RuntimeError(f"{server.adapter.name} http.server failed: {error.get('type')}: {error.get('message')}")
-        server_log = ServerLog(stderr.fileno(), stderr.tell())
 
         origin = None
+        failed = None
+        snapshots: list[dict[str, Any]] = []
         try:
             url = response["value"]["url"]
             if address is not None:
                 origin = ProxyOrigin(int(url.rsplit(":", 1)[1].split("/", 1)[0]), address, ca)
                 url = origin.url
-            run = ScenarioRun(client, url, scenario, client_ssl_context(ca) if ca else None, server_log.read)
-            failed = None
-            snapshots: list[dict[str, Any]] = []
+            run = ScenarioRun(client, url, scenario, client_ssl_context(ca) if ca else None, origin)
             try:
                 snapshots = run.run()
             except StepFailed as exc:
@@ -585,21 +568,21 @@ def run_scenario(
         finally:
             if origin is not None:
                 origin.close()
-            # stdout after the response line, and stderr written late, count
-            # against the last step; the process has exited, so both are complete.
-            trailing = stop_adapter_process(process)
+            stop_adapter_process(process)
+        # The server has exited, so its output is complete. Scan the streams apart,
+        # so text from one never extends a token in the other; stdout's first line
+        # is the adapter's response.
+        sent = run.sent_credentials()
+        logged = any(
+            logged_credential(log, sent) for log in (read_output(stdout).partition("\n")[2], read_output(stderr))
+        )
         if failed is not None:
-            sent = sent_credential(run.sent.get(failed.step, {}))
-            late = server_log.read(final=True)
-            failed.logged = failed.logged or logged_credential(trailing, sent) or logged_credential(late, sent)
+            failed.logged = logged
             raise failed
-        if snapshots:
-            last = snapshots[-1]
-            # Scan the two streams apart, so text from one never extends a token in the other.
-            last = run.with_logged(last, last["name"], trailing)
-            snapshots[-1] = run.with_logged(last, last["name"], server_log.read(final=True))
+        # A credential logged at any point counts against the last step.
+        if logged and snapshots:
+            snapshots[-1] = with_logged(snapshots[-1])
         return snapshots
-
 
 _sdk_versions: dict[str, str] = {}
 

@@ -541,10 +541,18 @@ credential to a request body digest. Besides the protocol fields, a step's
 snapshot carries `exposed` only when a secret shows where it must not:
 `credential` for the Payment credential the step sent, in a non-2xx response,
 `secretKey` for the server's challenge-binding secret, in any response, and
-`logged` for a Payment credential (the one the step sent, or any base64url
-token that decodes to a credential) in what the server adapter wrote to stderr
-while the step ran. Its stdout after the response line, and stderr written
-after the last step, count against the last step.
+`logged` for a Payment credential (one a step sent, or any base64url token
+that decodes to a credential) in what the server adapter wrote during the
+scenario, on the last step that ran. The server adapter writes stdout and
+stderr to files; after the runner stops it (`SIGTERM` to its process group,
+`SIGKILL` 5 s later) it reads both whole and scans each on its own, stdout
+after the response line. Adapters run with `PYTHONUNBUFFERED=1`.
+
+A `pay` step whose client adapter returns an error, in a scenario whose server
+sits behind the runner's proxy (below), also carries `observed`: the server's
+response `statuses` for the requests that reached it during the step, in
+order, and how many of them carried a Payment credential (`credentials`). A
+client that refuses to pay shows the challenge it received and no credential.
 
 A scenario's `transport` says how its steps reach the server. `loopback` (the
 default) uses the adapter's own `127.0.0.1` URL. `http` and `https` put a
