@@ -671,7 +671,7 @@ def requirements_from_xml(
             return
         normalized = normalize(text)
         digest = hashlib.sha256(normalized.encode("utf-8")).hexdigest()[:8]
-        malformed = req_id is not None and not REQ_ID_RE.match(req_id)
+        malformed = req_id is not None and not REQ_ID_RE.fullmatch(req_id)
         if malformed:
             warnings.append(
                 f"{relative}:{line}: {req_id} does not match req-<draft>-<nnn>; not counted as tagged or covered"
@@ -872,8 +872,12 @@ def extract_requirements(
     )
 
 
-def draft_paths(specs_dir: Path) -> list[Path]:
-    """Return the drafts under specs/, or fail when specs_dir is not an mpp-specs checkout."""
+def draft_paths(specs_dir: Path, drafts: frozenset[str] | None = None) -> list[Path]:
+    """Return the drafts under specs/, or fail when specs_dir is not an mpp-specs checkout.
+
+    drafts, when given, keeps only the files with those short names, so a file the
+    report does not read (a symlinked draft it never selects) cannot fail it.
+    """
     if not specs_dir.is_dir():
         raise ValueError(f"specs path {specs_dir} does not exist or is not a directory")
     specs = specs_dir / "specs"
@@ -883,24 +887,29 @@ def draft_paths(specs_dir: Path) -> list[Path]:
     if specs.is_symlink():
         raise ValueError(f"{specs} is a symlink; pass an mpp-specs checkout")
     root = specs.resolve()
+    found = sorted(specs.rglob("*.md"))
+
+    def selected(path: Path) -> bool:
+        return drafts is None or draft_short_name(path.name) in drafts
+
     # A symlinked draft is refused rather than skipped: skipping it would drop its rules
     # from a report that still names a clean commit.
-    links = sorted(p for p in specs.rglob("*.md") if p.is_symlink())
+    links = [p for p in found if p.is_symlink() and selected(p)]
     if links:
         raise ValueError(f"{links[0]} is a symlink; drafts must be regular files")
-    paths = sorted(
+    paths = [
         p
-        for p in specs.rglob("*.md")
+        for p in found
         # is_file: rglob also matches a directory named *.md, which read_text cannot read.
-        if p.is_file() and p.resolve().is_relative_to(root)
-    )
+        if not p.is_symlink() and p.is_file() and p.resolve().is_relative_to(root)
+    ]
     # Every specs/**/*.md is read as a draft, as mpp-specs' gen.sh and linter do, but a
     # tree with no draft-*.md at all (only a README, say) is not an mpp-specs checkout.
     if not any(p.name.startswith("draft-") for p in paths):
         raise ValueError(
             f"{specs_dir} has no specs/**/draft-*.md drafts; pass an mpp-specs checkout"
         )
-    return paths
+    return [p for p in paths if selected(p)]
 
 
 def extract_all(
@@ -923,7 +932,7 @@ def extract_all(
         match = re.search(r"-(\d{2})\.md$", path.name)
         return (int(match.group(1)) if match else -1, path.name)
 
-    for path in sorted(draft_paths(specs_dir), key=revision, reverse=True):
+    for path in sorted(draft_paths(specs_dir, drafts), key=revision, reverse=True):
         relative = path.relative_to(specs_dir).as_posix()
         short = draft_short_name(path.name)
         if drafts is not None and short not in drafts:
@@ -2266,7 +2275,7 @@ def load_exclusions(path: Path) -> dict[str, str]:
     """
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as error:
+    except (OSError, ValueError, RecursionError) as error:
         raise ValueError(f"cannot read exclusions {path}: {error}") from None
     entries = data.get("exclusions") if isinstance(data, dict) else None
     if not isinstance(entries, list):
@@ -2352,6 +2361,16 @@ def parse_fail_under(value: str) -> tuple[str, Fraction, bool]:
     return draft, threshold, bool(percent)
 
 
+def show_number(value: Fraction) -> str:
+    """Return a threshold for display: a whole number exactly, else to six digits."""
+    if value.denominator == 1:
+        return str(value.numerator)
+    try:
+        return f"{float(value):g}"
+    except OverflowError:
+        return str(value)
+
+
 def check_fail_under(
     report: dict[str, Any], thresholds: Sequence[tuple[str, Fraction, bool]]
 ) -> tuple[list[str], list[str]]:
@@ -2375,7 +2394,7 @@ def check_fail_under(
         testable = entry["rules"] - excluded
         covered = entry["covered"]
         share = Fraction(100 * covered, testable) if testable else Fraction(100)
-        wanted = f"{float(threshold):g}%" if percent else f"{float(threshold):g}"
+        wanted = f"{show_number(threshold)}%" if percent else show_number(threshold)
         line = (
             f"{draft}: {covered}/{testable} testable rules covered ({float(share):.1f}%, "
             f"{excluded} excluded); at least {wanted} required"
@@ -2560,7 +2579,7 @@ def git_commit(path: Path) -> str | None:
     return f"{commit}-dirty" if working != head else commit
 
 
-def specs_fingerprint(specs_dir: Path) -> str:
+def specs_fingerprint(specs_dir: Path, drafts: frozenset[str] | None = None) -> str:
     """Return a sha256 over the path and bytes of every draft draft_paths finds.
 
     generate compares it before and after reading the drafts. The commit label alone
@@ -2568,7 +2587,7 @@ def specs_fingerprint(specs_dir: Path) -> str:
     A draft that cannot be read hashes as a marker, so it differs from its contents.
     """
     digest = hashlib.sha256()
-    for path in draft_paths(specs_dir):
+    for path in draft_paths(specs_dir, drafts):
         name = path.relative_to(specs_dir).as_posix().encode("utf-8")
         try:
             data = path.read_bytes()
@@ -2618,7 +2637,7 @@ def generate(
     # commit named, so refuse to name one rather than attest the wrong source. The
     # fingerprint catches a draft that changes again in an already dirty checkout, whose
     # label stays '<HEAD>-dirty'.
-    fingerprint_before = specs_fingerprint(specs_dir)
+    fingerprint_before = specs_fingerprint(specs_dir, drafts)
     commit_before = git_commit(specs_dir)
     requirements, warnings, table_rows, draft_files = extract_all(
         specs_dir, render, drafts
@@ -2628,7 +2647,7 @@ def generate(
         raise ValueError(
             f"{specs_dir} changed while it was read ({commit_before} -> {commit}); run again"
         )
-    if specs_fingerprint(specs_dir) != fingerprint_before:
+    if specs_fingerprint(specs_dir, drafts) != fingerprint_before:
         raise ValueError(f"{specs_dir} drafts changed while they were read; run again")
     claims = load_claims(
         pair_scenarios_path=PAIR_SCENARIOS_PATH,
@@ -2656,12 +2675,14 @@ def generate(
     return report
 
 
-def checked_renderer(specs_dir: Path, command: list[str] | None) -> KramdownRfc:
+def checked_renderer(
+    specs_dir: Path, command: list[str] | None, drafts: frozenset[str] | None = None
+) -> KramdownRfc:
     """Return a kramdown-rfc renderer checked against the version specs_dir pins.
 
     A missing specs directory is reported first, as before kramdown-rfc was needed.
     """
-    draft_paths(specs_dir)
+    draft_paths(specs_dir, drafts)
     kramdown = KramdownRfc(command)
     kramdown.require(locked_kramdown_rfc_version(specs_dir))
     return kramdown
@@ -2724,12 +2745,12 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.specs:
             specs_dir = args.specs.resolve()
-            render = checked_renderer(specs_dir, args.kramdown_rfc)
+            render = checked_renderer(specs_dir, args.kramdown_rfc, args.drafts)
             report = generate(specs_dir, str(args.specs), render, args.drafts)
         else:
             with tempfile.TemporaryDirectory(prefix="mpp-specs-") as directory:
                 specs_dir = clone_specs(Path(directory) / "mpp-specs", args.ref)
-                render = checked_renderer(specs_dir, args.kramdown_rfc)
+                render = checked_renderer(specs_dir, args.kramdown_rfc, args.drafts)
                 report = generate(
                     specs_dir, f"{SPECS_REPOSITORY}@{args.ref}", render, args.drafts
                 )

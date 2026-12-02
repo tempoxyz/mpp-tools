@@ -917,6 +917,18 @@ class ReportTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "draft-b-00.md is a symlink"):
                 draft_paths(root)
 
+    def test_symlinked_draft_outside_the_selection_is_ignored(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "specs").mkdir()
+            (root / "specs/draft-httpauth-payment-00.md").write_text("A MUST b.\n", encoding="utf-8")
+            (root / "specs/draft-other-00.md").write_text("B MUST c.\n", encoding="utf-8")
+            (root / "specs/draft-b-00.md").symlink_to(root / "specs/draft-other-00.md")
+            paths = draft_paths(root, frozenset({"core"}))
+            self.assertEqual([p.name for p in paths], ["draft-httpauth-payment-00.md"])
+            with self.assertRaisesRegex(ValueError, "draft-b-00.md is a symlink"):
+                draft_paths(root, frozenset({"core", "b"}))
+
     def test_directory_named_like_a_draft_is_skipped(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = write_specs(Path(directory), {"specs/draft-a-00.md": "# A\n"})
@@ -1134,6 +1146,14 @@ class SpecsPathTests(unittest.TestCase):
             report = json.loads((out / "r.json").read_text(encoding="utf-8"))
             self.assertEqual(report["unresolved_adapters"], [])
 
+    def test_deeply_nested_exclusions_are_a_configuration_error(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "exclusions.json"
+            nested = "[" * 100000 + "]" * 100000
+            path.write_text('{"exclusions": [{"id": "req-core-001", "reason": ' + nested + "}]}", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "cannot read exclusions"):
+                gap_report.load_exclusions(path)
+
     def test_invalid_exclusions_fail_without_report(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             out = Path(directory)
@@ -1268,6 +1288,14 @@ class ExclusionTests(unittest.TestCase):
             report, [gap_report.parse_fail_under("core=66.66666666666666%")]
         )
         self.assertEqual(failures, [])
+
+    def test_check_fail_under_shows_oversized_floors(self) -> None:
+        report = self.report()
+        report["drafts"][0].update({"rules": 3, "covered": 2})
+        floor = "1" + "0" * 400
+        lines, failures = gap_report.check_fail_under(report, [gap_report.parse_fail_under(f"core={floor}")])
+        self.assertEqual(failures, lines)
+        self.assertIn(f"at least {floor} required", lines[0])
 
     def test_parse_fail_under(self) -> None:
         self.assertEqual(gap_report.parse_fail_under("core=64"), ("core", 64.0, False))
@@ -2207,7 +2235,7 @@ class GenerateCommitStabilityTest(unittest.TestCase):
         commits = iter(["a" * 40, "b" * 40])
         with (
             unittest.mock.patch.object(gap_report, "git_commit", lambda _p: next(commits)),
-            unittest.mock.patch.object(gap_report, "specs_fingerprint", lambda _p: "f"),
+            unittest.mock.patch.object(gap_report, "specs_fingerprint", lambda *_: "f"),
             unittest.mock.patch.object(
                 gap_report, "extract_all", lambda _p, _r, _d=None: ([], [], {}, {})
             ),

@@ -165,7 +165,7 @@ jobs:
         if: always()
         run: |
           if [ -f gap-report.md ]; then
-            sed -n '1,/^## SDK profiles/p' gap-report.md | sed '$d' >> "$GITHUB_STEP_SUMMARY"
-            # Warnings (such as a stale exclusion) follow the profiles, so add them too.
-            awk '/^## /{on=($0=="## Warnings")} on' gap-report.md >> "$GITHUB_STEP_SUMMARY"
+            # The totals before the first section, then the Warnings section (such as a
+            # stale exclusion), whichever sections the report has between them.
+            awk '/^## /{section=$0} section=="" || section=="## Warnings"' gap-report.md >> "$GITHUB_STEP_SUMMARY"
           fi

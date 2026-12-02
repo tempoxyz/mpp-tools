@@ -112,39 +112,81 @@ def installed_version(adapter: str) -> str:
     return version
 
 
-def _only(versions: list[str], package: str, path: Path) -> str:
+def _only(versions: list[object], package: str, path: Path) -> str:
     """The one version a lockfile pins for package, or RuntimeError."""
+    if not all(isinstance(version, str) and version for version in versions):
+        raise RuntimeError(f"Expected {package} versions in {path} to be strings")
     if len(set(versions)) != 1:
-        found = ", ".join(sorted(set(versions))) or "none"
+        found = ", ".join(sorted(set(map(str, versions)))) or "none"
         raise RuntimeError(f"Expected one {package} version in {path}, found {found}")
-    return versions[0]
+    return str(versions[0])
 
 
 def _typescript_pinned() -> str:
     path = ROOT / "package-lock.json"
-    package = json.loads(path.read_text(encoding="utf-8")).get("packages", {}).get("node_modules/mppx")
+    data = json.loads(path.read_text(encoding="utf-8"))
+    packages = data.get("packages") if isinstance(data, dict) else None
+    if not isinstance(packages, dict):
+        raise RuntimeError(f"Expected a packages object in {path}")
+    package = packages.get("node_modules/mppx")
+    # A file: dependency (use_local_sdk.py) installs as a link stub; the version is on
+    # the entry it resolves to.
+    if isinstance(package, dict) and package.get("link") is True and isinstance(package.get("resolved"), str):
+        package = packages.get(package["resolved"])
     return _only([package["version"]] if isinstance(package, dict) and "version" in package else [], "mppx", path)
+
+
+def _toml_packages(path: Path) -> list[dict[str, object]]:
+    """The [[package]] tables of a Cargo.lock or uv.lock, or RuntimeError."""
+    packages = tomllib.loads(path.read_text(encoding="utf-8")).get("package", [])
+    if not isinstance(packages, list) or not all(isinstance(p, dict) for p in packages):
+        raise RuntimeError(f"Expected [[package]] tables in {path}")
+    return packages
 
 
 def _cargo_pinned() -> str:
     path = ROOT / "adapters/rust/Cargo.lock"
-    packages = tomllib.loads(path.read_text(encoding="utf-8")).get("package", [])
-    return _only([p["version"] for p in packages if p.get("name") == "mpp"], "mpp", path)
+    packages = _toml_packages(path)
+    return _only([p.get("version") for p in packages if p.get("name") == "mpp"], "mpp", path)
 
 
 def _python_pinned() -> str:
     path = ROOT / "adapters/python/uv.lock"
-    packages = tomllib.loads(path.read_text(encoding="utf-8")).get("package", [])
+    packages = _toml_packages(path)
     return _only([p["version"] for p in packages if p.get("name") == "pympp" and "version" in p], "pympp", path)
 
 
+GO_MODULE = "github.com/tempoxyz/mpp-go"
+
+# The start of a go.mod directive block, such as "require (".
+GO_BLOCK_RE = re.compile(r"^([a-z]+)\s*\($")
+
+
 def _go_pinned() -> str:
-    # go list -m reports the version go.mod requires, also when a replace directive
-    # points the module elsewhere, so read the require line rather than a replace.
+    # Only require directives: go list -m reports the version go.mod requires, also
+    # when a replace directive points the module elsewhere, and exclude or retract
+    # entries name versions the build never selects.
     path = ROOT / "adapters/go/go.mod"
-    text = re.sub(r"(?m)^replace\s*\([^)]*\)|^replace\b.*$", "", path.read_text(encoding="utf-8"))
-    versions = re.findall(r"(?m)^\s*(?:require\s+)?github\.com/tempoxyz/mpp-go\s+(v\S+)", text)
-    return _only(versions, "github.com/tempoxyz/mpp-go", path)
+    versions: list[object] = []
+    block: str | None = None
+    for raw in path.read_text(encoding="utf-8").splitlines():
+        line = raw.split("//", 1)[0].strip()
+        if not line:
+            continue
+        if block is not None:
+            if line == ")":
+                block = None
+                continue
+            directive, fields = block, line.split()
+        else:
+            start = GO_BLOCK_RE.match(line)
+            if start:
+                block = start.group(1)
+                continue
+            directive, *fields = line.split()
+        if directive == "require" and len(fields) >= 2 and fields[0] == GO_MODULE:
+            versions.append(fields[1])
+    return _only(versions, GO_MODULE, path)
 
 
 def _ruby_pinned() -> str:
