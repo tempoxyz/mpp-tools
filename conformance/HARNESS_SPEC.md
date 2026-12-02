@@ -546,13 +546,17 @@ that decodes to a credential) in what the server adapter wrote during the
 scenario, on the last step that ran. The server adapter writes stdout and
 stderr to files; after the runner stops it (`SIGTERM` to its process group,
 `SIGKILL` 5 s later) it reads both whole and scans each on its own, stdout
-after the response line. Adapters run with `PYTHONUNBUFFERED=1`.
+after the response line. Adapters run with `PYTHONUNBUFFERED=1`. A `logged`
+credential fails the pair even where an expected failure covers the step.
 
 A `pay` step whose client adapter returns an error, in a scenario whose server
 sits behind the runner's proxy (below), also carries `observed`: the server's
 response `statuses` for the requests that reached it during the step, in
 order, and how many of them carried a Payment credential (`credentials`). A
 client that refuses to pay shows the challenge it received and no credential.
+Each step reaches the proxy under a path prefix of its own, which the proxy
+strips; it answers any other path with `404` and records only requests under
+the current step's prefix.
 
 A scenario's `transport` says how its steps reach the server. `loopback` (the
 default) uses the adapter's own `127.0.0.1` URL. `http` and `https` put a
@@ -561,7 +565,9 @@ machine, passing `Host` through: `http` serves plain HTTP and drops `Forwarded`
 and `X-Forwarded-*` request headers; `https` terminates TLS 1.2 or later with a
 certificate for that address from a test CA the runner creates with `openssl`,
 and sets `X-Forwarded-Proto: https`, as a TLS-terminating proxy in front of a
-server does. Client adapters trust the CA through `NODE_EXTRA_CA_CERTS`,
+server does. The proxy does each TLS handshake in the connection's own thread,
+drops a connection that stays silent for 10 s, and closes every connection when
+the scenario ends. Client adapters trust the CA through `NODE_EXTRA_CA_CERTS`,
 `SSL_CERT_FILE` and `REQUESTS_CA_BUNDLE`, and reach the address without an
 environment proxy (`NO_PROXY`). The runner skips such a scenario on a machine
 with no non-loopback IPv4 address. A scenario's `httpsOnly` (`client`, `server`)

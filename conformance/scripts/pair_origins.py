@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import http.client
 import http.server
+import secrets
 import socket
 import ssl
 import subprocess
@@ -122,18 +123,33 @@ def client_ssl_context(ca: TestCa) -> ssl.SSLContext:
     return ssl.create_default_context(cafile=str(ca.ca_file))
 
 
+# How long a connection may take to finish its TLS handshake, or sit idle
+# between requests, before the proxy drops it.
+CONNECTION_TIMEOUT = 10
+
+
 class ProxyOrigin:
-    """A reverse proxy at a non-loopback address in front of a server adapter on 127.0.0.1."""
+    """A reverse proxy at a non-loopback address in front of a server adapter on 127.0.0.1.
+
+    It forwards only requests under the URL that begin() returned last, so the
+    requests it records for a step are the ones sent to that step's URL, never
+    those of another peer that reaches the address.
+    """
 
     def __init__(self, upstream_port: int, address: str, tls: TestCa | None = None):
-        origin_tls = tls
-        # Each forwarded request's response status and request headers, until take().
+        origin = self
+        # The server adapter's port; a restarted server gets a new one.
+        self.upstream_port = upstream_port
+        # The current step's path prefix, and each request forwarded under it:
+        # its response status and request headers, until take().
+        self.prefix: str | None = None
         self.requests: list[tuple[int, dict[str, str]]] = []
         self.lock = threading.Lock()
-        record = self.record
+        self.connections: set[socket.socket] = set()
 
         class Handler(http.server.BaseHTTPRequestHandler):
             protocol_version = "HTTP/1.1"
+            timeout = CONNECTION_TIMEOUT
 
             def log_message(self, format: str, *args: object) -> None:
                 return
@@ -141,16 +157,24 @@ class ProxyOrigin:
             def forward(self) -> None:
                 length = int(self.headers.get("Content-Length") or 0)
                 body = self.rfile.read(length) if length else None
-                upstream = http.client.HTTPConnection("127.0.0.1", upstream_port, timeout=30)
+                with origin.lock:
+                    prefix = origin.prefix
+                if prefix is None or not (self.path == prefix or self.path.startswith(prefix + "/") or self.path.startswith(prefix + "?")):
+                    self.send_error(404)
+                    return
+                path = self.path[len(prefix) :] or "/"
+                if not path.startswith("/"):
+                    path = "/" + path
+                upstream = http.client.HTTPConnection("127.0.0.1", origin.upstream_port, timeout=30)
                 try:
                     # Host passes through, so the server sees the origin the client used.
-                    upstream.putrequest(self.command, self.path, skip_host=True, skip_accept_encoding=True)
+                    upstream.putrequest(self.command, path, skip_host=True, skip_accept_encoding=True)
                     for name, value in self.headers.items():
                         lower = name.lower()
                         if lower in HOP_BY_HOP or lower in FORWARDING or lower == "content-length":
                             continue
                         upstream.putheader(name, value)
-                    if origin_tls is not None:
+                    if tls is not None:
                         upstream.putheader("X-Forwarded-Proto", "https")
                     if body is not None:
                         upstream.putheader("Content-Length", str(len(body)))
@@ -158,7 +182,7 @@ class ProxyOrigin:
                     response = upstream.getresponse()
                     payload = response.read()
                     # Recorded before the client sees the response, so take() after it finds it.
-                    record(response.status, dict(self.headers.items()))
+                    origin.record(prefix, response.status, dict(self.headers.items()))
                     self.send_response_only(response.status, response.reason)
                     for name, value in response.getheaders():
                         if name.lower() in HOP_BY_HOP or name.lower() == "content-length":
@@ -172,28 +196,77 @@ class ProxyOrigin:
 
             do_GET = do_POST = do_PUT = do_DELETE = do_PATCH = forward
 
-        self.server = http.server.ThreadingHTTPServer((address, 0), Handler)
-        self.server.daemon_threads = True
+        context = None
         if tls is not None:
             context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
             context.minimum_version = ssl.TLSVersion.TLSv1_2
             context.load_cert_chain(str(tls.cert_file), str(tls.key_file))
-            self.server.socket = context.wrap_socket(self.server.socket, server_side=True)
+
+        class Server(http.server.ThreadingHTTPServer):
+            daemon_threads = True
+
+            def finish_request(self, request: socket.socket, client_address: object) -> None:  # type: ignore[override]
+                # Runs in the connection's own thread, so a peer that never
+                # finishes its handshake holds up only itself, never accept().
+                connection = request
+                origin.track(connection)
+                try:
+                    if context is not None:
+                        request.settimeout(CONNECTION_TIMEOUT)
+                        connection = context.wrap_socket(request, server_side=True, do_handshake_on_connect=False)
+                        # Tracked before the handshake, so close() can end one that stalls.
+                        origin.track(connection)
+                        try:
+                            connection.do_handshake()
+                        except (OSError, ValueError):
+                            return
+                    super().finish_request(connection, client_address)  # type: ignore[arg-type]
+                finally:
+                    origin.untrack(request, connection)
+                    if connection is not request:
+                        connection.close()
+
+        self.server = Server((address, 0), Handler)
         port = self.server.server_address[1]
         self.url = f"{'https' if tls else 'http'}://{address}:{port}"
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
 
-    def record(self, status: int, headers: dict[str, str]) -> None:
+    def begin(self) -> str:
+        """Start a step: forget what earlier steps sent, and return the URL only this step uses."""
+        prefix = "/" + secrets.token_hex(16)
         with self.lock:
-            self.requests.append((status, headers))
+            self.prefix, self.requests = prefix, []
+        return self.url + prefix
+
+    def record(self, prefix: str, status: int, headers: dict[str, str]) -> None:
+        with self.lock:
+            if prefix == self.prefix:
+                self.requests.append((status, headers))
 
     def take(self) -> list[tuple[int, dict[str, str]]]:
-        """The requests forwarded since the last call, with their response statuses."""
+        """The requests forwarded under the current step's URL since begin() or the last take()."""
         with self.lock:
             requests, self.requests = self.requests, []
         return requests
 
+    def track(self, connection: socket.socket) -> None:
+        with self.lock:
+            self.connections.add(connection)
+
+    def untrack(self, *connections: socket.socket) -> None:
+        with self.lock:
+            self.connections.difference_update(connections)
+
     def close(self) -> None:
+        """Stop accepting and close every open connection, idle or mid-handshake."""
         self.server.shutdown()
         self.server.server_close()
+        with self.lock:
+            connections, self.connections = list(self.connections), set()
+        for connection in connections:
+            try:
+                connection.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+            connection.close()

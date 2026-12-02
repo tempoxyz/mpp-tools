@@ -9,6 +9,7 @@ import http.server
 import json
 import os
 import signal
+import socket
 import sys
 import tempfile
 import threading
@@ -103,6 +104,14 @@ class LoadScenariosTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "takes no part in: unpaid, replayed"):
             self.load(document)
 
+    def test_client_claim_cannot_name_a_restart_step(self) -> None:
+        document = copy.deepcopy(self.document)
+        scenario = document["scenarios"][0]
+        scenario["steps"].append({"name": "restart", "kind": "restart"})
+        scenario["requirements"] = {"client": [{"ids": ["req-core-073"], "steps": ["restart"]}]}
+        with self.assertRaisesRegex(ValueError, "takes no part in: restart"):
+            self.load(document)
+
     def test_pay_step_cannot_carry_a_credential(self) -> None:
         document = copy.deepcopy(self.document)
         document["scenarios"][0]["steps"].append(
@@ -110,6 +119,53 @@ class LoadScenariosTest(unittest.TestCase):
         )
         with self.assertRaisesRegex(ValueError, "failed schema validation"):
             self.load(document)
+
+    def test_restart_step_takes_no_request_fields(self) -> None:
+        document = copy.deepcopy(self.document)
+        document["scenarios"][0]["steps"].append({"name": "bad", "kind": "restart", "path": "/paid"})
+        with self.assertRaisesRegex(ValueError, "failed schema validation"):
+            self.load(document)
+
+    def test_request_step_cannot_carry_a_policy(self) -> None:
+        document = copy.deepcopy(self.document)
+        document["scenarios"][0]["steps"].append(
+            {"name": "bad", "kind": "request", "path": "/paid", "policy": {"maxAmount": "1"}}
+        )
+        with self.assertRaisesRegex(ValueError, "failed schema validation"):
+            self.load(document)
+
+
+class ScenarioRunTest(unittest.TestCase):
+    class Client:
+        def __init__(self) -> None:
+            self.calls: list[tuple[str, dict[str, object]]] = []
+
+        def call(self, op: str, input_value: dict[str, object], **_: object) -> dict[str, object]:
+            self.calls.append((op, input_value))
+            return {"ok": False, "error": {"type": "http_error"}}
+
+    def test_pay_step_passes_its_policy(self) -> None:
+        client = self.Client()
+        policy = {"maxAmount": "1000", "currencies": ["USD"]}
+        scenario = {"name": "s", "steps": [{"name": "pay", "kind": "pay", "path": "/paid", "policy": policy}]}
+        self.assertEqual(pair_runner.ScenarioRun(client, "http://x", scenario).run(), [{"name": "pay", "error": "http_error"}])
+        self.assertEqual(client.calls[0][1]["policy"], policy)
+
+    def test_restart_step_moves_to_the_new_server_and_secret(self) -> None:
+        restarts: list[int] = []
+
+        def restart() -> str:
+            restarts.append(1)
+            return "http://restarted"
+
+        run = pair_runner.ScenarioRun(self.Client(), "http://x", {"name": "s", "steps": [{"name": "restart", "kind": "restart"}]}, restart)
+        self.assertEqual(run.run(), [{"name": "restart"}])
+        self.assertEqual((restarts, run.base_url, run.secret), ([1], "http://restarted", pair_runner.ROTATED_SECRET_KEY))
+
+    def test_restart_step_without_a_restart_fails(self) -> None:
+        run = pair_runner.ScenarioRun(self.Client(), "http://x", {"name": "s", "steps": [{"name": "restart", "kind": "restart"}]})
+        with self.assertRaises(pair_runner.StepFailed):
+            run.run()
 
 
 class WireNormalizationTest(unittest.TestCase):
@@ -170,6 +226,7 @@ class ExposedSecretsTest(unittest.TestCase):
 
     def test_secret_key_counts_in_any_response(self) -> None:
         self.assertEqual(pair_runner.exposed_secrets(200, {"X-Key": pair_runner.SECRET_KEY}, b"", None), ["secretKey"])
+        self.assertEqual(pair_runner.exposed_secrets(200, [], pair_runner.ROTATED_SECRET_KEY, None), ["secretKey"])
         self.assertEqual(pair_runner.exposed_secrets(402, [], b"{}", None), [])
 
 
@@ -225,6 +282,15 @@ class CompareTest(unittest.TestCase):
         self.assertEqual(pair_runner.compare(self.scenario, self.expected, error, "go", "python").status, "xfail")
         failed = pair_runner.compare(self.scenario, self.expected, error, "go", "typescript")
         self.assertEqual((failed.status, failed.detail), ("fail", "step b: RuntimeError: adapter crashed"))
+
+    def test_whole_step_expected_failure_never_excuses_a_logged_credential(self) -> None:
+        logged = self.run_with(b=403)
+        logged[1] = pair_runner.with_logged(logged[1])
+        result = pair_runner.compare(self.scenario, self.expected, logged, "ruby", "python")
+        self.assertEqual((result.status, result.detail), ("fail", "step b: the server logged a Payment credential"))
+        error = pair_runner.StepFailed("b", self.expected[:1], RuntimeError("adapter crashed"), logged=True)
+        result = pair_runner.compare(self.scenario, self.expected, error, "ruby", "python")
+        self.assertEqual((result.status, result.detail), ("fail", "step b: the server logged a Payment credential"))
 
     fields_scenario = {
         "name": "s",
@@ -288,18 +354,33 @@ class KeepExpectedStepsTest(unittest.TestCase):
         kept = pair_runner.keep_expected_steps(self.scenario, recorded, self.stored)
         self.assertEqual(kept, [{"name": "a", "status": 201}, {"name": "b", "status": 400}, {"name": "c", "status": 403}])
 
+    def test_update_keeps_stored_steps_from_a_covered_step_that_raised(self) -> None:
+        failure = pair_runner.StepFailed("b", [{"name": "a", "status": 201}], RuntimeError("boom"))
+        with mock.patch.dict(pair_runner._sdk_versions, {"typescript": "0.0.0", "python": "0.0.0"}):
+            self.assertEqual(
+                pair_runner.recorded_until_expected_failure(self.scenario, failure, self.stored),
+                [{"name": "a", "status": 201}, {"name": "b", "status": 400}, {"name": "c", "status": 402}],
+            )
+            with self.assertRaises(pair_runner.StepFailed):
+                pair_runner.recorded_until_expected_failure(self.scenario, failure, None)
+            with self.assertRaises(pair_runner.StepFailed):
+                pair_runner.recorded_until_expected_failure(
+                    self.scenario, pair_runner.StepFailed("a", [], RuntimeError("boom")), self.stored
+                )
+
     def test_records_everything_without_a_stored_snapshot(self) -> None:
         recorded = [{"name": "a", "status": 201}, {"name": "b", "status": 200}]
         self.assertEqual(pair_runner.keep_expected_steps(self.scenario, recorded, None), recorded)
 
     def test_checked_in_reference_steps_survive_an_update(self) -> None:
-        # Entries with sdkVersions read installed SDK versions; pretend every SDK is
-        # older than any constraint names, so each such entry applies.
-        versions = {name: "0.0.0" for name in discover_adapters()}
-        with mock.patch.dict(pair_runner._sdk_versions, versions):
-            self.check_reference_steps_survive_an_update()
+        # Entries gated by sdkVersions read installed SDK versions; take every SDK as
+        # an old release so they apply, as on a pin that predates the fix.
+        with mock.patch.object(pair_runner, "installed_version", lambda _: "0.0.0"), mock.patch.dict(
+            pair_runner._sdk_versions, clear=True
+        ):
+            self.check_checked_in_reference_steps()
 
-    def check_reference_steps_survive_an_update(self) -> None:
+    def check_checked_in_reference_steps(self) -> None:
         snapshots = pair_runner.load_snapshots()
         for scenario in pair_runner.load_scenarios():
             stored = snapshots[scenario["name"]]
@@ -535,8 +616,12 @@ class ObservedTest(unittest.TestCase):
             def __init__(self) -> None:
                 self.requests = [(500, {})]
 
+            def begin(self) -> str:
+                self.requests = [(402, {"Host": "h"})]
+                return "http://h/step"
+
             def take(self) -> list[tuple[int, dict[str, str]]]:
-                requests, self.requests = self.requests, [(402, {"Host": "h"})]
+                requests, self.requests = self.requests, []
                 return requests
 
         script = "import json, sys; json.load(sys.stdin); print(json.dumps({'ok': False, 'error': {'type': 'http_error', 'message': 'refused'}}))"
@@ -585,7 +670,7 @@ class ProxyOriginTest(unittest.TestCase):
     def fetch(self, origin: pair_origins.ProxyOrigin, context: object = None) -> tuple[int, object, dict[str, str]]:
         self.addCleanup(origin.close)
         status, headers, body = pair_runner.http_request(
-            origin.url + "/paid", {"X-Forwarded-Proto": "https", "Forwarded": "proto=https"}, context=context  # type: ignore[arg-type]
+            origin.begin() + "/paid", {"X-Forwarded-Proto": "https", "Forwarded": "proto=https"}, context=context  # type: ignore[arg-type]
         )
         return status, headers, json.loads(body)
 
@@ -608,7 +693,36 @@ class ProxyOriginTest(unittest.TestCase):
         self.assertEqual(seen["x-forwarded-proto"], "https")
         self.assertNotIn("forwarded", seen)
         with self.assertRaises(Exception):
-            pair_runner.http_request(origin.url + "/paid", {})
+            pair_runner.http_request(origin.begin() + "/paid", {})
+
+    def test_records_only_requests_to_the_current_step(self) -> None:
+        origin = pair_origins.ProxyOrigin(self.upstream.server_address[1], self.address)
+        self.addCleanup(origin.close)
+        earlier = origin.begin()
+        current = origin.begin()
+        # Another peer, or a request to an earlier step, is neither forwarded nor recorded.
+        self.assertEqual(pair_runner.http_request(origin.url + "/paid", {})[0], 404)
+        self.assertEqual(pair_runner.http_request(earlier + "/paid", {})[0], 404)
+        status, _, _ = pair_runner.http_request(current + "/paid?x=1", {})
+        self.assertEqual(status, 402)
+        self.assertEqual([status for status, _ in origin.take()], [402])
+        self.assertEqual(origin.take(), [])
+
+    def test_idle_peer_neither_stalls_a_tls_origin_nor_its_close(self) -> None:
+        ca = pair_origins.test_ca(self.address)
+        origin = pair_origins.ProxyOrigin(self.upstream.server_address[1], self.address, ca)
+        host, port = origin.url.removeprefix("https://").split(":")
+        # A peer that connects and never starts a TLS handshake.
+        idle = socket.create_connection((host, int(port)))
+        self.addCleanup(idle.close)
+        started = time.monotonic()
+        status, _, _ = pair_runner.http_request(origin.begin() + "/paid", {}, context=pair_origins.client_ssl_context(ca))
+        self.assertEqual(status, 402)
+        origin.close()
+        self.assertLess(time.monotonic() - started, pair_origins.CONNECTION_TIMEOUT / 2)
+        # close() closed the idle peer's connection too.
+        idle.settimeout(5)
+        self.assertEqual(idle.recv(1), b"")
 
 
 if __name__ == "__main__":

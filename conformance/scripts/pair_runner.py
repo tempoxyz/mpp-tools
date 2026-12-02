@@ -28,7 +28,8 @@ from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable
+from typing import IO, Any, Callable
+from urllib.parse import urlsplit
 
 from deepdiff import DeepDiff
 
@@ -57,6 +58,8 @@ REFERENCE = "typescript"
 SERVER_CAPABILITY = "http.server"
 CLIENT_CAPABILITIES = ("http.payment_request", "challenge.parse", "challenge.id", "credential.format")
 SECRET_KEY = "pair-conformance-secret-key-32-bytes-minimum"
+# The secret a restart step rotates to; SECRET_KEY then stays as the previous secret.
+ROTATED_SECRET_KEY = "pair-conformance-rotated-secret-key-32-bytes"
 DEFAULT_SIGNATURE = "0xabc123"
 MASK = "<masked>"
 # Adapter calls start a fresh SDK process each; leave room for loaded CI runners.
@@ -150,7 +153,7 @@ def load_scenarios(path: Path = SCENARIOS_PATH) -> list[dict[str, Any]]:
                     passive = [
                         step
                         for step in claim["steps"]
-                        if steps[step]["kind"] == "request" and "credential" not in steps[step]
+                        if not (steps[step]["kind"] == "pay" or (steps[step]["kind"] == "request" and "credential" in steps[step]))
                     ]
                     if passive:
                         raise ValueError(
@@ -321,7 +324,7 @@ def exposed_secrets(status: int, headers: Any, body: bytes | str, credential: st
     exposed = []
     if credential and not 200 <= status < 300 and credential in haystack:
         exposed.append("credential")
-    if SECRET_KEY in haystack:
+    if SECRET_KEY in haystack or ROTATED_SECRET_KEY in haystack:
         exposed.append("secretKey")
     return exposed
 
@@ -371,14 +374,19 @@ class ScenarioRun:
         client: AdapterClient,
         base_url: str,
         scenario: dict[str, Any],
+        restart: Callable[[], str] | None = None,
         context: ssl.SSLContext | None = None,
         origin: ProxyOrigin | None = None,
     ):
         self.client = client
         self.base_url = base_url
         self.scenario = scenario
+        # Restarts the server with ROTATED_SECRET_KEY and SECRET_KEY as its previous
+        # secret, and returns its new URL.
+        self.restart = restart
+        self.secret = SECRET_KEY
         self.context = context
-        # The proxy in front of the server, which records the requests it forwards.
+        # The proxy in front of the server, which records the requests each step sends it.
         self.origin = origin
         self.responses: dict[str, tuple[int, Any, bytes]] = {}
         self.sent: dict[str, dict[str, str]] = {}
@@ -397,20 +405,29 @@ class ScenarioRun:
         return [token for headers in self.sent.values() if (token := sent_credential(headers))]
 
     def run_step(self, step: dict[str, Any]) -> dict[str, Any]:
-        url = self.base_url + step["path"]
-        if self.origin is not None:
-            self.origin.take()
+        if step["kind"] == "restart":
+            if self.restart is None:
+                raise RuntimeError("this run cannot restart its server")
+            self.base_url = self.restart()
+            self.secret = ROTATED_SECRET_KEY
+            return {}
+        # Behind a proxy, each step gets its own URL, so only the requests the
+        # client under test sends for this step count as what reached the server.
+        url = (self.origin.begin() if self.origin is not None else self.base_url) + step["path"]
         if step["kind"] == "pay":
+            payment_request: dict[str, Any] = {
+                "url": url,
+                "method": "GET",
+                "headers": dict(step.get("headers", {})),
+                "body": None,
+                "payment": {"payload": {"type": "transaction", "signature": step.get("signature", DEFAULT_SIGNATURE)}},
+                "mode": "payment",
+            }
+            if "policy" in step:
+                payment_request["policy"] = step["policy"]
             response = self.client.call(
                 "http.payment_request",
-                {
-                    "url": url,
-                    "method": "GET",
-                    "headers": dict(step.get("headers", {})),
-                    "body": None,
-                    "payment": {"payload": {"type": "transaction", "signature": step.get("signature", DEFAULT_SIGNATURE)}},
-                    "mode": "payment",
-                },
+                payment_request,
                 context={"caseName": f"{self.scenario['name']}.{step['name']}"},
                 timeout=ADAPTER_TIMEOUT,
             )
@@ -459,7 +476,7 @@ class ScenarioRun:
                 challenge[key] = value
         if spec.get("rebind"):
             id_input = {
-                "secretKey": SECRET_KEY,
+                "secretKey": self.secret,
                 **{key: challenge[key] for key in ("realm", "method", "intent", "request", "expires", "digest", "header", "opaque") if key in challenge},
             }
             challenge["id"] = adapter_value(self.client.call("challenge.id", id_input, timeout=ADAPTER_TIMEOUT), "challenge.id")["id"]
@@ -529,7 +546,7 @@ def run_scenario(
             raise ScenarioSkipped(str(exc)) from exc
     client = AdapterClient(client.adapter, env={**client.env, **client_env})
     server = AdapterClient(server.adapter, env={**server.env, **scenario_env(scenario, "server")})
-    config = {
+    config: dict[str, Any] = {
         "port": port,
         "realm": scenario["server"]["realm"],
         "secretKey": SECRET_KEY,
@@ -537,7 +554,14 @@ def run_scenario(
     }
     if scenario["server"].get("requiresAuth"):
         config["requiresAuth"] = True
-    with tempfile.TemporaryFile() as stdout, tempfile.TemporaryFile() as stderr:
+    processes: list[Any] = []
+    # Each server process's stdout and stderr, scanned after it exits.
+    outputs: list[tuple[IO[bytes], IO[bytes]]] = []
+    origin: ProxyOrigin | None = None
+
+    def start(config: dict[str, Any], restarted: bool = False) -> str:
+        stdout, stderr = tempfile.TemporaryFile(), tempfile.TemporaryFile()
+        outputs.append((stdout, stderr))
         response, process = server.start(
             SERVER_CAPABILITY,
             config,
@@ -548,19 +572,32 @@ def run_scenario(
         )
         if process is None:
             error = response.get("error") or {}
-            if error.get("type") == "unsupported_operation":
+            if error.get("type") == "unsupported_operation" and not restarted:
                 raise ScenarioSkipped(str(error.get("message")))
             raise RuntimeError(f"{server.adapter.name} http.server failed: {error.get('type')}: {error.get('message')}")
+        processes.append(process)
+        url = response["value"]["url"]
+        if origin is not None:
+            # A restarted server keeps the proxy in front of it.
+            origin.upstream_port = urlsplit(url).port or 80
+            return origin.url
+        return url
 
-        origin = None
+    def restart() -> str:
+        # A restart keeps nothing but what the SDK derives from its configuration:
+        # the new process gets the rotated secret and the old one as previous.
+        stop_adapter_process(processes.pop())
+        return start({**config, "secretKey": ROTATED_SECRET_KEY, "previousSecretKeys": [SECRET_KEY]}, restarted=True)
+
+    try:
         failed = None
         snapshots: list[dict[str, Any]] = []
         try:
-            url = response["value"]["url"]
+            url = start(config)
             if address is not None:
-                origin = ProxyOrigin(int(url.rsplit(":", 1)[1].split("/", 1)[0]), address, ca)
+                origin = ProxyOrigin(urlsplit(url).port or 80, address, ca)
                 url = origin.url
-            run = ScenarioRun(client, url, scenario, client_ssl_context(ca) if ca else None, origin)
+            run = ScenarioRun(client, url, scenario, restart, client_ssl_context(ca) if ca else None, origin)
             try:
                 snapshots = run.run()
             except StepFailed as exc:
@@ -568,21 +605,29 @@ def run_scenario(
         finally:
             if origin is not None:
                 origin.close()
-            stop_adapter_process(process)
-        # The server has exited, so its output is complete. Scan the streams apart,
+            for process in processes:
+                stop_adapter_process(process)
+        # Every server has exited, so its output is complete. Scan the streams apart,
         # so text from one never extends a token in the other; stdout's first line
         # is the adapter's response.
         sent = run.sent_credentials()
         logged = any(
-            logged_credential(log, sent) for log in (read_output(stdout).partition("\n")[2], read_output(stderr))
+            logged_credential(log, sent)
+            for stdout, stderr in outputs
+            for log in (read_output(stdout).partition("\n")[2], read_output(stderr))
         )
-        if failed is not None:
-            failed.logged = logged
-            raise failed
-        # A credential logged at any point counts against the last step.
-        if logged and snapshots:
-            snapshots[-1] = with_logged(snapshots[-1])
-        return snapshots
+    finally:
+        for files in outputs:
+            for file in files:
+                file.close()
+    if failed is not None:
+        failed.logged = logged
+        raise failed
+    # A credential logged at any point counts against the last step.
+    if logged and snapshots:
+        snapshots[-1] = with_logged(snapshots[-1])
+    return snapshots
+
 
 _sdk_versions: dict[str, str] = {}
 
@@ -627,6 +672,20 @@ def keep_expected_steps(
     return [kept.get(step["name"], step) for step in recorded]
 
 
+def recorded_until_expected_failure(
+    scenario: dict[str, Any], failure: StepFailed, stored: list[dict[str, Any]] | None
+) -> list[dict[str, Any]]:
+    """The steps the reference recorded before a step a reference expected failure covers
+    raised, then the stored snapshots of that step and every later one, which never ran.
+
+    Any other failure, or one with no stored snapshot to keep, is raised again.
+    """
+    covered = {step for entry in expected_failures(scenario, REFERENCE, REFERENCE) for step in entry["steps"]}
+    if failure.step not in covered or not stored or len(stored) <= len(failure.completed):
+        raise failure
+    return failure.completed + stored[len(failure.completed) :]
+
+
 MISSING = object()
 
 
@@ -664,7 +723,8 @@ def compare(
 
     An expected failure covers only the steps it names, and with fields only
     those fields of them: a difference anywhere else fails, and an entry whose
-    steps all ran and matched (in its fields) is an xpass.
+    steps all ran and matched (in its fields) is an xpass. A credential the
+    server logged always fails.
     """
     name = scenario["name"]
     if expected is None:
@@ -703,6 +763,16 @@ def compare(
             changes = DeepDiff(without_fields(expected_step, fields), without_fields(actual_step, fields), verbose_level=2)
             if changes:
                 unexpected.append(f"step {step}: {json.dumps(changes, indent=2, default=str)}")
+    # No expected failure excuses a logged credential, even one that covers the whole step.
+    logged = [
+        step
+        for step, (expected_step, actual_step) in pairs.items()
+        if "logged" in actual_step.get("exposed", []) and "logged" not in expected_step.get("exposed", [])
+    ]
+    if isinstance(actual, StepFailed) and actual.logged:
+        logged.append(actual.step)
+    reported = {line.partition(":")[0] for line in unexpected}
+    unexpected += [f"step {step}: the server logged a Payment credential" for step in logged if f"step {step}" not in reported]
     if unexpected:
         return PairResult(client, server, name, "fail", "\n".join(unexpected))
 
@@ -798,8 +868,12 @@ def main() -> int:
         snapshots = dict(stored) if args.scenario else {}
         for scenario in scenarios:
             print(f"Recording {scenario['name']}...", flush=True)
-            recorded = run_scenario(reference, reference, scenario, ports.take())
-            snapshots[scenario["name"]] = keep_expected_steps(scenario, recorded, stored.get(scenario["name"]))
+            previous = stored.get(scenario["name"])
+            try:
+                recorded = run_scenario(reference, reference, scenario, ports.take())
+            except StepFailed as exc:
+                recorded = recorded_until_expected_failure(scenario, exc, previous)
+            snapshots[scenario["name"]] = keep_expected_steps(scenario, recorded, previous)
         write_snapshots({name: snapshots[name] for name in sorted(snapshots)})
         print(f"Updated {SNAPSHOTS_PATH}")
         return 0
