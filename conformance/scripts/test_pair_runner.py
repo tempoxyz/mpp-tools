@@ -312,6 +312,19 @@ class CompareTest(unittest.TestCase):
         result = pair_runner.compare(self.scenario, self.expected, error, "ruby", "python")
         self.assertEqual((result.status, result.detail), ("fail", "step b: the server logged a Payment credential"))
 
+    def test_a_logged_credential_fails_even_against_a_snapshot_with_it(self) -> None:
+        # Snapshots never record logged; a hand-edited one does not excuse it either.
+        expected = [*self.expected[:1], pair_runner.with_logged(self.expected[1]), *self.expected[2:]]
+        actual = [*self.expected[:1], pair_runner.with_logged(self.expected[1]), *self.expected[2:]]
+        result = pair_runner.compare(self.scenario, expected, actual, "go", "typescript")
+        self.assertEqual(result.status, "fail")
+        self.assertIn("step b: the server logged a Payment credential", str(result.detail))
+
+    def test_snapshots_cannot_record_a_logged_credential(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaises(Exception):
+                pair_runner.write_snapshots({"s": [pair_runner.with_logged({"name": "a", "status": 200})]}, Path(directory) / "s.json")
+
     fields_scenario = {
         "name": "s",
         "expectedFailures": [
@@ -436,6 +449,39 @@ class KeepExpectedStepsTest(unittest.TestCase):
             for before, after in zip(stored, kept):
                 if before["name"] in covered:
                     self.assertEqual(before, after)
+
+
+class UpdateTest(unittest.TestCase):
+    def update(self, outcome: Any) -> tuple[int, mock.MagicMock]:
+        scenario = {"name": "s", "steps": [{"name": "a"}]}
+
+        def run(*_: object) -> list[dict[str, Any]]:
+            if isinstance(outcome, Exception):
+                raise outcome
+            return outcome
+
+        with tempfile.TemporaryDirectory() as directory, mock.patch.multiple(
+            pair_runner,
+            SNAPSHOTS_PATH=Path(directory) / "snapshots.json",
+            discover_adapters=mock.Mock(return_value={pair_runner.REFERENCE: adapter(pair_runner.REFERENCE, [])}),
+            load_scenarios=mock.Mock(return_value=[scenario]),
+            run_scenario=mock.Mock(side_effect=run),
+            write_snapshots=mock.DEFAULT,
+        ) as patched, mock.patch.object(sys, "argv", ["pair_runner.py", "--update"]):
+            return pair_runner.main(), patched["write_snapshots"]
+
+    def test_update_refuses_a_logged_credential(self) -> None:
+        code, write = self.update([pair_runner.with_logged({"name": "a", "status": 200})])
+        self.assertEqual(code, 1)
+        write.assert_not_called()
+        code, write = self.update(pair_runner.StepFailed("a", [], RuntimeError("crashed"), logged=True))
+        self.assertEqual(code, 1)
+        write.assert_not_called()
+
+    def test_update_writes_a_clean_run(self) -> None:
+        code, write = self.update([{"name": "a", "status": 200}])
+        self.assertEqual(code, 0)
+        write.assert_called_once_with({"s": [{"name": "a", "status": 200}]})
 
 
 class SelectionTest(unittest.TestCase):
@@ -749,6 +795,16 @@ class ProxyOriginTest(unittest.TestCase):
         self.assertEqual(status, 402)
         self.assertEqual([status for status, _ in origin.take()], [402])
         self.assertEqual(origin.take(), [])
+
+    def test_records_a_request_whose_upstream_fails(self) -> None:
+        with socket.socket() as closed:
+            closed.bind(("127.0.0.1", 0))
+            port = closed.getsockname()[1]
+        origin = pair_origins.ProxyOrigin(port, self.address)
+        self.addCleanup(origin.close)
+        status, _, _ = pair_runner.http_request(origin.begin() + "/paid", {"Authorization": "Payment " + "a" * 32})
+        self.assertEqual(status, 502)
+        self.assertEqual(pair_runner.observed(origin.take()), {"statuses": [502], "credentials": 1})
 
     def test_idle_peer_neither_stalls_a_tls_origin_nor_its_close(self) -> None:
         ca = pair_origins.test_ca(self.address)

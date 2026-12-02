@@ -550,7 +550,9 @@ scenario, on the last step that ran. The server adapter writes stdout and
 stderr to files; after the runner stops it (`SIGTERM` to its process group,
 `SIGKILL` 5 s later) it reads both whole and scans each on its own, stdout
 after the response line. Adapters run with `PYTHONUNBUFFERED=1`. A `logged`
-credential fails the pair even where an expected failure covers the step.
+credential fails the pair even where an expected failure covers the step, and
+is checked apart from the snapshot, which never records it: `--update` writes
+nothing when the reference pair logs one.
 
 For a step with a `body`, each challenge records `digestMatchesBody` in place
 of its `digest`: `true` when the `digest` parameter contains `sha-256=:`
@@ -566,7 +568,9 @@ order, and how many of them carried a Payment credential (`credentials`). A
 client that refuses to pay shows the challenge it received and no credential.
 Each step reaches the proxy under a path prefix of its own, which the proxy
 strips; it answers any other path with `404` and records only requests under
-the current step's prefix.
+the current step's prefix. It records a request when it arrives, so one whose
+upstream gives no response still counts, with status `502`, which the proxy
+also answers.
 
 A scenario's `transport` says how its steps reach the server. `loopback` (the
 default) uses the adapter's own `127.0.0.1` URL. `http` and `https` put a

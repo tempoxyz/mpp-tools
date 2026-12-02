@@ -24,6 +24,7 @@ import subprocess
 import tempfile
 import threading
 from dataclasses import dataclass
+from typing import Any
 from pathlib import Path
 
 
@@ -140,10 +141,11 @@ class ProxyOrigin:
         origin = self
         # The server adapter's port; a restarted server gets a new one.
         self.upstream_port = upstream_port
-        # The current step's path prefix, and each request forwarded under it:
-        # its response status and request headers, until take().
+        # The current step's path prefix, and each request that arrived under it:
+        # its response status (502 until the upstream answers) and request
+        # headers, until take().
         self.prefix: str | None = None
-        self.requests: list[tuple[int, dict[str, str]]] = []
+        self.requests: list[list[Any]] = []
         self.lock = threading.Lock()
         self.connections: set[socket.socket] = set()
 
@@ -165,24 +167,31 @@ class ProxyOrigin:
                 path = self.path[len(prefix) :] or "/"
                 if not path.startswith("/"):
                     path = "/" + path
+                # Recorded on arrival, so a request whose upstream fails still counts.
+                entry = origin.record(prefix, dict(self.headers.items()))
                 upstream = http.client.HTTPConnection("127.0.0.1", origin.upstream_port, timeout=30)
                 try:
-                    # Host passes through, so the server sees the origin the client used.
-                    upstream.putrequest(self.command, path, skip_host=True, skip_accept_encoding=True)
-                    for name, value in self.headers.items():
-                        lower = name.lower()
-                        if lower in HOP_BY_HOP or lower in FORWARDING or lower == "content-length":
-                            continue
-                        upstream.putheader(name, value)
-                    if tls is not None:
-                        upstream.putheader("X-Forwarded-Proto", "https")
-                    if body is not None:
-                        upstream.putheader("Content-Length", str(len(body)))
-                    upstream.endheaders(body)
-                    response = upstream.getresponse()
-                    payload = response.read()
-                    # Recorded before the client sees the response, so take() after it finds it.
-                    origin.record(prefix, response.status, dict(self.headers.items()))
+                    try:
+                        # Host passes through, so the server sees the origin the client used.
+                        upstream.putrequest(self.command, path, skip_host=True, skip_accept_encoding=True)
+                        for name, value in self.headers.items():
+                            lower = name.lower()
+                            if lower in HOP_BY_HOP or lower in FORWARDING or lower == "content-length":
+                                continue
+                            upstream.putheader(name, value)
+                        if tls is not None:
+                            upstream.putheader("X-Forwarded-Proto", "https")
+                        if body is not None:
+                            upstream.putheader("Content-Length", str(len(body)))
+                        upstream.endheaders(body)
+                        response = upstream.getresponse()
+                        payload = response.read()
+                    except (OSError, http.client.HTTPException):
+                        self.send_error(502)
+                        return
+                    # Set before the client sees the response, so take() after it finds it.
+                    with origin.lock:
+                        entry[0] = response.status
                     self.send_response_only(response.status, response.reason)
                     for name, value in response.getheaders():
                         if name.lower() in HOP_BY_HOP or name.lower() == "content-length":
@@ -239,16 +248,19 @@ class ProxyOrigin:
             self.prefix, self.requests = prefix, []
         return self.url + prefix
 
-    def record(self, prefix: str, status: int, headers: dict[str, str]) -> None:
+    def record(self, prefix: str, headers: dict[str, str]) -> list[Any]:
+        """Record a request that arrived under prefix, with status 502 until its upstream answers."""
+        entry: list[Any] = [502, headers]
         with self.lock:
             if prefix == self.prefix:
-                self.requests.append((status, headers))
+                self.requests.append(entry)
+        return entry
 
     def take(self) -> list[tuple[int, dict[str, str]]]:
-        """The requests forwarded under the current step's URL since begin() or the last take()."""
+        """The requests that arrived under the current step's URL since begin() or the last take()."""
         with self.lock:
             requests, self.requests = self.requests, []
-        return requests
+            return [(status, headers) for status, headers in requests]
 
     def track(self, connection: socket.socket) -> None:
         with self.lock:

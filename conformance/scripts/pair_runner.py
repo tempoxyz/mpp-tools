@@ -544,6 +544,22 @@ def with_logged(snapshot: dict[str, Any]) -> dict[str, Any]:
     return {**snapshot, "exposed": [item for item in snapshot.get("exposed", []) if item != "logged"] + ["logged"]}
 
 
+def without_logged(snapshot: dict[str, Any]) -> dict[str, Any]:
+    """The snapshot without logged, which snapshots never record and compare() checks on its own."""
+    exposed = [item for item in snapshot.get("exposed", []) if item != "logged"]
+    copy = {key: value for key, value in snapshot.items() if key != "exposed"}
+    return {**copy, "exposed": exposed} if exposed else copy
+
+
+def logged_steps(steps: list[dict[str, Any]] | Exception) -> list[str]:
+    """The steps a run marks with a credential the server logged."""
+    if isinstance(steps, StepFailed):
+        return [step["name"] for step in steps.completed if "logged" in step.get("exposed", [])] + ([steps.step] if steps.logged else [])
+    if isinstance(steps, Exception):
+        return []
+    return [step["name"] for step in steps if "logged" in step.get("exposed", [])]
+
+
 def run_scenario(
     client: AdapterClient,
     server: AdapterClient,
@@ -780,7 +796,7 @@ def compare(
     if ran != expected_names[: len(ran)] or (not differing and len(ran) != len(expected_names)):
         return PairResult(client, server, name, "fail", f"steps {ran} do not match snapshot steps {expected_names}")
     errored = set(differing)
-    pairs = {expected_step["name"]: (expected_step, actual_step) for expected_step, actual_step in zip(expected, steps)}
+    pairs = {expected_step["name"]: (expected_step, actual_step) for expected_step, actual_step in zip(map(without_logged, expected), map(without_logged, steps))}
     for step, (expected_step, actual_step) in pairs.items():
         changes = DeepDiff(expected_step, actual_step, verbose_level=2)
         if changes:
@@ -801,14 +817,8 @@ def compare(
             changes = DeepDiff(without_fields(expected_step, fields), without_fields(actual_step, fields), verbose_level=2)
             if changes:
                 unexpected.append(f"step {step}: {json.dumps(changes, indent=2, default=str)}")
-    # No expected failure excuses a logged credential, even one that covers the whole step.
-    logged = [
-        step
-        for step, (expected_step, actual_step) in pairs.items()
-        if "logged" in actual_step.get("exposed", []) and "logged" not in expected_step.get("exposed", [])
-    ]
-    if isinstance(actual, StepFailed) and actual.logged:
-        logged.append(actual.step)
+    # No expected failure or snapshot excuses a logged credential, even one that covers the whole step.
+    logged = logged_steps(actual)
     reported = {line.partition(":")[0] for line in unexpected}
     unexpected += [f"step {step}: the server logged a Payment credential" for step in logged if f"step {step}" not in reported]
     if unexpected:
@@ -904,14 +914,25 @@ def main() -> int:
         reference = AdapterClient(adapters[REFERENCE])
         stored = load_snapshots() if SNAPSHOTS_PATH.exists() else {}
         snapshots = dict(stored) if args.scenario else {}
+        refused = []
         for scenario in scenarios:
             print(f"Recording {scenario['name']}...", flush=True)
             previous = stored.get(scenario["name"])
             try:
                 recorded = run_scenario(reference, reference, scenario, ports.take())
             except StepFailed as exc:
+                if exc.logged:
+                    refused.append(scenario["name"])
+                    continue
                 recorded = recorded_until_expected_failure(scenario, exc, previous)
+            if logged_steps(recorded):
+                refused.append(scenario["name"])
+                continue
             snapshots[scenario["name"]] = keep_expected_steps(scenario, recorded, previous)
+        if refused:
+            # A logged credential is a failure, never a baseline.
+            print(f"Not updating {SNAPSHOTS_PATH}: the server logged a Payment credential in {', '.join(refused)}", file=sys.stderr)
+            return 1
         write_snapshots({name: snapshots[name] for name in sorted(snapshots)})
         print(f"Updated {SNAPSHOTS_PATH}")
         return 0

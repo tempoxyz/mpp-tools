@@ -55,12 +55,11 @@
             "body": true,
             "exposed": {
               "type": "array",
-              "description": "Present only when a secret shows where it must not: credential (the Payment credential the step sent, in a non-2xx response), secretKey (the server's challenge-binding secret, in any response) or logged (a Payment credential anywhere in what the server adapter wrote to stdout after its response line or to stderr during the scenario; on the scenario's last step).",
+              "description": "Present only when a secret shows where it must not: credential (the Payment credential the step sent, in a non-2xx response) or secretKey (the server's challenge-binding secret, in any response). Never logged: a Payment credential the server adapter logged fails the pair and is never recorded.",
               "items": {
                 "enum": [
                   "credential",
-                  "secretKey",
-                  "logged"
+                  "secretKey"
                 ]
               }
             },
