@@ -9,6 +9,7 @@ import json
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 import pair_runner
@@ -333,6 +334,14 @@ class KeepExpectedStepsTest(unittest.TestCase):
         self.assertEqual(pair_runner.keep_expected_steps(self.scenario, recorded, None), recorded)
 
     def test_checked_in_reference_steps_survive_an_update(self) -> None:
+        # Entries gated by sdkVersions read installed SDK versions; take every SDK as
+        # an old release so they apply, as on a pin that predates the fix.
+        with mock.patch.object(pair_runner, "installed_version", lambda _: "0.0.0"), mock.patch.dict(
+            pair_runner._sdk_versions, clear=True
+        ):
+            self.check_checked_in_reference_steps()
+
+    def check_checked_in_reference_steps(self) -> None:
         snapshots = pair_runner.load_snapshots()
         for scenario in pair_runner.load_scenarios():
             stored = snapshots[scenario["name"]]
