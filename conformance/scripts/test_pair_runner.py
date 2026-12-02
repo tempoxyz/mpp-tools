@@ -7,7 +7,9 @@ import base64
 import copy
 import json
 import sys
+import http.server
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 
@@ -102,6 +104,66 @@ class LoadScenariosTest(unittest.TestCase):
         )
         with self.assertRaisesRegex(ValueError, "failed schema validation"):
             self.load(document)
+
+    def test_pay_step_cannot_be_parallel(self) -> None:
+        document = copy.deepcopy(self.document)
+        document["scenarios"][0]["steps"].append({"name": "bad", "kind": "pay", "path": "/paid", "parallel": 2})
+        with self.assertRaisesRegex(ValueError, "failed schema validation"):
+            self.load(document)
+
+
+class CountersAndParallelTest(unittest.TestCase):
+    """A stub server that settles the first request with a credential and counts like an adapter."""
+
+    def setUp(self) -> None:
+        counters = {"handled": 0, "settled": 0}
+        lock = threading.Lock()
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *args: object) -> None:
+                pass
+
+            def do_GET(self) -> None:
+                if self.path == "/.counters":
+                    return self.reply(200, counters)
+                if not self.headers.get("Authorization"):
+                    return self.reply(402, {"status": 402})
+                with lock:
+                    first = counters["settled"] == 0
+                    if first:
+                        counters["settled"] += 1
+                        counters["handled"] += 1
+                self.reply(200 if first else 402, {"status": 200 if first else 402})
+
+            def reply(self, status: int, body: object) -> None:
+                data = json.dumps(body).encode()
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.url = f"http://127.0.0.1:{self.server.server_address[1]}"
+
+    def tearDown(self) -> None:
+        self.server.shutdown()
+        self.server.server_close()
+
+    def test_records_counter_changes_and_sorted_parallel_responses(self) -> None:
+        scenario = {
+            "name": "s",
+            "server": {"realm": "r", "counters": True, "routes": []},
+            "steps": [
+                {"name": "unpaid", "kind": "request", "path": "/paid"},
+                {"name": "paid", "kind": "request", "path": "/paid", "authorization": "Payment x", "parallel": 3},
+            ],
+        }
+        run = pair_runner.ScenarioRun(AdapterClient(adapter("fake", [])), self.url, scenario, self.url + "/.counters")
+        snapshots = run.run()
+        self.assertEqual([(step["name"], step["handled"], step["settled"]) for step in snapshots], [("unpaid", 0, 0), ("paid", 1, 1)])
+        self.assertEqual([response["status"] for response in snapshots[1]["responses"]], [200, 402, 402])
 
 
 class WireNormalizationTest(unittest.TestCase):
@@ -245,6 +307,15 @@ class CompareTest(unittest.TestCase):
         receipt = pair_runner.compare(self.fields_scenario, self.fields_expected, self.fields_run(receipt={"status": "failed"}), "go", "go")
         self.assertEqual(receipt.status, "fail")
         self.assertIn("step pay:", str(receipt.detail))
+
+    def test_fields_index_lists(self) -> None:
+        snapshot = {"responses": [{"status": 200, "receipt": {"timestamp": "a"}}, {"status": 402}]}
+        self.assertEqual(pair_runner.field_value(snapshot, "responses.0.receipt.timestamp"), "a")
+        self.assertIs(pair_runner.field_value(snapshot, "responses.2.status"), pair_runner.MISSING)
+        self.assertEqual(
+            pair_runner.without_fields(snapshot, ["responses.0.receipt.timestamp"]),
+            {"responses": [{"status": 200, "receipt": {}}, {"status": 402}]},
+        )
 
     def test_expected_failure_whose_fields_match_is_stale(self) -> None:
         run = self.fields_run(receipt={"timestamp": "2026-01-01T00:00:00Z"})

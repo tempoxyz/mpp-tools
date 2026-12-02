@@ -56,6 +56,10 @@
             "requiresAuth": {
               "type": "boolean"
             },
+            "counters": {
+              "type": "boolean",
+              "description": "Read the server adapter's countersUrl after every step and record what the step changed as handled (paid resource responses) and settled (stand-in method settlements). A server adapter that reports no countersUrl skips the scenario."
+            },
             "routes": {
               "type": "array",
               "minItems": 1,
@@ -129,6 +133,12 @@
         "signature": {
           "type": "string",
           "description": "Payload signature of the stand-in charge method; 0xdecline makes the server decline."
+        },
+        "parallel": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 16,
+          "description": "request only: send this many copies of the request at once; the step's snapshot holds their response snapshots, sorted, as responses."
         },
         "authorization": {
           "type": "string",
@@ -206,6 +216,11 @@
                 {
                   "required": [
                     "body"
+                  ]
+                },
+                {
+                  "required": [
+                    "parallel"
                   ]
                 }
               ]
@@ -365,7 +380,7 @@
           "uniqueItems": true,
           "items": {
             "type": "string",
-            "pattern": "^(status|challenges|receipt|cacheControl|contentType|body|error|exposed)(\\.[^.]+)*$"
+            "pattern": "^(status|challenges|receipt|cacheControl|contentType|body|error|exposed|responses|handled|settled)(\\.[^.]+)*$"
           },
           "description": "Dotted fields of those steps' snapshots that decide the rules, such as cacheControl; an expected failure limited to other fields leaves the claim counting. Without fields the whole steps decide them."
         }

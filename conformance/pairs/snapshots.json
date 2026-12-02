@@ -469,6 +469,148 @@
         }
       }
     ],
+    "concurrent_credential": [
+      {
+        "name": "unpaid",
+        "status": 402,
+        "challenges": [
+          {
+            "id": "<masked>",
+            "realm": "pairs.conformance",
+            "method": "tempo",
+            "intent": "charge",
+            "request": {
+              "amount": "1000",
+              "currency": "USD",
+              "recipient": "merchant"
+            },
+            "expires": "2099-01-01T00:00:00Z"
+          }
+        ],
+        "cacheControl": "no-store",
+        "contentType": "application/problem+json",
+        "body": {
+          "type": "https://paymentauth.org/problems/payment-required",
+          "status": 402
+        },
+        "handled": 0,
+        "settled": 0
+      },
+      {
+        "name": "paid_parallel",
+        "responses": [
+          {
+            "status": 200,
+            "receipt": {
+              "method": "tempo",
+              "reference": "ref-0xabc123",
+              "status": "success",
+              "timestamp": "2026-01-01T00:00:00Z"
+            },
+            "cacheControl": "private",
+            "contentType": "application/json",
+            "body": {
+              "ok": true,
+              "path": "/paid"
+            }
+          },
+          {
+            "status": 402,
+            "challenges": [
+              {
+                "id": "<masked>",
+                "realm": "pairs.conformance",
+                "method": "tempo",
+                "intent": "charge",
+                "request": {
+                  "amount": "1000",
+                  "currency": "USD",
+                  "recipient": "merchant"
+                },
+                "expires": "2099-01-01T00:00:00Z"
+              }
+            ],
+            "cacheControl": "no-store",
+            "contentType": "application/problem+json",
+            "body": {
+              "type": "https://paymentauth.org/problems/invalid-challenge",
+              "status": 402
+            }
+          },
+          {
+            "status": 402,
+            "challenges": [
+              {
+                "id": "<masked>",
+                "realm": "pairs.conformance",
+                "method": "tempo",
+                "intent": "charge",
+                "request": {
+                  "amount": "1000",
+                  "currency": "USD",
+                  "recipient": "merchant"
+                },
+                "expires": "2099-01-01T00:00:00Z"
+              }
+            ],
+            "cacheControl": "no-store",
+            "contentType": "application/problem+json",
+            "body": {
+              "type": "https://paymentauth.org/problems/invalid-challenge",
+              "status": 402
+            }
+          },
+          {
+            "status": 402,
+            "challenges": [
+              {
+                "id": "<masked>",
+                "realm": "pairs.conformance",
+                "method": "tempo",
+                "intent": "charge",
+                "request": {
+                  "amount": "1000",
+                  "currency": "USD",
+                  "recipient": "merchant"
+                },
+                "expires": "2099-01-01T00:00:00Z"
+              }
+            ],
+            "cacheControl": "no-store",
+            "contentType": "application/problem+json",
+            "body": {
+              "type": "https://paymentauth.org/problems/invalid-challenge",
+              "status": 402
+            }
+          },
+          {
+            "status": 402,
+            "challenges": [
+              {
+                "id": "<masked>",
+                "realm": "pairs.conformance",
+                "method": "tempo",
+                "intent": "charge",
+                "request": {
+                  "amount": "1000",
+                  "currency": "USD",
+                  "recipient": "merchant"
+                },
+                "expires": "2099-01-01T00:00:00Z"
+              }
+            ],
+            "cacheControl": "no-store",
+            "contentType": "application/problem+json",
+            "body": {
+              "type": "https://paymentauth.org/problems/invalid-challenge",
+              "status": 402
+            }
+          }
+        ],
+        "handled": 1,
+        "settled": 1
+      }
+    ],
     "credential_in_unselected_field": [
       {
         "name": "unpaid",
@@ -692,6 +834,63 @@
           "type": "https://paymentauth.org/problems/payment-expired",
           "status": 402
         }
+      }
+    ],
+    "gone_after_verification": [
+      {
+        "name": "unpaid",
+        "status": 402,
+        "challenges": [
+          {
+            "id": "<masked>",
+            "realm": "pairs.conformance",
+            "method": "tempo",
+            "intent": "charge",
+            "request": {
+              "amount": "1000",
+              "currency": "USD",
+              "recipient": "merchant"
+            },
+            "expires": "2099-01-01T00:00:00Z"
+          }
+        ],
+        "cacheControl": "no-store",
+        "contentType": "application/problem+json",
+        "body": {
+          "type": "https://paymentauth.org/problems/payment-required",
+          "status": 402
+        },
+        "handled": 0,
+        "settled": 0
+      },
+      {
+        "name": "paid_gone",
+        "status": 404,
+        "contentType": "application/problem+json",
+        "body": {
+          "type": "about:blank",
+          "status": 404
+        },
+        "handled": 0,
+        "settled": 0
+      },
+      {
+        "name": "paid_again",
+        "status": 200,
+        "receipt": {
+          "method": "tempo",
+          "reference": "ref-0xabc123",
+          "status": "success",
+          "timestamp": "2026-01-01T00:00:00Z"
+        },
+        "cacheControl": "private",
+        "contentType": "application/json",
+        "body": {
+          "ok": true,
+          "path": "/gone"
+        },
+        "handled": 1,
+        "settled": 1
       }
     ],
     "happy_path": [
@@ -1372,6 +1571,104 @@
       {
         "name": "pay_unknown_intent",
         "error": "http_error"
+      }
+    ],
+    "unpaid_no_side_effects": [
+      {
+        "name": "unpaid",
+        "status": 402,
+        "challenges": [
+          {
+            "id": "<masked>",
+            "realm": "pairs.conformance",
+            "method": "tempo",
+            "intent": "charge",
+            "request": {
+              "amount": "1000",
+              "currency": "USD",
+              "recipient": "merchant"
+            },
+            "expires": "2099-01-01T00:00:00Z"
+          }
+        ],
+        "cacheControl": "no-store",
+        "contentType": "application/problem+json",
+        "body": {
+          "type": "https://paymentauth.org/problems/payment-required",
+          "status": 402
+        },
+        "handled": 0,
+        "settled": 0
+      },
+      {
+        "name": "unpaid_post",
+        "status": 402,
+        "challenges": [
+          {
+            "id": "<masked>",
+            "realm": "pairs.conformance",
+            "method": "tempo",
+            "intent": "charge",
+            "request": {
+              "amount": "1000",
+              "currency": "USD",
+              "recipient": "merchant"
+            },
+            "expires": "2099-01-01T00:00:00Z"
+          }
+        ],
+        "cacheControl": "no-store",
+        "contentType": "application/problem+json",
+        "body": {
+          "type": "https://paymentauth.org/problems/payment-required",
+          "status": 402
+        },
+        "handled": 0,
+        "settled": 0
+      },
+      {
+        "name": "pay_declined",
+        "status": 402,
+        "challenges": [
+          {
+            "id": "<masked>",
+            "realm": "pairs.conformance",
+            "method": "tempo",
+            "intent": "charge",
+            "request": {
+              "amount": "1000",
+              "currency": "USD",
+              "recipient": "merchant"
+            },
+            "expires": "2099-01-01T00:00:00Z"
+          }
+        ],
+        "cacheControl": "no-store",
+        "contentType": "application/problem+json",
+        "body": {
+          "type": "https://paymentauth.org/problems/verification-failed",
+          "status": 402
+        },
+        "handled": 0,
+        "settled": 0
+      },
+      {
+        "name": "paid",
+        "status": 200,
+        "receipt": {
+          "method": "tempo",
+          "reference": "ref-0xabc123",
+          "status": "success",
+          "timestamp": "2026-01-01T00:00:00Z"
+        },
+        "cacheControl": "private",
+        "contentType": "application/json",
+        "body": {
+          "ok": true,
+          "path": "/orders"
+        },
+        "handled": 1,
+        "settled": 1
       }
     ],
     "verification_failed": [

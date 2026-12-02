@@ -349,7 +349,7 @@ Optional for client-server pair conformance:
 
 | Operation | Input | Output |
 |---|---|---|
-| `http.server` | realm, secret key, port, `requiresAuth` and routes of offers, optionally with `bearerAuth` and `deniedPaidRequests` | `{ "url": string }` |
+| `http.server` | realm, secret key, port, `requiresAuth` and routes of offers, optionally with `bearerAuth`, `deniedPaidRequests` and `gonePaidRequests` | `{ "url": string, "countersUrl"?: string }` |
 
 A pair client needs `http.payment_request`, `challenge.parse`, `challenge.id`
 and `credential.format`; a pair server needs `http.server`. Adapters declaring
@@ -533,11 +533,30 @@ whose own policy denies access after the payment verified: the route answers
 that many paid requests, counted per route, with `403`
 `application/problem+json` (`{ "type": "about:blank", "title": "Forbidden",
 "status": 403, "detail": … }`), no challenge and no receipt, in place of the
-paid `200`.
+paid `200`. A route's optional `gonePaidRequests` (an integer, default `0`)
+stands for a resource missing after the payment verified: the route answers
+that many requests whose credential the SDK validates without settling it
+(mppx's `validateCredential()`, with the stand-in method split into a
+read-only validate stage and a settling broadcast stage) with `404`
+`application/problem+json`, no challenge and no receipt, and settles nothing,
+so the same credential pays once the route serves again. A credential that
+fails validation gets the SDK's usual `402`. A server adapter whose SDK cannot
+validate a credential without settling it returns `unsupported_operation`.
+
+The server's info may carry `countersUrl`, which answers `GET` with its
+running totals `{ "handled": integer, "settled": integer }`: paid `200`
+resource responses its routes produced, and settlements its stand-in method
+made. The method checks and records a settled challenge id atomically, so
+concurrent requests with one credential settle at most once. For a scenario
+with `server.counters`, the pair runner reads it after every step and records
+what the step changed as the step's `handled` and `settled`; a server adapter
+without `countersUrl` skips the scenario.
 
 The pair runner's `request` steps ([`pairs/scenarios.json`](./pairs/scenarios.json))
 send `GET` by default, or `POST` with a text `body`, so a scenario can bind a
-credential to a request body digest. Besides the protocol fields, a step's
+credential to a request body digest. A step with `parallel: n` sends `n`
+copies of its request at once, and its snapshot holds their response
+snapshots, sorted, as `responses`. Besides the protocol fields, a step's
 snapshot carries `exposed` only when a response carries a secret it must not:
 `credential` for the Payment credential the step sent, in a non-2xx response,
 and `secretKey` for the server's challenge-binding secret, in any response.

@@ -47,6 +47,21 @@
               "type": "string"
             },
             "body": true,
+            "responses": {
+              "type": "array",
+              "description": "A parallel step's response snapshots, sorted.",
+              "items": {
+                "type": "object"
+              }
+            },
+            "handled": {
+              "type": "integer",
+              "description": "In scenarios with server.counters: paid resource responses the server's routes produced during the step."
+            },
+            "settled": {
+              "type": "integer",
+              "description": "In scenarios with server.counters: settlements the server's stand-in method made during the step."
+            },
             "exposed": {
               "type": "array",
               "description": "Present only when the response carries a secret it must not: credential (the Payment credential the step sent, in a non-2xx response) or secretKey (the server's challenge-binding secret, in any response).",

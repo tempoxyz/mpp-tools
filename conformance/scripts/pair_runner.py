@@ -63,6 +63,9 @@ ADAPTER_TIMEOUT = 60
 # scenarios check.
 RESERVED_OPAQUE_KEYS = frozenset({"_mpp_nonce", "_mppx_nonce", "_mppx_scope"})
 RESERVED_REQUEST_KEYS = frozenset({"_mppx_scope"})
+# Per-step server counters of scenarios with server.counters: paid resource
+# responses the routes produced, and settlements the stand-in method made.
+COUNTERS = ("handled", "settled")
 
 
 class ScenarioSkipped(Exception):
@@ -322,18 +325,33 @@ def adapter_value(response: dict[str, Any], label: str) -> Any:
 class ScenarioRun:
     """Runs one scenario's steps against a started server."""
 
-    def __init__(self, client: AdapterClient, base_url: str, scenario: dict[str, Any]):
+    def __init__(self, client: AdapterClient, base_url: str, scenario: dict[str, Any], counters_url: str | None = None):
         self.client = client
         self.base_url = base_url
         self.scenario = scenario
+        self.counters_url = counters_url
         self.responses: dict[str, tuple[int, Any, bytes]] = {}
         self.sent: dict[str, dict[str, str]] = {}
 
+    def read_counters(self) -> dict[str, int]:
+        """The server's running handled and settled totals, read from its countersUrl."""
+        assert self.counters_url is not None
+        with urllib.request.urlopen(self.counters_url, timeout=15) as response:
+            value = json.loads(response.read())
+        return {key: int(value[key]) for key in COUNTERS}
+
     def run(self) -> list[dict[str, Any]]:
         snapshots: list[dict[str, Any]] = []
+        before = self.read_counters() if self.counters_url else None
         for step in self.scenario["steps"]:
             try:
-                snapshots.append({"name": step["name"], **self.run_step(step)})
+                snapshot = {"name": step["name"], **self.run_step(step)}
+                if before is not None:
+                    # What the step made the server do: resources it served and payments it settled.
+                    after = self.read_counters()
+                    snapshot.update({key: after[key] - before[key] for key in COUNTERS})
+                    before = after
+                snapshots.append(snapshot)
             except Exception as exc:
                 raise StepFailed(step["name"], snapshots, exc) from exc
         return snapshots
@@ -370,11 +388,33 @@ class ScenarioRun:
             name, value = self.build_credential(step["credential"])
             headers[name] = value
         self.sent[step["name"]] = headers
+        if "parallel" in step:
+            return self.send_parallel(step, url, headers)
         status, response_headers, body = http_request(url, headers, step.get("method", "GET"), step.get("body"))
         self.responses[step["name"]] = (status, response_headers, body)
         snapshot = normalize_response(status, response_headers, body)
         exposed = exposed_secrets(status, response_headers, body, sent_credential(headers))
         return {**snapshot, "exposed": exposed} if exposed else snapshot
+
+    def send_parallel(self, step: dict[str, Any], url: str, headers: dict[str, str]) -> dict[str, Any]:
+        """Send `parallel` copies of one request at once; their snapshots, sorted, are the step's responses."""
+        count = step["parallel"]
+        barrier = threading.Barrier(count)
+
+        def send(_: int) -> tuple[int, Any, bytes]:
+            barrier.wait(timeout=15)
+            return http_request(url, headers, step.get("method", "GET"), step.get("body"))
+
+        with ThreadPoolExecutor(max_workers=count) as pool:
+            results = list(pool.map(send, range(count)))
+        self.responses[step["name"]] = results[0]
+        credential = sent_credential(headers)
+        snapshots = []
+        for status, response_headers, body in results:
+            snapshot = normalize_response(status, response_headers, body)
+            exposed = exposed_secrets(status, response_headers, body, credential)
+            snapshots.append({**snapshot, "exposed": exposed} if exposed else snapshot)
+        return {"responses": sorted(snapshots, key=lambda snapshot: json.dumps(snapshot, sort_keys=True))}
 
     def build_credential(self, spec: dict[str, Any]) -> tuple[str, str]:
         _, headers, _ = self.responses[spec["from"]]
@@ -448,7 +488,12 @@ def run_scenario(
             raise ScenarioSkipped(str(error.get("message")))
         raise RuntimeError(f"{server.adapter.name} http.server failed: {error.get('type')}: {error.get('message')}")
     try:
-        return ScenarioRun(client, response["value"]["url"], scenario).run()
+        counters_url = None
+        if scenario["server"].get("counters"):
+            counters_url = response["value"].get("countersUrl")
+            if counters_url is None:
+                raise ScenarioSkipped(f"{server.adapter.name} http.server reports no countersUrl")
+        return ScenarioRun(client, response["value"]["url"], scenario, counters_url).run()
     finally:
         stop_adapter_process(process)
 
@@ -499,13 +544,22 @@ def keep_expected_steps(
 MISSING = object()
 
 
+def child(value: Any, key: str) -> Any:
+    """The member of a dict, or the item of a list at a numeric key (responses.0), or MISSING."""
+    if isinstance(value, dict):
+        return value.get(key, MISSING)
+    if isinstance(value, list) and key.isdigit() and int(key) < len(value):
+        return value[int(key)]
+    return MISSING
+
+
 def field_value(snapshot: dict[str, Any], field: str) -> Any:
     """The value at a dotted field of a step snapshot, such as receipt.timestamp, or MISSING."""
     value: Any = snapshot
     for key in field.split("."):
-        if not isinstance(value, dict) or key not in value:
+        value = child(value, key)
+        if value is MISSING:
             return MISSING
-        value = value[key]
     return value
 
 
@@ -516,7 +570,7 @@ def without_fields(snapshot: dict[str, Any], fields: list[str]) -> dict[str, Any
         *parents, last = field.split(".")
         value = copy
         for key in parents:
-            value = value.get(key) if isinstance(value, dict) else None
+            value = child(value, key)
         if isinstance(value, dict):
             value.pop(last, None)
     return copy

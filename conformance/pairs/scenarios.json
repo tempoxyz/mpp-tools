@@ -2388,6 +2388,308 @@
           }
         ]
       }
+    },
+    {
+      "name": "unpaid_no_side_effects",
+      "description": "Requests without a payment, and with one the method declines, run none of the resource's side effects and settle nothing; a paid request runs them once and settles once.",
+      "server": {
+        "realm": "pairs.conformance",
+        "counters": true,
+        "routes": [
+          {
+            "path": "/orders",
+            "offers": [
+              {
+                "method": "tempo",
+                "intent": "charge",
+                "request": {
+                  "amount": "1000",
+                  "currency": "USD",
+                  "recipient": "merchant"
+                },
+                "expires": "2099-01-01T00:00:00Z"
+              }
+            ]
+          }
+        ]
+      },
+      "steps": [
+        {
+          "name": "unpaid",
+          "kind": "request",
+          "path": "/orders"
+        },
+        {
+          "name": "unpaid_post",
+          "kind": "request",
+          "path": "/orders",
+          "method": "POST",
+          "body": "create order"
+        },
+        {
+          "name": "pay_declined",
+          "kind": "pay",
+          "path": "/orders",
+          "signature": "0xdecline"
+        },
+        {
+          "name": "paid",
+          "kind": "pay",
+          "path": "/orders"
+        }
+      ],
+      "requirements": {
+        "server": [
+          {
+            "ids": [
+              "req-core-075"
+            ],
+            "steps": [
+              "unpaid",
+              "unpaid_post",
+              "pay_declined",
+              "paid"
+            ],
+            "fields": [
+              "status",
+              "handled",
+              "settled"
+            ]
+          }
+        ]
+      },
+      "expectedFailures": [
+        {
+          "client": "*",
+          "server": "go",
+          "steps": [
+            "unpaid",
+            "unpaid_post"
+          ],
+          "fields": [
+            "body",
+            "contentType"
+          ],
+          "reason": "mpp-go answers an unpaid request with a bare 402 (WWW-Authenticate and Cache-Control only, no body); mppx adds an application/problem+json payment-required body."
+        },
+        {
+          "client": "*",
+          "server": "go",
+          "steps": [
+            "unpaid_post"
+          ],
+          "fields": [
+            "challenges"
+          ],
+          "reason": "mpp-go binds the digest of a request's body into each challenge it issues for it, as the core spec recommends; mppx issues challenges without a digest."
+        },
+        {
+          "client": "*",
+          "server": "go",
+          "steps": [
+            "paid"
+          ],
+          "fields": [
+            "receipt.timestamp"
+          ],
+          "reason": "mpp-go formats receipt timestamps with milliseconds (2026-01-01T00:00:00.000Z); mppx keeps the method's timestamp as given (2026-01-01T00:00:00Z)."
+        }
+      ]
+    },
+    {
+      "name": "concurrent_credential",
+      "description": "Five copies of one credential sent at once settle the payment at most once and deliver the resource at most once.",
+      "server": {
+        "realm": "pairs.conformance",
+        "counters": true,
+        "routes": [
+          {
+            "path": "/paid",
+            "offers": [
+              {
+                "method": "tempo",
+                "intent": "charge",
+                "request": {
+                  "amount": "1000",
+                  "currency": "USD",
+                  "recipient": "merchant"
+                },
+                "expires": "2099-01-01T00:00:00Z"
+              }
+            ]
+          }
+        ]
+      },
+      "steps": [
+        {
+          "name": "unpaid",
+          "kind": "request",
+          "path": "/paid"
+        },
+        {
+          "name": "paid_parallel",
+          "kind": "request",
+          "path": "/paid",
+          "credential": {
+            "from": "unpaid"
+          },
+          "parallel": 5
+        }
+      ],
+      "requirements": {
+        "server": [
+          {
+            "ids": [
+              "req-core-077"
+            ],
+            "steps": [
+              "paid_parallel"
+            ],
+            "fields": [
+              "handled",
+              "settled"
+            ]
+          }
+        ]
+      },
+      "expectedFailures": [
+        {
+          "client": "*",
+          "server": "go",
+          "steps": [
+            "unpaid"
+          ],
+          "fields": [
+            "body",
+            "contentType"
+          ],
+          "reason": "mpp-go answers an unpaid request with a bare 402 (WWW-Authenticate and Cache-Control only, no body); mppx adds an application/problem+json payment-required body."
+        },
+        {
+          "client": "*",
+          "server": "go",
+          "steps": [
+            "paid_parallel"
+          ],
+          "fields": [
+            "responses.0.receipt.timestamp"
+          ],
+          "reason": "mpp-go formats receipt timestamps with milliseconds (2026-01-01T00:00:00.000Z); mppx keeps the method's timestamp as given (2026-01-01T00:00:00Z)."
+        },
+        {
+          "client": "*",
+          "server": "python",
+          "steps": [
+            "paid_parallel"
+          ],
+          "fields": [
+            "responses"
+          ],
+          "reason": "pympp answers the copies of a credential it already settled with 403 verification-failed and no challenge (CredentialReplayedError); mppx answers them with 402 invalid-challenge and a fresh challenge. pympp still settles once and serves the resource once."
+        },
+        {
+          "client": "*",
+          "server": "rust",
+          "steps": [
+            "paid_parallel"
+          ],
+          "fields": [
+            "responses"
+          ],
+          "reason": "mpp-rs answers the copies of a credential it already settled with 403 verification-failed and no challenge (ErrorCode::CredentialReplayed); mppx answers them with 402 invalid-challenge and a fresh challenge. mpp-rs still settles once and serves the resource once."
+        }
+      ]
+    },
+    {
+      "name": "gone_after_verification",
+      "description": "A credential that validates for a resource that is missing gets 404 with no challenge and is not settled; the same credential sent again once the resource is back pays and gets 200.",
+      "server": {
+        "realm": "pairs.conformance",
+        "counters": true,
+        "routes": [
+          {
+            "path": "/gone",
+            "offers": [
+              {
+                "method": "tempo",
+                "intent": "charge",
+                "request": {
+                  "amount": "1000",
+                  "currency": "USD",
+                  "recipient": "merchant"
+                },
+                "expires": "2099-01-01T00:00:00Z"
+              }
+            ],
+            "gonePaidRequests": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "name": "unpaid",
+          "kind": "request",
+          "path": "/gone"
+        },
+        {
+          "name": "paid_gone",
+          "kind": "request",
+          "path": "/gone",
+          "credential": {
+            "from": "unpaid"
+          }
+        },
+        {
+          "name": "paid_again",
+          "kind": "request",
+          "path": "/gone",
+          "replay": "paid_gone"
+        }
+      ],
+      "requirements": {
+        "server": [
+          {
+            "ids": [
+              "req-core-101"
+            ],
+            "steps": [
+              "paid_gone",
+              "paid_again"
+            ],
+            "fields": [
+              "status",
+              "challenges",
+              "handled",
+              "settled"
+            ]
+          }
+        ]
+      },
+      "expectedFailures": [
+        {
+          "client": "*",
+          "server": "go",
+          "steps": [
+            "unpaid"
+          ],
+          "fields": [
+            "body",
+            "contentType"
+          ],
+          "reason": "mpp-go answers an unpaid request with a bare 402 (WWW-Authenticate and Cache-Control only, no body); mppx adds an application/problem+json payment-required body."
+        },
+        {
+          "client": "*",
+          "server": "go",
+          "steps": [
+            "paid_again"
+          ],
+          "fields": [
+            "receipt.timestamp"
+          ],
+          "reason": "mpp-go formats receipt timestamps with milliseconds (2026-01-01T00:00:00.000Z); mppx keeps the method's timestamp as given (2026-01-01T00:00:00Z)."
+        }
+      ]
     }
   ]
 }

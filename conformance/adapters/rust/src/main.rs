@@ -432,10 +432,11 @@ fn handle_adapter_request() {
     if op == "http.server" {
         match http_server::HttpServer::start(&input_value).and_then(|server| {
             let url = server.url()?;
-            Ok((server, url))
+            let counters_url = server.counters_url()?;
+            Ok((server, url, counters_url))
         }) {
-            Ok((server, url)) => {
-                print_adapter_success(json!({ "url": url }));
+            Ok((server, url, counters_url)) => {
+                print_adapter_success(json!({ "url": url, "countersUrl": counters_url }));
                 let _ = io::stdout().flush();
                 server.serve();
             }
