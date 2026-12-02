@@ -153,7 +153,7 @@
       "name": "unescaped_quotes_in_description",
       "description": "Unescaped quotes in description value — parsers truncate at quote boundary, remaining text is ignored (SDK releases before the strict quoted-string rule)",
       "tags": ["happy-path", "edge-case", "permissive-parsing"],
-      "sdkVersions": { "typescript": "<0.22.0", "python": "<=0.26.0" },
+      "sdkVersions": { "typescript": "<0.22.0", "python": "<=0.26.0", "rust": "<=0.22.0" },
       "object": {
         "description": "Payment for ",
         "id": "ch_special",
