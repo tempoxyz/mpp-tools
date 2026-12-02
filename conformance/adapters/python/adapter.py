@@ -1156,8 +1156,13 @@ def serve_http(input_value: dict) -> None:
         # The resource is missing after the payment verified: pympp validates the
         # credential without settling it, and the route answers 404 with no
         # challenge, so the same credential pays once the resource is back.
-        if gone.get(path, 0) < route.get("gonePaidRequests", 0) and await validates(
-            request, route["offers"][0]
+        limit = route.get("gonePaidRequests", 0)
+        if (
+            gone.get(path, 0) < limit
+            and any([await validates(request, offer) for offer in route["offers"]])
+            # Checked again after the awaits and recorded with none between, so
+            # concurrent copies of one credential take at most `limit` slots.
+            and gone.get(path, 0) < limit
         ):
             gone[path] = gone.get(path, 0) + 1
             return Response(

@@ -1123,20 +1123,24 @@ async function startHttpServer(input: HttpServerInput): Promise<AdapterResponse>
 			// The resource is missing after the payment verified: mppx validates the
 			// credential without settling it, and the route answers 404 with no
 			// challenge, so the same credential pays once the resource is back.
-			const goneSoFar = gone.get(entry.route.path) ?? 0
-			if (goneSoFar < (entry.route.gonePaidRequests ?? 0)) {
+			const limit = entry.route.gonePaidRequests ?? 0
+			if ((gone.get(entry.route.path) ?? 0) < limit) {
 				const header = request.headers.get(input.requiresAuth ? 'payment-authorization' : 'authorization')
-				const offer = entry.route.offers[0]!
-				const valid =
-					header !== null &&
-					/^Payment\s/i.test(header) &&
-					(await mppx
-						.validateCredential(header, { request: offer.request, ...(offer.meta ? { meta: offer.meta } : {}) })
+				const validates = async (offer: HttpServerOffer) =>
+					mppx
+						.validateCredential(header!, { request: offer.request, ...(offer.meta ? { meta: offer.meta } : {}) })
 						.then(
 							() => true,
 							() => false,
-						))
-				if (valid) {
+						)
+				const valid =
+					header !== null &&
+					/^Payment\s/i.test(header) &&
+					(await Promise.all(entry.route.offers.map(validates))).some(Boolean)
+				// Checked again after the awaits and recorded with none between, so
+				// concurrent copies of one credential take at most `limit` slots.
+				const goneSoFar = gone.get(entry.route.path) ?? 0
+				if (valid && goneSoFar < limit) {
 					gone.set(entry.route.path, goneSoFar + 1)
 					return Response.json(
 						{ type: 'about:blank', title: 'Not Found', status: 404, detail: 'resource not found' },

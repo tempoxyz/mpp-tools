@@ -114,7 +114,8 @@ def load_scenarios(path: Path = SCENARIOS_PATH) -> list[dict[str, Any]]:
                     raise ValueError(f"{path} scenario {name} step {step['name']} refers to {reference}, not a request step")
             if step["name"] in seen:
                 raise ValueError(f"{path} scenario {name} contains duplicate step name: {step['name']}")
-            seen[step["name"]] = step["kind"]
+            # Which copy of a parallel step answers first varies, so nothing reads one back.
+            seen[step["name"]] = "parallel" if "parallel" in step else step["kind"]
         for entry in scenario.get("expectedFailures", []):
             unknown = sorted(set(entry["steps"]) - set(seen))
             if unknown:

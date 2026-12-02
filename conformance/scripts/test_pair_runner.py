@@ -105,6 +105,14 @@ class LoadScenariosTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "failed schema validation"):
             self.load(document)
 
+    def test_reference_to_a_parallel_step_is_rejected(self) -> None:
+        document = copy.deepcopy(self.document)
+        steps = document["scenarios"][0]["steps"]
+        steps.append({"name": "copies", "kind": "request", "path": "/paid", "parallel": 2})
+        steps.append({"name": "after", "kind": "request", "path": "/paid", "replay": "copies"})
+        with self.assertRaisesRegex(ValueError, "refers to copies, not a request step"):
+            self.load(document)
+
     def test_pay_step_cannot_be_parallel(self) -> None:
         document = copy.deepcopy(self.document)
         document["scenarios"][0]["steps"].append({"name": "bad", "kind": "pay", "path": "/paid", "parallel": 2})
