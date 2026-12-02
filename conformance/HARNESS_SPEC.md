@@ -533,7 +533,10 @@ whose own policy denies access after the payment verified: the route answers
 that many paid requests, counted per route, with `403`
 `application/problem+json` (`{ "type": "about:blank", "title": "Forbidden",
 "status": 403, "detail": … }`), no challenge and no receipt, in place of the
-paid `200`.
+paid `200`. A route's optional `digest` (a boolean) is the SDK's digest
+route option: each challenge issued for a request with a body binds that body's
+digest, and a credential pays only with the same body. An adapter whose SDK
+always binds the digest, or has no such option, ignores it.
 
 The pair runner's `request` steps ([`pairs/scenarios.json`](./pairs/scenarios.json))
 send `GET` by default, or `POST` with a text `body`, so a scenario can bind a

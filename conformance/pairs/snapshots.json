@@ -418,6 +418,7 @@
               "currency": "USD",
               "recipient": "merchant"
             },
+            "digest": "sha-256=LPJNul+wow4m6DsqxbninhsWHlwfp0JecwQzYpOLmCQ=",
             "expires": "2099-01-01T00:00:00Z"
           }
         ],
@@ -442,6 +443,7 @@
               "currency": "USD",
               "recipient": "merchant"
             },
+            "digest": "sha-256=0SG+MQMAe0Ht+W+CYpJfjH1hiUr+mgQYQ7Yx9pRFvFc=",
             "expires": "2099-01-01T00:00:00Z"
           }
         ],
@@ -988,6 +990,7 @@
       {
         "name": "both_fields",
         "status": 400,
+        "cacheControl": "no-store",
         "contentType": "application/problem+json",
         "body": {
           "type": "https://paymentauth.org/problems/bad-request",
@@ -997,6 +1000,7 @@
       {
         "name": "comma_joined",
         "status": 400,
+        "cacheControl": "no-store",
         "contentType": "application/problem+json",
         "body": {
           "type": "https://paymentauth.org/problems/bad-request",
@@ -1051,7 +1055,11 @@
         "name": "denied_token",
         "status": 403,
         "cacheControl": "no-store",
-        "contentType": "text/plain"
+        "contentType": "application/problem+json",
+        "body": {
+          "type": "https://paymentauth.org/problems/access-denied",
+          "status": 403
+        }
       },
       {
         "name": "authenticated",
@@ -1088,7 +1096,11 @@
         "name": "paid_denied_token",
         "status": 403,
         "cacheControl": "no-store",
-        "contentType": "text/plain"
+        "contentType": "application/problem+json",
+        "body": {
+          "type": "https://paymentauth.org/problems/access-denied",
+          "status": 403
+        }
       },
       {
         "name": "paid_resent",
