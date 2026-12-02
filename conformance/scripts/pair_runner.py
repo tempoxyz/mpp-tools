@@ -590,11 +590,14 @@ def run_scenario(
             trailing = stop_adapter_process(process)
         if failed is not None:
             sent = sent_credential(run.sent.get(failed.step, {}))
-            failed.logged = failed.logged or logged_credential(trailing + server_log.read(final=True), sent)
+            late = server_log.read(final=True)
+            failed.logged = failed.logged or logged_credential(trailing, sent) or logged_credential(late, sent)
             raise failed
         if snapshots:
             last = snapshots[-1]
-            snapshots[-1] = run.with_logged(last, last["name"], trailing + server_log.read(final=True))
+            # Scan the two streams apart, so text from one never extends a token in the other.
+            last = run.with_logged(last, last["name"], trailing)
+            snapshots[-1] = run.with_logged(last, last["name"], server_log.read(final=True))
         return snapshots
 
 

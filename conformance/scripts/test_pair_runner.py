@@ -510,6 +510,34 @@ class NonUtf8ServerOutputTest(unittest.TestCase):
         self.assertEqual(response["error"], {"type": "unknown_error", "message": "boom \ufffd"})
 
 
+class StreamsScannedApartTest(unittest.TestCase):
+    def test_stderr_never_extends_a_token_on_stdout(self) -> None:
+        # The server ends stdout with a credential and stderr with token characters,
+        # neither with a newline; joined, they would form one token that decodes to nothing.
+        credential = LoggedCredentialTest.CREDENTIAL
+        script = (
+            "import http.server, json, sys\n"
+            "json.load(sys.stdin)\n"
+            "class H(http.server.BaseHTTPRequestHandler):\n"
+            "    def log_message(self, *a): pass\n"
+            "    def do_GET(self):\n"
+            f"        sys.stdout.write('Payment {credential}'); sys.stdout.flush()\n"
+            "        sys.stderr.write('noise'); sys.stderr.flush()\n"
+            "        self.send_response(402); self.send_header('Content-Length', '0'); self.end_headers()\n"
+            "s = http.server.HTTPServer(('127.0.0.1', 0), H)\n"
+            "print(json.dumps({'ok': True, 'value': {'url': 'http://127.0.0.1:%d' % s.server_address[1]}}), flush=True)\n"
+            "s.serve_forever()\n"
+        )
+        server = AdapterClient(adapter("fake", ["http.server"], [sys.executable, "-c", script]))
+        scenario = {
+            "name": "logs",
+            "server": {"realm": "r", "routes": StartAdapterProcessTest.config["routes"]},
+            "steps": [{"name": "quiet", "kind": "request", "path": "/paid"}],
+        }
+        snapshots = pair_runner.run_scenario(AdapterClient(adapter("c", [])), server, scenario, 0)
+        self.assertEqual(snapshots[0]["exposed"], ["logged"])
+
+
 class HttpsOnlyEnvTest(unittest.TestCase):
     def test_every_side_gets_the_switch(self) -> None:
         scenario = {"httpsOnly": {"client": True}}

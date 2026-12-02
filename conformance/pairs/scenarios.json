@@ -2589,7 +2589,7 @@
     },
     {
       "name": "https_only_tls",
-      "description": "Over TLS, a server and client in HTTPS-only mode exchange a challenge, a credential and a receipt as usual.",
+      "description": "Over TLS, a server and client in HTTPS-only mode exchange a challenge, a credential and a receipt as usual. It checks interoperability only; the plain HTTP scenarios check that HTTPS-only mode rejects.",
       "transport": "https",
       "httpsOnly": {
         "client": true,
@@ -2627,31 +2627,6 @@
           "path": "/paid"
         }
       ],
-      "requirements": {
-        "server": [
-          {
-            "ids": [
-              "req-core-069",
-              "req-core-103"
-            ],
-            "steps": [
-              "unpaid",
-              "pay"
-            ]
-          }
-        ],
-        "client": [
-          {
-            "ids": [
-              "req-core-069",
-              "req-core-103"
-            ],
-            "steps": [
-              "pay"
-            ]
-          }
-        ]
-      },
       "expectedFailures": [
         {
           "client": "*",
