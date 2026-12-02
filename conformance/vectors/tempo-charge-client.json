@@ -1,0 +1,1445 @@
+{
+  "version": "1.0.0",
+  "spec_ref": "draft-tempo-charge client transaction building (submission modes, memos, splits, fee payment)",
+  "description": "Client-side Tempo charge credentials for non-zero challenges (tempo.charge.credential_node): the SDK's client Tempo charge, as the fixed payer 0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266, pays a challenge on a local Tempo dev node (chain ID 1337) that the runner starts. The runner decodes the credential's transaction (or, for a hash credential, the transaction the client broadcast) and compares the credential type, source, chain ID, fee payer marker, fee token, the TIP-20 calls (token, function, recipient, amount, memo), whether validBefore ends no later than expires, and whether the transaction settled. An attribution memo's clientId segment is zeroed before the comparison.",
+  "commands": {
+    "operation": "tempo.charge.credential_node"
+  },
+  "scenarios": [
+    {
+      "name": "default_modes_paid_with_signed_transaction",
+      "requirements": [
+        "req-tempo-charge-016",
+        "req-tempo-charge-017",
+        "req-tempo-charge-018",
+        "req-tempo-charge-046"
+      ],
+      "description": "A non-zero challenge without supportedModes is paid with a type=\"transaction\" credential, not a proof: one transferWithMemo of the whole amount on the currency to the recipient, with the attribution memo for this realm and challenge ID (no clientId), and a did:pkh source on the challenge's chain. The node accepts and settles it.",
+      "tags": [
+        "tempo",
+        "client",
+        "happy-path",
+        "pull"
+      ],
+      "input": {
+        "challenge": {
+          "id": "kM9xPqWvT2nJrHsY4aDfEb",
+          "realm": "api.example.com",
+          "method": "tempo",
+          "intent": "charge",
+          "expires": "2030-01-01T00:00:00Z",
+          "request": {
+            "amount": "1000000",
+            "currency": "0x20c0000000000000000000000000000000000000",
+            "recipient": "0x742d35cc6634c0532925a3b844bc9e7595f8fe00",
+            "methodDetails": {
+              "chainId": 1337
+            }
+          }
+        }
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "type": "transaction",
+          "source": "did:pkh:eip155:1337:0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+          "transaction": {
+            "calls": [
+              {
+                "to": "0x20c0000000000000000000000000000000000000",
+                "function": "transferWithMemo",
+                "recipient": "0x742d35cc6634c0532925a3b844bc9e7595f8fe00",
+                "amount": "1000000",
+                "memo": "0xef1ed712011ece072f76bd8b82350e000000000000000000001128fb265e760d"
+              }
+            ],
+            "chainId": 1337,
+            "feePayer": "none"
+          },
+          "settled": true
+        }
+      }
+    },
+    {
+      "name": "signed_transaction_valid_before_bounded_by_expires",
+      "requirements": [
+        "req-tempo-charge-006"
+      ],
+      "description": "The signed transaction carries a validBefore no later than the challenge's expires (as an exclusive bound, at most one second past it), so the server cannot settle it after the challenge expires. The runner reports validBeforeWithinExpires only for scenarios that list it.",
+      "tags": [
+        "tempo",
+        "client",
+        "pull",
+        "validity"
+      ],
+      "sdkVersions": {
+        "go": ">0.11.0",
+        "ruby": ">0.1.10"
+      },
+      "input": {
+        "challenge": {
+          "id": "kM9xPqWvT2nJrHsY4aDfEb",
+          "realm": "api.example.com",
+          "method": "tempo",
+          "intent": "charge",
+          "expires": "2030-01-01T00:00:00Z",
+          "request": {
+            "amount": "1000000",
+            "currency": "0x20c0000000000000000000000000000000000000",
+            "recipient": "0x742d35cc6634c0532925a3b844bc9e7595f8fe00",
+            "methodDetails": {
+              "chainId": 1337,
+              "supportedModes": [
+                "pull"
+              ]
+            }
+          }
+        }
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "type": "transaction",
+          "source": "did:pkh:eip155:1337:0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+          "transaction": {
+            "calls": [
+              {
+                "to": "0x20c0000000000000000000000000000000000000",
+                "function": "transferWithMemo",
+                "recipient": "0x742d35cc6634c0532925a3b844bc9e7595f8fe00",
+                "amount": "1000000",
+                "memo": "0xef1ed712011ece072f76bd8b82350e000000000000000000001128fb265e760d"
+              }
+            ],
+            "chainId": 1337,
+            "feePayer": "none",
+            "validBeforeWithinExpires": true
+          },
+          "settled": true
+        }
+      }
+    },
+    {
+      "name": "push_only_paid_with_hash_and_attribution_memo",
+      "requirements": [
+        "req-tempo-charge-004",
+        "req-tempo-charge-046",
+        "req-tempo-charge-048",
+        "req-tempo-charge-052"
+      ],
+      "description": "supportedModes [\"push\"]: the client must broadcast the transfer itself and answer with a type=\"hash\" credential, and a hash credential's primary transfer must carry the attribution memo that matches this challenge.",
+      "tags": [
+        "tempo",
+        "client",
+        "happy-path",
+        "push"
+      ],
+      "sdkVersions": {
+        "ruby": ">0.1.10"
+      },
+      "input": {
+        "challenge": {
+          "id": "kM9xPqWvT2nJrHsY4aDfEb",
+          "realm": "api.example.com",
+          "method": "tempo",
+          "intent": "charge",
+          "expires": "2030-01-01T00:00:00Z",
+          "request": {
+            "amount": "1000000",
+            "currency": "0x20c0000000000000000000000000000000000000",
+            "recipient": "0x742d35cc6634c0532925a3b844bc9e7595f8fe00",
+            "methodDetails": {
+              "chainId": 1337,
+              "supportedModes": [
+                "push"
+              ]
+            }
+          }
+        }
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "type": "hash",
+          "source": "did:pkh:eip155:1337:0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+          "transaction": {
+            "calls": [
+              {
+                "to": "0x20c0000000000000000000000000000000000000",
+                "function": "transferWithMemo",
+                "recipient": "0x742d35cc6634c0532925a3b844bc9e7595f8fe00",
+                "amount": "1000000",
+                "memo": "0xef1ed712011ece072f76bd8b82350e000000000000000000001128fb265e760d"
+              }
+            ],
+            "chainId": 1337,
+            "feePayer": "none"
+          },
+          "settled": true
+        }
+      }
+    },
+    {
+      "name": "push_attribution_memo_binds_realm_and_challenge",
+      "requirements": [
+        "req-tempo-charge-046",
+        "req-tempo-charge-048"
+      ],
+      "description": "Another realm and challenge ID give another attribution memo: realm and challenge segments are keccak256 of this challenge's realm and id, not fixed or random bytes.",
+      "tags": [
+        "tempo",
+        "client",
+        "push",
+        "memo"
+      ],
+      "sdkVersions": {
+        "ruby": ">0.1.10"
+      },
+      "input": {
+        "challenge": {
+          "id": "Xq3vN8bR2mKtW7yZpL4sHd",
+          "realm": "pay.example.org",
+          "method": "tempo",
+          "intent": "charge",
+          "expires": "2030-01-01T00:00:00Z",
+          "request": {
+            "amount": "250000",
+            "currency": "0x20c0000000000000000000000000000000000000",
+            "recipient": "0x742d35cc6634c0532925a3b844bc9e7595f8fe00",
+            "methodDetails": {
+              "chainId": 1337,
+              "supportedModes": [
+                "push"
+              ]
+            }
+          }
+        }
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "type": "hash",
+          "source": "did:pkh:eip155:1337:0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+          "transaction": {
+            "calls": [
+              {
+                "to": "0x20c0000000000000000000000000000000000000",
+                "function": "transferWithMemo",
+                "recipient": "0x742d35cc6634c0532925a3b844bc9e7595f8fe00",
+                "amount": "250000",
+                "memo": "0xef1ed71201f4a4bd88e616a06e33ee0000000000000000000040da33d32d91b7"
+              }
+            ],
+            "chainId": 1337,
+            "feePayer": "none"
+          },
+          "settled": true
+        }
+      }
+    },
+    {
+      "name": "pull_only_paid_with_transaction",
+      "requirements": [
+        "req-tempo-charge-004",
+        "req-tempo-charge-017"
+      ],
+      "description": "supportedModes [\"pull\"]: the client answers with a signed transaction for the server to broadcast, never a hash.",
+      "tags": [
+        "tempo",
+        "client",
+        "happy-path",
+        "pull"
+      ],
+      "input": {
+        "challenge": {
+          "id": "kM9xPqWvT2nJrHsY4aDfEb",
+          "realm": "api.example.com",
+          "method": "tempo",
+          "intent": "charge",
+          "expires": "2030-01-01T00:00:00Z",
+          "request": {
+            "amount": "1000000",
+            "currency": "0x20c0000000000000000000000000000000000000",
+            "recipient": "0x742d35cc6634c0532925a3b844bc9e7595f8fe00",
+            "methodDetails": {
+              "chainId": 1337,
+              "supportedModes": [
+                "pull"
+              ]
+            }
+          }
+        }
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "type": "transaction",
+          "source": "did:pkh:eip155:1337:0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+          "transaction": {
+            "calls": [
+              {
+                "to": "0x20c0000000000000000000000000000000000000",
+                "function": "transferWithMemo",
+                "recipient": "0x742d35cc6634c0532925a3b844bc9e7595f8fe00",
+                "amount": "1000000",
+                "memo": "0xef1ed712011ece072f76bd8b82350e000000000000000000001128fb265e760d"
+              }
+            ],
+            "chainId": 1337,
+            "feePayer": "none"
+          },
+          "settled": true
+        }
+      }
+    },
+    {
+      "name": "server_memo_used_on_primary_transfer",
+      "requirements": [
+        "req-tempo-charge-003",
+        "req-tempo-charge-047"
+      ],
+      "description": "methodDetails.memo is set: the primary transfer is a transferWithMemo carrying exactly that memo, not an attribution memo.",
+      "tags": [
+        "tempo",
+        "client",
+        "pull",
+        "memo"
+      ],
+      "sdkVersions": {
+        "python": ">0.27.1",
+        "rust": ">0.22.0",
+        "ruby": ">0.1.10"
+      },
+      "input": {
+        "challenge": {
+          "id": "kM9xPqWvT2nJrHsY4aDfEb",
+          "realm": "api.example.com",
+          "method": "tempo",
+          "intent": "charge",
+          "expires": "2030-01-01T00:00:00Z",
+          "request": {
+            "amount": "1000000",
+            "currency": "0x20c0000000000000000000000000000000000000",
+            "recipient": "0x742d35cc6634c0532925a3b844bc9e7595f8fe00",
+            "methodDetails": {
+              "chainId": 1337,
+              "memo": "0x00000000000000000000000000000000000000000000000000000000deadbeef",
+              "supportedModes": [
+                "pull"
+              ]
+            }
+          }
+        }
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "type": "transaction",
+          "source": "did:pkh:eip155:1337:0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+          "transaction": {
+            "calls": [
+              {
+                "to": "0x20c0000000000000000000000000000000000000",
+                "function": "transferWithMemo",
+                "recipient": "0x742d35cc6634c0532925a3b844bc9e7595f8fe00",
+                "amount": "1000000",
+                "memo": "0x00000000000000000000000000000000000000000000000000000000deadbeef"
+              }
+            ],
+            "chainId": 1337,
+            "feePayer": "none"
+          },
+          "settled": true
+        }
+      }
+    },
+    {
+      "name": "server_memo_without_modes_paid_with_transaction",
+      "requirements": [
+        "req-tempo-charge-003",
+        "req-tempo-charge-047",
+        "req-tempo-charge-051"
+      ],
+      "description": "A challenge with methodDetails.memo and no supportedModes: clients must not use a hash credential for it, so the client signs a transaction carrying the server's memo.",
+      "tags": [
+        "tempo",
+        "client",
+        "pull",
+        "memo"
+      ],
+      "sdkVersions": {
+        "python": ">0.27.1",
+        "rust": ">0.22.0",
+        "ruby": ">0.1.10"
+      },
+      "input": {
+        "challenge": {
+          "id": "kM9xPqWvT2nJrHsY4aDfEb",
+          "realm": "api.example.com",
+          "method": "tempo",
+          "intent": "charge",
+          "expires": "2030-01-01T00:00:00Z",
+          "request": {
+            "amount": "1000000",
+            "currency": "0x20c0000000000000000000000000000000000000",
+            "recipient": "0x742d35cc6634c0532925a3b844bc9e7595f8fe00",
+            "methodDetails": {
+              "chainId": 1337,
+              "memo": "0x00000000000000000000000000000000000000000000000000000000deadbeef"
+            }
+          }
+        }
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "type": "transaction",
+          "source": "did:pkh:eip155:1337:0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+          "transaction": {
+            "calls": [
+              {
+                "to": "0x20c0000000000000000000000000000000000000",
+                "function": "transferWithMemo",
+                "recipient": "0x742d35cc6634c0532925a3b844bc9e7595f8fe00",
+                "amount": "1000000",
+                "memo": "0x00000000000000000000000000000000000000000000000000000000deadbeef"
+              }
+            ],
+            "chainId": 1337,
+            "feePayer": "none"
+          },
+          "settled": true
+        }
+      }
+    },
+    {
+      "name": "server_memo_with_both_modes_paid_with_transaction",
+      "requirements": [
+        "req-tempo-charge-051"
+      ],
+      "description": "Even when the challenge lists push as well as pull, a challenge with methodDetails.memo is never paid with a hash credential.",
+      "tags": [
+        "tempo",
+        "client",
+        "pull",
+        "memo"
+      ],
+      "sdkVersions": {
+        "python": ">0.27.1",
+        "rust": ">0.22.0",
+        "ruby": ">0.1.10"
+      },
+      "input": {
+        "challenge": {
+          "id": "kM9xPqWvT2nJrHsY4aDfEb",
+          "realm": "api.example.com",
+          "method": "tempo",
+          "intent": "charge",
+          "expires": "2030-01-01T00:00:00Z",
+          "request": {
+            "amount": "1000000",
+            "currency": "0x20c0000000000000000000000000000000000000",
+            "recipient": "0x742d35cc6634c0532925a3b844bc9e7595f8fe00",
+            "methodDetails": {
+              "chainId": 1337,
+              "memo": "0x00000000000000000000000000000000000000000000000000000000deadbeef",
+              "supportedModes": [
+                "push",
+                "pull"
+              ]
+            }
+          }
+        }
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "type": "transaction",
+          "source": "did:pkh:eip155:1337:0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+          "transaction": {
+            "calls": [
+              {
+                "to": "0x20c0000000000000000000000000000000000000",
+                "function": "transferWithMemo",
+                "recipient": "0x742d35cc6634c0532925a3b844bc9e7595f8fe00",
+                "amount": "1000000",
+                "memo": "0x00000000000000000000000000000000000000000000000000000000deadbeef"
+              }
+            ],
+            "chainId": 1337,
+            "feePayer": "none"
+          },
+          "settled": true
+        }
+      }
+    },
+    {
+      "name": "server_memo_push_only_refused",
+      "requirements": [
+        "req-tempo-charge-004",
+        "req-tempo-charge-051"
+      ],
+      "description": "methodDetails.memo with supportedModes [\"push\"]: the client must choose an advertised mode and must not send a hash credential for a memo challenge, so it cannot pay and builds no credential.",
+      "tags": [
+        "tempo",
+        "client",
+        "memo",
+        "negative"
+      ],
+      "sdkVersions": {
+        "go": ">0.11.0",
+        "python": ">0.27.1",
+        "rust": ">0.22.0",
+        "ruby": ">0.1.10"
+      },
+      "input": {
+        "challenge": {
+          "id": "kM9xPqWvT2nJrHsY4aDfEb",
+          "realm": "api.example.com",
+          "method": "tempo",
+          "intent": "charge",
+          "expires": "2030-01-01T00:00:00Z",
+          "request": {
+            "amount": "1000000",
+            "currency": "0x20c0000000000000000000000000000000000000",
+            "recipient": "0x742d35cc6634c0532925a3b844bc9e7595f8fe00",
+            "methodDetails": {
+              "chainId": 1337,
+              "memo": "0x00000000000000000000000000000000000000000000000000000000deadbeef",
+              "supportedModes": [
+                "push"
+              ]
+            }
+          }
+        }
+      },
+      "expected": {
+        "ok": false,
+        "error": {
+          "type": "generation_error"
+        }
+      }
+    },
+    {
+      "name": "splits_paid_in_one_transaction",
+      "requirements": [
+        "req-tempo-charge-011",
+        "req-tempo-charge-013",
+        "req-tempo-charge-014",
+        "req-tempo-charge-017"
+      ],
+      "description": "Two splits, each with its own memo: the primary recipient receives amount minus the split total (940000) with the attribution memo, and each split a transferWithMemo of its amount with its splits[i].memo, all on the currency, in one transaction.",
+      "tags": [
+        "tempo",
+        "client",
+        "happy-path",
+        "pull",
+        "splits"
+      ],
+      "sdkVersions": {
+        "ruby": ">0.1.10"
+      },
+      "input": {
+        "challenge": {
+          "id": "kM9xPqWvT2nJrHsY4aDfEb",
+          "realm": "api.example.com",
+          "method": "tempo",
+          "intent": "charge",
+          "expires": "2030-01-01T00:00:00Z",
+          "request": {
+            "amount": "1000000",
+            "currency": "0x20c0000000000000000000000000000000000000",
+            "recipient": "0x742d35cc6634c0532925a3b844bc9e7595f8fe00",
+            "methodDetails": {
+              "chainId": 1337,
+              "splits": [
+                {
+                  "amount": "50000",
+                  "memo": "0x00000000000000000000000000000000000000000000000000000000000000aa",
+                  "recipient": "0xa1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2"
+                },
+                {
+                  "amount": "10000",
+                  "memo": "0x0000000000000000000000000000000000000000000000000000000000c0ffee",
+                  "recipient": "0xc4d5e6f7a8b9c4d5e6f7a8b9c4d5e6f7a8b9c4d5"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "type": "transaction",
+          "source": "did:pkh:eip155:1337:0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+          "transaction": {
+            "calls": [
+              {
+                "to": "0x20c0000000000000000000000000000000000000",
+                "function": "transferWithMemo",
+                "recipient": "0x742d35cc6634c0532925a3b844bc9e7595f8fe00",
+                "amount": "940000",
+                "memo": "0xef1ed712011ece072f76bd8b82350e000000000000000000001128fb265e760d"
+              },
+              {
+                "to": "0x20c0000000000000000000000000000000000000",
+                "function": "transferWithMemo",
+                "recipient": "0xa1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2",
+                "amount": "50000",
+                "memo": "0x00000000000000000000000000000000000000000000000000000000000000aa"
+              },
+              {
+                "to": "0x20c0000000000000000000000000000000000000",
+                "function": "transferWithMemo",
+                "recipient": "0xc4d5e6f7a8b9c4d5e6f7a8b9c4d5e6f7a8b9c4d5",
+                "amount": "10000",
+                "memo": "0x0000000000000000000000000000000000000000000000000000000000c0ffee"
+              }
+            ],
+            "chainId": 1337,
+            "feePayer": "none"
+          },
+          "settled": true
+        }
+      }
+    },
+    {
+      "name": "split_without_memo_paid_with_plain_transfer",
+      "requirements": [
+        "req-tempo-charge-047"
+      ],
+      "description": "A split without splits[i].memo is paid with a plain transfer: split transfers use only splits[i].memo, never the primary's attribution memo or methodDetails.memo.",
+      "tags": [
+        "tempo",
+        "client",
+        "pull",
+        "splits",
+        "memo"
+      ],
+      "sdkVersions": {
+        "python": ">0.27.1",
+        "ruby": ">0.1.10"
+      },
+      "input": {
+        "challenge": {
+          "id": "kM9xPqWvT2nJrHsY4aDfEb",
+          "realm": "api.example.com",
+          "method": "tempo",
+          "intent": "charge",
+          "expires": "2030-01-01T00:00:00Z",
+          "request": {
+            "amount": "1000000",
+            "currency": "0x20c0000000000000000000000000000000000000",
+            "recipient": "0x742d35cc6634c0532925a3b844bc9e7595f8fe00",
+            "methodDetails": {
+              "chainId": 1337,
+              "splits": [
+                {
+                  "amount": "50000",
+                  "recipient": "0xa1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2"
+                },
+                {
+                  "amount": "10000",
+                  "memo": "0x0000000000000000000000000000000000000000000000000000000000c0ffee",
+                  "recipient": "0xc4d5e6f7a8b9c4d5e6f7a8b9c4d5e6f7a8b9c4d5"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "type": "transaction",
+          "source": "did:pkh:eip155:1337:0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+          "transaction": {
+            "calls": [
+              {
+                "to": "0x20c0000000000000000000000000000000000000",
+                "function": "transferWithMemo",
+                "recipient": "0x742d35cc6634c0532925a3b844bc9e7595f8fe00",
+                "amount": "940000",
+                "memo": "0xef1ed712011ece072f76bd8b82350e000000000000000000001128fb265e760d"
+              },
+              {
+                "to": "0x20c0000000000000000000000000000000000000",
+                "function": "transfer",
+                "recipient": "0xa1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2",
+                "amount": "50000"
+              },
+              {
+                "to": "0x20c0000000000000000000000000000000000000",
+                "function": "transferWithMemo",
+                "recipient": "0xc4d5e6f7a8b9c4d5e6f7a8b9c4d5e6f7a8b9c4d5",
+                "amount": "10000",
+                "memo": "0x0000000000000000000000000000000000000000000000000000000000c0ffee"
+              }
+            ],
+            "chainId": 1337,
+            "feePayer": "none"
+          },
+          "settled": true
+        }
+      }
+    },
+    {
+      "name": "splits_paid_with_hash",
+      "requirements": [
+        "req-tempo-charge-004",
+        "req-tempo-charge-013",
+        "req-tempo-charge-014",
+        "req-tempo-charge-048",
+        "req-tempo-charge-052"
+      ],
+      "description": "Splits under push: the client broadcasts one transaction with every split transfer, and the primary transfer carries the attribution memo, as a hash credential requires.",
+      "tags": [
+        "tempo",
+        "client",
+        "push",
+        "splits"
+      ],
+      "sdkVersions": {
+        "ruby": ">0.1.10"
+      },
+      "input": {
+        "challenge": {
+          "id": "kM9xPqWvT2nJrHsY4aDfEb",
+          "realm": "api.example.com",
+          "method": "tempo",
+          "intent": "charge",
+          "expires": "2030-01-01T00:00:00Z",
+          "request": {
+            "amount": "1000000",
+            "currency": "0x20c0000000000000000000000000000000000000",
+            "recipient": "0x742d35cc6634c0532925a3b844bc9e7595f8fe00",
+            "methodDetails": {
+              "chainId": 1337,
+              "supportedModes": [
+                "push"
+              ],
+              "splits": [
+                {
+                  "amount": "50000",
+                  "memo": "0x00000000000000000000000000000000000000000000000000000000000000aa",
+                  "recipient": "0xa1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2"
+                },
+                {
+                  "amount": "10000",
+                  "memo": "0x0000000000000000000000000000000000000000000000000000000000c0ffee",
+                  "recipient": "0xc4d5e6f7a8b9c4d5e6f7a8b9c4d5e6f7a8b9c4d5"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "type": "hash",
+          "source": "did:pkh:eip155:1337:0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+          "transaction": {
+            "calls": [
+              {
+                "to": "0x20c0000000000000000000000000000000000000",
+                "function": "transferWithMemo",
+                "recipient": "0x742d35cc6634c0532925a3b844bc9e7595f8fe00",
+                "amount": "940000",
+                "memo": "0xef1ed712011ece072f76bd8b82350e000000000000000000001128fb265e760d"
+              },
+              {
+                "to": "0x20c0000000000000000000000000000000000000",
+                "function": "transferWithMemo",
+                "recipient": "0xa1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2",
+                "amount": "50000",
+                "memo": "0x00000000000000000000000000000000000000000000000000000000000000aa"
+              },
+              {
+                "to": "0x20c0000000000000000000000000000000000000",
+                "function": "transferWithMemo",
+                "recipient": "0xc4d5e6f7a8b9c4d5e6f7a8b9c4d5e6f7a8b9c4d5",
+                "amount": "10000",
+                "memo": "0x0000000000000000000000000000000000000000000000000000000000c0ffee"
+              }
+            ],
+            "chainId": 1337,
+            "feePayer": "none"
+          },
+          "settled": true
+        }
+      }
+    },
+    {
+      "name": "splits_with_server_memo",
+      "requirements": [
+        "req-tempo-charge-003",
+        "req-tempo-charge-014",
+        "req-tempo-charge-047",
+        "req-tempo-charge-052"
+      ],
+      "description": "methodDetails.memo applies to the primary transfer only; each split uses only its own splits[i].memo, so the split without one is a plain transfer.",
+      "tags": [
+        "tempo",
+        "client",
+        "pull",
+        "splits",
+        "memo"
+      ],
+      "sdkVersions": {
+        "python": ">0.27.1",
+        "rust": ">0.22.0",
+        "ruby": ">0.1.10"
+      },
+      "input": {
+        "challenge": {
+          "id": "kM9xPqWvT2nJrHsY4aDfEb",
+          "realm": "api.example.com",
+          "method": "tempo",
+          "intent": "charge",
+          "expires": "2030-01-01T00:00:00Z",
+          "request": {
+            "amount": "1000000",
+            "currency": "0x20c0000000000000000000000000000000000000",
+            "recipient": "0x742d35cc6634c0532925a3b844bc9e7595f8fe00",
+            "methodDetails": {
+              "chainId": 1337,
+              "memo": "0x00000000000000000000000000000000000000000000000000000000deadbeef",
+              "supportedModes": [
+                "pull"
+              ],
+              "splits": [
+                {
+                  "amount": "50000",
+                  "recipient": "0xa1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2"
+                },
+                {
+                  "amount": "10000",
+                  "memo": "0x0000000000000000000000000000000000000000000000000000000000c0ffee",
+                  "recipient": "0xc4d5e6f7a8b9c4d5e6f7a8b9c4d5e6f7a8b9c4d5"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "type": "transaction",
+          "source": "did:pkh:eip155:1337:0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+          "transaction": {
+            "calls": [
+              {
+                "to": "0x20c0000000000000000000000000000000000000",
+                "function": "transferWithMemo",
+                "recipient": "0x742d35cc6634c0532925a3b844bc9e7595f8fe00",
+                "amount": "940000",
+                "memo": "0x00000000000000000000000000000000000000000000000000000000deadbeef"
+              },
+              {
+                "to": "0x20c0000000000000000000000000000000000000",
+                "function": "transfer",
+                "recipient": "0xa1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2",
+                "amount": "50000"
+              },
+              {
+                "to": "0x20c0000000000000000000000000000000000000",
+                "function": "transferWithMemo",
+                "recipient": "0xc4d5e6f7a8b9c4d5e6f7a8b9c4d5e6f7a8b9c4d5",
+                "amount": "10000",
+                "memo": "0x0000000000000000000000000000000000000000000000000000000000c0ffee"
+              }
+            ],
+            "chainId": 1337,
+            "feePayer": "none"
+          },
+          "settled": true
+        }
+      }
+    },
+    {
+      "name": "splits_total_equal_to_amount_refused",
+      "requirements": [
+        "req-tempo-charge-009",
+        "req-tempo-charge-039"
+      ],
+      "description": "Splits that add up to the whole amount leave the primary recipient nothing: the client must reject the request and sign nothing.",
+      "tags": [
+        "tempo",
+        "client",
+        "splits",
+        "negative"
+      ],
+      "sdkVersions": {
+        "ruby": ">0.1.10"
+      },
+      "input": {
+        "challenge": {
+          "id": "kM9xPqWvT2nJrHsY4aDfEb",
+          "realm": "api.example.com",
+          "method": "tempo",
+          "intent": "charge",
+          "expires": "2030-01-01T00:00:00Z",
+          "request": {
+            "amount": "1000000",
+            "currency": "0x20c0000000000000000000000000000000000000",
+            "recipient": "0x742d35cc6634c0532925a3b844bc9e7595f8fe00",
+            "methodDetails": {
+              "chainId": 1337,
+              "splits": [
+                {
+                  "amount": "600000",
+                  "recipient": "0xa1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2"
+                },
+                {
+                  "amount": "400000",
+                  "recipient": "0xc4d5e6f7a8b9c4d5e6f7a8b9c4d5e6f7a8b9c4d5"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "expected": {
+        "ok": false,
+        "error": {
+          "type": "generation_error"
+        }
+      }
+    },
+    {
+      "name": "splits_total_above_amount_refused",
+      "requirements": [
+        "req-tempo-charge-009",
+        "req-tempo-charge-039"
+      ],
+      "description": "A split larger than the amount: the client must reject the request and sign nothing.",
+      "tags": [
+        "tempo",
+        "client",
+        "splits",
+        "negative"
+      ],
+      "sdkVersions": {
+        "ruby": ">0.1.10"
+      },
+      "input": {
+        "challenge": {
+          "id": "kM9xPqWvT2nJrHsY4aDfEb",
+          "realm": "api.example.com",
+          "method": "tempo",
+          "intent": "charge",
+          "expires": "2030-01-01T00:00:00Z",
+          "request": {
+            "amount": "1000000",
+            "currency": "0x20c0000000000000000000000000000000000000",
+            "recipient": "0x742d35cc6634c0532925a3b844bc9e7595f8fe00",
+            "methodDetails": {
+              "chainId": 1337,
+              "splits": [
+                {
+                  "amount": "1000001",
+                  "recipient": "0xa1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "expected": {
+        "ok": false,
+        "error": {
+          "type": "generation_error"
+        }
+      }
+    },
+    {
+      "name": "fee_payer_transaction_awaits_sponsor",
+      "requirements": [
+        "req-tempo-charge-029"
+      ],
+      "description": "feePayer true: the client signs with the fee payer placeholder and an empty fee token, leaving both for the server; the runner reads the 0x00 marker and the 0x78 fee payer format alike as pending.",
+      "tags": [
+        "tempo",
+        "client",
+        "pull",
+        "fee-payer"
+      ],
+      "input": {
+        "challenge": {
+          "id": "kM9xPqWvT2nJrHsY4aDfEb",
+          "realm": "api.example.com",
+          "method": "tempo",
+          "intent": "charge",
+          "expires": "2030-01-01T00:00:00Z",
+          "request": {
+            "amount": "1000000",
+            "currency": "0x20c0000000000000000000000000000000000000",
+            "recipient": "0x742d35cc6634c0532925a3b844bc9e7595f8fe00",
+            "methodDetails": {
+              "chainId": 1337,
+              "feePayer": true
+            }
+          }
+        }
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "type": "transaction",
+          "source": "did:pkh:eip155:1337:0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+          "transaction": {
+            "calls": [
+              {
+                "to": "0x20c0000000000000000000000000000000000000",
+                "function": "transferWithMemo",
+                "recipient": "0x742d35cc6634c0532925a3b844bc9e7595f8fe00",
+                "amount": "1000000",
+                "memo": "0xef1ed712011ece072f76bd8b82350e000000000000000000001128fb265e760d"
+              }
+            ],
+            "chainId": 1337,
+            "feePayer": "pending",
+            "feeToken": null
+          }
+        }
+      }
+    },
+    {
+      "name": "other_currency_splits_same_token",
+      "requirements": [
+        "req-tempo-charge-011",
+        "req-tempo-charge-013"
+      ],
+      "description": "On another TIP-20 currency, every transfer, primary and split, targets that currency's token address.",
+      "tags": [
+        "tempo",
+        "client",
+        "pull",
+        "splits"
+      ],
+      "sdkVersions": {
+        "ruby": ">0.1.10"
+      },
+      "input": {
+        "challenge": {
+          "id": "kM9xPqWvT2nJrHsY4aDfEb",
+          "realm": "api.example.com",
+          "method": "tempo",
+          "intent": "charge",
+          "expires": "2030-01-01T00:00:00Z",
+          "request": {
+            "amount": "1000000",
+            "currency": "0x20c0000000000000000000000000000000000001",
+            "recipient": "0x742d35cc6634c0532925a3b844bc9e7595f8fe00",
+            "methodDetails": {
+              "chainId": 1337,
+              "splits": [
+                {
+                  "amount": "50000",
+                  "memo": "0x00000000000000000000000000000000000000000000000000000000000000aa",
+                  "recipient": "0xa1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "type": "transaction",
+          "source": "did:pkh:eip155:1337:0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+          "transaction": {
+            "calls": [
+              {
+                "to": "0x20c0000000000000000000000000000000000001",
+                "function": "transferWithMemo",
+                "recipient": "0x742d35cc6634c0532925a3b844bc9e7595f8fe00",
+                "amount": "950000",
+                "memo": "0xef1ed712011ece072f76bd8b82350e000000000000000000001128fb265e760d"
+              },
+              {
+                "to": "0x20c0000000000000000000000000000000000001",
+                "function": "transferWithMemo",
+                "recipient": "0xa1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2",
+                "amount": "50000",
+                "memo": "0x00000000000000000000000000000000000000000000000000000000000000aa"
+              }
+            ],
+            "chainId": 1337,
+            "feePayer": "none"
+          },
+          "settled": true
+        }
+      }
+    },
+    {
+      "name": "leading_zero_amounts_paid_by_value",
+      "requirements": [
+        "req-tempo-charge-045"
+      ],
+      "description": "Amounts \"01000000\" and a split of \"050000\" are compared by numeric value: the client pays 950000 to the primary recipient and 50000 to the split.",
+      "tags": [
+        "tempo",
+        "client",
+        "pull",
+        "splits",
+        "edge-case"
+      ],
+      "sdkVersions": {
+        "ruby": ">0.1.10"
+      },
+      "input": {
+        "challenge": {
+          "id": "kM9xPqWvT2nJrHsY4aDfEb",
+          "realm": "api.example.com",
+          "method": "tempo",
+          "intent": "charge",
+          "expires": "2030-01-01T00:00:00Z",
+          "request": {
+            "amount": "01000000",
+            "currency": "0x20c0000000000000000000000000000000000000",
+            "recipient": "0x742d35cc6634c0532925a3b844bc9e7595f8fe00",
+            "methodDetails": {
+              "chainId": 1337,
+              "splits": [
+                {
+                  "amount": "050000",
+                  "memo": "0x00000000000000000000000000000000000000000000000000000000000000aa",
+                  "recipient": "0xa1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "type": "transaction",
+          "source": "did:pkh:eip155:1337:0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+          "transaction": {
+            "calls": [
+              {
+                "to": "0x20c0000000000000000000000000000000000000",
+                "function": "transferWithMemo",
+                "recipient": "0x742d35cc6634c0532925a3b844bc9e7595f8fe00",
+                "amount": "950000",
+                "memo": "0xef1ed712011ece072f76bd8b82350e000000000000000000001128fb265e760d"
+              },
+              {
+                "to": "0x20c0000000000000000000000000000000000000",
+                "function": "transferWithMemo",
+                "recipient": "0xa1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2",
+                "amount": "50000",
+                "memo": "0x00000000000000000000000000000000000000000000000000000000000000aa"
+              }
+            ],
+            "chainId": 1337,
+            "feePayer": "none"
+          },
+          "settled": true
+        }
+      }
+    },
+    {
+      "name": "policy_amount_within_cap_paid",
+      "requirements": [
+        "req-intent-charge-011"
+      ],
+      "description": "A client that pays at most 1000000 base units of pathUSD pays a 1000000 challenge: the cap is inclusive and covers the whole amount.",
+      "tags": [
+        "tempo",
+        "client",
+        "pull",
+        "policy"
+      ],
+      "adapters": [
+        "typescript",
+        "python",
+        "go",
+        "rust"
+      ],
+      "input": {
+        "challenge": {
+          "id": "kM9xPqWvT2nJrHsY4aDfEb",
+          "realm": "api.example.com",
+          "method": "tempo",
+          "intent": "charge",
+          "expires": "2030-01-01T00:00:00Z",
+          "request": {
+            "amount": "1000000",
+            "currency": "0x20c0000000000000000000000000000000000000",
+            "recipient": "0x742d35cc6634c0532925a3b844bc9e7595f8fe00",
+            "methodDetails": {
+              "chainId": 1337
+            }
+          }
+        },
+        "policy": {
+          "currencies": [
+            "0x20c0000000000000000000000000000000000000"
+          ],
+          "maxAtomicAmount": "1000000"
+        }
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "type": "transaction",
+          "source": "did:pkh:eip155:1337:0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+          "transaction": {
+            "calls": [
+              {
+                "to": "0x20c0000000000000000000000000000000000000",
+                "function": "transferWithMemo",
+                "recipient": "0x742d35cc6634c0532925a3b844bc9e7595f8fe00",
+                "amount": "1000000",
+                "memo": "0xef1ed712011ece072f76bd8b82350e000000000000000000001128fb265e760d"
+              }
+            ],
+            "chainId": 1337,
+            "feePayer": "none"
+          },
+          "settled": true
+        }
+      }
+    },
+    {
+      "name": "policy_amount_above_cap_refused",
+      "requirements": [
+        "req-intent-charge-011",
+        "req-tempo-charge-039"
+      ],
+      "description": "The same client refuses a 1000001 challenge before signing: it checks the requested amount against what it is willing to pay.",
+      "tags": [
+        "tempo",
+        "client",
+        "policy",
+        "negative"
+      ],
+      "adapters": [
+        "typescript",
+        "python",
+        "go",
+        "rust"
+      ],
+      "input": {
+        "challenge": {
+          "id": "kM9xPqWvT2nJrHsY4aDfEb",
+          "realm": "api.example.com",
+          "method": "tempo",
+          "intent": "charge",
+          "expires": "2030-01-01T00:00:00Z",
+          "request": {
+            "amount": "1000001",
+            "currency": "0x20c0000000000000000000000000000000000000",
+            "recipient": "0x742d35cc6634c0532925a3b844bc9e7595f8fe00",
+            "methodDetails": {
+              "chainId": 1337
+            }
+          }
+        },
+        "policy": {
+          "currencies": [
+            "0x20c0000000000000000000000000000000000000"
+          ],
+          "maxAtomicAmount": "1000000"
+        }
+      },
+      "expected": {
+        "ok": false,
+        "error": {
+          "type": "generation_error"
+        }
+      }
+    },
+    {
+      "name": "policy_currency_not_accepted_refused",
+      "requirements": [
+        "req-intent-charge-016",
+        "req-tempo-charge-039"
+      ],
+      "description": "A client that accepts only pathUSD refuses a challenge in another TIP-20 currency before signing, even within its amount limit.",
+      "tags": [
+        "tempo",
+        "client",
+        "policy",
+        "negative"
+      ],
+      "adapters": [
+        "typescript",
+        "python",
+        "go",
+        "rust"
+      ],
+      "input": {
+        "challenge": {
+          "id": "kM9xPqWvT2nJrHsY4aDfEb",
+          "realm": "api.example.com",
+          "method": "tempo",
+          "intent": "charge",
+          "expires": "2030-01-01T00:00:00Z",
+          "request": {
+            "amount": "1000000",
+            "currency": "0x20c0000000000000000000000000000000000001",
+            "recipient": "0x742d35cc6634c0532925a3b844bc9e7595f8fe00",
+            "methodDetails": {
+              "chainId": 1337
+            }
+          }
+        },
+        "policy": {
+          "currencies": [
+            "0x20c0000000000000000000000000000000000000"
+          ],
+          "maxAtomicAmount": "1000000"
+        }
+      },
+      "expected": {
+        "ok": false,
+        "error": {
+          "type": "generation_error"
+        }
+      }
+    },
+    {
+      "name": "policy_expected_recipients_paid",
+      "requirements": [
+        "req-intent-charge-012"
+      ],
+      "description": "A client that expects the primary recipient and one split recipient pays a challenge that names only those.",
+      "tags": [
+        "tempo",
+        "client",
+        "pull",
+        "policy",
+        "splits"
+      ],
+      "adapters": [
+        "typescript",
+        "python",
+        "ruby"
+      ],
+      "sdkVersions": {
+        "ruby": ">0.1.10"
+      },
+      "input": {
+        "challenge": {
+          "id": "kM9xPqWvT2nJrHsY4aDfEb",
+          "realm": "api.example.com",
+          "method": "tempo",
+          "intent": "charge",
+          "expires": "2030-01-01T00:00:00Z",
+          "request": {
+            "amount": "1000000",
+            "currency": "0x20c0000000000000000000000000000000000000",
+            "recipient": "0x742d35cc6634c0532925a3b844bc9e7595f8fe00",
+            "methodDetails": {
+              "chainId": 1337,
+              "splits": [
+                {
+                  "amount": "50000",
+                  "memo": "0x00000000000000000000000000000000000000000000000000000000000000aa",
+                  "recipient": "0xa1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2"
+                }
+              ]
+            }
+          }
+        },
+        "policy": {
+          "recipients": [
+            "0x742d35cc6634c0532925a3b844bc9e7595f8fe00",
+            "0xa1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2"
+          ]
+        }
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "type": "transaction",
+          "source": "did:pkh:eip155:1337:0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+          "transaction": {
+            "calls": [
+              {
+                "to": "0x20c0000000000000000000000000000000000000",
+                "function": "transferWithMemo",
+                "recipient": "0x742d35cc6634c0532925a3b844bc9e7595f8fe00",
+                "amount": "950000",
+                "memo": "0xef1ed712011ece072f76bd8b82350e000000000000000000001128fb265e760d"
+              },
+              {
+                "to": "0x20c0000000000000000000000000000000000000",
+                "function": "transferWithMemo",
+                "recipient": "0xa1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2",
+                "amount": "50000",
+                "memo": "0x00000000000000000000000000000000000000000000000000000000000000aa"
+              }
+            ],
+            "chainId": 1337,
+            "feePayer": "none"
+          },
+          "settled": true
+        }
+      }
+    },
+    {
+      "name": "policy_unexpected_split_recipient_refused",
+      "requirements": [
+        "req-intent-charge-012",
+        "req-tempo-charge-039"
+      ],
+      "description": "The same client refuses a challenge whose split pays a recipient it does not expect, before signing.",
+      "tags": [
+        "tempo",
+        "client",
+        "policy",
+        "negative",
+        "splits"
+      ],
+      "adapters": [
+        "typescript",
+        "python",
+        "ruby"
+      ],
+      "input": {
+        "challenge": {
+          "id": "kM9xPqWvT2nJrHsY4aDfEb",
+          "realm": "api.example.com",
+          "method": "tempo",
+          "intent": "charge",
+          "expires": "2030-01-01T00:00:00Z",
+          "request": {
+            "amount": "1000000",
+            "currency": "0x20c0000000000000000000000000000000000000",
+            "recipient": "0x742d35cc6634c0532925a3b844bc9e7595f8fe00",
+            "methodDetails": {
+              "chainId": 1337,
+              "splits": [
+                {
+                  "amount": "50000",
+                  "recipient": "0xc4d5e6f7a8b9c4d5e6f7a8b9c4d5e6f7a8b9c4d5"
+                }
+              ]
+            }
+          }
+        },
+        "policy": {
+          "recipients": [
+            "0x742d35cc6634c0532925a3b844bc9e7595f8fe00",
+            "0xa1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2"
+          ]
+        }
+      },
+      "expected": {
+        "ok": false,
+        "error": {
+          "type": "generation_error"
+        }
+      }
+    }
+  ]
+}

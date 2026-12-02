@@ -77,6 +77,22 @@ class MergeVectorResultsTest(unittest.TestCase):
         self.assertEqual(merged["capability_skipped"], 3)
         self.assertEqual(merged["capability_skips"], [skip])
 
+    def test_node_skips_are_merged(self) -> None:
+        skip = {"adapter": "go", "vector": "tempo-charge-client", "operation": "tempo.charge.credential_node", "scenarios": 4}
+        merged = self.merge(
+            "go,python",
+            {
+                "go": {
+                    "status": "pass", "num_checks": 5, "passed": 5, "failed": 0, "errors": [],
+                    "node_skipped": 4, "node_skips": [skip],
+                },
+                "python": {"status": "pass", "num_checks": 7, "passed": 7, "failed": 0, "errors": []},
+            },
+        )
+
+        self.assertEqual(merged["node_skipped"], 4)
+        self.assertEqual(merged["node_skips"], [skip])
+
     def test_empty_json_object_artifact_fails(self) -> None:
         merged = self.merge("go", {"go": {}})
 

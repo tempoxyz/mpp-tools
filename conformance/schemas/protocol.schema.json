@@ -25,7 +25,8 @@
         "http.server",
         "stripe.external_id_binding",
         "stripe.charge.verify",
-        "tempo.charge.credential"
+        "tempo.charge.credential",
+        "tempo.charge.credential_node"
       ]
     },
     "ErrorType": {
@@ -254,6 +255,10 @@
           "minimum": 1,
           "maximum": 5,
           "description": "How many times the same credential is presented to the same server; 1 when absent."
+        },
+        "issuedRequest": {
+          "type": "boolean",
+          "description": "When true, the result also carries issuedRequest: the decoded request of the challenge the route issued."
         }
       }
     },
@@ -317,6 +322,10 @@
             ]
           }
         },
+        "issuedRequest": {
+          "$ref": "#/$defs/JsonObject",
+          "description": "The decoded request of the challenge the route issued, when the input sets issuedRequest."
+        },
         "paymentIntents": {
           "type": "array",
           "description": "The distinct PaymentIntent create calls, in order.",
@@ -330,6 +339,25 @@
       "additionalProperties": false,
       "properties": {
         "challenge": { "$ref": "#/$defs/Challenge" }
+      }
+    },
+    "TempoChargeCredentialNodeInput": {
+      "type": "object",
+      "required": ["challenge", "rpcUrl"],
+      "additionalProperties": false,
+      "properties": {
+        "challenge": { "$ref": "#/$defs/Challenge" },
+        "policy": {
+          "type": "object",
+          "description": "The client's payment policy, through its SDK's own options: accepted currencies, the most it pays in base units, and the recipients (primary and split) it expects.",
+          "additionalProperties": false,
+          "properties": {
+            "currencies": { "type": "array", "items": { "$ref": "#/$defs/Address" }, "minItems": 1 },
+            "maxAtomicAmount": { "type": "string", "pattern": "^[0-9]+$" },
+            "recipients": { "type": "array", "items": { "$ref": "#/$defs/Address" }, "minItems": 1 }
+          }
+        },
+        "rpcUrl": { "type": "string", "description": "The local Tempo dev node the runner started; vectors leave it out and the runner adds it." }
       }
     },
     "TempoChargeCredentialOutput": {
@@ -493,6 +521,11 @@
             "token": { "type": "string", "minLength": 1 },
             "deniedToken": { "type": "string", "minLength": 1 }
           }
+        },
+        "deniedPaidRequests": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "How many paid requests the route's own resource answers with 403 application/problem+json (no challenge, no receipt) after the SDK verified the payment, as a resource whose policy denies access. Later paid requests get the paid 200."
         }
       }
     },

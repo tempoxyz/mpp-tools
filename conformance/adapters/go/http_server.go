@@ -26,6 +26,9 @@ type httpServerRoute struct {
 	Offers      []httpServerOffer `json:"offers"`
 	EchoHeaders []string          `json:"echoHeaders,omitempty"`
 	BearerAuth  json.RawMessage   `json:"bearerAuth,omitempty"`
+	// DeniedPaidRequests is how many paid requests the route's own policy
+	// answers with 403 after the payment verified.
+	DeniedPaidRequests int `json:"deniedPaidRequests,omitempty"`
 }
 
 // errUnsupported marks scenario features mpp-go's server cannot serve, so the
@@ -149,7 +152,28 @@ func newHTTPServerHandler(input httpServerInput) (http.Handler, error) {
 				},
 			})
 		}
+		denied := 0
+		var deniedMu sync.Mutex
 		paid := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			// The resource's own policy denies the first paid requests after the
+			// payment verified: a 403 with no challenge and no receipt.
+			deniedMu.Lock()
+			deny := denied < route.DeniedPaidRequests
+			if deny {
+				denied++
+			}
+			deniedMu.Unlock()
+			if deny {
+				w.Header().Set("Content-Type", "application/problem+json")
+				w.WriteHeader(http.StatusForbidden)
+				_ = json.NewEncoder(w).Encode(map[string]any{
+					"type":   "about:blank",
+					"title":  "Forbidden",
+					"status": http.StatusForbidden,
+					"detail": "payment verified; access denied by policy",
+				})
+				return
+			}
 			body := map[string]any{"ok": true, "path": route.Path}
 			for _, name := range route.EchoHeaders {
 				if values := r.Header.Values(name); len(values) > 0 {

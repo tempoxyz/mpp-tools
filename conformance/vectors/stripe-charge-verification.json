@@ -566,6 +566,85 @@
       }
     },
     {
+      "name": "connect_settlement_not_in_challenge",
+      "requirements": ["req-stripe-charge-011", "req-intent-charge-005"],
+      "description": "With server-side Connect settlement and an expiry configured on the route, the challenge it issues carries only the charge request (amount, currency, method details): no account context, application fee, business of record, transfer data or transfer group, and no expires, which the expires auth-param carries.",
+      "tags": ["stripe", "connect", "challenge"],
+      "adapters": ["typescript"],
+      "input": {
+        "request": {
+          "amount": "2500",
+          "currency": "usd",
+          "methodDetails": {
+            "networkId": "profile_conformance",
+            "paymentMethodTypes": ["card"]
+          }
+        },
+        "payload": {
+          "spt": "spt_conformance_123"
+        },
+        "paymentIntent": {
+          "id": "pi_conformance_123",
+          "status": "succeeded"
+        },
+        "connect": {
+          "stripeAccount": "acct_platform_conformance",
+          "applicationFeeAmount": 250,
+          "onBehalfOf": "acct_seller_conformance",
+          "transferData": {
+            "destination": "acct_seller_conformance",
+            "amount": 2000
+          },
+          "transferGroup": "order_12345"
+        },
+        "issuedRequest": true
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "results": [
+            {
+              "ok": true,
+              "receipt": {
+                "method": "stripe",
+                "reference": "pi_conformance_123",
+                "status": "success",
+                "timestamp": "2026-01-29T12:00:30Z"
+              }
+            }
+          ],
+          "issuedRequest": {
+            "amount": "2500",
+            "currency": "usd",
+            "methodDetails": {
+              "networkId": "profile_conformance",
+              "paymentMethodTypes": ["card"]
+            }
+          },
+          "paymentIntents": [
+            {
+              "amount": "2500",
+              "currency": "usd",
+              "confirm": "true",
+              "shared_payment_granted_token": "spt_conformance_123",
+              "application_fee_amount": "250",
+              "on_behalf_of": "acct_seller_conformance",
+              "transfer_group": "order_12345",
+              "transfer_data": {
+                "destination": "acct_seller_conformance",
+                "amount": "2000"
+              },
+              "stripeAccount": "acct_platform_conformance",
+              "idempotencyKey": {
+                "bindsChallengeId": true,
+                "bindsSpt": true
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
       "name": "connect_application_fee_equal_to_amount_accepted",
       "requirements": ["req-stripe-charge-018"],
       "description": "An application fee equal to the PaymentIntent amount is within bounds and is applied.",

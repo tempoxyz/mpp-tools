@@ -74,6 +74,7 @@ from pair_runner import (
     load_snapshots,
 )
 from server_verify_runner import CASE_FILE as SERVER_VERIFICATION_PATH, load_cases
+from tempo_node import NODE_OPERATIONS
 from vector_runner import VectorRunner, expects_failure
 from version_constraints import matches_constraint
 
@@ -1109,10 +1110,14 @@ def operation_input_error(
         return legacy_input_error(commands, scenario)
     if expects_failure(scenario.get("expected"), "ok"):
         return None
+    input_value = scenario.get("input")
+    # The runner adds the node's URL to node scenarios before it calls the adapter.
+    if operation in NODE_OPERATIONS and isinstance(input_value, dict):
+        input_value = {**input_value, "rpcUrl": "http://127.0.0.1:8545"}
     request = {
         "schema": 1,
         "op": operation,
-        "input": scenario.get("input"),
+        "input": input_value,
         "context": {"caseName": scenario["name"], "vectorName": vector_name},
     }
     try:

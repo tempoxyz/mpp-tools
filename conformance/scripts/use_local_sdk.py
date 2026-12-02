@@ -66,17 +66,33 @@ def configure_rust(conformance_dir: Path, sdk_path: Path) -> None:
             f"reqwest = {{ version = {json.dumps(reqwest_version)}, default-features = false }}",
             "Rust reqwest dependency",
         )
+    axum_version = rust_sdk_dependency_version(sdk_path, "axum")
+    if axum_version is not None:
+        # The http.server adapter implements the SDK's axum ChargeChallenger
+        # and builds axum request bodies for its extractors, so both must
+        # resolve to the same axum crate.
+        replace_one(
+            manifest,
+            r"^axum\s*=\s*.+$",
+            f"axum = {{ version = {json.dumps(axum_version)}, default-features = false }}",
+            "Rust axum dependency",
+        )
 
 
 def rust_sdk_reqwest_version(sdk_path: Path) -> str | None:
     """Return the reqwest version requirement the SDK checkout declares."""
+    return rust_sdk_dependency_version(sdk_path, "reqwest")
+
+
+def rust_sdk_dependency_version(sdk_path: Path, name: str) -> str | None:
+    """Return the version requirement the SDK checkout declares for dependency name."""
     manifest = sdk_path / "Cargo.toml"
     if not manifest.exists():
         return None
     cargo = tomllib.loads(read_text(manifest))
-    dependency = cargo.get("dependencies", {}).get("reqwest")
+    dependency = cargo.get("dependencies", {}).get(name)
     if isinstance(dependency, dict) and dependency.get("workspace") is True:
-        dependency = cargo.get("workspace", {}).get("dependencies", {}).get("reqwest")
+        dependency = cargo.get("workspace", {}).get("dependencies", {}).get(name)
     if isinstance(dependency, str):
         return dependency
     if isinstance(dependency, dict) and isinstance(dependency.get("version"), str):

@@ -196,8 +196,11 @@ jobs:
         env:
           ADAPTER: ${{ steps.resolve.outputs.adapter }}
 
+      # --tempo-node runs the client transaction vectors against a local
+      # Tempo dev node in docker, started only if the adapter declares
+      # tempo.charge.credential_node.
       - name: Run vector conformance
-        run: uv run --locked python scripts/vector_runner.py --adapter "$ADAPTER"
+        run: uv run --locked python scripts/vector_runner.py --adapter "$ADAPTER" --tempo-node
         env:
           ADAPTER: ${{ steps.resolve.outputs.adapter }}
 

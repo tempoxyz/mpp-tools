@@ -32,6 +32,7 @@
     "http.server",
     "tempo.proof.typed_data",
     "tempo.charge.credential",
+    "tempo.charge.credential_node",
     "tempo.receipt.verify",
     "tempo.receipt.verify_sequence",
     "tempo.proof.verify",

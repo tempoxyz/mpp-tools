@@ -1086,6 +1086,8 @@ def serve_http(input_value: dict) -> None:
             handler = server.compose(*entries)
         handlers[route["path"]] = (handler, route)
 
+    # Paid requests each route's policy has denied so far.
+    denials: dict[str, int] = {}
     loop = asyncio.new_event_loop()
 
     async def respond(method: str, url: str, headers, body: bytes | None) -> Response:
@@ -1097,6 +1099,22 @@ def serve_http(input_value: dict) -> None:
         result = await handler(request)
         if result.status != 200:
             return result.challenge
+        # The resource's own policy denies the first paid requests after the
+        # payment verified: a 403 with no challenge and no receipt.
+        if denials.get(route["path"], 0) < route.get("deniedPaidRequests", 0):
+            denials[route["path"]] = denials.get(route["path"], 0) + 1
+            return Response(
+                status=403,
+                headers={"Content-Type": "application/problem+json"},
+                body=json.dumps(
+                    {
+                        "type": "about:blank",
+                        "title": "Forbidden",
+                        "status": 403,
+                        "detail": "payment verified; access denied by policy",
+                    }
+                ),
+            )
         echoed = {name: request.headers.get(name) for name in route.get("echoHeaders", [])}
         return result.with_receipt(Response.json({"ok": True, "path": route["path"], **echoed}))
 
@@ -1224,11 +1242,62 @@ async def create_tempo_charge_credential(input_value: dict):
     return adapter_success(value)
 
 
+async def create_tempo_charge_credential_node(input_value: dict):
+    """Ask pympp's client Tempo charge for the credential it sends for a challenge,
+    against the local Tempo node at ``rpcUrl``, which the runner decodes."""
+    from mpp.methods.tempo import TempoAccount
+    from mpp.methods.tempo import client as tempo
+    from mpp.runtime import CredentialParams
+
+    data = input_value["challenge"]
+    challenge = Challenge(
+        id=data["id"],
+        method=data["method"],
+        intent=data["intent"],
+        request=data["request"],
+        realm=data.get("realm", ""),
+        digest=data.get("digest"),
+        expires=data.get("expires"),
+        description=data.get("description"),
+    )
+    challenge = Challenge.from_www_authenticate(
+        format_www_authenticate(challenge, challenge.realm)
+    )
+    policy = input_value.get("policy") or {}
+    options: dict = {}
+    if "currencies" in policy:
+        options["currencies"] = tuple(policy["currencies"])
+    if "maxAtomicAmount" in policy:
+        options["max_atomic_amount"] = policy["maxAtomicAmount"]
+    if "recipients" in policy:
+        options["expected_recipients"] = tuple(policy["recipients"])
+    method = tempo.charge(
+        account=TempoAccount.from_key(TEMPO_CHARGE_PAYER_KEY),
+        rpc_url=input_value["rpcUrl"],
+        **options,
+    )
+    try:
+        serialized = await method.create_credential(CredentialParams(challenge=challenge))
+    except Exception as exc:
+        return adapter_error(str(exc), "generation_error")
+    credential = Credential.from_authorization(serialized)
+    value = {"payload": dict(credential.payload)}
+    source = credential.source
+    if isinstance(source, str):
+        prefix, sep, address = source.rpartition(":")
+        if sep and len(address) == 42 and address.startswith("0x"):
+            source = f"{prefix}:{address.lower()}"
+        value["source"] = source
+    return adapter_success(value)
+
+
 def run_adapter_request(request: dict, legacy=run_legacy_subprocess):
     op = request.get("op")
     input_value = request.get("input")
     if op == "tempo.charge.credential":
         return asyncio.run(create_tempo_charge_credential(input_value))
+    if op == "tempo.charge.credential_node":
+        return asyncio.run(create_tempo_charge_credential_node(input_value))
     if op == "http.payment_request":
         try:
             return adapter_success(asyncio.run(run_http_payment_request(input_value)))
