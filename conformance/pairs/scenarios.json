@@ -137,6 +137,18 @@
               "status",
               "receipt"
             ]
+          },
+          {
+            "ids": [
+              "req-tempo-charge-038"
+            ],
+            "steps": [
+              "pay"
+            ],
+            "fields": [
+              "status",
+              "receipt"
+            ]
           }
         ],
         "client": [
@@ -1293,6 +1305,124 @@
             ],
             "steps": [
               "pay_declined"
+            ]
+          },
+          {
+            "ids": [
+              "req-tempo-charge-038"
+            ],
+            "steps": [
+              "pay_declined"
+            ],
+            "fields": [
+              "status",
+              "receipt"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "stripe_receipt_on_success_only",
+      "description": "A Stripe charge route answers a credential for a changed request with 402 and no receipt, and a valid one with 200 and a Payment-Receipt.",
+      "server": {
+        "realm": "pairs.conformance",
+        "routes": [
+          {
+            "path": "/paid",
+            "offers": [
+              {
+                "method": "stripe",
+                "intent": "charge",
+                "request": {
+                  "amount": "2500",
+                  "currency": "usd",
+                  "recipient": "merchant"
+                },
+                "expires": "2099-01-01T00:00:00Z"
+              }
+            ]
+          }
+        ]
+      },
+      "steps": [
+        {
+          "name": "unpaid",
+          "kind": "request",
+          "path": "/paid"
+        },
+        {
+          "name": "changed_request",
+          "kind": "request",
+          "path": "/paid",
+          "credential": {
+            "from": "unpaid",
+            "mutate": {
+              "request": {
+                "amount": "1"
+              }
+            }
+          }
+        },
+        {
+          "name": "paid",
+          "kind": "request",
+          "path": "/paid",
+          "credential": {
+            "from": "unpaid"
+          }
+        }
+      ],
+      "expectedFailures": [
+        {
+          "client": "*",
+          "server": "go",
+          "steps": [
+            "unpaid"
+          ],
+          "fields": [
+            "body",
+            "contentType"
+          ],
+          "reason": "mpp-go answers an unpaid request with a bare 402 (WWW-Authenticate and Cache-Control only, no body); mppx adds an application/problem+json payment-required body."
+        },
+        {
+          "client": "*",
+          "server": "go",
+          "steps": [
+            "paid"
+          ],
+          "fields": [
+            "receipt.timestamp"
+          ],
+          "reason": "mpp-go formats receipt timestamps with milliseconds (2026-01-01T00:00:00.000Z); mppx keeps the method's timestamp as given (2026-01-01T00:00:00Z)."
+        },
+        {
+          "client": "*",
+          "server": "python",
+          "steps": [
+            "changed_request"
+          ],
+          "fields": [
+            "body"
+          ],
+          "reason": "pympp answers a credential whose challenge request was changed with payment-required; mppx with invalid-challenge."
+        }
+      ],
+      "requirements": {
+        "server": [
+          {
+            "ids": [
+              "req-stripe-charge-012"
+            ],
+            "steps": [
+              "unpaid",
+              "changed_request",
+              "paid"
+            ],
+            "fields": [
+              "status",
+              "receipt"
             ]
           }
         ]
@@ -3414,7 +3544,8 @@
         "server": [
           {
             "ids": [
-              "req-core-069"
+              "req-core-069",
+              "req-intent-charge-015"
             ],
             "steps": [
               "unpaid"
@@ -3504,7 +3635,9 @@
         "client": [
           {
             "ids": [
-              "req-core-069"
+              "req-core-069",
+              "req-intent-charge-015",
+              "req-stripe-charge-022"
             ],
             "steps": [
               "pay"

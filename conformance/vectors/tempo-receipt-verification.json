@@ -8,7 +8,7 @@
   "scenarios": [
     {
       "name": "matching_challenge_bound_memo",
-      "requirements": ["req-tempo-charge-035"],
+      "requirements": ["req-tempo-charge-035", "req-tempo-charge-005"],
       "description": "A transaction receipt with a TransferWithMemo log bound to the credential challenge is accepted.",
       "tags": [
         "happy-path",
@@ -1295,7 +1295,7 @@
     },
     {
       "name": "supported_modes_pull_only_rejects_hash",
-      "requirements": ["req-tempo-charge-032", "req-tempo-charge-036"],
+      "requirements": ["req-tempo-charge-032", "req-tempo-charge-036", "req-tempo-charge-001"],
       "sdkVersions": {
         "python": ">=0.19.0",
         "ruby": ">0.1.10",
@@ -3300,6 +3300,604 @@
         "value": {
           "status": "success",
           "reference": "0x1111111111111111111111111111111111111111111111111111111111111111"
+        }
+      }
+    },
+    {
+      "name": "fee_payer_hash_credential_rejected",
+      "requirements": [
+        "req-tempo-charge-031"
+      ],
+      "sdkVersions": {
+        "go": ">0.11.0",
+        "python": ">0.27.1",
+        "ruby": ">0.1.10",
+        "rust": ">0.22.0",
+        "typescript": ">0.22.4"
+      },
+      "description": "A challenge with methodDetails.feePayer true rejects a hash (push) credential, even with a matching receipt: a sponsored charge is paid only with a transaction credential.",
+      "tags": [
+        "security",
+        "tempo",
+        "fee-payer",
+        "supported-modes"
+      ],
+      "input": {
+        "credential": {
+          "challenge": {
+            "id": "challenge-123",
+            "realm": "api.example.com",
+            "method": "tempo",
+            "intent": "charge",
+            "expires": "2030-01-01T00:00:00Z",
+            "opaque": "eyJfbXBwX25vbmNlIjoiQVFJREJBVUdCd2dKQ2dzTURRNFBFQSJ9",
+            "request": {
+              "amount": "1000",
+              "currency": "0x1234567890123456789012345678901234567890",
+              "recipient": "0x4567890123456789012345678901234567890123",
+              "methodDetails": {
+                "feePayer": true
+              }
+            }
+          },
+          "payload": {
+            "type": "hash",
+            "hash": "0x1111111111111111111111111111111111111111111111111111111111111111"
+          },
+          "source": "did:pkh:eip155:4217:0xabcdabcdabcdabcdabcdabcdabcdabcdabcdabcd"
+        },
+        "receipt": {
+          "transactionHash": "0x1111111111111111111111111111111111111111111111111111111111111111",
+          "status": "0x1",
+          "logs": [
+            {
+              "address": "0x1234567890123456789012345678901234567890",
+              "topics": [
+                "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+                "0x000000000000000000000000abcdabcdabcdabcdabcdabcdabcdabcdabcdabcd",
+                "0x0000000000000000000000004567890123456789012345678901234567890123"
+              ],
+              "data": "0x00000000000000000000000000000000000000000000000000000000000003e8",
+              "logIndex": "0x0"
+            },
+            {
+              "address": "0x1234567890123456789012345678901234567890",
+              "topics": [
+                "0x57bc7354aa85aed339e000bccffabbc529466af35f0772c8f8ee1145927de7f0",
+                "0x000000000000000000000000abcdabcdabcdabcdabcdabcdabcdabcdabcdabcd",
+                "0x0000000000000000000000004567890123456789012345678901234567890123",
+                "0xef1ed712011ece072f76bd8b82350e00000000000000000000eb18f2d4402269"
+              ],
+              "data": "0x00000000000000000000000000000000000000000000000000000000000003e8",
+              "logIndex": "0x1"
+            }
+          ]
+        }
+      },
+      "expected": {
+        "ok": false,
+        "error": {
+          "type": "verification_error"
+        }
+      }
+    },
+    {
+      "name": "empty_splits_rejected",
+      "requirements": [
+        "req-tempo-charge-010"
+      ],
+      "sdkVersions": {
+        "python": ">0.27.1",
+        "ruby": ">0.1.10",
+        "typescript": ">0.22.4"
+      },
+      "description": "A request whose methodDetails.splits is an empty list is invalid: a hash credential is rejected even when the receipt pays the full amount to the primary recipient with a challenge-bound memo.",
+      "tags": [
+        "security",
+        "tempo",
+        "splits"
+      ],
+      "input": {
+        "credential": {
+          "challenge": {
+            "id": "challenge-123",
+            "realm": "api.example.com",
+            "method": "tempo",
+            "intent": "charge",
+            "expires": "2030-01-01T00:00:00Z",
+            "opaque": "eyJfbXBwX25vbmNlIjoiQVFJREJBVUdCd2dKQ2dzTURRNFBFQSJ9",
+            "request": {
+              "amount": "1000",
+              "currency": "0x1234567890123456789012345678901234567890",
+              "recipient": "0x4567890123456789012345678901234567890123",
+              "methodDetails": {
+                "splits": []
+              }
+            }
+          },
+          "payload": {
+            "type": "hash",
+            "hash": "0x1111111111111111111111111111111111111111111111111111111111111111"
+          },
+          "source": "did:pkh:eip155:4217:0xabcdabcdabcdabcdabcdabcdabcdabcdabcdabcd"
+        },
+        "receipt": {
+          "transactionHash": "0x1111111111111111111111111111111111111111111111111111111111111111",
+          "status": "0x1",
+          "logs": [
+            {
+              "address": "0x1234567890123456789012345678901234567890",
+              "topics": [
+                "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+                "0x000000000000000000000000abcdabcdabcdabcdabcdabcdabcdabcdabcdabcd",
+                "0x0000000000000000000000004567890123456789012345678901234567890123"
+              ],
+              "data": "0x00000000000000000000000000000000000000000000000000000000000003e8",
+              "logIndex": "0x0"
+            },
+            {
+              "address": "0x1234567890123456789012345678901234567890",
+              "topics": [
+                "0x57bc7354aa85aed339e000bccffabbc529466af35f0772c8f8ee1145927de7f0",
+                "0x000000000000000000000000abcdabcdabcdabcdabcdabcdabcdabcdabcdabcd",
+                "0x0000000000000000000000004567890123456789012345678901234567890123",
+                "0xef1ed712011ece072f76bd8b82350e00000000000000000000eb18f2d4402269"
+              ],
+              "data": "0x00000000000000000000000000000000000000000000000000000000000003e8",
+              "logIndex": "0x1"
+            }
+          ]
+        }
+      },
+      "expected": {
+        "ok": false,
+        "error": {
+          "type": "verification_error"
+        }
+      }
+    },
+    {
+      "name": "ten_splits_accepted",
+      "requirements": [
+        "req-tempo-charge-010",
+        "req-tempo-charge-042"
+      ],
+      "sdkVersions": {
+        "ruby": ">0.1.10"
+      },
+      "description": "A request with 10 splits, the most servers allow, is accepted with the challenge-bound primary transfer (total minus splits) and one plain Transfer per split.",
+      "tags": [
+        "tempo",
+        "happy-path",
+        "splits"
+      ],
+      "input": {
+        "credential": {
+          "challenge": {
+            "id": "challenge-123",
+            "realm": "api.example.com",
+            "method": "tempo",
+            "intent": "charge",
+            "expires": "2030-01-01T00:00:00Z",
+            "opaque": "eyJfbXBwX25vbmNlIjoiQVFJREJBVUdCd2dKQ2dzTURRNFBFQSJ9",
+            "request": {
+              "amount": "1000",
+              "currency": "0x1234567890123456789012345678901234567890",
+              "recipient": "0x4567890123456789012345678901234567890123",
+              "methodDetails": {
+                "splits": [
+                  {
+                    "amount": "10",
+                    "recipient": "0x0000000000000000000000000000000000001001"
+                  },
+                  {
+                    "amount": "10",
+                    "recipient": "0x0000000000000000000000000000000000001002"
+                  },
+                  {
+                    "amount": "10",
+                    "recipient": "0x0000000000000000000000000000000000001003"
+                  },
+                  {
+                    "amount": "10",
+                    "recipient": "0x0000000000000000000000000000000000001004"
+                  },
+                  {
+                    "amount": "10",
+                    "recipient": "0x0000000000000000000000000000000000001005"
+                  },
+                  {
+                    "amount": "10",
+                    "recipient": "0x0000000000000000000000000000000000001006"
+                  },
+                  {
+                    "amount": "10",
+                    "recipient": "0x0000000000000000000000000000000000001007"
+                  },
+                  {
+                    "amount": "10",
+                    "recipient": "0x0000000000000000000000000000000000001008"
+                  },
+                  {
+                    "amount": "10",
+                    "recipient": "0x0000000000000000000000000000000000001009"
+                  },
+                  {
+                    "amount": "10",
+                    "recipient": "0x000000000000000000000000000000000000100a"
+                  }
+                ]
+              }
+            }
+          },
+          "payload": {
+            "type": "hash",
+            "hash": "0x1111111111111111111111111111111111111111111111111111111111111111"
+          },
+          "source": "did:pkh:eip155:4217:0xabcdabcdabcdabcdabcdabcdabcdabcdabcdabcd"
+        },
+        "receipt": {
+          "transactionHash": "0x1111111111111111111111111111111111111111111111111111111111111111",
+          "status": "0x1",
+          "logs": [
+            {
+              "address": "0x1234567890123456789012345678901234567890",
+              "topics": [
+                "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+                "0x000000000000000000000000abcdabcdabcdabcdabcdabcdabcdabcdabcdabcd",
+                "0x0000000000000000000000004567890123456789012345678901234567890123"
+              ],
+              "data": "0x0000000000000000000000000000000000000000000000000000000000000384",
+              "logIndex": "0x0"
+            },
+            {
+              "address": "0x1234567890123456789012345678901234567890",
+              "topics": [
+                "0x57bc7354aa85aed339e000bccffabbc529466af35f0772c8f8ee1145927de7f0",
+                "0x000000000000000000000000abcdabcdabcdabcdabcdabcdabcdabcdabcdabcd",
+                "0x0000000000000000000000004567890123456789012345678901234567890123",
+                "0xef1ed712011ece072f76bd8b82350e00000000000000000000eb18f2d4402269"
+              ],
+              "data": "0x0000000000000000000000000000000000000000000000000000000000000384",
+              "logIndex": "0x1"
+            },
+            {
+              "address": "0x1234567890123456789012345678901234567890",
+              "topics": [
+                "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+                "0x000000000000000000000000abcdabcdabcdabcdabcdabcdabcdabcdabcdabcd",
+                "0x0000000000000000000000000000000000000000000000000000000000001001"
+              ],
+              "data": "0x000000000000000000000000000000000000000000000000000000000000000a",
+              "logIndex": "0x2"
+            },
+            {
+              "address": "0x1234567890123456789012345678901234567890",
+              "topics": [
+                "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+                "0x000000000000000000000000abcdabcdabcdabcdabcdabcdabcdabcdabcdabcd",
+                "0x0000000000000000000000000000000000000000000000000000000000001002"
+              ],
+              "data": "0x000000000000000000000000000000000000000000000000000000000000000a",
+              "logIndex": "0x3"
+            },
+            {
+              "address": "0x1234567890123456789012345678901234567890",
+              "topics": [
+                "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+                "0x000000000000000000000000abcdabcdabcdabcdabcdabcdabcdabcdabcdabcd",
+                "0x0000000000000000000000000000000000000000000000000000000000001003"
+              ],
+              "data": "0x000000000000000000000000000000000000000000000000000000000000000a",
+              "logIndex": "0x4"
+            },
+            {
+              "address": "0x1234567890123456789012345678901234567890",
+              "topics": [
+                "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+                "0x000000000000000000000000abcdabcdabcdabcdabcdabcdabcdabcdabcdabcd",
+                "0x0000000000000000000000000000000000000000000000000000000000001004"
+              ],
+              "data": "0x000000000000000000000000000000000000000000000000000000000000000a",
+              "logIndex": "0x5"
+            },
+            {
+              "address": "0x1234567890123456789012345678901234567890",
+              "topics": [
+                "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+                "0x000000000000000000000000abcdabcdabcdabcdabcdabcdabcdabcdabcdabcd",
+                "0x0000000000000000000000000000000000000000000000000000000000001005"
+              ],
+              "data": "0x000000000000000000000000000000000000000000000000000000000000000a",
+              "logIndex": "0x6"
+            },
+            {
+              "address": "0x1234567890123456789012345678901234567890",
+              "topics": [
+                "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+                "0x000000000000000000000000abcdabcdabcdabcdabcdabcdabcdabcdabcdabcd",
+                "0x0000000000000000000000000000000000000000000000000000000000001006"
+              ],
+              "data": "0x000000000000000000000000000000000000000000000000000000000000000a",
+              "logIndex": "0x7"
+            },
+            {
+              "address": "0x1234567890123456789012345678901234567890",
+              "topics": [
+                "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+                "0x000000000000000000000000abcdabcdabcdabcdabcdabcdabcdabcdabcdabcd",
+                "0x0000000000000000000000000000000000000000000000000000000000001007"
+              ],
+              "data": "0x000000000000000000000000000000000000000000000000000000000000000a",
+              "logIndex": "0x8"
+            },
+            {
+              "address": "0x1234567890123456789012345678901234567890",
+              "topics": [
+                "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+                "0x000000000000000000000000abcdabcdabcdabcdabcdabcdabcdabcdabcdabcd",
+                "0x0000000000000000000000000000000000000000000000000000000000001008"
+              ],
+              "data": "0x000000000000000000000000000000000000000000000000000000000000000a",
+              "logIndex": "0x9"
+            },
+            {
+              "address": "0x1234567890123456789012345678901234567890",
+              "topics": [
+                "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+                "0x000000000000000000000000abcdabcdabcdabcdabcdabcdabcdabcdabcdabcd",
+                "0x0000000000000000000000000000000000000000000000000000000000001009"
+              ],
+              "data": "0x000000000000000000000000000000000000000000000000000000000000000a",
+              "logIndex": "0xa"
+            },
+            {
+              "address": "0x1234567890123456789012345678901234567890",
+              "topics": [
+                "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+                "0x000000000000000000000000abcdabcdabcdabcdabcdabcdabcdabcdabcdabcd",
+                "0x000000000000000000000000000000000000000000000000000000000000100a"
+              ],
+              "data": "0x000000000000000000000000000000000000000000000000000000000000000a",
+              "logIndex": "0xb"
+            }
+          ]
+        }
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "status": "success",
+          "reference": "0x1111111111111111111111111111111111111111111111111111111111111111"
+        }
+      }
+    },
+    {
+      "name": "eleven_splits_rejected",
+      "requirements": [
+        "req-tempo-charge-042"
+      ],
+      "sdkVersions": {
+        "ruby": ">0.1.10",
+        "typescript": ">0.22.4"
+      },
+      "description": "A request with 11 splits exceeds the 10-entry bound: a hash credential is rejected even when the receipt pays the primary transfer and every split.",
+      "tags": [
+        "security",
+        "tempo",
+        "splits"
+      ],
+      "input": {
+        "credential": {
+          "challenge": {
+            "id": "challenge-123",
+            "realm": "api.example.com",
+            "method": "tempo",
+            "intent": "charge",
+            "expires": "2030-01-01T00:00:00Z",
+            "opaque": "eyJfbXBwX25vbmNlIjoiQVFJREJBVUdCd2dKQ2dzTURRNFBFQSJ9",
+            "request": {
+              "amount": "1000",
+              "currency": "0x1234567890123456789012345678901234567890",
+              "recipient": "0x4567890123456789012345678901234567890123",
+              "methodDetails": {
+                "splits": [
+                  {
+                    "amount": "10",
+                    "recipient": "0x0000000000000000000000000000000000001001"
+                  },
+                  {
+                    "amount": "10",
+                    "recipient": "0x0000000000000000000000000000000000001002"
+                  },
+                  {
+                    "amount": "10",
+                    "recipient": "0x0000000000000000000000000000000000001003"
+                  },
+                  {
+                    "amount": "10",
+                    "recipient": "0x0000000000000000000000000000000000001004"
+                  },
+                  {
+                    "amount": "10",
+                    "recipient": "0x0000000000000000000000000000000000001005"
+                  },
+                  {
+                    "amount": "10",
+                    "recipient": "0x0000000000000000000000000000000000001006"
+                  },
+                  {
+                    "amount": "10",
+                    "recipient": "0x0000000000000000000000000000000000001007"
+                  },
+                  {
+                    "amount": "10",
+                    "recipient": "0x0000000000000000000000000000000000001008"
+                  },
+                  {
+                    "amount": "10",
+                    "recipient": "0x0000000000000000000000000000000000001009"
+                  },
+                  {
+                    "amount": "10",
+                    "recipient": "0x000000000000000000000000000000000000100a"
+                  },
+                  {
+                    "amount": "10",
+                    "recipient": "0x000000000000000000000000000000000000100b"
+                  }
+                ]
+              }
+            }
+          },
+          "payload": {
+            "type": "hash",
+            "hash": "0x1111111111111111111111111111111111111111111111111111111111111111"
+          },
+          "source": "did:pkh:eip155:4217:0xabcdabcdabcdabcdabcdabcdabcdabcdabcdabcd"
+        },
+        "receipt": {
+          "transactionHash": "0x1111111111111111111111111111111111111111111111111111111111111111",
+          "status": "0x1",
+          "logs": [
+            {
+              "address": "0x1234567890123456789012345678901234567890",
+              "topics": [
+                "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+                "0x000000000000000000000000abcdabcdabcdabcdabcdabcdabcdabcdabcdabcd",
+                "0x0000000000000000000000004567890123456789012345678901234567890123"
+              ],
+              "data": "0x000000000000000000000000000000000000000000000000000000000000037a",
+              "logIndex": "0x0"
+            },
+            {
+              "address": "0x1234567890123456789012345678901234567890",
+              "topics": [
+                "0x57bc7354aa85aed339e000bccffabbc529466af35f0772c8f8ee1145927de7f0",
+                "0x000000000000000000000000abcdabcdabcdabcdabcdabcdabcdabcdabcdabcd",
+                "0x0000000000000000000000004567890123456789012345678901234567890123",
+                "0xef1ed712011ece072f76bd8b82350e00000000000000000000eb18f2d4402269"
+              ],
+              "data": "0x000000000000000000000000000000000000000000000000000000000000037a",
+              "logIndex": "0x1"
+            },
+            {
+              "address": "0x1234567890123456789012345678901234567890",
+              "topics": [
+                "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+                "0x000000000000000000000000abcdabcdabcdabcdabcdabcdabcdabcdabcdabcd",
+                "0x0000000000000000000000000000000000000000000000000000000000001001"
+              ],
+              "data": "0x000000000000000000000000000000000000000000000000000000000000000a",
+              "logIndex": "0x2"
+            },
+            {
+              "address": "0x1234567890123456789012345678901234567890",
+              "topics": [
+                "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+                "0x000000000000000000000000abcdabcdabcdabcdabcdabcdabcdabcdabcdabcd",
+                "0x0000000000000000000000000000000000000000000000000000000000001002"
+              ],
+              "data": "0x000000000000000000000000000000000000000000000000000000000000000a",
+              "logIndex": "0x3"
+            },
+            {
+              "address": "0x1234567890123456789012345678901234567890",
+              "topics": [
+                "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+                "0x000000000000000000000000abcdabcdabcdabcdabcdabcdabcdabcdabcdabcd",
+                "0x0000000000000000000000000000000000000000000000000000000000001003"
+              ],
+              "data": "0x000000000000000000000000000000000000000000000000000000000000000a",
+              "logIndex": "0x4"
+            },
+            {
+              "address": "0x1234567890123456789012345678901234567890",
+              "topics": [
+                "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+                "0x000000000000000000000000abcdabcdabcdabcdabcdabcdabcdabcdabcdabcd",
+                "0x0000000000000000000000000000000000000000000000000000000000001004"
+              ],
+              "data": "0x000000000000000000000000000000000000000000000000000000000000000a",
+              "logIndex": "0x5"
+            },
+            {
+              "address": "0x1234567890123456789012345678901234567890",
+              "topics": [
+                "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+                "0x000000000000000000000000abcdabcdabcdabcdabcdabcdabcdabcdabcdabcd",
+                "0x0000000000000000000000000000000000000000000000000000000000001005"
+              ],
+              "data": "0x000000000000000000000000000000000000000000000000000000000000000a",
+              "logIndex": "0x6"
+            },
+            {
+              "address": "0x1234567890123456789012345678901234567890",
+              "topics": [
+                "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+                "0x000000000000000000000000abcdabcdabcdabcdabcdabcdabcdabcdabcdabcd",
+                "0x0000000000000000000000000000000000000000000000000000000000001006"
+              ],
+              "data": "0x000000000000000000000000000000000000000000000000000000000000000a",
+              "logIndex": "0x7"
+            },
+            {
+              "address": "0x1234567890123456789012345678901234567890",
+              "topics": [
+                "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+                "0x000000000000000000000000abcdabcdabcdabcdabcdabcdabcdabcdabcdabcd",
+                "0x0000000000000000000000000000000000000000000000000000000000001007"
+              ],
+              "data": "0x000000000000000000000000000000000000000000000000000000000000000a",
+              "logIndex": "0x8"
+            },
+            {
+              "address": "0x1234567890123456789012345678901234567890",
+              "topics": [
+                "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+                "0x000000000000000000000000abcdabcdabcdabcdabcdabcdabcdabcdabcdabcd",
+                "0x0000000000000000000000000000000000000000000000000000000000001008"
+              ],
+              "data": "0x000000000000000000000000000000000000000000000000000000000000000a",
+              "logIndex": "0x9"
+            },
+            {
+              "address": "0x1234567890123456789012345678901234567890",
+              "topics": [
+                "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+                "0x000000000000000000000000abcdabcdabcdabcdabcdabcdabcdabcdabcdabcd",
+                "0x0000000000000000000000000000000000000000000000000000000000001009"
+              ],
+              "data": "0x000000000000000000000000000000000000000000000000000000000000000a",
+              "logIndex": "0xa"
+            },
+            {
+              "address": "0x1234567890123456789012345678901234567890",
+              "topics": [
+                "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+                "0x000000000000000000000000abcdabcdabcdabcdabcdabcdabcdabcdabcdabcd",
+                "0x000000000000000000000000000000000000000000000000000000000000100a"
+              ],
+              "data": "0x000000000000000000000000000000000000000000000000000000000000000a",
+              "logIndex": "0xb"
+            },
+            {
+              "address": "0x1234567890123456789012345678901234567890",
+              "topics": [
+                "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+                "0x000000000000000000000000abcdabcdabcdabcdabcdabcdabcdabcdabcdabcd",
+                "0x000000000000000000000000000000000000000000000000000000000000100b"
+              ],
+              "data": "0x000000000000000000000000000000000000000000000000000000000000000a",
+              "logIndex": "0xc"
+            }
+          ]
+        }
+      },
+      "expected": {
+        "ok": false,
+        "error": {
+          "type": "verification_error"
         }
       }
     }
