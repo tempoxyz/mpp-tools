@@ -418,7 +418,7 @@
               "currency": "USD",
               "recipient": "merchant"
             },
-            "digest": "sha-256=LPJNul+wow4m6DsqxbninhsWHlwfp0JecwQzYpOLmCQ=",
+            "digest": "sha-256=:LPJNul+wow4m6DsqxbninhsWHlwfp0JecwQzYpOLmCQ=:",
             "expires": "2099-01-01T00:00:00Z"
           }
         ],
@@ -443,7 +443,7 @@
               "currency": "USD",
               "recipient": "merchant"
             },
-            "digest": "sha-256=0SG+MQMAe0Ht+W+CYpJfjH1hiUr+mgQYQ7Yx9pRFvFc=",
+            "digest": "sha-256=:0SG+MQMAe0Ht+W+CYpJfjH1hiUr+mgQYQ7Yx9pRFvFc=:",
             "expires": "2099-01-01T00:00:00Z"
           }
         ],

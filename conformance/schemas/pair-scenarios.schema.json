@@ -289,7 +289,7 @@
             "type": "string",
             "minLength": 1
           },
-          "description": "Dotted fields of the step snapshots the reason covers, such as body or receipt.timestamp; the rest of those steps is compared strictly. Without fields the whole step is covered."
+          "description": "Dotted fields of the step snapshots the reason covers, such as body or receipt.timestamp; a field below a list, such as challenges.digest, covers that field of every element. The rest of those steps is compared strictly. Without fields the whole step is covered."
         },
         "sdkVersions": {
           "type": "object",

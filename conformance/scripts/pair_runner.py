@@ -203,10 +203,51 @@ def quote(value: str) -> str:
     return f'"{escaped}"'
 
 
+# RFC 9530 digest: a Structured Field Dictionary (RFC 8941 section 3.2) whose
+# keys name hash algorithms and whose values are Byte Sequences, :base64:.
+DIGEST_MEMBER = re.compile(
+    r"([a-z*][a-z0-9_.*-]*)=:([A-Za-z0-9+/]*=*):((?:;[a-z*][a-z0-9_.*-]*(?:=[^;,\s]+)?)*)"
+)
+DIGEST_SEPARATOR = re.compile(r"[ \t]*,[ \t]*")
+
+
+def normalize_digest(value: str) -> str:
+    """The canonical spelling of an RFC 9530 digest, or the value as given.
+
+    The core spec formats digest per RFC 9530, so spellings of the same
+    Dictionary (whitespace around members, missing base64 padding, member
+    parameters, which RFC 9530 defines none of) compare equal. A value that is
+    not an RFC 9530 Dictionary of Byte Sequences, such as sha-256=<base64>
+    without the colons, is kept as given and does not match one.
+    """
+    members: dict[str, str] = {}
+    rest = value.strip(" ")
+    while True:
+        member = DIGEST_MEMBER.match(rest)
+        if not member:
+            return value
+        try:
+            encoded = member.group(2).rstrip("=")
+            digest = base64.b64decode(encoded + "=" * (-len(encoded) % 4), validate=True)
+        except (binascii.Error, ValueError):
+            return value
+        members[member.group(1)] = base64.b64encode(digest).decode()
+        rest = rest[member.end():]
+        if not rest:
+            break
+        separator = DIGEST_SEPARATOR.match(rest)
+        if not separator or separator.end() == len(rest):
+            return value
+        rest = rest[separator.end():]
+    return ", ".join(f"{key}=:{encoded}:" for key, encoded in members.items())
+
+
 def normalize_challenge(params: dict[str, str]) -> dict[str, Any]:
     challenge: dict[str, Any] = dict(params)
     if "id" in challenge:
         challenge["id"] = MASK
+    if "digest" in challenge:
+        challenge["digest"] = normalize_digest(challenge["digest"])
     if "request" in challenge:
         try:
             request = b64url_json(challenge["request"])
@@ -500,25 +541,43 @@ MISSING = object()
 
 
 def field_value(snapshot: dict[str, Any], field: str) -> Any:
-    """The value at a dotted field of a step snapshot, such as receipt.timestamp, or MISSING."""
-    value: Any = snapshot
-    for key in field.split("."):
-        if not isinstance(value, dict) or key not in value:
+    """The value at a dotted field of a step snapshot, such as receipt.timestamp, or MISSING.
+
+    A field below a list, such as challenges.digest, is the list of that field
+    of each element.
+    """
+
+    def at(value: Any, keys: list[str]) -> Any:
+        if not keys:
+            return value
+        if isinstance(value, list):
+            return [at(item, keys) for item in value]
+        if not isinstance(value, dict) or keys[0] not in value:
             return MISSING
-        value = value[key]
-    return value
+        return at(value[keys[0]], keys[1:])
+
+    return at(snapshot, field.split("."))
 
 
 def without_fields(snapshot: dict[str, Any], fields: list[str]) -> dict[str, Any]:
-    """A copy of a step snapshot with the given dotted fields removed."""
+    """A copy of a step snapshot with the given dotted fields removed.
+
+    A field below a list, such as challenges.digest, is removed from each element.
+    """
+
+    def remove(value: Any, keys: list[str]) -> None:
+        if isinstance(value, list):
+            for item in value:
+                remove(item, keys)
+        elif isinstance(value, dict):
+            if len(keys) == 1:
+                value.pop(keys[0], None)
+            elif keys[0] in value:
+                remove(value[keys[0]], keys[1:])
+
     copy = json.loads(json.dumps(snapshot))
     for field in fields:
-        *parents, last = field.split(".")
-        value = copy
-        for key in parents:
-            value = value.get(key) if isinstance(value, dict) else None
-        if isinstance(value, dict):
-            value.pop(last, None)
+        remove(copy, field.split("."))
     return copy
 
 
