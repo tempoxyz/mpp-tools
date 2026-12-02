@@ -49,6 +49,7 @@ import xml.etree.ElementTree as ET
 import xml.parsers.expat
 from bisect import bisect_left
 from dataclasses import dataclass, field
+from fractions import Fraction
 from pathlib import Path
 from typing import Any, Callable, Sequence
 
@@ -75,6 +76,7 @@ from pair_runner import (
 )
 from server_verify_runner import CASE_FILE as SERVER_VERIFICATION_PATH, load_cases
 from tempo_node import NODE_OPERATIONS
+from sdk_version import pinned_version
 from vector_runner import VectorRunner, expects_failure
 from version_constraints import matches_constraint
 
@@ -1958,7 +1960,9 @@ def rejected_by_runner(claim: Claim, warnings: list[str]) -> bool:
 
 
 def version_checker(
-    warnings: list[str], resolver: Callable[[str], str] | None = None
+    warnings: list[str],
+    resolver: Callable[[str], str] | None = None,
+    unresolved: set[str] | None = None,
 ) -> VersionCheck:
     """Evaluate a claim's sdkVersions for an adapter the way the vector runner does.
 
@@ -1973,7 +1977,9 @@ def version_checker(
     - then the claim's own expression for the adapter, if any, must match.
 
     An adapter whose SDK version cannot be resolved (its toolchain is missing) is tried
-    once and then counts none of the claims in files that pin it, with one warning.
+    once and then counts none of the claims in files that pin it, with one warning; it
+    is added to unresolved, when given, so --fail-under can refuse to judge coverage
+    that a missing version, not a lost claim, lowered.
 
     For a pair claim it evaluates the sdkVersions of the expected failures that cover
     the claim on the adapter's pair, as pair_runner.expected_failures does: an entry
@@ -1983,7 +1989,8 @@ def version_checker(
     count then either.
     """
     runner = VectorRunner(sdk_version_resolver=resolver)
-    unresolved: set[str] = set()
+    if unresolved is None:
+        unresolved = set()
 
     def matches(adapter: str, expression: str, source: str) -> bool | None:
         """The match result, or None when the runner would raise and abort the file."""
@@ -2270,10 +2277,14 @@ def load_exclusions(path: Path) -> dict[str, str]:
         if not isinstance(entry, dict) or set(entry) != {"id", "reason"}:
             raise ValueError(f"{where}: expected an object with id and reason only")
         req_id, reason = entry["id"], entry["reason"]
-        if not isinstance(req_id, str) or not REQ_ID_RE.match(req_id):
+        if not isinstance(req_id, str) or not REQ_ID_RE.fullmatch(req_id):
             raise ValueError(f"{where}: id is not a req-<draft>-<nnn> ID")
         if not isinstance(reason, str) or not reason.strip() or "\n" in reason:
             raise ValueError(f"{where}: reason must be one non-empty line")
+        try:
+            reason.encode("utf-8")
+        except UnicodeEncodeError:
+            raise ValueError(f"{where}: reason is not valid Unicode text") from None
         if req_id in exclusions:
             raise ValueError(f"{where}: {req_id} is listed twice")
         exclusions[req_id] = reason.strip()
@@ -2323,22 +2334,26 @@ def apply_exclusions(
 FAIL_UNDER_RE = re.compile(r"^([a-z0-9]+(?:-[a-z0-9]+)*)=([0-9]+(?:\.[0-9]+)?)(%?)$")
 
 
-def parse_fail_under(value: str) -> tuple[str, float, bool]:
-    """Parse a --fail-under value into (draft, threshold, is_percentage)."""
+def parse_fail_under(value: str) -> tuple[str, Fraction, bool]:
+    """Parse a --fail-under value into (draft, threshold, is_percentage).
+
+    The threshold is exact, so a floor written to many digits is never rounded to a
+    share it is above.
+    """
     match = FAIL_UNDER_RE.match(value.strip())
     if not match:
         raise argparse.ArgumentTypeError(
             f"expected <draft>=<covered rules> or <draft>=<percent>%, such as core=64, not {value!r}"
         )
     draft, number, percent = match.groups()
-    threshold = float(number)
+    threshold = Fraction(number)
     if percent and threshold > 100:
         raise argparse.ArgumentTypeError(f"{value!r}: a percentage is at most 100%")
     return draft, threshold, bool(percent)
 
 
 def check_fail_under(
-    report: dict[str, Any], thresholds: Sequence[tuple[str, float, bool]]
+    report: dict[str, Any], thresholds: Sequence[tuple[str, Fraction, bool]]
 ) -> tuple[list[str], list[str]]:
     """Check each draft's coverage against its threshold.
 
@@ -2359,10 +2374,10 @@ def check_fail_under(
         excluded = len(entry.get("excluded", []))
         testable = entry["rules"] - excluded
         covered = entry["covered"]
-        share = 100 * covered / testable if testable else 100.0
-        wanted = f"{threshold:g}%" if percent else f"{threshold:g}"
+        share = Fraction(100 * covered, testable) if testable else Fraction(100)
+        wanted = f"{float(threshold):g}%" if percent else f"{float(threshold):g}"
         line = (
-            f"{draft}: {covered}/{testable} testable rules covered ({share:.1f}%, "
+            f"{draft}: {covered}/{testable} testable rules covered ({float(share):.1f}%, "
             f"{excluded} excluded); at least {wanted} required"
         )
         lines.append(line)
@@ -2622,18 +2637,23 @@ def generate(
     profiles = load_profiles()
     adapters = load_capabilities()
     specs: dict[str, str | None] = {"source": source, "commit": commit}
-    return build_report(
+    # Versions come from the adapters' lockfiles, which the conformance jobs install
+    # with --locked, so the report needs no SDK toolchain and counts the same claims.
+    unresolved: set[str] = set()
+    report = build_report(
         requirements,
         claims,
         profiles,
         warnings,
         specs,
         table_rows,
-        version_applies=version_checker(warnings),
+        version_applies=version_checker(warnings, pinned_version, unresolved),
         draft_files=draft_files,
         adapters=adapters,
         only_drafts=drafts,
     )
+    report["unresolved_adapters"] = sorted(unresolved)
+    return report
 
 
 def checked_renderer(specs_dir: Path, command: list[str] | None) -> KramdownRfc:
@@ -2727,6 +2747,16 @@ def main(argv: list[str] | None = None) -> int:
         f"wrote {args.json} and {args.markdown}",
         file=sys.stderr,
     )
+    unresolved = report.get("unresolved_adapters") or []
+    if args.fail_under and unresolved:
+        # Claims those versions gate are not counted, so a low count says nothing
+        # about lost coverage: fail as an error, not as a coverage regression.
+        print(
+            "error: cannot check --fail-under: pinned SDK version unknown for "
+            f"{', '.join(unresolved)} (see the report's warnings)",
+            file=sys.stderr,
+        )
+        return 2
     lines, failures = check_fail_under(report, args.fail_under)
     for line in lines:
         print(line, file=sys.stderr)

@@ -1104,6 +1104,36 @@ class SpecsPathTests(unittest.TestCase):
             self.assertIn("coverage fell below --fail-under for tempo-charge", stderr)
             self.assertTrue((out / "r.json").exists())
 
+    def test_fail_under_refuses_unresolved_sdk_versions(self) -> None:
+        # A version that cannot be resolved drops the claims it gates, so the gate must
+        # fail as an error rather than report the lower count as lost coverage.
+        with tempfile.TemporaryDirectory() as directory:
+            out = Path(directory)
+            write_specs(
+                out / "checkout", {"specs/methods/tempo/draft-tempo-charge-00.md": SPEC}
+            )
+            with unittest.mock.patch.object(
+                gap_report, "pinned_version", side_effect=RuntimeError("no lockfile")
+            ):
+                code, stderr = self.run_main(
+                    out / "checkout", out, ["--fail-under", "tempo-charge=0"]
+                )
+            self.assertEqual(code, 2, stderr)
+            self.assertIn("cannot check --fail-under: pinned SDK version unknown for", stderr)
+            report = json.loads((out / "r.json").read_text(encoding="utf-8"))
+            self.assertTrue(report["unresolved_adapters"])
+
+    def test_report_resolves_sdk_versions_from_lockfiles(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            out = Path(directory)
+            write_specs(
+                out / "checkout", {"specs/methods/tempo/draft-tempo-charge-00.md": SPEC}
+            )
+            code, stderr = self.run_main(out / "checkout", out)
+            self.assertEqual(code, 0, stderr)
+            report = json.loads((out / "r.json").read_text(encoding="utf-8"))
+            self.assertEqual(report["unresolved_adapters"], [])
+
     def test_invalid_exclusions_fail_without_report(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             out = Path(directory)
@@ -1161,6 +1191,8 @@ class ExclusionTests(unittest.TestCase):
             for data, message in [
                 ([], "an exclusions array"),
                 ({"exclusions": [{"id": "core-002", "reason": "r"}]}, "not a req-"),
+                ({"exclusions": [{"id": "req-core-002\n", "reason": "r"}]}, "not a req-"),
+                ({"exclusions": [{"id": "req-core-002", "reason": "\ud800"}]}, "not valid Unicode"),
                 ({"exclusions": [{"id": "req-core-002", "reason": " "}]}, "one non-empty line"),
                 ({"exclusions": [{"id": "req-core-002", "reason": "a\nb"}]}, "one non-empty line"),
                 (
@@ -1222,6 +1254,20 @@ class ExclusionTests(unittest.TestCase):
         )
         self.assertEqual(failures, lines[2:])
         self.assertIn("stripe-charge: not in the report", failures[-1])
+
+    def test_check_fail_under_compares_exactly(self) -> None:
+        # 66.66666666666667 is the double nearest 2/3 of 100, so a float comparison
+        # would pass 2 of 3 rules against a floor just above it.
+        report = self.report()
+        report["drafts"][0].update({"rules": 3, "covered": 2})
+        _, failures = gap_report.check_fail_under(
+            report, [gap_report.parse_fail_under("core=66.66666666666667%")]
+        )
+        self.assertEqual(len(failures), 1)
+        _, failures = gap_report.check_fail_under(
+            report, [gap_report.parse_fail_under("core=66.66666666666666%")]
+        )
+        self.assertEqual(failures, [])
 
     def test_parse_fail_under(self) -> None:
         self.assertEqual(gap_report.parse_fail_under("core=64"), ("core", 64.0, False))

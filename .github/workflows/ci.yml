@@ -157,11 +157,15 @@ jobs:
       - name: Check core requirement coverage
         env:
           BUNDLE_GEMFILE: ${{ github.workspace }}/mpp-specs/Gemfile
-        run: bundle exec make gap-report SPECS_PATH=../mpp-specs GAP_FAIL_UNDER="core=$CORE_COVERAGE_FLOOR"
+        # Only core is gated, so only core is read: another draft that mpp-specs
+        # renames or removes does not fail this job.
+        run: bundle exec make gap-report SPECS_PATH=../mpp-specs GAP_DRAFTS=core GAP_FAIL_UNDER="core=$CORE_COVERAGE_FLOOR"
 
       - name: Write summary
         if: always()
         run: |
           if [ -f gap-report.md ]; then
             sed -n '1,/^## SDK profiles/p' gap-report.md | sed '$d' >> "$GITHUB_STEP_SUMMARY"
+            # Warnings (such as a stale exclusion) follow the profiles, so add them too.
+            awk '/^## /{on=($0=="## Warnings")} on' gap-report.md >> "$GITHUB_STEP_SUMMARY"
           fi

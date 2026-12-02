@@ -8,6 +8,7 @@ import json
 import os
 import re
 import subprocess
+import tomllib
 from pathlib import Path
 
 
@@ -109,6 +110,75 @@ def installed_version(adapter: str) -> str:
     if not separator or not version:
         raise RuntimeError(f"Could not parse SDK version from {summary!r}")
     return version
+
+
+def _only(versions: list[str], package: str, path: Path) -> str:
+    """The one version a lockfile pins for package, or RuntimeError."""
+    if len(set(versions)) != 1:
+        found = ", ".join(sorted(set(versions))) or "none"
+        raise RuntimeError(f"Expected one {package} version in {path}, found {found}")
+    return versions[0]
+
+
+def _typescript_pinned() -> str:
+    path = ROOT / "package-lock.json"
+    package = json.loads(path.read_text(encoding="utf-8")).get("packages", {}).get("node_modules/mppx")
+    return _only([package["version"]] if isinstance(package, dict) and "version" in package else [], "mppx", path)
+
+
+def _cargo_pinned() -> str:
+    path = ROOT / "adapters/rust/Cargo.lock"
+    packages = tomllib.loads(path.read_text(encoding="utf-8")).get("package", [])
+    return _only([p["version"] for p in packages if p.get("name") == "mpp"], "mpp", path)
+
+
+def _python_pinned() -> str:
+    path = ROOT / "adapters/python/uv.lock"
+    packages = tomllib.loads(path.read_text(encoding="utf-8")).get("package", [])
+    return _only([p["version"] for p in packages if p.get("name") == "pympp" and "version" in p], "pympp", path)
+
+
+def _go_pinned() -> str:
+    # go list -m reports the version go.mod requires, also when a replace directive
+    # points the module elsewhere, so read the require line rather than a replace.
+    path = ROOT / "adapters/go/go.mod"
+    text = re.sub(r"(?m)^replace\s*\([^)]*\)|^replace\b.*$", "", path.read_text(encoding="utf-8"))
+    versions = re.findall(r"(?m)^\s*(?:require\s+)?github\.com/tempoxyz/mpp-go\s+(v\S+)", text)
+    return _only(versions, "github.com/tempoxyz/mpp-go", path)
+
+
+def _ruby_pinned() -> str:
+    # The resolved gem in the GEM specs, indented four spaces; DEPENDENCIES and
+    # CHECKSUMS lines are indented two.
+    path = ROOT / "adapters/ruby/Gemfile.lock"
+    versions = re.findall(r"(?m)^ {4}mpp-rb \(([^)\s]+)\)$", path.read_text(encoding="utf-8"))
+    return _only(versions, "mpp-rb", path)
+
+
+def _java_pinned() -> str:
+    return installed_version("java")
+
+
+PINNED = {
+    "typescript": _typescript_pinned,
+    "rust": _cargo_pinned,
+    "python": _python_pinned,
+    "go": _go_pinned,
+    "ruby": _ruby_pinned,
+    "java": _java_pinned,
+}
+
+
+def pinned_version(adapter: str) -> str:
+    """Return the SDK version an adapter's lockfile pins, without its toolchain.
+
+    The CI installs resolve these same files with --locked or frozen installs, so this
+    is the version installed_version reports there. It needs no node_modules, cargo, go,
+    uv environment or bundle, so a job that only reads the fixtures (the gap report)
+    gets the version a conformance job would test. Raises RuntimeError, OSError,
+    KeyError or ValueError when the file is missing or does not pin exactly one version.
+    """
+    return PINNED[adapter]()
 
 
 def parse_args() -> argparse.Namespace:
