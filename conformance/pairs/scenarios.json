@@ -3414,8 +3414,7 @@
         "server": [
           {
             "ids": [
-              "req-core-069",
-              "req-core-103"
+              "req-core-069"
             ],
             "steps": [
               "unpaid"
@@ -3505,8 +3504,7 @@
         "client": [
           {
             "ids": [
-              "req-core-069",
-              "req-core-103"
+              "req-core-069"
             ],
             "steps": [
               "pay"
