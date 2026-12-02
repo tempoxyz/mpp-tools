@@ -378,7 +378,7 @@
         "intent": "charge",
         "method": "tempo",
         "realm": "api.example.com",
-        "opaque": "trace-123",
+        "opaque": "eyJwaSI6InBpXzEyMyJ9",
         "request": {}
       },
       "tests": {
