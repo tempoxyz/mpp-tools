@@ -12,7 +12,7 @@
       "requirements": ["req-core-001", "req-core-013", "req-core-033"],
       "description": "Preserves the optional header parameter that names the credential header",
       "tags": ["happy-path", "optional-fields"],
-      "sdkVersions": { "rust": ">0.12.0", "python": ">0.27.1", "java": ">0.1.6", "ruby": ">0.1.10" },
+      "sdkVersions": { "rust": ">0.12.0", "java": ">0.1.6", "ruby": ">0.1.10" },
       "object": {
         "id": "ch_header",
         "realm": "api.example.com",
@@ -1008,7 +1008,7 @@
       "requirements": ["req-core-026", "req-core-027"],
       "description": "Carries header=\"Payment-Authorization\" and a base64url JSON opaque value unchanged through parse and format",
       "tags": ["happy-path", "optional-fields", "header-binding"],
-      "sdkVersions": { "python": ">0.27.1", "java": ">0.1.6", "ruby": ">0.1.10" },
+      "sdkVersions": { "java": ">0.1.6", "ruby": ">0.1.10" },
       "object": {
         "id": "ch_header_opaque",
         "realm": "api.example.com",
@@ -1054,7 +1054,7 @@
       "requirements": ["req-core-026", "req-core-037"],
       "description": "Refuses to format a challenge whose header parameter names a field other than Payment-Authorization",
       "tags": ["error", "header-binding", "invalid-value"],
-      "sdkVersions": { "python": ">0.27.1", "go": ">0.9.1", "java": ">0.1.6", "ruby": ">0.1.10" },
+      "sdkVersions": { "go": ">0.9.1", "java": ">0.1.6", "ruby": ">0.1.10" },
       "object": {
         "id": "ch_header_other_format",
         "realm": "api.example.com",

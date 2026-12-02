@@ -181,6 +181,9 @@ def credential_to_dict(credential: Credential) -> dict:
     opaque = getattr(challenge, "opaque", None)
     if opaque is not None:
         challenge_dict["opaque"] = opaque
+    header = getattr(challenge, "header", None)
+    if header is not None:
+        challenge_dict["header"] = header
 
     result = {
         "challenge": challenge_dict,
@@ -1470,6 +1473,13 @@ def run_legacy_command(command: str, input_data: str):
                 digest=data.get("digest"),
                 expires=data.get("expires"),
                 description=data.get("description"),
+                # pympp's Challenge holds opaque decoded; the wire value is base64url JSON.
+                **(
+                    {"opaque": json.loads(base64url_decode(data["opaque"]))}
+                    if data.get("opaque") is not None
+                    else {}
+                ),
+                **({"header": data["header"]} if data.get("header") is not None else {}),
             )
             result = format_www_authenticate(challenge, data.get("realm", ""))
             print(json.dumps(success(result)))

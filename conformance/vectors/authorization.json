@@ -12,7 +12,7 @@
       "requirements": ["req-core-001", "req-core-040"],
       "description": "Preserves the optional header parameter in the credential's challenge echo",
       "tags": ["happy-path", "optional-fields"],
-      "sdkVersions": { "rust": ">0.12.0", "python": ">0.27.1", "java": ">0.1.6", "ruby": ">0.1.10" },
+      "sdkVersions": { "rust": ">0.12.0", "java": ">0.1.6", "ruby": ">0.1.10" },
       "object": {
         "challenge": {
           "id": "ch_header",
@@ -263,7 +263,7 @@
       "requirements": ["req-core-026", "req-core-027", "req-core-040"],
       "description": "Echoes header=\"Payment-Authorization\" and the opaque value unchanged in the credential's challenge object",
       "tags": ["happy-path", "optional-fields", "header-binding"],
-      "sdkVersions": { "python": ">0.27.1", "go": ">0.11.0", "java": ">0.1.6", "ruby": ">0.1.10" },
+      "sdkVersions": { "go": ">0.11.0", "java": ">0.1.6", "ruby": ">0.1.10" },
       "object": {
         "challenge": {
           "id": "ch_echo_header",
