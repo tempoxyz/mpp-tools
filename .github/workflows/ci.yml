@@ -142,20 +142,22 @@ jobs:
           save-cache: ${{ github.ref == 'refs/heads/main' }}
           cache-dependency-glob: conformance/uv.lock
 
-      - name: Setup Ruby
+      # Installs kramdown-rfc from mpp-specs' Gemfile.lock (1.7.39), the version
+      # the report requires.
+      - name: Setup Ruby and kramdown-rfc
         uses: tempoxyz/gh-actions/vendor/ruby/setup-ruby@ae362fbb5b5ff1100269c86935b781a09845144e # 2026-12-01T02-58-01Z-ae362fbb
         with:
           ruby-version: "3.3"
-
-      # The version mpp-specs' Gemfile.lock pins; the report refuses any other.
-      - name: Install kramdown-rfc
-        run: gem install kramdown-rfc -v 1.7.39 --no-document
+          bundler-cache: true
+          working-directory: mpp-specs
 
       - name: Install runner dependencies
         run: uv sync --locked
 
       - name: Check core requirement coverage
-        run: make gap-report SPECS_PATH=../mpp-specs GAP_FAIL_UNDER="core=$CORE_COVERAGE_FLOOR"
+        env:
+          BUNDLE_GEMFILE: ${{ github.workspace }}/mpp-specs/Gemfile
+        run: bundle exec make gap-report SPECS_PATH=../mpp-specs GAP_FAIL_UNDER="core=$CORE_COVERAGE_FLOOR"
 
       - name: Write summary
         if: always()
