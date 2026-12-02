@@ -51,6 +51,8 @@ REFERENCE = "typescript"
 SERVER_CAPABILITY = "http.server"
 CLIENT_CAPABILITIES = ("http.payment_request", "challenge.parse", "challenge.id", "credential.format")
 SECRET_KEY = "pair-conformance-secret-key-32-bytes-minimum"
+# The secret a restart step rotates to; SECRET_KEY then stays as the previous secret.
+ROTATED_SECRET_KEY = "pair-conformance-rotated-secret-key-32-bytes"
 DEFAULT_SIGNATURE = "0xabc123"
 MASK = "<masked>"
 # Adapter calls start a fresh SDK process each; leave room for loaded CI runners.
@@ -285,7 +287,7 @@ def exposed_secrets(status: int, headers: Any, body: bytes | str, credential: st
     exposed = []
     if credential and not 200 <= status < 300 and credential in haystack:
         exposed.append("credential")
-    if SECRET_KEY in haystack:
+    if SECRET_KEY in haystack or ROTATED_SECRET_KEY in haystack:
         exposed.append("secretKey")
     return exposed
 
@@ -322,10 +324,20 @@ def adapter_value(response: dict[str, Any], label: str) -> Any:
 class ScenarioRun:
     """Runs one scenario's steps against a started server."""
 
-    def __init__(self, client: AdapterClient, base_url: str, scenario: dict[str, Any]):
+    def __init__(
+        self,
+        client: AdapterClient,
+        base_url: str,
+        scenario: dict[str, Any],
+        restart: Callable[[], str] | None = None,
+    ):
         self.client = client
         self.base_url = base_url
         self.scenario = scenario
+        # Restarts the server with ROTATED_SECRET_KEY and SECRET_KEY as its previous
+        # secret, and returns its new URL.
+        self.restart = restart
+        self.secret = SECRET_KEY
         self.responses: dict[str, tuple[int, Any, bytes]] = {}
         self.sent: dict[str, dict[str, str]] = {}
 
@@ -339,18 +351,27 @@ class ScenarioRun:
         return snapshots
 
     def run_step(self, step: dict[str, Any]) -> dict[str, Any]:
+        if step["kind"] == "restart":
+            if self.restart is None:
+                raise RuntimeError("this run cannot restart its server")
+            self.base_url = self.restart()
+            self.secret = ROTATED_SECRET_KEY
+            return {}
         url = self.base_url + step["path"]
         if step["kind"] == "pay":
+            payment_request: dict[str, Any] = {
+                "url": url,
+                "method": "GET",
+                "headers": dict(step.get("headers", {})),
+                "body": None,
+                "payment": {"payload": {"type": "transaction", "signature": step.get("signature", DEFAULT_SIGNATURE)}},
+                "mode": "payment",
+            }
+            if "policy" in step:
+                payment_request["policy"] = step["policy"]
             response = self.client.call(
                 "http.payment_request",
-                {
-                    "url": url,
-                    "method": "GET",
-                    "headers": dict(step.get("headers", {})),
-                    "body": None,
-                    "payment": {"payload": {"type": "transaction", "signature": step.get("signature", DEFAULT_SIGNATURE)}},
-                    "mode": "payment",
-                },
+                payment_request,
                 context={"caseName": f"{self.scenario['name']}.{step['name']}"},
                 timeout=ADAPTER_TIMEOUT,
             )
@@ -396,7 +417,7 @@ class ScenarioRun:
                 challenge[key] = value
         if spec.get("rebind"):
             id_input = {
-                "secretKey": SECRET_KEY,
+                "secretKey": self.secret,
                 **{key: challenge[key] for key in ("realm", "method", "intent", "request", "expires", "digest", "header", "opaque") if key in challenge},
             }
             challenge["id"] = adapter_value(self.client.call("challenge.id", id_input, timeout=ADAPTER_TIMEOUT), "challenge.id")["id"]
@@ -431,7 +452,7 @@ def run_scenario(
     scenario: dict[str, Any],
     port: int,
 ) -> list[dict[str, Any]]:
-    config = {
+    config: dict[str, Any] = {
         "port": port,
         "realm": scenario["server"]["realm"],
         "secretKey": SECRET_KEY,
@@ -439,18 +460,31 @@ def run_scenario(
     }
     if scenario["server"].get("requiresAuth"):
         config["requiresAuth"] = True
-    response, process = server.start(
-        SERVER_CAPABILITY, config, context={"caseName": scenario["name"]}, timeout=ADAPTER_TIMEOUT
-    )
-    if process is None:
-        error = response.get("error") or {}
-        if error.get("type") == "unsupported_operation":
-            raise ScenarioSkipped(str(error.get("message")))
-        raise RuntimeError(f"{server.adapter.name} http.server failed: {error.get('type')}: {error.get('message')}")
+    processes: list[Any] = []
+
+    def start(config: dict[str, Any], restarted: bool = False) -> str:
+        response, process = server.start(
+            SERVER_CAPABILITY, config, context={"caseName": scenario["name"]}, timeout=ADAPTER_TIMEOUT
+        )
+        if process is None:
+            error = response.get("error") or {}
+            if error.get("type") == "unsupported_operation" and not restarted:
+                raise ScenarioSkipped(str(error.get("message")))
+            raise RuntimeError(f"{server.adapter.name} http.server failed: {error.get('type')}: {error.get('message')}")
+        processes.append(process)
+        return response["value"]["url"]
+
+    def restart() -> str:
+        # A restart keeps nothing but what the SDK derives from its configuration:
+        # the new process gets the rotated secret and the old one as previous.
+        stop_adapter_process(processes.pop())
+        return start({**config, "secretKey": ROTATED_SECRET_KEY, "previousSecretKeys": [SECRET_KEY]}, restarted=True)
+
     try:
-        return ScenarioRun(client, response["value"]["url"], scenario).run()
+        return ScenarioRun(client, start(config), scenario, restart).run()
     finally:
-        stop_adapter_process(process)
+        for process in processes:
+            stop_adapter_process(process)
 
 
 _sdk_versions: dict[str, str] = {}

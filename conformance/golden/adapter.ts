@@ -887,6 +887,43 @@ type HttpPaymentRequest = {
 		source?: Record<string, unknown> | string | null
 	}
 	mode: string
+	policy?: HttpPaymentPolicy
+}
+
+// What the paying client accepts, checked before it creates a credential.
+type HttpPaymentPolicy = {
+	maxAmount?: string
+	currencies?: string[]
+	recipients?: string[]
+	maxValiditySeconds?: number
+}
+
+// A payment the client's policy refuses; the adapter reports it as http_error.
+class PolicyRefusedError extends Error {}
+
+// Maps a client policy onto mppx's spending options: maxPayment per allowed
+// currency (a payment in any other asset is refused) and an authorize hook for
+// the rest. Both read only the challenge's request and expiry, never its
+// description.
+function spendingOptions(policy: HttpPaymentPolicy | undefined, method: string) {
+	if (!policy) return {}
+	const { currencies, maxAmount, maxValiditySeconds, recipients } = policy
+	return {
+		...(maxAmount !== undefined && currencies
+			? { maxPayment: currencies.map((asset) => ({ network: method, asset, amount: BigInt(maxAmount) })) }
+			: {}),
+		authorize(plan: Client.Spend.Plan, { challenge }: Client.Spend.Context) {
+			const { amount, asset, recipient } = plan.requirement
+			if (maxAmount !== undefined && amount > BigInt(maxAmount)) throw new PolicyRefusedError('amount over the limit')
+			if (currencies && !currencies.includes(asset)) throw new PolicyRefusedError('currency not allowed')
+			if (recipients && (recipient === undefined || !recipients.includes(recipient)))
+				throw new PolicyRefusedError('recipient not allowed')
+			if (maxValiditySeconds !== undefined) {
+				const expires = challenge.expires === undefined ? Number.POSITIVE_INFINITY : Date.parse(challenge.expires)
+				if (!(expires - Date.now() <= maxValiditySeconds * 1000)) throw new PolicyRefusedError('validity window too long')
+			}
+		},
+	}
 }
 
 function headersToObject(headers: Headers): Record<string, string> {
@@ -957,6 +994,7 @@ async function runHttpPaymentRequest(input: HttpPaymentRequest): Promise<Adapter
 			methods: [httpPaymentMethod],
 			polyfill: false,
 			acceptPaymentPolicy: 'always',
+			...spendingOptions(input.policy, 'tempo'),
 		})
 		const response = await mppx.fetch(input.url, {
 			method: input.method,
@@ -980,6 +1018,7 @@ type HttpServerOffer = {
 	intent: string
 	request: Record<string, string>
 	expires?: string
+	description?: string
 	meta?: Record<string, string>
 }
 
@@ -989,6 +1028,7 @@ type HttpServerInput = {
 	port?: number
 	realm: string
 	secretKey: string
+	previousSecretKeys?: string[]
 	requiresAuth?: boolean
 	routes: {
 		path: string
@@ -1073,7 +1113,11 @@ async function startHttpServer(input: HttpServerInput): Promise<AdapterResponse>
 	const mppx = Mppx.create({
 		methods,
 		realm: input.realm,
-		secretKey: input.secretKey,
+		// Earlier secrets after the current one: mppx issues challenges under the
+		// first and still verifies challenges bound to the others.
+		secretKey: (input.previousSecretKeys?.length
+			? [input.secretKey, ...input.previousSecretKeys]
+			: input.secretKey) as never,
 		...(input.requiresAuth ? { requiresAuth: true } : {}),
 	})
 	// Method names come from the scenario, so index the handlers untyped.

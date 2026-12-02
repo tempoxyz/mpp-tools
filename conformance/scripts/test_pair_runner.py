@@ -103,6 +103,53 @@ class LoadScenariosTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "failed schema validation"):
             self.load(document)
 
+    def test_restart_step_takes_no_request_fields(self) -> None:
+        document = copy.deepcopy(self.document)
+        document["scenarios"][0]["steps"].append({"name": "bad", "kind": "restart", "path": "/paid"})
+        with self.assertRaisesRegex(ValueError, "failed schema validation"):
+            self.load(document)
+
+    def test_request_step_cannot_carry_a_policy(self) -> None:
+        document = copy.deepcopy(self.document)
+        document["scenarios"][0]["steps"].append(
+            {"name": "bad", "kind": "request", "path": "/paid", "policy": {"maxAmount": "1"}}
+        )
+        with self.assertRaisesRegex(ValueError, "failed schema validation"):
+            self.load(document)
+
+
+class ScenarioRunTest(unittest.TestCase):
+    class Client:
+        def __init__(self) -> None:
+            self.calls: list[tuple[str, dict[str, object]]] = []
+
+        def call(self, op: str, input_value: dict[str, object], **_: object) -> dict[str, object]:
+            self.calls.append((op, input_value))
+            return {"ok": False, "error": {"type": "http_error"}}
+
+    def test_pay_step_passes_its_policy(self) -> None:
+        client = self.Client()
+        policy = {"maxAmount": "1000", "currencies": ["USD"]}
+        scenario = {"name": "s", "steps": [{"name": "pay", "kind": "pay", "path": "/paid", "policy": policy}]}
+        self.assertEqual(pair_runner.ScenarioRun(client, "http://x", scenario).run(), [{"name": "pay", "error": "http_error"}])
+        self.assertEqual(client.calls[0][1]["policy"], policy)
+
+    def test_restart_step_moves_to_the_new_server_and_secret(self) -> None:
+        restarts: list[int] = []
+
+        def restart() -> str:
+            restarts.append(1)
+            return "http://restarted"
+
+        run = pair_runner.ScenarioRun(self.Client(), "http://x", {"name": "s", "steps": [{"name": "restart", "kind": "restart"}]}, restart)
+        self.assertEqual(run.run(), [{"name": "restart"}])
+        self.assertEqual((restarts, run.base_url, run.secret), ([1], "http://restarted", pair_runner.ROTATED_SECRET_KEY))
+
+    def test_restart_step_without_a_restart_fails(self) -> None:
+        run = pair_runner.ScenarioRun(self.Client(), "http://x", {"name": "s", "steps": [{"name": "restart", "kind": "restart"}]})
+        with self.assertRaises(pair_runner.StepFailed):
+            run.run()
+
 
 class WireNormalizationTest(unittest.TestCase):
     def test_splits_joined_challenges_and_skips_other_schemes(self) -> None:
@@ -162,6 +209,7 @@ class ExposedSecretsTest(unittest.TestCase):
 
     def test_secret_key_counts_in_any_response(self) -> None:
         self.assertEqual(pair_runner.exposed_secrets(200, {"X-Key": pair_runner.SECRET_KEY}, b"", None), ["secretKey"])
+        self.assertEqual(pair_runner.exposed_secrets(200, [], pair_runner.ROTATED_SECRET_KEY, None), ["secretKey"])
         self.assertEqual(pair_runner.exposed_secrets(402, [], b"{}", None), [])
 
 
