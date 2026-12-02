@@ -1390,21 +1390,26 @@ def fields_overlap(claimed: list[str] | None, covered: list[str] | None) -> bool
 
     None means the whole step. Dotted fields overlap when one is the other or lies
     inside it: an entry for receipt.timestamp reaches a claim on receipt, and an entry
-    for body reaches a claim on body.type. Numeric list indexes are dropped first,
-    since pair_runner reads challenges.id as every element of challenges and
-    challenges.0.id as one of them: either form reaches the other.
+    for body reaches a claim on body.type. Paths compare segment by segment: two list
+    indexes match only when equal, and an index matches a missing one, since
+    pair_runner reads challenges.id as every element of challenges and challenges.0.id
+    as one of them.
     """
     if claimed is None or covered is None:
         return True
 
-    def unindexed(field: str) -> str:
-        return ".".join(part for part in field.split(".") if not part.isdigit())
+    def reach(a: list[str], b: list[str]) -> bool:
+        if not a or not b:
+            return True
+        if a[0].isdigit() and b[0].isdigit():
+            return a[0] == b[0] and reach(a[1:], b[1:])
+        if a[0].isdigit():
+            return reach(a[1:], b)
+        if b[0].isdigit():
+            return reach(a, b[1:])
+        return a[0] == b[0] and reach(a[1:], b[1:])
 
-    return any(
-        a == b or a.startswith(b + ".") or b.startswith(a + ".")
-        for a in map(unindexed, claimed)
-        for b in map(unindexed, covered)
-    )
+    return any(reach(a.split("."), b.split(".")) for a in claimed for b in covered)
 
 
 def load_pair_claims(

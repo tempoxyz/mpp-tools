@@ -1386,7 +1386,10 @@ class HelperTests(unittest.TestCase):
         self.assertTrue(overlap(["challenges.status"], ["challenges.0.status"]))
         self.assertTrue(overlap(["challenges.1.receipt.timestamp"], ["challenges.receipt"]))
         self.assertTrue(overlap(["challenges"], ["challenges.0"]))
-        self.assertTrue(overlap(["challenges.0"], ["challenges.1.status"]))
+        self.assertTrue(overlap(["challenges.0"], ["challenges.0.status"]))
+        # Different indexes name different elements.
+        self.assertFalse(overlap(["challenges.0.x"], ["challenges.1.x"]))
+        self.assertFalse(overlap(["challenges.0"], ["challenges.1.status"]))
         self.assertFalse(overlap(["challenges.0.x"], ["challenges.y"]))
         self.assertFalse(overlap(["challenges.status"], ["challenges.0.body"]))
         self.assertFalse(overlap(["body.type"], ["status"]))
