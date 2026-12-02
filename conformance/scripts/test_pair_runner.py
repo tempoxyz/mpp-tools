@@ -11,11 +11,12 @@ import sys
 import tempfile
 import threading
 import unittest
+from unittest import mock
 from pathlib import Path
 
 import pair_origins
 import pair_runner
-from harness import AdapterClient, AdapterConfig, stop_adapter_process
+from harness import AdapterClient, AdapterConfig, discover_adapters, stop_adapter_process
 
 
 def b64(value: object) -> str:
@@ -288,6 +289,13 @@ class KeepExpectedStepsTest(unittest.TestCase):
         self.assertEqual(pair_runner.keep_expected_steps(self.scenario, recorded, None), recorded)
 
     def test_checked_in_reference_steps_survive_an_update(self) -> None:
+        # Entries with sdkVersions read installed SDK versions; pretend every SDK is
+        # older than any constraint names, so each such entry applies.
+        versions = {name: "0.0.0" for name in discover_adapters()}
+        with mock.patch.dict(pair_runner._sdk_versions, versions):
+            self.check_reference_steps_survive_an_update()
+
+    def check_reference_steps_survive_an_update(self) -> None:
         snapshots = pair_runner.load_snapshots()
         for scenario in pair_runner.load_scenarios():
             stored = snapshots[scenario["name"]]
