@@ -98,18 +98,6 @@ class LoadScenariosTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "takes no part in: unpaid, replayed"):
             self.load(document)
 
-    def test_server_claim_cannot_rest_only_on_parallel_counters(self) -> None:
-        # The stand-in method settles a challenge id at most once, so parallel
-        # copies of one credential read handled 1, settled 1 whatever the SDK does.
-        document = copy.deepcopy(self.document)
-        scenario = next(entry for entry in document["scenarios"] if entry["name"] == "concurrent_credential")
-        self.assertNotIn("requirements", scenario)
-        scenario["requirements"] = {"server": [{"ids": ["req-core-077"], "steps": ["paid_parallel"], "fields": ["handled", "settled"]}]}
-        with self.assertRaisesRegex(ValueError, "rests only on the counters of parallel steps: paid_parallel"):
-            self.load(document)
-        scenario["requirements"] = {"server": [{"ids": ["req-core-077"], "steps": ["paid_parallel"], "fields": ["responses", "settled"]}]}
-        self.load(document)
-
     def test_client_claim_cannot_name_a_restart_step(self) -> None:
         document = copy.deepcopy(self.document)
         scenario = document["scenarios"][0]
@@ -126,18 +114,6 @@ class LoadScenariosTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "failed schema validation"):
             self.load(document)
 
-    def test_reference_to_a_parallel_step_is_rejected(self) -> None:
-        document = copy.deepcopy(self.document)
-        steps = document["scenarios"][0]["steps"]
-        steps.append({"name": "copies", "kind": "request", "path": "/paid", "parallel": 2})
-        steps.append({"name": "after", "kind": "request", "path": "/paid", "replay": "copies"})
-        with self.assertRaisesRegex(ValueError, "refers to copies, not a request step"):
-            self.load(document)
-
-    def test_pay_step_cannot_be_parallel(self) -> None:
-        document = copy.deepcopy(self.document)
-        document["scenarios"][0]["steps"].append({"name": "bad", "kind": "pay", "path": "/paid", "parallel": 2})
-
     def test_restart_step_takes_no_request_fields(self) -> None:
         document = copy.deepcopy(self.document)
         document["scenarios"][0]["steps"].append({"name": "bad", "kind": "restart", "path": "/paid"})
@@ -153,7 +129,7 @@ class LoadScenariosTest(unittest.TestCase):
             self.load(document)
 
 
-class CountersAndParallelTest(unittest.TestCase):
+class CountersTest(unittest.TestCase):
     """A stub server that settles the first request with a credential and counts like an adapter."""
 
     def setUp(self) -> None:
@@ -193,29 +169,22 @@ class CountersAndParallelTest(unittest.TestCase):
         self.server.shutdown()
         self.server.server_close()
 
-    def test_records_counter_changes_and_sorted_parallel_responses(self) -> None:
+    def test_records_counter_changes(self) -> None:
         scenario = {
             "name": "s",
             "server": {"realm": "r", "counters": True, "routes": []},
             "steps": [
                 {"name": "unpaid", "kind": "request", "path": "/paid"},
-                {"name": "paid", "kind": "request", "path": "/paid", "authorization": "Payment x", "parallel": 3},
+                {"name": "paid", "kind": "request", "path": "/paid", "authorization": "Payment x"},
+                {"name": "replayed", "kind": "request", "path": "/paid", "authorization": "Payment x"},
             ],
         }
         run = pair_runner.ScenarioRun(AdapterClient(adapter("fake", [])), self.url, scenario, counters_url=self.url + "/.counters")
         snapshots = run.run()
-        self.assertEqual([(step["name"], step["handled"], step["settled"]) for step in snapshots], [("unpaid", 0, 0), ("paid", 1, 1)])
-        self.assertEqual([response["status"] for response in snapshots[1]["responses"]], [200, 402, 402])
-
-    def test_whole_number_float_parallel_count_sends_that_many(self) -> None:
-        # Draft 2020-12 accepts 3.0 where the schema asks for an integer.
-        scenario = {
-            "name": "s",
-            "server": {"realm": "r", "counters": True, "routes": []},
-            "steps": [{"name": "paid", "kind": "request", "path": "/paid", "authorization": "Payment x", "parallel": 3.0}],
-        }
-        run = pair_runner.ScenarioRun(AdapterClient(adapter("fake", [])), self.url, scenario, counters_url=self.url + "/.counters")
-        self.assertEqual(len(run.run()[0]["responses"]), 3)
+        self.assertEqual(
+            [(step["name"], step["status"], step["handled"], step["settled"]) for step in snapshots],
+            [("unpaid", 402, 0, 0), ("paid", 200, 1, 1), ("replayed", 402, 0, 0)],
+        )
 
     def test_counters_must_be_integers(self) -> None:
         run = pair_runner.ScenarioRun(AdapterClient(adapter("fake", [])), self.url, {"steps": []}, counters_url=self.url + "/.counters")
@@ -424,16 +393,16 @@ class CompareTest(unittest.TestCase):
         self.assertIn("step pay:", str(receipt.detail))
 
     def test_fields_index_lists(self) -> None:
-        snapshot = {"responses": [{"status": 200, "receipt": {"timestamp": "a"}}, {"status": 402}]}
-        self.assertEqual(pair_runner.field_value(snapshot, "responses.0.receipt.timestamp"), "a")
-        self.assertIs(pair_runner.field_value(snapshot, "responses.2.status"), pair_runner.MISSING)
+        snapshot = {"challenges": [{"status": 200, "receipt": {"timestamp": "a"}}, {"status": 402}]}
+        self.assertEqual(pair_runner.field_value(snapshot, "challenges.0.receipt.timestamp"), "a")
+        self.assertIs(pair_runner.field_value(snapshot, "challenges.2.status"), pair_runner.MISSING)
         # One spelling per index, so the gap report's literal match agrees; no other digits.
-        for field in ("responses.00.status", "responses.+0.status", "responses.\u00b2.status", "responses.\u0661.status"):
+        for field in ("challenges.00.status", "challenges.+0.status", "challenges.\u00b2.status", "challenges.\u0661.status"):
             with self.subTest(field=field):
                 self.assertIs(pair_runner.field_value(snapshot, field), pair_runner.MISSING)
         self.assertEqual(
-            pair_runner.without_fields(snapshot, ["responses.0.receipt.timestamp"]),
-            {"responses": [{"status": 200, "receipt": {}}, {"status": 402}]},
+            pair_runner.without_fields(snapshot, ["challenges.0.receipt.timestamp"]),
+            {"challenges": [{"status": 200, "receipt": {}}, {"status": 402}]},
         )
 
     def test_expected_failure_whose_fields_match_is_stale(self) -> None:
@@ -584,7 +553,7 @@ class StartAdapterProcessTest(unittest.TestCase):
     def test_returns_running_process_until_stopped(self) -> None:
         script = (
             "import json, sys, time; json.load(sys.stdin); "
-            "print(json.dumps({'ok': True, 'value': {'url': 'http://127.0.0.1:1'}}), flush=True); time.sleep(60)"
+            "print(json.dumps({'ok': True, 'value': {'url': 'http://127.0.0.1:1', 'countersUrl': 'http://127.0.0.1:1/c'}}), flush=True); time.sleep(60)"
         )
         response, process = self.client(script).start("http.server", self.config)
         self.assertEqual(response["value"]["url"], "http://127.0.0.1:1")
@@ -593,6 +562,18 @@ class StartAdapterProcessTest(unittest.TestCase):
         self.assertIsNone(process.poll())
         stop_adapter_process(process)
         self.assertIsNotNone(process.poll())
+
+    def test_server_without_counters_url_is_an_error(self) -> None:
+        # countersUrl is required, so no server skips a counters scenario.
+        script = (
+            "import json, sys, time; json.load(sys.stdin); "
+            "print(json.dumps({'ok': True, 'value': {'url': 'http://127.0.0.1:1'}}), flush=True); time.sleep(60)"
+        )
+        response, process = self.client(script).start("http.server", self.config)
+        if process is not None:
+            stop_adapter_process(process)
+        self.assertIsNone(process)
+        self.assertIn("countersUrl", response["error"]["message"])
 
     def test_silent_exit_is_an_error(self) -> None:
         response, process = self.client("import sys; sys.stderr.write('boom')").start("http.server", self.config)

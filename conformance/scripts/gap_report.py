@@ -1391,8 +1391,8 @@ def fields_overlap(claimed: list[str] | None, covered: list[str] | None) -> bool
     None means the whole step. Dotted fields overlap when one is the other or lies
     inside it: an entry for receipt.timestamp reaches a claim on receipt, and an entry
     for body reaches a claim on body.type. Numeric list indexes are dropped first,
-    since pair_runner reads responses.status as every element of responses and
-    responses.0.status as one of them: either form reaches the other.
+    since pair_runner reads challenges.id as every element of challenges and
+    challenges.0.id as one of them: either form reaches the other.
     """
     if claimed is None or covered is None:
         return True

@@ -349,7 +349,7 @@ Optional for client-server pair conformance:
 
 | Operation | Input | Output |
 |---|---|---|
-| `http.server` | realm, secret key, port, `requiresAuth` and routes of offers, optionally with `bearerAuth`, `deniedPaidRequests` and `gonePaidRequests` | `{ "url": string, "countersUrl"?: string }` |
+| `http.server` | realm, secret key, port, `requiresAuth` and routes of offers, optionally with `bearerAuth`, `deniedPaidRequests` and `gonePaidRequests` | `{ "url": string, "countersUrl": string }` |
 
 A pair client needs `http.payment_request`, `challenge.parse`, `challenge.id`
 and `credential.format`; a pair server needs `http.server`. Adapters declaring
@@ -547,23 +547,16 @@ route option: each challenge issued for a request with a body binds that body's
 digest, and a credential pays only with the same body. An adapter whose SDK
 always binds the digest, or has no such option, ignores it.
 
-The server's info may carry `countersUrl`, which answers `GET` with its
+The server's info carries `countersUrl`, which answers `GET` with its
 running totals `{ "handled": integer, "settled": integer }`: paid `200`
 resource responses its routes produced, and settlements its stand-in method
-made. The method checks and records a settled challenge id atomically, so
-concurrent requests with one credential settle at most once. The counters of a
-`parallel` step that repeats one credential therefore show the stand-in's
-single use, not the SDK's, and a scenario claims no requirement on them alone.
-For a scenario
-with `server.counters`, the pair runner reads it after every step and records
-what the step changed as the step's `handled` and `settled`; a server adapter
-without `countersUrl` skips the scenario.
+made. For a scenario with `server.counters`, the pair runner reads it after
+every step and records what the step changed as the step's `handled` and
+`settled`.
 
 The pair runner's `request` steps ([`pairs/scenarios.json`](./pairs/scenarios.json))
 send `GET` by default, or `POST` with a text `body`, so a scenario can bind a
-credential to a request body digest. A step with `parallel: n` sends `n`
-copies of its request at once, and its snapshot holds their response
-snapshots, sorted, as `responses`. Besides the protocol fields, a step's
+credential to a request body digest. Besides the protocol fields, a step's
 snapshot carries `exposed` only when a response carries a secret it must not:
 `credential` for the Payment credential the step sent, in a non-2xx response,
 and `secretKey` for the server's challenge-binding secret, in any response.

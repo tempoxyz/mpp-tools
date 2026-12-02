@@ -117,8 +117,7 @@ def load_scenarios(path: Path = SCENARIOS_PATH) -> list[dict[str, Any]]:
                     raise ValueError(f"{path} scenario {name} step {step['name']} refers to {reference}, not a request step")
             if step["name"] in seen:
                 raise ValueError(f"{path} scenario {name} contains duplicate step name: {step['name']}")
-            # Which copy of a parallel step answers first varies, so nothing reads one back.
-            seen[step["name"]] = "parallel" if "parallel" in step else step["kind"]
+            seen[step["name"]] = step["kind"]
         for entry in scenario.get("expectedFailures", []):
             unknown = sorted(set(entry["steps"]) - set(seen))
             if unknown:
@@ -144,15 +143,6 @@ def load_scenarios(path: Path = SCENARIOS_PATH) -> list[dict[str, Any]]:
                     if passive:
                         raise ValueError(
                             f"{path} scenario {name} client requirement claim names request steps the client adapter takes no part in: {', '.join(passive)}"
-                        )
-                # The stand-in method settles a challenge id at most once, so the
-                # counters of parallel copies of one credential read the same
-                # whatever the server SDK does: they cannot decide a claim alone.
-                if side == "server" and "fields" in claim and set(claim["fields"]) <= set(COUNTERS):
-                    parallel = [step for step in claim["steps"] if "parallel" in steps[step]]
-                    if parallel:
-                        raise ValueError(
-                            f"{path} scenario {name} server requirement claim rests only on the counters of parallel steps: {', '.join(parallel)}"
                         )
     return document["scenarios"]
 
@@ -445,34 +435,11 @@ class ScenarioRun:
             name, value = self.build_credential(step["credential"])
             headers[name] = value
         self.sent[step["name"]] = headers
-        if "parallel" in step:
-            return self.send_parallel(step, url, headers)
         status, response_headers, body = http_request(url, headers, step.get("method", "GET"), step.get("body"))
         self.responses[step["name"]] = (status, response_headers, body)
         snapshot = normalize_response(status, response_headers, body, step.get("body"))
         exposed = exposed_secrets(status, response_headers, body, sent_credential(headers))
         return {**snapshot, "exposed": exposed} if exposed else snapshot
-
-    def send_parallel(self, step: dict[str, Any], url: str, headers: dict[str, str]) -> dict[str, Any]:
-        """Send `parallel` copies of one request at once; their snapshots, sorted, are the step's responses."""
-        # The schema accepts a whole-number float such as 5.0 as an integer.
-        count = int(step["parallel"])
-        barrier = threading.Barrier(count)
-
-        def send(_: int) -> tuple[int, Any, bytes]:
-            barrier.wait(timeout=15)
-            return http_request(url, headers, step.get("method", "GET"), step.get("body"))
-
-        with ThreadPoolExecutor(max_workers=count) as pool:
-            results = list(pool.map(send, range(count)))
-        self.responses[step["name"]] = results[0]
-        credential = sent_credential(headers)
-        snapshots = []
-        for status, response_headers, body in results:
-            snapshot = normalize_response(status, response_headers, body)
-            exposed = exposed_secrets(status, response_headers, body, credential)
-            snapshots.append({**snapshot, "exposed": exposed} if exposed else snapshot)
-        return {"responses": sorted(snapshots, key=lambda snapshot: json.dumps(snapshot, sort_keys=True))}
 
     def build_credential(self, spec: dict[str, Any]) -> tuple[str, str]:
         _, headers, _ = self.responses[spec["from"]]
@@ -551,12 +518,9 @@ def run_scenario(
             raise RuntimeError(f"{server.adapter.name} http.server failed: {error.get('type')}: {error.get('message')}")
         processes.append(process)
         if scenario["server"].get("counters"):
-            counters_url = response["value"].get("countersUrl")
-            if counters_url is None:
-                if not restarted:
-                    raise ScenarioSkipped(f"{server.adapter.name} http.server reports no countersUrl")
-                raise RuntimeError(f"{server.adapter.name} http.server reports no countersUrl after a restart")
-            counters_urls.append(counters_url)
+            # The schema requires countersUrl of every http.server, so no server skips
+            # a counters scenario and the gap report credits its claims as it runs them.
+            counters_urls.append(response["value"]["countersUrl"])
         return response["value"]["url"]
 
     def restart() -> str:
@@ -636,16 +600,16 @@ def recorded_until_expected_failure(
 
 MISSING = object()
 
-# A list index in a dotted field, in one spelling only (responses.0, never
-# responses.00), so the gap report's literal field match agrees with masking.
+# A list index in a dotted field, in one spelling only (challenges.0, never
+# challenges.00), so the gap report's literal field match agrees with masking.
 LIST_INDEX = re.compile(r"0|[1-9][0-9]*")
 # A member name below a list, such as challenges.digest, reaches every element;
-# any other key (responses.00, responses.+0) names nothing.
+# any other key (challenges.00, challenges.+0) names nothing.
 MEMBER_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 
 
 def child(value: Any, key: str) -> Any:
-    """The member of a dict, or the item of a list at a numeric key (responses.0), or MISSING."""
+    """The member of a dict, or the item of a list at a numeric key (challenges.0), or MISSING."""
     if isinstance(value, dict):
         return value.get(key, MISSING)
     if isinstance(value, list) and LIST_INDEX.fullmatch(key) and int(key) < len(value):
@@ -656,7 +620,7 @@ def child(value: Any, key: str) -> Any:
 def field_value(snapshot: dict[str, Any], field: str) -> Any:
     """The value at a dotted field of a step snapshot, such as receipt.timestamp, or MISSING.
 
-    A numeric key picks a list item (responses.0). A member name below a list,
+    A numeric key picks a list item (challenges.0). A member name below a list,
     such as challenges.digest, is the list of that field of each element.
     """
 

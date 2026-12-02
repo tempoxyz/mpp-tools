@@ -53,13 +53,6 @@
               "type": "string"
             },
             "body": true,
-            "responses": {
-              "type": "array",
-              "description": "A parallel step's response snapshots, sorted.",
-              "items": {
-                "type": "object"
-              }
-            },
             "handled": {
               "type": "integer",
               "description": "In scenarios with server.counters: paid resource responses the server's routes produced during the step."
