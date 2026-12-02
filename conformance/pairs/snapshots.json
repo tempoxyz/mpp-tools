@@ -736,6 +736,108 @@
         }
       }
     ],
+    "https_only_loopback": [
+      {
+        "name": "unpaid",
+        "status": 402,
+        "challenges": [
+          {
+            "id": "<masked>",
+            "realm": "pairs.conformance",
+            "method": "tempo",
+            "intent": "charge",
+            "request": {
+              "amount": "1000",
+              "currency": "USD",
+              "recipient": "merchant"
+            },
+            "expires": "2099-01-01T00:00:00Z"
+          }
+        ],
+        "cacheControl": "no-store",
+        "contentType": "application/problem+json",
+        "body": {
+          "type": "https://paymentauth.org/problems/payment-required",
+          "status": 402
+        }
+      },
+      {
+        "name": "pay",
+        "status": 200,
+        "receipt": {
+          "method": "tempo",
+          "reference": "ref-0xabc123",
+          "status": "success",
+          "timestamp": "2026-01-01T00:00:00Z"
+        },
+        "cacheControl": "private",
+        "contentType": "application/json",
+        "body": {
+          "ok": true,
+          "path": "/paid"
+        }
+      }
+    ],
+    "https_only_plain_http_client": [
+      {
+        "name": "pay",
+        "error": "http_error"
+      }
+    ],
+    "https_only_plain_http_server": [
+      {
+        "name": "unpaid",
+        "status": 400,
+        "cacheControl": "no-store",
+        "contentType": "application/problem+json",
+        "body": {
+          "type": "https://paymentauth.org/problems/bad-request",
+          "status": 400
+        }
+      }
+    ],
+    "https_only_tls": [
+      {
+        "name": "unpaid",
+        "status": 402,
+        "challenges": [
+          {
+            "id": "<masked>",
+            "realm": "pairs.conformance",
+            "method": "tempo",
+            "intent": "charge",
+            "request": {
+              "amount": "1000",
+              "currency": "USD",
+              "recipient": "merchant"
+            },
+            "expires": "2099-01-01T00:00:00Z"
+          }
+        ],
+        "cacheControl": "no-store",
+        "contentType": "application/problem+json",
+        "body": {
+          "type": "https://paymentauth.org/problems/payment-required",
+          "status": 402
+        }
+      },
+      {
+        "name": "pay",
+        "status": 200,
+        "receipt": {
+          "method": "tempo",
+          "reference": "ref-0xabc123",
+          "status": "success",
+          "timestamp": "2026-01-01T00:00:00Z"
+        },
+        "cacheControl": "private",
+        "contentType": "application/json",
+        "body": {
+          "ok": true,
+          "path": "/paid"
+        }
+      }
+    ],
     "malformed_authorization": [
       {
         "name": "not_base64url",

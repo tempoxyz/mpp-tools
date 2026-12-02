@@ -16,8 +16,11 @@ import argparse
 import base64
 import binascii
 import json
+import os
 import re
+import ssl
 import sys
+import tempfile
 import threading
 import urllib.error
 import urllib.request
@@ -37,6 +40,7 @@ from harness import (
     stop_adapter_process,
     validate_value,
 )
+from pair_origins import OriginUnavailable, ProxyOrigin, ca_env, client_ssl_context, non_loopback_address, test_ca
 from sdk_version import installed_version
 from version_constraints import matches_constraint
 
@@ -63,6 +67,12 @@ ADAPTER_TIMEOUT = 60
 # scenarios check.
 RESERVED_OPAQUE_KEYS = frozenset({"_mpp_nonce", "_mppx_nonce", "_mppx_scope"})
 RESERVED_REQUEST_KEYS = frozenset({"_mppx_scope"})
+# The environment variable that turns on an SDK's HTTPS-only mode (mppx's
+# requireHttps). Every adapter gets it, 0 unless the scenario's httpsOnly turns
+# it on for that side, so a value in the runner's environment changes nothing.
+HTTPS_ONLY_ENV = "MPP_REQUIRE_HTTPS"
+# Base64url tokens long enough to hold a Payment credential.
+TOKEN = re.compile(r"[A-Za-z0-9_-]{32,}")
 
 
 class ScenarioSkipped(Exception):
@@ -276,6 +286,24 @@ def normalize_response(status: int, headers: Any, body: bytes | str) -> dict[str
     return snapshot
 
 
+def logged_credential(log: str, sent: str | None) -> bool:
+    """Whether server output carries a Payment credential: the token a request step
+    sent, or any base64url token that decodes to a credential (one with challenge
+    and payload), such as the one a client adapter sent in a pay step."""
+    if not log:
+        return False
+    if sent and sent in log:
+        return True
+    for token in TOKEN.findall(log):
+        try:
+            value = b64url_json(token)
+        except (ValueError, binascii.Error, UnicodeDecodeError):
+            continue
+        if isinstance(value, dict) and "challenge" in value and "payload" in value:
+            return True
+    return False
+
+
 def exposed_secrets(status: int, headers: Any, body: bytes | str, credential: str | None) -> list[str]:
     """The secrets a response must not carry: the credential the request sent, in an
     error response, and the server's challenge-binding secret, in any response."""
@@ -300,13 +328,21 @@ def sent_credential(headers: dict[str, str]) -> str | None:
     return None
 
 
-def http_request(url: str, headers: dict[str, str], method: str = "GET", body: str | None = None) -> tuple[int, Any, bytes]:
+def http_request(
+    url: str,
+    headers: dict[str, str],
+    method: str = "GET",
+    body: str | None = None,
+    context: ssl.SSLContext | None = None,
+) -> tuple[int, Any, bytes]:
     data = None if body is None else body.encode("utf-8")
     if data is not None and not any(name.lower() == "content-type" for name in headers):
         headers = {**headers, "Content-Type": "text/plain"}
     request = urllib.request.Request(url, data=data, method=method, headers=headers)
+    # Steps go to the server directly, never through a proxy from the environment.
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), urllib.request.HTTPSHandler(context=context))
     try:
-        with urllib.request.urlopen(request, timeout=15) as response:
+        with opener.open(request, timeout=15) as response:
             return response.status, response.headers, response.read()
     except urllib.error.HTTPError as exc:
         return exc.code, exc.headers, exc.read()
@@ -322,10 +358,20 @@ def adapter_value(response: dict[str, Any], label: str) -> Any:
 class ScenarioRun:
     """Runs one scenario's steps against a started server."""
 
-    def __init__(self, client: AdapterClient, base_url: str, scenario: dict[str, Any]):
+    def __init__(
+        self,
+        client: AdapterClient,
+        base_url: str,
+        scenario: dict[str, Any],
+        context: ssl.SSLContext | None = None,
+        server_log: Callable[[], str] = lambda: "",
+    ):
         self.client = client
         self.base_url = base_url
         self.scenario = scenario
+        self.context = context
+        # What the server adapter logged since the last call.
+        self.server_log = server_log
         self.responses: dict[str, tuple[int, Any, bytes]] = {}
         self.sent: dict[str, dict[str, str]] = {}
 
@@ -333,10 +379,18 @@ class ScenarioRun:
         snapshots: list[dict[str, Any]] = []
         for step in self.scenario["steps"]:
             try:
-                snapshots.append({"name": step["name"], **self.run_step(step)})
+                snapshot = {"name": step["name"], **self.run_step(step)}
             except Exception as exc:
                 raise StepFailed(step["name"], snapshots, exc) from exc
+            snapshots.append(self.with_logged(snapshot, step["name"], self.server_log()))
         return snapshots
+
+    def with_logged(self, snapshot: dict[str, Any], step: str, log: str) -> dict[str, Any]:
+        """The snapshot, with logged in exposed when the server logged a credential while it ran."""
+        if not logged_credential(log, sent_credential(self.sent.get(step, {}))):
+            return snapshot
+        exposed = [item for item in snapshot.get("exposed", []) if item != "logged"] + ["logged"]
+        return {**snapshot, "exposed": exposed}
 
     def run_step(self, step: dict[str, Any]) -> dict[str, Any]:
         url = self.base_url + step["path"]
@@ -370,7 +424,7 @@ class ScenarioRun:
             name, value = self.build_credential(step["credential"])
             headers[name] = value
         self.sent[step["name"]] = headers
-        status, response_headers, body = http_request(url, headers, step.get("method", "GET"), step.get("body"))
+        status, response_headers, body = http_request(url, headers, step.get("method", "GET"), step.get("body"), self.context)
         self.responses[step["name"]] = (status, response_headers, body)
         snapshot = normalize_response(status, response_headers, body)
         exposed = exposed_secrets(status, response_headers, body, sent_credential(headers))
@@ -425,12 +479,33 @@ class PortPool:
         return port
 
 
+def scenario_env(scenario: dict[str, Any], side: str) -> dict[str, str]:
+    """The HTTPS-only switch for one side of a scenario, as an environment variable."""
+    return {HTTPS_ONLY_ENV: "1" if scenario.get("httpsOnly", {}).get(side) else "0"}
+
+
 def run_scenario(
     client: AdapterClient,
     server: AdapterClient,
     scenario: dict[str, Any],
     port: int,
 ) -> list[dict[str, Any]]:
+    transport = scenario.get("transport", "loopback")
+    address = ca = None
+    client_env = scenario_env(scenario, "client")
+    if transport != "loopback":
+        try:
+            address = non_loopback_address()
+            # Clients reach the origin directly, never through a proxy from the environment.
+            bypass = ",".join(filter(None, [os.environ.get("NO_PROXY") or os.environ.get("no_proxy"), address]))
+            client_env.update({"NO_PROXY": bypass, "no_proxy": bypass})
+            if transport == "https":
+                ca = test_ca(address)
+                client_env.update(ca_env(ca))
+        except OriginUnavailable as exc:
+            raise ScenarioSkipped(str(exc)) from exc
+    client = AdapterClient(client.adapter, env={**client.env, **client_env})
+    server = AdapterClient(server.adapter, env={**server.env, **scenario_env(scenario, "server")})
     config = {
         "port": port,
         "realm": scenario["server"]["realm"],
@@ -439,18 +514,43 @@ def run_scenario(
     }
     if scenario["server"].get("requiresAuth"):
         config["requiresAuth"] = True
-    response, process = server.start(
-        SERVER_CAPABILITY, config, context={"caseName": scenario["name"]}, timeout=ADAPTER_TIMEOUT
-    )
-    if process is None:
-        error = response.get("error") or {}
-        if error.get("type") == "unsupported_operation":
-            raise ScenarioSkipped(str(error.get("message")))
-        raise RuntimeError(f"{server.adapter.name} http.server failed: {error.get('type')}: {error.get('message')}")
-    try:
-        return ScenarioRun(client, response["value"]["url"], scenario).run()
-    finally:
-        stop_adapter_process(process)
+    with tempfile.TemporaryFile(mode="w+") as stderr:
+        response, process = server.start(
+            SERVER_CAPABILITY, config, context={"caseName": scenario["name"]}, timeout=ADAPTER_TIMEOUT, stderr=stderr
+        )
+        if process is None:
+            error = response.get("error") or {}
+            if error.get("type") == "unsupported_operation":
+                raise ScenarioSkipped(str(error.get("message")))
+            raise RuntimeError(f"{server.adapter.name} http.server failed: {error.get('type')}: {error.get('message')}")
+        offset = stderr.tell()
+
+        def server_log() -> str:
+            nonlocal offset
+            stderr.flush()
+            stderr.seek(offset)
+            text = stderr.read()
+            offset = stderr.tell()
+            return text
+
+        origin = None
+        try:
+            url = response["value"]["url"]
+            if address is not None:
+                origin = ProxyOrigin(int(url.rsplit(":", 1)[1].split("/", 1)[0]), address, ca)
+                url = origin.url
+            run = ScenarioRun(client, url, scenario, client_ssl_context(ca) if ca else None, server_log)
+            snapshots = run.run()
+        finally:
+            if origin is not None:
+                origin.close()
+            # stdout after the response line, and stderr written late, count
+            # against the last step; the process has exited, so both are complete.
+            trailing = stop_adapter_process(process)
+        if snapshots:
+            last = snapshots[-1]
+            snapshots[-1] = run.with_logged(last, last["name"], trailing + server_log())
+        return snapshots
 
 
 _sdk_versions: dict[str, str] = {}

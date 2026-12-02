@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import queue
@@ -11,7 +12,7 @@ import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import IO, Any
 
 from jsonschema import Draft202012Validator, FormatChecker, RefResolver
 
@@ -292,8 +293,10 @@ def legacy_response_for_operation(op: str, response: dict[str, Any]) -> dict[str
 
 
 class AdapterClient:
-    def __init__(self, adapter: AdapterConfig):
+    def __init__(self, adapter: AdapterConfig, env: dict[str, str] | None = None):
+        """env: extra environment variables for every adapter process, over the manifest's."""
         self.adapter = adapter
+        self.env = dict(env or {})
 
     def call(
         self,
@@ -358,12 +361,15 @@ class AdapterClient:
         input_value: Any,
         context: dict[str, Any] | None = None,
         timeout: float = 60,
+        stderr: IO[str] | None = None,
     ) -> tuple[dict[str, Any], subprocess.Popen[str] | None]:
         """Start a long-running operation such as http.server.
 
         The adapter writes one response line and keeps running until it is
         terminated. Returns the validated response and, when it is ok, the
-        running process; stop it with stop_adapter_process().
+        running process; stop it with stop_adapter_process(). The process's
+        stderr goes to the stderr file when given, so the caller can read what
+        it logged, and to an anonymous temporary file otherwise.
         """
         if op not in self.adapter.capabilities:
             return {
@@ -379,11 +385,9 @@ class AdapterClient:
             request["context"] = context
         validate_value(request, "adapter-request.schema.json", f"{self.adapter.name} request")
 
-        env = os.environ.copy()
-        if self.adapter.env:
-            env.update(self.adapter.env)
+        env = self._env()
         # The child keeps its own descriptor of the (already unlinked) file.
-        with tempfile.TemporaryFile(mode="w+") as stderr:
+        with contextlib.nullcontext(stderr) if stderr is not None else tempfile.TemporaryFile(mode="w+") as stderr:
             process = subprocess.Popen(
                 self.adapter.command,
                 stdin=subprocess.PIPE,
@@ -426,6 +430,7 @@ class AdapterClient:
         env = os.environ.copy()
         if self.adapter.env:
             env.update(self.adapter.env)
+        env.update(self.env)
         return env
 
     def _exchange(self, request: dict[str, Any], timeout: float) -> str | dict[str, Any]:
@@ -488,11 +493,20 @@ def _kill_process_group(process: subprocess.Popen[str], timeout: float) -> None:
     process.wait()
 
 
-def stop_adapter_process(process: subprocess.Popen[str], timeout: float = 5) -> None:
-    """Terminate a process started by AdapterClient.start, with its children."""
+def stop_adapter_process(process: subprocess.Popen[str], timeout: float = 5) -> str:
+    """Terminate a process started by AdapterClient.start, with its children.
+
+    Returns what it wrote to stdout after its response line.
+    """
     _kill_process_group(process, timeout)
+    output = ""
     if process.stdout is not None:
+        try:
+            output = process.stdout.read()
+        except (OSError, ValueError):
+            pass
         process.stdout.close()
+    return output
 
 
 class AdapterSession(AdapterClient):

@@ -65,6 +65,27 @@
             }
           }
         },
+        "transport": {
+          "enum": [
+            "loopback",
+            "http",
+            "https"
+          ],
+          "description": "How steps reach the server: loopback (the default) at the adapter's own 127.0.0.1 URL; http through a plain HTTP proxy at a non-loopback address of the runner's machine; https through a TLS-terminating proxy there, with a certificate from a test CA the adapters trust and X-Forwarded-Proto: https."
+        },
+        "httpsOnly": {
+          "type": "object",
+          "description": "Sides whose SDK runs in HTTPS-only mode (MPP_REQUIRE_HTTPS=1); every other adapter gets MPP_REQUIRE_HTTPS=0.",
+          "additionalProperties": false,
+          "properties": {
+            "client": {
+              "type": "boolean"
+            },
+            "server": {
+              "type": "boolean"
+            }
+          }
+        },
         "steps": {
           "type": "array",
           "minItems": 1,

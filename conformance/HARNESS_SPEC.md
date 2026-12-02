@@ -538,9 +538,27 @@ paid `200`.
 The pair runner's `request` steps ([`pairs/scenarios.json`](./pairs/scenarios.json))
 send `GET` by default, or `POST` with a text `body`, so a scenario can bind a
 credential to a request body digest. Besides the protocol fields, a step's
-snapshot carries `exposed` only when a response carries a secret it must not:
+snapshot carries `exposed` only when a secret shows where it must not:
 `credential` for the Payment credential the step sent, in a non-2xx response,
-and `secretKey` for the server's challenge-binding secret, in any response.
+`secretKey` for the server's challenge-binding secret, in any response, and
+`logged` for a Payment credential (the one the step sent, or any base64url
+token that decodes to a credential) in what the server adapter wrote to stderr
+while the step ran. Its stdout after the response line, and stderr written
+after the last step, count against the last step.
+
+A scenario's `transport` says how its steps reach the server. `loopback` (the
+default) uses the adapter's own `127.0.0.1` URL. `http` and `https` put a
+reverse proxy in front of it at a non-loopback IPv4 address of the runner's
+machine, passing `Host` through: `http` serves plain HTTP and drops `Forwarded`
+and `X-Forwarded-*` request headers; `https` terminates TLS 1.2 or later with a
+certificate for that address from a test CA the runner creates with `openssl`,
+and sets `X-Forwarded-Proto: https`, as a TLS-terminating proxy in front of a
+server does. Client adapters trust the CA through `NODE_EXTRA_CA_CERTS`,
+`SSL_CERT_FILE` and `REQUESTS_CA_BUNDLE`, and reach the address without an
+environment proxy (`NO_PROXY`). The runner skips such a scenario on a machine
+with no non-loopback IPv4 address. A scenario's `httpsOnly` (`client`, `server`)
+starts that side's adapter with `MPP_REQUIRE_HTTPS=1`, the switch for the SDK's
+HTTPS-only mode; every other adapter process gets `MPP_REQUIRE_HTTPS=0`.
 
 ## Canonical Values
 
