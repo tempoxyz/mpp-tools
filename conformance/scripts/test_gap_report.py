@@ -1378,6 +1378,19 @@ class FixtureTests(unittest.TestCase):
 
 
 class HelperTests(unittest.TestCase):
+    def test_fields_overlap_matches_indexed_and_all_member_selectors(self) -> None:
+        overlap = gap_report.fields_overlap
+        # An index names one element; a bare member names every element.
+        self.assertTrue(overlap(["challenges.0.x"], ["challenges.x"]))
+        self.assertTrue(overlap(["challenges.x"], ["challenges.0.x"]))
+        self.assertTrue(overlap(["responses.status"], ["responses.0.status"]))
+        self.assertTrue(overlap(["responses.1.receipt.timestamp"], ["responses.receipt"]))
+        self.assertTrue(overlap(["responses"], ["responses.0"]))
+        self.assertTrue(overlap(["responses.0"], ["responses.1.status"]))
+        self.assertFalse(overlap(["challenges.0.x"], ["challenges.y"]))
+        self.assertFalse(overlap(["responses.status"], ["responses.0.body"]))
+        self.assertFalse(overlap(["body.type"], ["status"]))
+
     def test_duplicate_draft_names_keep_highest_revision(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             specs = Path(directory) / "specs" / "methods"

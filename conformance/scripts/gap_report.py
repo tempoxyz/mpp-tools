@@ -1390,14 +1390,20 @@ def fields_overlap(claimed: list[str] | None, covered: list[str] | None) -> bool
 
     None means the whole step. Dotted fields overlap when one is the other or lies
     inside it: an entry for receipt.timestamp reaches a claim on receipt, and an entry
-    for body reaches a claim on body.type.
+    for body reaches a claim on body.type. Numeric list indexes are dropped first,
+    since pair_runner reads responses.status as every element of responses and
+    responses.0.status as one of them: either form reaches the other.
     """
     if claimed is None or covered is None:
         return True
+
+    def unindexed(field: str) -> str:
+        return ".".join(part for part in field.split(".") if not part.isdigit())
+
     return any(
         a == b or a.startswith(b + ".") or b.startswith(a + ".")
-        for a in claimed
-        for b in covered
+        for a in map(unindexed, claimed)
+        for b in map(unindexed, covered)
     )
 
 
