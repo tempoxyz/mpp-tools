@@ -15,6 +15,7 @@ from __future__ import annotations
 import argparse
 import base64
 import binascii
+import hashlib
 import json
 import re
 import sys
@@ -205,61 +206,29 @@ def quote(value: str) -> str:
     return f'"{escaped}"'
 
 
-# RFC 9530 digest: a Structured Field Dictionary (RFC 8941 section 3.2) whose
-# keys name hash algorithms and whose values are Byte Sequences, :base64:.
-DIGEST_MEMBER = re.compile(r"([a-z*][a-z0-9_.*-]*)=:([A-Za-z0-9+/]*={0,2}):")
+def digest_matches_body(digest: str | None, body: str) -> bool:
+    """Whether a challenge's digest has a sha-256 Byte Sequence equal to the SHA-256 of body.
 
-
-def split_digest_members(value: str) -> list[str]:
-    """The members of a Dictionary: split on commas outside quotes and Byte Sequences."""
-    members, start, quoted, colon, escaped = [], 0, False, False, False
-    for index, char in enumerate(value):
-        if escaped:
-            escaped = False
-        elif quoted:
-            escaped, quoted = char == "\\", char != '"'
-        elif char == '"':
-            quoted = True
-        elif char == ":":
-            colon = not colon
-        elif char == "," and not colon:
-            members.append(value[start:index])
-            start = index + 1
-    return [*members, value[start:]]
-
-
-def normalize_digest(value: str) -> str:
-    """The canonical spelling of an RFC 9530 digest, or the value as given.
-
-    The core spec formats digest per RFC 9530, so spellings of the same
-    Dictionary compare equal: optional whitespace (spaces and tabs) around
-    members, missing base64 padding, and member parameters after ';', which
-    RFC 9530 defines none of and which are ignored. A value whose members are
-    not key=:base64: Byte Sequences, such as sha-256=<base64> without the
-    colons, is kept as given and does not match one.
+    It reads only the base64 between "sha-256=:" and the next ':'.
     """
-    members: dict[str, str] = {}
-    for member in split_digest_members(value):
-        match = DIGEST_MEMBER.fullmatch(member.strip(" \t").split(";", 1)[0].rstrip(" \t"))
-        if not match:
-            return value
-        encoded = match.group(2).rstrip("=")
-        if len(match.group(2)) - len(encoded) > -len(encoded) % 4:
-            return value
-        try:
-            digest = base64.b64decode(encoded + "=" * (-len(encoded) % 4), validate=True)
-        except (binascii.Error, ValueError):
-            return value
-        members[match.group(1)] = base64.b64encode(digest).decode()
-    return ", ".join(f"{key}=:{encoded}:" for key, encoded in members.items())
+    if digest is None or "sha-256=:" not in digest:
+        return False
+    encoded = digest.split("sha-256=:", 1)[1].split(":", 1)[0]
+    try:
+        value = base64.b64decode(encoded + "=" * (-len(encoded) % 4), validate=True)
+    except (binascii.Error, ValueError):
+        return False
+    return value == hashlib.sha256(body.encode("utf-8")).digest()
 
 
-def normalize_challenge(params: dict[str, str]) -> dict[str, Any]:
+def normalize_challenge(params: dict[str, str], request_body: str | None = None) -> dict[str, Any]:
+    """The snapshot of one challenge. For a request with a body, digest is
+    replaced by digestMatchesBody, whether it binds that body."""
     challenge: dict[str, Any] = dict(params)
     if "id" in challenge:
         challenge["id"] = MASK
-    if "digest" in challenge:
-        challenge["digest"] = normalize_digest(challenge["digest"])
+    if request_body is not None:
+        challenge["digestMatchesBody"] = digest_matches_body(challenge.pop("digest", None), request_body)
     if "request" in challenge:
         try:
             request = b64url_json(challenge["request"])
@@ -290,11 +259,11 @@ def header_values(headers: Any, name: str) -> list[str]:
     return [str(value) for key, value in items if str(key).lower() == name.lower()]
 
 
-def normalize_response(status: int, headers: Any, body: bytes | str) -> dict[str, Any]:
+def normalize_response(status: int, headers: Any, body: bytes | str, request_body: str | None = None) -> dict[str, Any]:
     """The snapshot of one HTTP response, with volatile values masked."""
     snapshot: dict[str, Any] = {"status": status}
     challenges = [
-        normalize_challenge(challenge)
+        normalize_challenge(challenge, request_body)
         for value in header_values(headers, "WWW-Authenticate")
         for challenge in split_challenges(value)
     ]
@@ -444,7 +413,7 @@ class ScenarioRun:
         self.sent[step["name"]] = headers
         status, response_headers, body = http_request(url, headers, step.get("method", "GET"), step.get("body"))
         self.responses[step["name"]] = (status, response_headers, body)
-        snapshot = normalize_response(status, response_headers, body)
+        snapshot = normalize_response(status, response_headers, body, step.get("body"))
         exposed = exposed_secrets(status, response_headers, body, sent_credential(headers))
         return {**snapshot, "exposed": exposed} if exposed else snapshot
 

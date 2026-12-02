@@ -544,12 +544,12 @@ credential to a request body digest. Besides the protocol fields, a step's
 snapshot carries `exposed` only when a response carries a secret it must not:
 `credential` for the Payment credential the step sent, in a non-2xx response,
 and `secretKey` for the server's challenge-binding secret, in any response.
-A challenge's `digest` is recorded in its canonical RFC 9530 spelling
-(`sha-256=:<base64>:`, members joined by `, `, base64 padded, parameters
-dropped), so spellings of the same Dictionary compare equal; a value that is not
-an RFC 9530 Dictionary of Byte Sequences, such as `sha-256=<base64>` without the
-colons, is recorded as sent. An expected failure's `fields` reach into lists:
-`challenges.digest` covers the `digest` of every challenge of the step.
+For a step with a `body`, each challenge records `digestMatchesBody` in place
+of its `digest`: `true` when the `digest` parameter contains `sha-256=:`
+and the base64 that follows it, up to the next `:`, decodes to the SHA-256 of
+the body; `false` otherwise, including when `digest` is absent. The runner
+parses the value no further. An expected failure's `fields` reach into lists:
+`challenges.digestMatchesBody` covers that field of every challenge of the step.
 
 ## Canonical Values
 

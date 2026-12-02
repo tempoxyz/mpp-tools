@@ -2325,9 +2325,9 @@
             "digest_mismatch"
           ],
           "fields": [
-            "challenges.digest"
+            "challenges.digestMatchesBody"
           ],
-          "reason": "mppx writes the challenge digest as sha-256=<base64>, without the colons of the RFC 9530 Byte Sequence the core spec formats it with (sha-256=:<base64>:); the snapshot holds the RFC 9530 form."
+          "reason": "mppx writes the challenge digest as sha-256=<base64>, without the colons of the RFC 9530 Byte Sequence the core spec formats it with (sha-256=:<base64>:), so no sha-256=: member matches the body; the snapshot holds the spec's answer."
         },
         {
           "client": "*",
@@ -2337,9 +2337,9 @@
             "digest_mismatch"
           ],
           "fields": [
-            "challenges.digest"
+            "challenges.digestMatchesBody"
           ],
-          "reason": "mpp-go writes the challenge digest as sha-256=<base64>, as mppx does, without the colons of the RFC 9530 Byte Sequence the core spec formats it with (sha-256=:<base64>:)."
+          "reason": "mpp-go writes the challenge digest as sha-256=<base64>, as mppx does, without the colons of the RFC 9530 Byte Sequence the core spec formats it with (sha-256=:<base64>:), so no sha-256=: member matches the body."
         },
         {
           "client": "*",
@@ -2391,7 +2391,7 @@
             "digest_mismatch"
           ],
           "fields": [
-            "challenges.digest"
+            "challenges.digestMatchesBody"
           ],
           "reason": "pympp issues challenges without a digest for a request with a body; the core spec says servers SHOULD bind it, as mppx's digest route option and mpp-go do."
         },
@@ -2403,7 +2403,7 @@
             "digest_mismatch"
           ],
           "fields": [
-            "challenges.digest"
+            "challenges.digestMatchesBody"
           ],
           "reason": "mpp-rs issues challenges without a digest for a request with a body; the core spec says servers SHOULD bind it, as mppx's digest route option and mpp-go do."
         }

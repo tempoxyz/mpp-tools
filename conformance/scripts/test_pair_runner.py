@@ -179,40 +179,25 @@ class WireNormalizationTest(unittest.TestCase):
         })
         self.assertEqual(challenge, {"id": pair_runner.MASK, "request": {"amount": "1"}})
 
-    def test_digest_compares_rfc_9530_spellings_equal(self) -> None:
-        canonical = "sha-256=:LPJNul+wow4m6DsqxbninhsWHlwfp0JecwQzYpOLmCQ=:"
-        for spelling in (
-            canonical,
-            "sha-256=:LPJNul+wow4m6DsqxbninhsWHlwfp0JecwQzYpOLmCQ:",
-            " sha-256=:LPJNul+wow4m6DsqxbninhsWHlwfp0JecwQzYpOLmCQ=:;p=1 ",
-            "sha-256=:LPJNul+wow4m6DsqxbninhsWHlwfp0JecwQzYpOLmCQ=:; p=1",
-            'sha-256=:LPJNul+wow4m6DsqxbninhsWHlwfp0JecwQzYpOLmCQ=:;p="a b"',
-            'sha-256=:LPJNul+wow4m6DsqxbninhsWHlwfp0JecwQzYpOLmCQ=:;p="a,b"',
-            "sha-256=:LPJNul+wow4m6DsqxbninhsWHlwfp0JecwQzYpOLmCQ=:;p;q=?1",
-            "sha-256=:LPJNul+wow4m6DsqxbninhsWHlwfp0JecwQzYpOLmCQ=:\t",
-            "\tsha-256=:LPJNul+wow4m6DsqxbninhsWHlwfp0JecwQzYpOLmCQ=: \t",
+    def test_digest_is_checked_against_the_request_body(self) -> None:
+        # SHA-256 of "hello".
+        hello = "LPJNul+wow4m6DsqxbninhsWHlwfp0JecwQzYpOLmCQ="
+        for digest, matches in (
+            (f"sha-256=:{hello}:", True),
+            (f"sha-256=:{hello.rstrip('=')}:", True),
+            (f"sha-512=:AA==:, sha-256=:{hello}:;p=1", True),
+            (f"sha-256={hello}", False),
+            ("sha-256=:AA==:", False),
+            ("sha-256=:A!==:", False),
+            (None, False),
         ):
-            self.assertEqual(pair_runner.normalize_challenge({"digest": spelling}), {"digest": canonical})
-        self.assertEqual(
-            pair_runner.normalize_digest("sha-512=:AA==:,sha-256=:AQ==:,  sha-512=:Ag==:"),
-            "sha-512=:Ag==:, sha-256=:AQ==:",
-        )
-        self.assertEqual(
-            pair_runner.normalize_digest('sha-512=:AA==:;p="x,y",\tsha-256=:AQ:'),
-            "sha-512=:AA==:, sha-256=:AQ==:",
-        )
+            params = {} if digest is None else {"digest": digest}
+            self.assertEqual(
+                pair_runner.normalize_challenge(params, "hello"), {"digestMatchesBody": matches}, digest
+            )
 
-    def test_digest_keeps_values_outside_rfc_9530(self) -> None:
-        for value in (
-            "sha-256=LPJNul+wow4m6DsqxbninhsWHlwfp0JecwQzYpOLmCQ=",
-            "sha-256=LPJNul",
-            "SHA-256=:AA==:",
-            "sha-256=:AA==:,",
-            "sha-256=:A!==:",
-            "sha-256=:AA==: sha-512=:AA==:",
-            "sha-256=:AA====:",
-        ):
-            self.assertEqual(pair_runner.normalize_digest(value), value)
+    def test_digest_is_kept_without_a_request_body(self) -> None:
+        self.assertEqual(pair_runner.normalize_challenge({"digest": "sha-256=:AA==:"}), {"digest": "sha-256=:AA==:"})
 
     def test_keeps_route_metadata(self) -> None:
         challenge = pair_runner.normalize_challenge({"opaque": b64({"account": "alice", "_mppx_nonce": "1"})})
@@ -347,22 +332,22 @@ class CompareTest(unittest.TestCase):
         scenario = {
             "name": "s",
             "expectedFailures": [
-                {"client": "*", "server": "go", "steps": ["unpaid"], "fields": ["challenges.digest"], "reason": "digest"},
+                {"client": "*", "server": "go", "steps": ["unpaid"], "fields": ["challenges.digestMatchesBody"], "reason": "digest"},
             ],
         }
-        expected = [{"name": "unpaid", "status": 402, "challenges": [{"method": "tempo", "digest": "sha-256=:AA==:"}]}]
+        expected = [{"name": "unpaid", "status": 402, "challenges": [{"method": "tempo", "digestMatchesBody": True}]}]
 
         def run(challenge: dict[str, object]) -> list[dict[str, object]]:
             return [{"name": "unpaid", "status": 402, "challenges": [challenge]}]
 
-        xfail = pair_runner.compare(scenario, expected, run({"method": "tempo"}), "go", "go")
+        xfail = pair_runner.compare(scenario, expected, run({"method": "tempo", "digestMatchesBody": False}), "go", "go")
         self.assertEqual((xfail.status, xfail.detail), ("xfail", "digest"))
         # Another field of the same challenge is still compared.
-        other = pair_runner.compare(scenario, expected, run({"method": "stripe"}), "go", "go")
+        other = pair_runner.compare(scenario, expected, run({"method": "stripe", "digestMatchesBody": False}), "go", "go")
         self.assertEqual(other.status, "fail")
         missing = pair_runner.compare(scenario, expected, [{"name": "unpaid", "status": 402}], "go", "go")
         self.assertEqual(missing.status, "fail")
-        stale = pair_runner.compare(scenario, expected, run({"method": "tempo", "digest": "sha-256=:AA==:"}), "go", "go")
+        stale = pair_runner.compare(scenario, expected, run({"method": "tempo", "digestMatchesBody": True}), "go", "go")
         self.assertEqual(stale.status, "xpass")
 
     def test_expected_failure_fields_do_not_excuse_step_errors(self) -> None:
