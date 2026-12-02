@@ -66,12 +66,24 @@
       "reason": "Credential handling in memory has no observable behavior on the wire."
     },
     {
+      "id": "req-core-076",
+      "reason": "SHOULD: replaying a request by Idempotency-Key needs a retry harness the pair runner does not have."
+    },
+    {
+      "id": "req-core-077",
+      "reason": "Needs a concurrent-request harness that sends one credential in parallel."
+    },
+    {
       "id": "req-core-078",
       "reason": "SHOULD on implementation technique: atomic operations or locks have no observable behavior of their own."
     },
     {
       "id": "req-core-082",
       "reason": "SHOULD addressed to payment methods."
+    },
+    {
+      "id": "req-core-083",
+      "reason": "Logging has no observable behavior on the wire; it needs log inspection."
     },
     {
       "id": "req-core-084",
@@ -92,6 +104,98 @@
     {
       "id": "req-core-094",
       "reason": "MAY: servers may order equally preferred challenges by their own policy."
+    },
+    {
+      "id": "req-intent-charge-002",
+      "reason": "Classifies a verification failure after side effects as an implementation defect; a conforming server shows no behavior to test."
+    },
+    {
+      "id": "req-intent-charge-006",
+      "reason": "Documentation requirement on payment method specifications, not observable behavior."
+    },
+    {
+      "id": "req-intent-charge-014",
+      "reason": "SHOULD on server policy: how access follows a method's finality has no fixed observable result."
+    },
+    {
+      "id": "req-stripe-charge-014",
+      "reason": "Needs live Stripe: the client checks the amount before it creates an SPT with Stripe."
+    },
+    {
+      "id": "req-stripe-charge-016",
+      "reason": "Needs live Stripe: which connected accounts a server may use is Stripe's authorization."
+    },
+    {
+      "id": "req-stripe-charge-020",
+      "reason": "Server configuration: how transfer_group is derived is the operator's choice, and only Stripe reads it."
+    },
+    {
+      "id": "req-tempo-charge-015",
+      "reason": "MAY: clients may use any valid transaction structure."
+    },
+    {
+      "id": "req-tempo-charge-025",
+      "reason": "Needs a live Tempo node and a check of the fee token an unsponsored transaction sets, which the node runner does not report."
+    },
+    {
+      "id": "req-tempo-charge-026",
+      "reason": "Operational guidance: the payer's fee token balance is the deployment's."
+    },
+    {
+      "id": "req-tempo-charge-027",
+      "reason": "MAY: the server's choice of fee token."
+    },
+    {
+      "id": "req-tempo-charge-028",
+      "reason": "MAY: recovering fee costs is business logic."
+    },
+    {
+      "id": "req-tempo-charge-030",
+      "reason": "Needs a live Tempo node and a check of the fee token an unsponsored transaction sets, which the node runner does not report."
+    },
+    {
+      "id": "req-tempo-charge-034",
+      "reason": "MAY: optional local policy."
+    },
+    {
+      "id": "req-tempo-charge-037",
+      "reason": "MAY: optional local policy; call-data inspection is not required for conformance."
+    },
+    {
+      "id": "req-tempo-charge-040",
+      "reason": "SHOULD on wallet user interface: presenting split recipients and amounts."
+    },
+    {
+      "id": "req-tempo-charge-041",
+      "reason": "Operational guidance on gas budgeting for sponsored fees."
+    },
+    {
+      "id": "req-tempo-charge-043",
+      "reason": "SHOULD on rate limiting and MAY on client authentication: thresholds are server policy."
+    },
+    {
+      "id": "req-tempo-charge-044",
+      "reason": "Operational: monitoring the fee payer's balance needs a sponsor balance harness."
+    },
+    {
+      "id": "req-tempo-charge-054",
+      "reason": "Needs a live Tempo node and a harness that includes a transaction before the server broadcasts it."
+    },
+    {
+      "id": "req-tempo-charge-055",
+      "reason": "Needs a live Tempo node and a harness that loses a broadcast's response."
+    },
+    {
+      "id": "req-tempo-charge-056",
+      "reason": "Needs a live Tempo node and accepted-transfer harness that presents a broadcast transaction again as a hash credential."
+    },
+    {
+      "id": "req-tempo-charge-059",
+      "reason": "Needs a live Tempo node and accepted-transfer harness shared by both submission modes."
+    },
+    {
+      "id": "req-tempo-charge-061",
+      "reason": "Needs an accepted-transfer harness that controls entry lifetime against challenge expiry."
     }
   ]
 }

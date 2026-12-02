@@ -1678,6 +1678,72 @@
         }
       }
     ],
+    "stripe_receipt_on_success_only": [
+      {
+        "name": "unpaid",
+        "status": 402,
+        "challenges": [
+          {
+            "id": "<masked>",
+            "realm": "pairs.conformance",
+            "method": "stripe",
+            "intent": "charge",
+            "request": {
+              "amount": "2500",
+              "currency": "usd",
+              "recipient": "merchant"
+            },
+            "expires": "2099-01-01T00:00:00Z"
+          }
+        ],
+        "cacheControl": "no-store",
+        "contentType": "application/problem+json",
+        "body": {
+          "type": "https://paymentauth.org/problems/payment-required",
+          "status": 402
+        }
+      },
+      {
+        "name": "changed_request",
+        "status": 402,
+        "challenges": [
+          {
+            "id": "<masked>",
+            "realm": "pairs.conformance",
+            "method": "stripe",
+            "intent": "charge",
+            "request": {
+              "amount": "2500",
+              "currency": "usd",
+              "recipient": "merchant"
+            },
+            "expires": "2099-01-01T00:00:00Z"
+          }
+        ],
+        "cacheControl": "no-store",
+        "contentType": "application/problem+json",
+        "body": {
+          "type": "https://paymentauth.org/problems/invalid-challenge",
+          "status": 402
+        }
+      },
+      {
+        "name": "paid",
+        "status": 200,
+        "receipt": {
+          "method": "stripe",
+          "reference": "ref-0xabc123",
+          "status": "success",
+          "timestamp": "2026-01-01T00:00:00Z"
+        },
+        "cacheControl": "private",
+        "contentType": "application/json",
+        "body": {
+          "ok": true,
+          "path": "/paid"
+        }
+      }
+    ],
     "tampered_challenge": [
       {
         "name": "unpaid",

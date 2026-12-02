@@ -12,7 +12,8 @@
         "req-tempo-charge-016",
         "req-tempo-charge-017",
         "req-tempo-charge-018",
-        "req-tempo-charge-046"
+        "req-tempo-charge-046",
+        "req-tempo-charge-005"
       ],
       "description": "A non-zero challenge without supportedModes is paid with a type=\"transaction\" credential, not a proof: one transferWithMemo of the whole amount on the currency to the recipient, with the attribution memo for this realm and challenge ID (no clientId), and a did:pkh source on the challenge's chain. The node accepts and settles it.",
       "tags": [
@@ -958,6 +959,7 @@
     {
       "name": "fee_payer_transaction_awaits_sponsor",
       "requirements": [
+        "req-tempo-charge-007",
         "req-tempo-charge-029"
       ],
       "description": "feePayer true: the client signs with the fee payer placeholder and an empty fee token, leaving both for the server; the runner reads the 0x00 marker and the 0x78 fee payer format alike as pending.",
@@ -1004,6 +1006,54 @@
             "feePayer": "pending",
             "feeToken": null
           }
+        }
+      }
+    },
+    {
+      "name": "fee_payer_push_only_refused",
+      "requirements": [
+        "req-tempo-charge-031"
+      ],
+      "description": "feePayer true with supportedModes [\"push\"]: a sponsored charge cannot be paid with a hash credential, so the client must refuse the challenge and broadcast nothing.",
+      "tags": [
+        "tempo",
+        "client",
+        "fee-payer",
+        "push",
+        "negative"
+      ],
+      "sdkVersions": {
+        "go": ">0.11.0",
+        "python": ">0.27.1",
+        "ruby": ">0.1.10",
+        "rust": ">0.22.0",
+        "typescript": ">0.22.4"
+      },
+      "input": {
+        "challenge": {
+          "id": "kM9xPqWvT2nJrHsY4aDfEb",
+          "realm": "api.example.com",
+          "method": "tempo",
+          "intent": "charge",
+          "expires": "2030-01-01T00:00:00Z",
+          "request": {
+            "amount": "1000000",
+            "currency": "0x20c0000000000000000000000000000000000000",
+            "recipient": "0x742d35cc6634c0532925a3b844bc9e7595f8fe00",
+            "methodDetails": {
+              "chainId": 1337,
+              "feePayer": true,
+              "supportedModes": [
+                "push"
+              ]
+            }
+          }
+        }
+      },
+      "expected": {
+        "ok": false,
+        "error": {
+          "type": "generation_error"
         }
       }
     },
