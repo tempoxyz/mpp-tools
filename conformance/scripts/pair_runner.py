@@ -207,40 +207,50 @@ def quote(value: str) -> str:
 
 # RFC 9530 digest: a Structured Field Dictionary (RFC 8941 section 3.2) whose
 # keys name hash algorithms and whose values are Byte Sequences, :base64:.
-DIGEST_MEMBER = re.compile(
-    r"([a-z*][a-z0-9_.*-]*)=:([A-Za-z0-9+/]*=*):((?:;[a-z*][a-z0-9_.*-]*(?:=[^;,\s]+)?)*)"
-)
-DIGEST_SEPARATOR = re.compile(r"[ \t]*,[ \t]*")
+DIGEST_MEMBER = re.compile(r"([a-z*][a-z0-9_.*-]*)=:([A-Za-z0-9+/]*={0,2}):")
+
+
+def split_digest_members(value: str) -> list[str]:
+    """The members of a Dictionary: split on commas outside quotes and Byte Sequences."""
+    members, start, quoted, colon, escaped = [], 0, False, False, False
+    for index, char in enumerate(value):
+        if escaped:
+            escaped = False
+        elif quoted:
+            escaped, quoted = char == "\\", char != '"'
+        elif char == '"':
+            quoted = True
+        elif char == ":":
+            colon = not colon
+        elif char == "," and not colon:
+            members.append(value[start:index])
+            start = index + 1
+    return [*members, value[start:]]
 
 
 def normalize_digest(value: str) -> str:
     """The canonical spelling of an RFC 9530 digest, or the value as given.
 
     The core spec formats digest per RFC 9530, so spellings of the same
-    Dictionary (whitespace around members, missing base64 padding, member
-    parameters, which RFC 9530 defines none of) compare equal. A value that is
-    not an RFC 9530 Dictionary of Byte Sequences, such as sha-256=<base64>
-    without the colons, is kept as given and does not match one.
+    Dictionary compare equal: optional whitespace (spaces and tabs) around
+    members, missing base64 padding, and member parameters after ';', which
+    RFC 9530 defines none of and which are ignored. A value whose members are
+    not key=:base64: Byte Sequences, such as sha-256=<base64> without the
+    colons, is kept as given and does not match one.
     """
     members: dict[str, str] = {}
-    rest = value.strip(" ")
-    while True:
-        member = DIGEST_MEMBER.match(rest)
-        if not member:
+    for member in split_digest_members(value):
+        match = DIGEST_MEMBER.fullmatch(member.strip(" \t").split(";", 1)[0].rstrip(" \t"))
+        if not match:
+            return value
+        encoded = match.group(2).rstrip("=")
+        if len(match.group(2)) - len(encoded) > -len(encoded) % 4:
             return value
         try:
-            encoded = member.group(2).rstrip("=")
             digest = base64.b64decode(encoded + "=" * (-len(encoded) % 4), validate=True)
         except (binascii.Error, ValueError):
             return value
-        members[member.group(1)] = base64.b64encode(digest).decode()
-        rest = rest[member.end():]
-        if not rest:
-            break
-        separator = DIGEST_SEPARATOR.match(rest)
-        if not separator or separator.end() == len(rest):
-            return value
-        rest = rest[separator.end():]
+        members[match.group(1)] = base64.b64encode(digest).decode()
     return ", ".join(f"{key}=:{encoded}:" for key, encoded in members.items())
 
 

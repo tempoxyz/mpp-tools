@@ -185,11 +185,21 @@ class WireNormalizationTest(unittest.TestCase):
             canonical,
             "sha-256=:LPJNul+wow4m6DsqxbninhsWHlwfp0JecwQzYpOLmCQ:",
             " sha-256=:LPJNul+wow4m6DsqxbninhsWHlwfp0JecwQzYpOLmCQ=:;p=1 ",
+            "sha-256=:LPJNul+wow4m6DsqxbninhsWHlwfp0JecwQzYpOLmCQ=:; p=1",
+            'sha-256=:LPJNul+wow4m6DsqxbninhsWHlwfp0JecwQzYpOLmCQ=:;p="a b"',
+            'sha-256=:LPJNul+wow4m6DsqxbninhsWHlwfp0JecwQzYpOLmCQ=:;p="a,b"',
+            "sha-256=:LPJNul+wow4m6DsqxbninhsWHlwfp0JecwQzYpOLmCQ=:;p;q=?1",
+            "sha-256=:LPJNul+wow4m6DsqxbninhsWHlwfp0JecwQzYpOLmCQ=:\t",
+            "\tsha-256=:LPJNul+wow4m6DsqxbninhsWHlwfp0JecwQzYpOLmCQ=: \t",
         ):
             self.assertEqual(pair_runner.normalize_challenge({"digest": spelling}), {"digest": canonical})
         self.assertEqual(
             pair_runner.normalize_digest("sha-512=:AA==:,sha-256=:AQ==:,  sha-512=:Ag==:"),
             "sha-512=:Ag==:, sha-256=:AQ==:",
+        )
+        self.assertEqual(
+            pair_runner.normalize_digest('sha-512=:AA==:;p="x,y",\tsha-256=:AQ:'),
+            "sha-512=:AA==:, sha-256=:AQ==:",
         )
 
     def test_digest_keeps_values_outside_rfc_9530(self) -> None:
@@ -200,6 +210,7 @@ class WireNormalizationTest(unittest.TestCase):
             "sha-256=:AA==:,",
             "sha-256=:A!==:",
             "sha-256=:AA==: sha-512=:AA==:",
+            "sha-256=:AA====:",
         ):
             self.assertEqual(pair_runner.normalize_digest(value), value)
 
