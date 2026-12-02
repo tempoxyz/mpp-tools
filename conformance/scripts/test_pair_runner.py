@@ -396,6 +396,20 @@ class LoggedCredentialTest(unittest.TestCase):
         self.assertTrue(pair_runner.logged_credential("got not-a-credential-token-but-sent-one", "not-a-credential-token-but-sent-one"))
         self.assertFalse(pair_runner.logged_credential("GET /paid 402 " + b64({"challenge": {}, "other": 1}), None))
         self.assertFalse(pair_runner.logged_credential("", self.CREDENTIAL))
+        self.assertFalse(pair_runner.logged_credential(b64({"challenge": None, "payload": None, "pad": "x" * 8}), None))
+
+    def test_a_step_that_raises_still_reports_a_logged_credential(self) -> None:
+        # Nothing listens on port 1, so the request step raises.
+        run = pair_runner.ScenarioRun(
+            AdapterClient(adapter("c", [])),
+            "http://127.0.0.1:1",
+            {"steps": [{"name": "s", "kind": "request", "path": "/paid"}]},
+            server_log=lambda: f"auth: Payment {self.CREDENTIAL}\n",
+        )
+        with self.assertRaises(pair_runner.StepFailed) as caught:
+            run.run()
+        self.assertTrue(caught.exception.logged)
+        self.assertIn("the server logged a Payment credential", str(caught.exception))
 
     def test_with_logged_adds_logged_to_exposed(self) -> None:
         run = pair_runner.ScenarioRun(AdapterClient(adapter("c", [])), "http://127.0.0.1:1", {"steps": []})

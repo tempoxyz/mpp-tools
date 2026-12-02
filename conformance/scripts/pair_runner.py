@@ -85,10 +85,16 @@ class ScenarioSkipped(Exception):
 class StepFailed(Exception):
     """A step raised; carries the snapshots of the steps before it."""
 
-    def __init__(self, step: str, completed: list[dict[str, Any]], error: Exception):
+    def __init__(self, step: str, completed: list[dict[str, Any]], error: Exception, logged: bool = False):
         super().__init__(f"{type(error).__name__}: {error}")
         self.step = step
         self.completed = completed
+        # Whether the server logged a Payment credential while the step ran.
+        self.logged = logged
+
+    def __str__(self) -> str:
+        message = super().__str__()
+        return f"{message}; the server logged a Payment credential" if self.logged else message
 
 
 @dataclass
@@ -302,7 +308,7 @@ def logged_credential(log: str, sent: str | None) -> bool:
             value = b64url_json(token)
         except (ValueError, binascii.Error, UnicodeDecodeError):
             continue
-        if isinstance(value, dict) and "challenge" in value and "payload" in value:
+        if isinstance(value, dict) and isinstance(value.get("challenge"), dict) and isinstance(value.get("payload"), dict):
             return True
     return False
 
@@ -384,7 +390,8 @@ class ScenarioRun:
             try:
                 snapshot = {"name": step["name"], **self.run_step(step)}
             except Exception as exc:
-                raise StepFailed(step["name"], snapshots, exc) from exc
+                logged = logged_credential(self.server_log(), sent_credential(self.sent.get(step["name"], {})))
+                raise StepFailed(step["name"], snapshots, exc, logged) from exc
             snapshots.append(self.with_logged(snapshot, step["name"], self.server_log()))
         return snapshots
 
@@ -569,13 +576,22 @@ def run_scenario(
                 origin = ProxyOrigin(int(url.rsplit(":", 1)[1].split("/", 1)[0]), address, ca)
                 url = origin.url
             run = ScenarioRun(client, url, scenario, client_ssl_context(ca) if ca else None, server_log.read)
-            snapshots = run.run()
+            failed = None
+            snapshots: list[dict[str, Any]] = []
+            try:
+                snapshots = run.run()
+            except StepFailed as exc:
+                failed = exc
         finally:
             if origin is not None:
                 origin.close()
             # stdout after the response line, and stderr written late, count
             # against the last step; the process has exited, so both are complete.
             trailing = stop_adapter_process(process)
+        if failed is not None:
+            sent = sent_credential(run.sent.get(failed.step, {}))
+            failed.logged = failed.logged or logged_credential(trailing + server_log.read(final=True), sent)
+            raise failed
         if snapshots:
             last = snapshots[-1]
             snapshots[-1] = run.with_logged(last, last["name"], trailing + server_log.read(final=True))
