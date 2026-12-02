@@ -87,6 +87,8 @@ struct OfferInput {
     #[serde(default)]
     expires: Option<String>,
     #[serde(default)]
+    description: Option<String>,
+    #[serde(default)]
     meta: Option<Value>,
 }
 
@@ -221,6 +223,7 @@ struct RouteOffer {
     intent: String,
     request: Base64UrlJson,
     expires: Option<String>,
+    description: Option<String>,
     opaque: Option<Base64UrlJson>,
 }
 
@@ -263,7 +266,7 @@ impl RouteChallenger {
                     offer.request.clone(),
                     offer.expires.as_deref(),
                     None,
-                    None,
+                    offer.description.as_deref(),
                     offer.opaque.clone(),
                     payment.requires_auth().then(|| payment.credential_header()),
                 )
@@ -495,6 +498,7 @@ fn build_routes(input: HttpServerInput) -> Result<HashMap<String, Arc<Route>>, S
                 intent: offer.intent.unwrap_or_else(|| "charge".to_string()),
                 request,
                 expires: offer.expires,
+                description: offer.description,
                 opaque,
             });
         }
