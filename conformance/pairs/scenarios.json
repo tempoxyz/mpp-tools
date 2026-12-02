@@ -1194,30 +1194,12 @@
       "expectedFailures": [
         {
           "client": "*",
-          "server": "typescript",
-          "steps": [
-            "both_fields",
-            "comma_joined"
-          ],
-          "reason": "mppx 0.11.0 does not count Payment credentials yet; the core spec answers a request with more than one Payment credential with 400 bad-request and no challenge."
-        },
-        {
-          "client": "*",
           "server": "python",
           "steps": [
             "both_fields",
             "comma_joined"
           ],
           "reason": "pympp does not count Payment credentials yet; the core spec answers a request with more than one Payment credential with 400 bad-request and no challenge."
-        },
-        {
-          "client": "*",
-          "server": "go",
-          "steps": [
-            "both_fields",
-            "comma_joined"
-          ],
-          "reason": "mpp-go v0.6.0 does not count Payment credentials yet; the core spec answers a request with more than one Payment credential with 400 bad-request and no challenge."
         },
         {
           "client": "*",
@@ -2218,6 +2200,32 @@
             "pay"
           ],
           "reason": "mpp-rs issues the same challenge (same id) on every 402 of a route, with no per-issuance nonce, so a second payment after one settled reuses a settled challenge and is answered as a replay (403 verification-failed); mppx binds a random _mpp_nonce in opaque, so each 402 has a fresh challenge."
+        },
+        {
+          "client": "*",
+          "server": "python",
+          "steps": [
+            "denied_token",
+            "paid_denied_token"
+          ],
+          "fields": [
+            "contentType",
+            "body"
+          ],
+          "reason": "pympp answers a request its route identity verifier forbids with a 403 whose reason is plain text; mppx answers with an application/problem+json access-denied Problem Details body."
+        },
+        {
+          "client": "*",
+          "server": "rust",
+          "steps": [
+            "denied_token",
+            "paid_denied_token"
+          ],
+          "fields": [
+            "contentType",
+            "body"
+          ],
+          "reason": "mpp-rs answers a request its route identity verifier forbids with a 403 whose reason is plain text; mppx answers with an application/problem+json access-denied Problem Details body."
         }
       ]
     },
@@ -2229,6 +2237,7 @@
         "routes": [
           {
             "path": "/upload",
+            "digest": true,
             "offers": [
               {
                 "method": "tempo",
@@ -2285,6 +2294,17 @@
         "server": [
           {
             "ids": [
+              "req-core-034"
+            ],
+            "steps": [
+              "unpaid"
+            ],
+            "fields": [
+              "challenges"
+            ]
+          },
+          {
+            "ids": [
               "req-core-035"
             ],
             "steps": [
@@ -2309,6 +2329,30 @@
         ]
       },
       "expectedFailures": [
+        {
+          "client": "*",
+          "server": "typescript",
+          "steps": [
+            "unpaid",
+            "digest_mismatch"
+          ],
+          "fields": [
+            "challenges.digestMatchesBody"
+          ],
+          "reason": "mppx writes the challenge digest as sha-256=<base64>, without the colons of the RFC 9530 Byte Sequence the core spec formats it with (sha-256=:<base64>:), so no sha-256=: member matches the body; the snapshot holds the spec's answer."
+        },
+        {
+          "client": "*",
+          "server": "go",
+          "steps": [
+            "unpaid",
+            "digest_mismatch"
+          ],
+          "fields": [
+            "challenges.digestMatchesBody"
+          ],
+          "reason": "mpp-go writes the challenge digest as sha-256=<base64>, as mppx does, without the colons of the RFC 9530 Byte Sequence the core spec formats it with (sha-256=:<base64>:), so no sha-256=: member matches the body."
+        },
         {
           "client": "*",
           "server": "python",
@@ -2344,24 +2388,36 @@
           "client": "*",
           "server": "go",
           "steps": [
-            "unpaid",
-            "digest_mismatch"
-          ],
-          "fields": [
-            "challenges"
-          ],
-          "reason": "mpp-go binds the digest of a request's body into each challenge it issues for it, as the core spec recommends; mppx issues challenges without a digest."
-        },
-        {
-          "client": "*",
-          "server": "go",
-          "steps": [
             "digest_match"
           ],
           "fields": [
             "receipt.timestamp"
           ],
           "reason": "mpp-go formats receipt timestamps with milliseconds (2026-01-01T00:00:00.000Z); mppx keeps the method's timestamp as given (2026-01-01T00:00:00Z)."
+        },
+        {
+          "client": "*",
+          "server": "python",
+          "steps": [
+            "unpaid",
+            "digest_mismatch"
+          ],
+          "fields": [
+            "challenges.digestMatchesBody"
+          ],
+          "reason": "pympp issues challenges without a digest for a request with a body; the core spec says servers SHOULD bind it, as mppx's digest route option and mpp-go do."
+        },
+        {
+          "client": "*",
+          "server": "rust",
+          "steps": [
+            "unpaid",
+            "digest_mismatch"
+          ],
+          "fields": [
+            "challenges.digestMatchesBody"
+          ],
+          "reason": "mpp-rs issues challenges without a digest for a request with a body; the core spec says servers SHOULD bind it, as mppx's digest route option and mpp-go do."
         }
       ]
     },

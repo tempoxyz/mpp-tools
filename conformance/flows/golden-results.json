@@ -194,7 +194,7 @@
         "type": "https://paymentauth.org/problems/invalid-challenge",
         "title": "Invalid Challenge",
         "status": 402,
-        "detail": "Challenge \"LSctKhunp44PX40lZulcZ4wTCWxYclwK2_1zJaT776Y\" is invalid: challenge was not issued by this server."
+        "detail": "Challenge \"BygcUn3sMAK4PazI1Z0C-xMgLRjTyn2Lfook_xoG2OM\" is invalid: challenge was not issued by this server."
       }
     },
     {
@@ -260,7 +260,7 @@
         "type": "https://paymentauth.org/problems/invalid-challenge",
         "title": "Invalid Challenge",
         "status": 402,
-        "detail": "Challenge \"K7h04SGfj-rrLvnua2UFGRwZrU1iTnRzLeFyT6MCLdo\" is invalid: challenge was not issued by this server."
+        "detail": "Challenge \"WLc6w9x8vRhhCILb4JNAxBmb3jCDgC6rUt_cssldUAU\" is invalid: challenge was not issued by this server."
       }
     },
     {
@@ -546,7 +546,7 @@
         "type": "https://paymentauth.org/problems/invalid-challenge",
         "title": "Invalid Challenge",
         "status": 402,
-        "detail": "Challenge \"Z7yZE-PSHdRB4QlKlhFEQHcBPjDyqBzAFkwAqiNpCFI\" is invalid: request body does not match the challenge digest."
+        "detail": "Challenge \"cZqcujv-vaNK3xbSiA9s2DGI3aMFXrTOv17QomYSUK0\" is invalid: request body does not match the challenge digest."
       }
     },
     {
@@ -786,7 +786,7 @@
         "type": "https://paymentauth.org/problems/invalid-challenge",
         "title": "Invalid Challenge",
         "status": 402,
-        "detail": "Challenge \"8geunxSLWJqKIipjGVfrDn2BUoMHwI1RNSN130jRHNc\" is invalid: credential amount does not match this route's requirements."
+        "detail": "Challenge \"Ytz0G60eooWoEtZ_8idlsUyTMXgHhWzzsXJPed7Q7PQ\" is invalid: credential amount does not match this route's requirements."
       }
     },
     {

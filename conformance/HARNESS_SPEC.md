@@ -533,7 +533,10 @@ whose own policy denies access after the payment verified: the route answers
 that many paid requests, counted per route, with `403`
 `application/problem+json` (`{ "type": "about:blank", "title": "Forbidden",
 "status": 403, "detail": … }`), no challenge and no receipt, in place of the
-paid `200`.
+paid `200`. A route's optional `digest` (a boolean) is the SDK's digest
+route option: each challenge issued for a request with a body binds that body's
+digest, and a credential pays only with the same body. An adapter whose SDK
+always binds the digest, or has no such option, ignores it.
 
 The pair runner's `request` steps ([`pairs/scenarios.json`](./pairs/scenarios.json))
 send `GET` by default, or `POST` with a text `body`, so a scenario can bind a
@@ -548,6 +551,13 @@ stderr to files; after the runner stops it (`SIGTERM` to its process group,
 `SIGKILL` 5 s later) it reads both whole and scans each on its own, stdout
 after the response line. Adapters run with `PYTHONUNBUFFERED=1`. A `logged`
 credential fails the pair even where an expected failure covers the step.
+
+For a step with a `body`, each challenge records `digestMatchesBody` in place
+of its `digest`: `true` when the `digest` parameter contains `sha-256=:`
+and the base64 that follows it, up to the next `:`, decodes to the SHA-256 of
+the body; `false` otherwise, including when `digest` is absent. The runner
+parses the value no further. An expected failure's `fields` reach into lists:
+`challenges.digestMatchesBody` covers that field of every challenge of the step.
 
 A `pay` step whose client adapter returns an error, in a scenario whose server
 sits behind the runner's proxy (below), also carries `observed`: the server's

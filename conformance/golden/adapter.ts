@@ -1036,6 +1036,7 @@ type HttpServerInput = {
 		echoHeaders?: string[]
 		bearerAuth?: HttpServerBearerAuth
 		deniedPaidRequests?: number
+		digest?: boolean
 	}[]
 }
 
@@ -1128,9 +1129,10 @@ async function startHttpServer(input: HttpServerInput): Promise<AdapterResponse>
 	const handlers = new Map(
 		input.routes.map((route) => {
 			const identity = route.bearerAuth ? { identity: [bearerVerifier(route.bearerAuth)] } : {}
+			const digest = route.digest ? { digest: true } : {}
 			const entries = route.offers.map(
 				({ method, intent, request, ...options }) =>
-					[methods[keys.indexOf(`${method}/${intent}`)]!, { ...request, ...options, ...identity }] as const,
+					[methods[keys.indexOf(`${method}/${intent}`)]!, { ...request, ...options, ...identity, ...digest }] as const,
 			)
 			const handler =
 				entries.length === 1
