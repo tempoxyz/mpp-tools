@@ -917,6 +917,18 @@ class ReportTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "draft-b-00.md is a symlink"):
                 draft_paths(root)
 
+    def test_symlinked_draft_outside_the_selection_is_ignored(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "specs").mkdir()
+            (root / "specs/draft-httpauth-payment-00.md").write_text("A MUST b.\n", encoding="utf-8")
+            (root / "specs/draft-other-00.md").write_text("B MUST c.\n", encoding="utf-8")
+            (root / "specs/draft-b-00.md").symlink_to(root / "specs/draft-other-00.md")
+            paths = draft_paths(root, frozenset({"core"}))
+            self.assertEqual([p.name for p in paths], ["draft-httpauth-payment-00.md"])
+            with self.assertRaisesRegex(ValueError, "draft-b-00.md is a symlink"):
+                draft_paths(root, frozenset({"core", "b"}))
+
     def test_directory_named_like_a_draft_is_skipped(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = write_specs(Path(directory), {"specs/draft-a-00.md": "# A\n"})
@@ -1020,7 +1032,9 @@ class ReportTests(unittest.TestCase):
 
 
 class SpecsPathTests(unittest.TestCase):
-    def run_main(self, specs: Path, out: Path) -> tuple[int, str]:
+    def run_main(
+        self, specs: Path, out: Path, extra: list[str] | None = None
+    ) -> tuple[int, str]:
         stderr = io.StringIO()
         with (
             contextlib.redirect_stderr(stderr),
@@ -1034,6 +1048,7 @@ class SpecsPathTests(unittest.TestCase):
                     str(out / "r.json"),
                     "--markdown",
                     str(out / "r.md"),
+                    *(extra or []),
                 ]
             )
         return code, stderr.getvalue()
@@ -1072,6 +1087,222 @@ class SpecsPathTests(unittest.TestCase):
             self.assertEqual(code, 0)
             report = json.loads((out / "r.json").read_text(encoding="utf-8"))
             self.assertEqual(report["totals"]["rules"], 5)
+
+    def test_fail_under_writes_the_report_and_exits_one(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            out = Path(directory)
+            write_specs(
+                out / "checkout", {"specs/methods/tempo/draft-tempo-charge-00.md": SPEC}
+            )
+            exclusions = out / "exclusions.json"
+            exclusions.write_text(
+                json.dumps({"exclusions": [{"id": "req-tempo-charge-999", "reason": "Gone."}]})
+            )
+            extra = ["--exclude", str(exclusions), "--fail-under", "tempo-charge=0"]
+            code, stderr = self.run_main(out / "checkout", out, extra)
+            self.assertEqual(code, 0, stderr)
+            self.assertIn("tempo-charge: ", stderr)
+            report = json.loads((out / "r.json").read_text(encoding="utf-8"))
+            self.assertEqual(report["totals"]["excluded"], 0)
+            self.assertIn(
+                "req-tempo-charge-999 is excluded but names no rule; drop it from the exclusions",
+                report["warnings"],
+            )
+            (out / "r.json").unlink()
+            code, stderr = self.run_main(
+                out / "checkout", out, ["--fail-under", "tempo-charge=6"]
+            )
+            self.assertEqual(code, 1)
+            self.assertIn("coverage fell below --fail-under for tempo-charge", stderr)
+            self.assertTrue((out / "r.json").exists())
+
+    def test_fail_under_refuses_unresolved_sdk_versions(self) -> None:
+        # A version that cannot be resolved drops the claims it gates, so the gate must
+        # fail as an error rather than report the lower count as lost coverage.
+        with tempfile.TemporaryDirectory() as directory:
+            out = Path(directory)
+            write_specs(
+                out / "checkout", {"specs/methods/tempo/draft-tempo-charge-00.md": SPEC}
+            )
+            with unittest.mock.patch.object(
+                gap_report, "pinned_version", side_effect=RuntimeError("no lockfile")
+            ):
+                code, stderr = self.run_main(
+                    out / "checkout", out, ["--fail-under", "tempo-charge=0"]
+                )
+            self.assertEqual(code, 2, stderr)
+            self.assertIn("cannot check --fail-under: pinned SDK version unknown for", stderr)
+            report = json.loads((out / "r.json").read_text(encoding="utf-8"))
+            self.assertTrue(report["unresolved_adapters"])
+
+    def test_report_resolves_sdk_versions_from_lockfiles(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            out = Path(directory)
+            write_specs(
+                out / "checkout", {"specs/methods/tempo/draft-tempo-charge-00.md": SPEC}
+            )
+            code, stderr = self.run_main(out / "checkout", out)
+            self.assertEqual(code, 0, stderr)
+            report = json.loads((out / "r.json").read_text(encoding="utf-8"))
+            self.assertEqual(report["unresolved_adapters"], [])
+
+    def test_deeply_nested_exclusions_are_a_configuration_error(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "exclusions.json"
+            nested = "[" * 100000 + "]" * 100000
+            path.write_text('{"exclusions": [{"id": "req-core-001", "reason": ' + nested + "}]}", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "cannot read exclusions"):
+                gap_report.load_exclusions(path)
+
+    def test_invalid_exclusions_fail_without_report(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            out = Path(directory)
+            write_specs(
+                out / "checkout", {"specs/methods/tempo/draft-tempo-charge-00.md": SPEC}
+            )
+            exclusions = out / "exclusions.json"
+            exclusions.write_text(json.dumps({"exclusions": [{"id": "req-tempo-charge-001"}]}))
+            code, stderr = self.run_main(out / "checkout", out, ["--exclude", str(exclusions)])
+            self.assertEqual(code, 2)
+            self.assertIn("expected an object with id and reason only", stderr)
+            self.assertFalse((out / "r.json").exists())
+
+
+class ExclusionTests(unittest.TestCase):
+    def report(self) -> dict:
+        rule = {"line": 1, "section": "s", "keywords": ["MAY"], "excerpt": "x"}
+        return {
+            "specs": {"source": "s", "commit": None},
+            "totals": {"rules": 4, "tagged": 4, "covered": 1, "table_rows": 0},
+            "drafts": [
+                {
+                    "draft": "core",
+                    "file": "specs/core/draft-httpauth-payment-01.md",
+                    "rules": 4,
+                    "tagged": 4,
+                    "covered": 1,
+                    "table_rows": 0,
+                    "uncovered": [
+                        {**rule, "key": "req-core-002"},
+                        {**rule, "key": "req-core-003"},
+                        {**rule, "key": "req-core-004", "id_problem": "duplicate"},
+                    ],
+                }
+            ],
+            "coverage": {"req-core-001": ["vectors/x.json#a"]},
+            "unknown_references": [],
+            "unknown_reference_sources": {},
+            "profiles": {},
+            "warnings": [],
+        }
+
+    def write(self, directory: str, data: object) -> Path:
+        path = Path(directory) / "exclusions.json"
+        path.write_text(json.dumps(data), encoding="utf-8")
+        return path
+
+    def test_load_exclusions_checks_every_entry(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            good = {"exclusions": [{"id": "req-core-002", "reason": "MAY. "}]}
+            self.assertEqual(
+                gap_report.load_exclusions(self.write(directory, good)),
+                {"req-core-002": "MAY."},
+            )
+            for data, message in [
+                ([], "an exclusions array"),
+                ({"exclusions": [{"id": "core-002", "reason": "r"}]}, "not a req-"),
+                ({"exclusions": [{"id": "req-core-002\n", "reason": "r"}]}, "not a req-"),
+                ({"exclusions": [{"id": "req-core-002", "reason": "\ud800"}]}, "not valid Unicode"),
+                ({"exclusions": [{"id": "req-core-002", "reason": " "}]}, "one non-empty line"),
+                ({"exclusions": [{"id": "req-core-002", "reason": "a\nb"}]}, "one non-empty line"),
+                (
+                    {"exclusions": [{"id": "req-core-002", "reason": "r"}] * 2},
+                    "listed twice",
+                ),
+            ]:
+                with self.subTest(message=message):
+                    with self.assertRaisesRegex(ValueError, message):
+                        gap_report.load_exclusions(self.write(directory, data))
+            with self.assertRaisesRegex(ValueError, "cannot read exclusions"):
+                gap_report.load_exclusions(Path(directory) / "missing.json")
+
+    def test_apply_exclusions_moves_uncovered_rules_and_warns(self) -> None:
+        report = self.report()
+        gap_report.apply_exclusions(
+            report,
+            {
+                "req-core-001": "covered",
+                "req-core-002": "MAY.",
+                "req-core-004": "duplicate",
+                "req-core-009": "gone",
+                "req-other-001": "another draft",
+            },
+            frozenset({"core"}),
+        )
+        draft = report["drafts"][0]
+        self.assertEqual([rule["key"] for rule in draft["uncovered"]], ["req-core-003", "req-core-004"])
+        self.assertEqual([(rule["key"], rule["reason"]) for rule in draft["excluded"]], [("req-core-002", "MAY.")])
+        self.assertEqual(report["totals"]["excluded"], 1)
+        self.assertEqual(
+            report["warnings"],
+            [
+                "req-core-001 is excluded as not testable but a claim covers it; drop it from the exclusions",
+                "req-core-004 is excluded but names no rule; drop it from the exclusions",
+                "req-core-009 is excluded but names no rule; drop it from the exclusions",
+            ],
+        )
+        markdown = render_markdown(report)
+        self.assertIn("| core | 4 | 4 | 1 | 1 | 0 |", markdown)
+        self.assertIn("- `req-core-002` (line 1): MAY.", markdown)
+
+    def test_check_fail_under_counts_testable_rules(self) -> None:
+        report = self.report()
+        gap_report.apply_exclusions(report, {"req-core-002": "MAY."})
+        lines, failures = gap_report.check_fail_under(
+            report,
+            [
+                gap_report.parse_fail_under("core=1"),
+                gap_report.parse_fail_under("core=33.3%"),
+                gap_report.parse_fail_under("core=2"),
+                gap_report.parse_fail_under("core=34%"),
+                gap_report.parse_fail_under("stripe-charge=1"),
+            ],
+        )
+        self.assertEqual(
+            lines[0],
+            "core: 1/3 testable rules covered (33.3%, 1 excluded); at least 1 required",
+        )
+        self.assertEqual(failures, lines[2:])
+        self.assertIn("stripe-charge: not in the report", failures[-1])
+
+    def test_check_fail_under_compares_exactly(self) -> None:
+        # 66.66666666666667 is the double nearest 2/3 of 100, so a float comparison
+        # would pass 2 of 3 rules against a floor just above it.
+        report = self.report()
+        report["drafts"][0].update({"rules": 3, "covered": 2})
+        _, failures = gap_report.check_fail_under(
+            report, [gap_report.parse_fail_under("core=66.66666666666667%")]
+        )
+        self.assertEqual(len(failures), 1)
+        _, failures = gap_report.check_fail_under(
+            report, [gap_report.parse_fail_under("core=66.66666666666666%")]
+        )
+        self.assertEqual(failures, [])
+
+    def test_check_fail_under_shows_oversized_floors(self) -> None:
+        report = self.report()
+        report["drafts"][0].update({"rules": 3, "covered": 2})
+        floor = "1" + "0" * 400
+        lines, failures = gap_report.check_fail_under(report, [gap_report.parse_fail_under(f"core={floor}")])
+        self.assertEqual(failures, lines)
+        self.assertIn(f"at least {floor} required", lines[0])
+
+    def test_parse_fail_under(self) -> None:
+        self.assertEqual(gap_report.parse_fail_under("core=64"), ("core", 64.0, False))
+        self.assertEqual(gap_report.parse_fail_under("tempo-charge=80.5%"), ("tempo-charge", 80.5, True))
+        for value in ["core", "core=", "core=-1", "Core=1", "core=101%"]:
+            with self.subTest(value=value), self.assertRaises(Exception):
+                gap_report.parse_fail_under(value)
 
 
 class FixtureTests(unittest.TestCase):
@@ -2004,7 +2235,7 @@ class GenerateCommitStabilityTest(unittest.TestCase):
         commits = iter(["a" * 40, "b" * 40])
         with (
             unittest.mock.patch.object(gap_report, "git_commit", lambda _p: next(commits)),
-            unittest.mock.patch.object(gap_report, "specs_fingerprint", lambda _p: "f"),
+            unittest.mock.patch.object(gap_report, "specs_fingerprint", lambda *_: "f"),
             unittest.mock.patch.object(
                 gap_report, "extract_all", lambda _p, _r, _d=None: ([], [], {}, {})
             ),

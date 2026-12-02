@@ -197,13 +197,16 @@ test-json:
 	$(RUNNER_PYTHON) scripts/vector_runner.py --output json
 
 # The gap report reads mpp-specs at SPECS_REF, limited to the drafts this suite
-# tracks. Override either, or pass SPECS_PATH.
+# tracks. Override either, or pass SPECS_PATH. GAP_EXCLUDE lists rules that are
+# not testable; GAP_FAIL_UNDER (such as core=64) fails the run below a floor.
 SPECS_REF ?= main
 GAP_DRAFTS ?= core,intent-charge,tempo-charge,stripe-charge
+GAP_EXCLUDE ?= requirements-exclusions.json
+GAP_FAIL_UNDER ?=
 
 gap-report:
 	@echo "→ Writing the requirement gap report..."
-	$(RUNNER_PYTHON) scripts/gap_report.py $(if $(SPECS_PATH),--specs "$(SPECS_PATH)",--ref "$(SPECS_REF)") $(if $(GAP_DRAFTS),--drafts "$(GAP_DRAFTS)")
+	$(RUNNER_PYTHON) scripts/gap_report.py $(if $(SPECS_PATH),--specs "$(SPECS_PATH)",--ref "$(SPECS_REF)") $(if $(GAP_DRAFTS),--drafts "$(GAP_DRAFTS)") $(if $(GAP_EXCLUDE),--exclude "$(GAP_EXCLUDE)") $(foreach floor,$(GAP_FAIL_UNDER),--fail-under "$(floor)")
 
 abnf-fuzz:
 	@echo "→ Fuzzing adapters with cases generated from the specification's ABNF..."
