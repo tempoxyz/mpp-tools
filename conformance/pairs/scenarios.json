@@ -125,6 +125,18 @@
             "fields": [
               "exposed"
             ]
+          },
+          {
+            "ids": [
+              "req-core-081"
+            ],
+            "steps": [
+              "pay"
+            ],
+            "fields": [
+              "status",
+              "receipt"
+            ]
           }
         ],
         "client": [
@@ -2052,6 +2064,18 @@
           }
         },
         {
+          "name": "token_in_opaque",
+          "kind": "request",
+          "path": "/private",
+          "credential": {
+            "from": "authenticated",
+            "mutate": {
+              "opaque": "eyJhdXRob3JpemF0aW9uIjoiQmVhcmVyIGFwcC10b2tlbiJ9"
+            },
+            "rebind": true
+          }
+        },
+        {
           "name": "pay",
           "kind": "pay",
           "path": "/private",
@@ -2143,6 +2167,18 @@
             "fields": [
               "exposed"
             ]
+          },
+          {
+            "ids": [
+              "req-core-085"
+            ],
+            "steps": [
+              "token_in_opaque"
+            ],
+            "fields": [
+              "status",
+              "challenges"
+            ]
           }
         ]
       },
@@ -2158,6 +2194,7 @@
             "paid_invalid_token",
             "paid_denied_token",
             "paid_resent",
+            "token_in_opaque",
             "pay"
           ],
           "reason": "The Go adapter skips this scenario (unsupported_operation): mpp-go has no route identity verifiers to run other authentication before payment. Listed so its claims do not count for mpp-go."
