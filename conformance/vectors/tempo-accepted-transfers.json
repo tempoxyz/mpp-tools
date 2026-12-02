@@ -9,6 +9,7 @@
     {
       "name": "same_hash_credential_twice_rejected",
       "requirements": [
+        "req-core-074",
         "req-tempo-charge-058",
         "req-tempo-charge-060",
         "req-intent-charge-009",
@@ -276,6 +277,9 @@
     },
     {
       "name": "transaction_hash_reused_for_another_challenge_rejected",
+      "requirements": [
+        "req-core-074"
+      ],
       "description": "Two challenges for the same amount and recipient: after the first is paid by a hash credential, a credential for the second naming the same transaction hash is rejected. Its only transfer carries the first challenge's memo and is already counted.",
       "tags": [
         "tempo",
