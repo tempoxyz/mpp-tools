@@ -151,8 +151,9 @@
     },
     {
       "name": "unescaped_quotes_in_description",
-      "description": "Unescaped quotes in description value — parsers truncate at quote boundary, remaining text is ignored",
+      "description": "Unescaped quotes in description value — parsers truncate at quote boundary, remaining text is ignored (SDK releases before the strict quoted-string rule)",
       "tags": ["happy-path", "edge-case", "permissive-parsing"],
+      "sdkVersions": { "typescript": "<0.22.0", "python": "<=0.26.0" },
       "object": {
         "description": "Payment for ",
         "id": "ch_special",
@@ -166,6 +167,20 @@
       "wire": "Payment id=\"ch_special\", realm=\"api.example.com\", method=\"tempo\", intent=\"charge\", request=\"eyJhbW91bnQiOiIxMDAifQ\", description=\"Payment for \"Premium\" service — 50% off!\"",
       "tests": {
         "parse": true
+      }
+    },
+    {
+      "name": "error_unescaped_quotes_in_description",
+      "description": "Rejects a description whose quoted-string is followed by more text: an unescaped quote ends the quoted-string",
+      "tags": ["error", "edge-case", "quoted-string"],
+      "adapters": ["typescript", "python"],
+      "sdkVersions": { "typescript": ">=0.22.0", "python": ">0.26.0" },
+      "wire": "Payment id=\"ch_special\", realm=\"api.example.com\", method=\"tempo\", intent=\"charge\", request=\"eyJhbW91bnQiOiIxMDAifQ\", description=\"Payment for \"Premium\" service — 50% off!\"",
+      "tests": {
+        "parse": {
+          "success": false,
+          "error_type": "parse_error"
+        }
       }
     },
     {
@@ -854,7 +869,7 @@
       "description": "Rejects an unquoted auth-param value containing \"/\", which is not a tchar (token = 1*tchar)",
       "tags": ["error", "token"],
       "adapters": ["typescript", "python", "go", "rust"],
-      "sdkVersions": { "typescript": ">=0.22.0", "python": ">0.26.0", "go": ">0.11.0", "rust": ">0.22.0" },
+      "sdkVersions": { "typescript": ">=0.22.0", "python": ">0.27.1", "go": ">0.11.0", "rust": ">0.22.0" },
       "wire": "Payment id=\"ch_token_slash\", realm=api/v1, method=\"tempo\", intent=\"charge\", request=\"e30\"",
       "tests": {
         "parse": {
@@ -868,7 +883,7 @@
       "description": "Rejects an unquoted auth-param value containing a backslash, which is not a tchar (token = 1*tchar)",
       "tags": ["error", "token"],
       "adapters": ["typescript", "python", "go", "rust"],
-      "sdkVersions": { "typescript": ">=0.22.0", "python": ">0.26.0", "go": ">0.11.0", "rust": ">0.22.0" },
+      "sdkVersions": { "typescript": ">=0.22.0", "python": ">0.27.1", "go": ">0.11.0", "rust": ">0.22.0" },
       "wire": "Payment id=\"ch_token_backslash\", realm=api\\v1, method=\"tempo\", intent=\"charge\", request=\"e30\"",
       "tests": {
         "parse": {
@@ -882,7 +897,7 @@
       "description": "Rejects an empty unquoted value for an extension auth-param (token = 1*tchar)",
       "tags": ["error", "token"],
       "adapters": ["typescript", "python", "go", "rust"],
-      "sdkVersions": { "typescript": ">=0.22.0", "python": ">0.26.0", "go": ">0.11.0", "rust": ">0.22.0" },
+      "sdkVersions": { "typescript": ">=0.22.0", "python": ">0.27.1", "go": ">0.11.0", "rust": ">0.22.0" },
       "wire": "Payment id=\"ch_token_empty\", realm=\"api.example.com\", ext=, method=\"tempo\", intent=\"charge\", request=\"e30\"",
       "tests": {
         "parse": {
@@ -940,7 +955,7 @@
       "requirements": ["req-core-024"],
       "description": "Refuses to format a challenge whose expires is not an RFC 3339 date-time",
       "tags": ["error", "expires", "invalid-value"],
-      "sdkVersions": { "python": ">0.26.0", "go": ">0.11.0", "java": ">0.1.6", "ruby": ">0.1.10" },
+      "sdkVersions": { "python": ">0.27.1", "go": ">0.11.0", "java": ">0.1.6", "ruby": ">0.1.10" },
       "object": {
         "id": "ch_expires_format",
         "realm": "api.example.com",
@@ -993,7 +1008,7 @@
       "requirements": ["req-core-026", "req-core-027"],
       "description": "Carries header=\"Payment-Authorization\" and a base64url JSON opaque value unchanged through parse and format",
       "tags": ["happy-path", "optional-fields", "header-binding"],
-      "sdkVersions": { "python": ">0.26.0", "java": ">0.1.6", "ruby": ">0.1.10" },
+      "sdkVersions": { "python": ">0.27.1", "java": ">0.1.6", "ruby": ">0.1.10" },
       "object": {
         "id": "ch_header_opaque",
         "realm": "api.example.com",
@@ -1039,7 +1054,7 @@
       "requirements": ["req-core-026", "req-core-037"],
       "description": "Refuses to format a challenge whose header parameter names a field other than Payment-Authorization",
       "tags": ["error", "header-binding", "invalid-value"],
-      "sdkVersions": { "python": ">0.26.0", "go": ">0.9.1", "java": ">0.1.6", "ruby": ">0.1.10" },
+      "sdkVersions": { "python": ">0.27.1", "go": ">0.9.1", "java": ">0.1.6", "ruby": ">0.1.10" },
       "object": {
         "id": "ch_header_other_format",
         "realm": "api.example.com",
