@@ -134,7 +134,7 @@ def load_scenarios(path: Path = SCENARIOS_PATH) -> list[dict[str, Any]]:
                     passive = [
                         step
                         for step in claim["steps"]
-                        if steps[step]["kind"] == "request" and "credential" not in steps[step]
+                        if not (steps[step]["kind"] == "pay" or (steps[step]["kind"] == "request" and "credential" in steps[step]))
                     ]
                     if passive:
                         raise ValueError(
@@ -530,6 +530,20 @@ def keep_expected_steps(
     return [kept.get(step["name"], step) for step in recorded]
 
 
+def recorded_until_expected_failure(
+    scenario: dict[str, Any], failure: StepFailed, stored: list[dict[str, Any]] | None
+) -> list[dict[str, Any]]:
+    """The steps the reference recorded before a step a reference expected failure covers
+    raised, then the stored snapshots of that step and every later one, which never ran.
+
+    Any other failure, or one with no stored snapshot to keep, is raised again.
+    """
+    covered = {step for entry in expected_failures(scenario, REFERENCE, REFERENCE) for step in entry["steps"]}
+    if failure.step not in covered or not stored or len(stored) <= len(failure.completed):
+        raise failure
+    return failure.completed + stored[len(failure.completed) :]
+
+
 MISSING = object()
 
 
@@ -701,8 +715,12 @@ def main() -> int:
         snapshots = dict(stored) if args.scenario else {}
         for scenario in scenarios:
             print(f"Recording {scenario['name']}...", flush=True)
-            recorded = run_scenario(reference, reference, scenario, ports.take())
-            snapshots[scenario["name"]] = keep_expected_steps(scenario, recorded, stored.get(scenario["name"]))
+            previous = stored.get(scenario["name"])
+            try:
+                recorded = run_scenario(reference, reference, scenario, ports.take())
+            except StepFailed as exc:
+                recorded = recorded_until_expected_failure(scenario, exc, previous)
+            snapshots[scenario["name"]] = keep_expected_steps(scenario, recorded, previous)
         write_snapshots({name: snapshots[name] for name in sorted(snapshots)})
         print(f"Updated {SNAPSHOTS_PATH}")
         return 0

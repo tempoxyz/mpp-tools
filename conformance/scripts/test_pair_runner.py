@@ -96,6 +96,14 @@ class LoadScenariosTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "takes no part in: unpaid, replayed"):
             self.load(document)
 
+    def test_client_claim_cannot_name_a_restart_step(self) -> None:
+        document = copy.deepcopy(self.document)
+        scenario = document["scenarios"][0]
+        scenario["steps"].append({"name": "restart", "kind": "restart"})
+        scenario["requirements"] = {"client": [{"ids": ["req-core-073"], "steps": ["restart"]}]}
+        with self.assertRaisesRegex(ValueError, "takes no part in: restart"):
+            self.load(document)
+
     def test_pay_step_cannot_carry_a_credential(self) -> None:
         document = copy.deepcopy(self.document)
         document["scenarios"][0]["steps"].append(
@@ -328,6 +336,20 @@ class KeepExpectedStepsTest(unittest.TestCase):
         recorded = [{"name": "a", "status": 201}, {"name": "b", "status": 200}, {"name": "c", "status": 403}]
         kept = pair_runner.keep_expected_steps(self.scenario, recorded, self.stored)
         self.assertEqual(kept, [{"name": "a", "status": 201}, {"name": "b", "status": 400}, {"name": "c", "status": 403}])
+
+    def test_update_keeps_stored_steps_from_a_covered_step_that_raised(self) -> None:
+        failure = pair_runner.StepFailed("b", [{"name": "a", "status": 201}], RuntimeError("boom"))
+        with mock.patch.dict(pair_runner._sdk_versions, {"typescript": "0.0.0", "python": "0.0.0"}):
+            self.assertEqual(
+                pair_runner.recorded_until_expected_failure(self.scenario, failure, self.stored),
+                [{"name": "a", "status": 201}, {"name": "b", "status": 400}, {"name": "c", "status": 402}],
+            )
+            with self.assertRaises(pair_runner.StepFailed):
+                pair_runner.recorded_until_expected_failure(self.scenario, failure, None)
+            with self.assertRaises(pair_runner.StepFailed):
+                pair_runner.recorded_until_expected_failure(
+                    self.scenario, pair_runner.StepFailed("a", [], RuntimeError("boom")), self.stored
+                )
 
     def test_records_everything_without_a_stored_snapshot(self) -> None:
         recorded = [{"name": "a", "status": 201}, {"name": "b", "status": 200}]
