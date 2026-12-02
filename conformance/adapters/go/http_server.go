@@ -31,6 +31,9 @@ type httpServerRoute struct {
 	// DeniedPaidRequests is how many paid requests the route's own policy
 	// answers with 403 after the payment verified.
 	DeniedPaidRequests int `json:"deniedPaidRequests,omitempty"`
+	// GonePaidRequests is how many requests whose credential validates the
+	// route answers with 404, without settling, because the resource is missing.
+	GonePaidRequests int `json:"gonePaidRequests,omitempty"`
 }
 
 // errUnsupported marks scenario features mpp-go's server cannot serve, so the
@@ -47,13 +50,22 @@ type httpServerInput struct {
 	Routes       []httpServerRoute `json:"routes"`
 }
 
+// countersPath is where the server reports its counters; route paths cannot
+// contain a dot.
+const countersPath = "/.counters"
+
 // settledChallenges records the challenge ids the stand-in methods settled, so
-// a replayed credential is rejected as mpp-go's own charge methods reject one.
+// a replayed credential is rejected as mpp-go's own charge methods reject one,
+// and counts the settlements and the paid resource responses for countersPath.
 type settledChallenges struct {
-	mu  sync.Mutex
-	ids map[string]bool
+	mu      sync.Mutex
+	ids     map[string]bool
+	settled int
+	handled int
 }
 
+// claim checks and records a challenge id under one lock, so of concurrent
+// requests with one credential only the first settles.
 func (s *settledChallenges) claim(id string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -61,12 +73,36 @@ func (s *settledChallenges) claim(id string) bool {
 		return false
 	}
 	s.ids[id] = true
+	s.settled++
 	return true
+}
+
+// used reports whether a challenge id was settled, without recording it.
+func (s *settledChallenges) used(id string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.ids[id]
+}
+
+// handle counts a paid resource response the routes produced.
+func (s *settledChallenges) handle() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.handled++
+}
+
+// counters returns the running totals the server reports at countersPath.
+func (s *settledChallenges) counters() map[string]int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return map[string]int{"handled": s.handled, "settled": s.settled}
 }
 
 // conformanceServerMethod is the stand-in charge method every http.server offer
 // uses: its payload is { type: "transaction", signature }, it declines the
 // signature 0xdecline, settles each challenge once and returns a fixed receipt.
+// Its Validate only reads the settled state, so Mpp.ValidateCredential checks a
+// credential without settling it; Broadcast settles.
 type conformanceServerMethod struct {
 	name    string
 	settled *settledChallenges
@@ -82,14 +118,49 @@ type conformanceChargeIntent conformanceServerMethod
 
 func (i conformanceChargeIntent) Name() string { return "charge" }
 
-func (i conformanceChargeIntent) Verify(_ context.Context, credential *mpp.Credential, _ map[string]any) (*mpp.Receipt, error) {
+var _ server.BroadcastingIntent = conformanceChargeIntent{}
+
+// check runs the non-mutating checks: the payload shape, the declined
+// signature and whether the challenge was already settled.
+func (i conformanceChargeIntent) check(credential *mpp.Credential) (string, error) {
 	payloadType, _ := credential.Payload["type"].(string)
 	signature, ok := credential.Payload["signature"].(string)
 	if payloadType != "transaction" || !ok {
-		return nil, mpp.ErrInvalidPayload("payload must be { type: \"transaction\", signature: string }")
+		return "", mpp.ErrInvalidPayload("payload must be { type: \"transaction\", signature: string }")
 	}
 	if signature == "0xdecline" {
-		return nil, mpp.ErrVerificationFailed("payment declined")
+		return "", mpp.ErrVerificationFailed("payment declined")
+	}
+	if i.settled.used(credential.Challenge.ID) {
+		return "", mpp.ErrCredentialReplayed("credential already used")
+	}
+	return signature, nil
+}
+
+// Validate checks a credential without settling it.
+func (i conformanceChargeIntent) Validate(_ context.Context, credential *mpp.Credential, request map[string]any) (*server.Validation, error) {
+	if _, err := i.check(credential); err != nil {
+		return nil, err
+	}
+	return &server.Validation{
+		Challenge:  credential.Challenge,
+		Credential: credential,
+		Intent:     "charge",
+		Method:     i.name,
+		Request:    request,
+	}, nil
+}
+
+// Verify settles a credential; it is the same as Broadcast.
+func (i conformanceChargeIntent) Verify(ctx context.Context, credential *mpp.Credential, request map[string]any) (*mpp.Receipt, error) {
+	return i.Broadcast(ctx, credential, request)
+}
+
+// Broadcast checks a credential again and settles its challenge once.
+func (i conformanceChargeIntent) Broadcast(_ context.Context, credential *mpp.Credential, _ map[string]any) (*mpp.Receipt, error) {
+	signature, err := i.check(credential)
+	if err != nil {
+		return nil, err
 	}
 	if !i.settled.claim(credential.Challenge.ID) {
 		return nil, mpp.ErrCredentialReplayed("credential already used")
@@ -157,6 +228,12 @@ func newHTTPServerHandler(input httpServerInput) (http.Handler, error) {
 		}
 		denied := 0
 		var deniedMu sync.Mutex
+		gone := 0
+		var goneMu sync.Mutex
+		routePayments := make([]*server.Mpp, 0, len(offers))
+		for _, offer := range offers {
+			routePayments = append(routePayments, offer.Mpp)
+		}
 		paid := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			// The resource's own policy denies the first paid requests after the
 			// payment verified: a 403 with no challenge and no receipt.
@@ -177,6 +254,7 @@ func newHTTPServerHandler(input httpServerInput) (http.Handler, error) {
 				})
 				return
 			}
+			settled.handle()
 			body := map[string]any{"ok": true, "path": route.Path}
 			for _, name := range route.EchoHeaders {
 				if values := r.Header.Values(name); len(values) > 0 {
@@ -194,9 +272,39 @@ func newHTTPServerHandler(input httpServerInput) (http.Handler, error) {
 		} else {
 			protect = server.ComposeMiddleware(offers...)
 		}
-		routes[route.Path] = protect(paid)
+		protected := protect(paid)
+		if route.GonePaidRequests <= 0 {
+			routes[route.Path] = protected
+			continue
+		}
+		routes[route.Path] = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			// The resource is missing after the payment verified: mpp-go validates
+			// the credential without settling it, and the route answers 404 with no
+			// challenge, so the same credential pays once the resource is back.
+			goneMu.Lock()
+			if gone < route.GonePaidRequests && credentialValidates(r, routePayments) {
+				gone++
+				goneMu.Unlock()
+				w.Header().Set("Content-Type", "application/problem+json")
+				w.WriteHeader(http.StatusNotFound)
+				_ = json.NewEncoder(w).Encode(map[string]any{
+					"type":   "about:blank",
+					"title":  "Not Found",
+					"status": http.StatusNotFound,
+					"detail": "resource not found",
+				})
+				return
+			}
+			goneMu.Unlock()
+			protected.ServeHTTP(w, r)
+		})
 	}
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == countersPath {
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(settled.counters())
+			return
+		}
 		handler, ok := routes[r.URL.Path]
 		if !ok {
 			http.Error(w, "not found", http.StatusNotFound)
@@ -205,6 +313,41 @@ func newHTTPServerHandler(input httpServerInput) (http.Handler, error) {
 		handler.ServeHTTP(w, r)
 	})
 	return mux, nil
+}
+
+// credentialValidates reports whether the request's Payment credential passes
+// mpp-go's Mpp.ValidateCredential for one of the route's offers: the challenge
+// id's HMAC binding, realm, method, intent, expiry and the method's
+// non-mutating Validate, without settling. ValidateCredential never sees the
+// request, so the body digest the challenge binds is compared here, as the
+// payment middleware does; a mismatch falls through to its 402.
+func credentialValidates(r *http.Request, payments []*server.Mpp) bool {
+	for _, payment := range payments {
+		header := r.Header.Get(payment.CredentialHeader())
+		value, err := mpp.FindPaymentAuthorizationStrict(header)
+		if err != nil || value == "" {
+			continue
+		}
+		credential, err := mpp.ParseCredential(value)
+		if err != nil {
+			continue
+		}
+		if _, err := payment.ValidateCredential(r.Context(), credential); err == nil && matchesBodyDigest(r, credential) {
+			return true
+		}
+	}
+	return false
+}
+
+// matchesBodyDigest reports whether the request body matches the digest the
+// credential's challenge binds: true when it binds none. It restores r.Body
+// for the handler that runs next.
+func matchesBodyDigest(r *http.Request, credential *mpp.Credential) bool {
+	if credential.Challenge.Digest == "" {
+		return true
+	}
+	body, err := server.ReadRequestBody(r)
+	return err == nil && mpp.VerifyBodyDigest(credential.Challenge.Digest, body)
 }
 
 // handleHTTPServer starts the http.server operation: it writes the adapter
@@ -229,6 +372,7 @@ func handleHTTPServer(raw json.RawMessage) {
 		printJSON(adapterResponse{OK: false, Error: &adapterError{Type: "http_error", Message: err.Error()}})
 		return
 	}
-	printJSON(adapterResponse{OK: true, Value: map[string]any{"url": "http://" + listener.Addr().String()}})
+	url := "http://" + listener.Addr().String()
+	printJSON(adapterResponse{OK: true, Value: map[string]any{"url": url, "countersUrl": url + countersPath}})
 	_ = http.Serve(listener, handler)
 }

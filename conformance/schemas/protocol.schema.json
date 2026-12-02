@@ -543,6 +543,11 @@
           "type": "integer",
           "minimum": 0,
           "description": "How many paid requests the route's own resource answers with 403 application/problem+json (no challenge, no receipt) after the SDK verified the payment, as a resource whose policy denies access. Later paid requests get the paid 200."
+        },
+        "gonePaidRequests": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "How many requests with a credential the SDK validates the route answers with 404 application/problem+json (no challenge, no receipt), as a resource missing after verification. The credential is checked through the SDK's validate-without-settling hook and not settled, so the same credential pays once the route serves again. A server adapter whose SDK has no such hook returns unsupported_operation."
         }
       }
     },
@@ -569,10 +574,15 @@
     },
     "HttpServerInfo": {
       "type": "object",
-      "required": ["url"],
+      "required": ["url", "countersUrl"],
       "additionalProperties": false,
       "properties": {
-        "url": { "type": "string", "pattern": "^http://127\\.0\\.0\\.1:[0-9]+$" }
+        "url": { "type": "string", "pattern": "^http://127\\.0\\.0\\.1:[0-9]+$" },
+        "countersUrl": {
+          "type": "string",
+          "pattern": "^http://127\\.0\\.0\\.1:[0-9]+/",
+          "description": "URL answering GET with the server's running totals { \"handled\": integer, \"settled\": integer }: paid resource responses its routes produced, and settlements its stand-in method made. Scenarios with server.counters read it."
+        }
       }
     },
     "ServerVerifyRequest": {

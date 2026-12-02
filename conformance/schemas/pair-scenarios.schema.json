@@ -56,6 +56,10 @@
             "requiresAuth": {
               "type": "boolean"
             },
+            "counters": {
+              "type": "boolean",
+              "description": "Read the server adapter's countersUrl after every step and record what the step changed as handled (paid resource responses) and settled (stand-in method settlements)."
+            },
             "routes": {
               "type": "array",
               "minItems": 1,
@@ -440,7 +444,7 @@
           "uniqueItems": true,
           "items": {
             "type": "string",
-            "pattern": "^(status|challenges|receipt|cacheControl|contentType|body|error|exposed)(\\.[^.]+)*$"
+            "pattern": "^(status|challenges|receipt|cacheControl|contentType|body|error|exposed|handled|settled)(\\.[^.]+)*$"
           },
           "description": "Dotted fields of those steps' snapshots that decide the rules, such as cacheControl; an expected failure limited to other fields leaves the claim counting. Without fields the whole steps decide them."
         }

@@ -2975,6 +2975,367 @@
       }
     },
     {
+      "name": "unpaid_no_side_effects",
+      "description": "Requests without a payment, and with one the method declines, run none of the resource's side effects and settle nothing; a paid request runs them once and settles once.",
+      "server": {
+        "realm": "pairs.conformance",
+        "counters": true,
+        "routes": [
+          {
+            "path": "/orders",
+            "offers": [
+              {
+                "method": "tempo",
+                "intent": "charge",
+                "request": {
+                  "amount": "1000",
+                  "currency": "USD",
+                  "recipient": "merchant"
+                },
+                "expires": "2099-01-01T00:00:00Z"
+              }
+            ]
+          }
+        ]
+      },
+      "steps": [
+        {
+          "name": "unpaid",
+          "kind": "request",
+          "path": "/orders"
+        },
+        {
+          "name": "unpaid_post",
+          "kind": "request",
+          "path": "/orders",
+          "method": "POST",
+          "body": "create order"
+        },
+        {
+          "name": "pay_declined",
+          "kind": "pay",
+          "path": "/orders",
+          "signature": "0xdecline"
+        },
+        {
+          "name": "paid",
+          "kind": "pay",
+          "path": "/orders"
+        }
+      ],
+      "requirements": {
+        "server": [
+          {
+            "ids": [
+              "req-core-075"
+            ],
+            "steps": [
+              "unpaid",
+              "unpaid_post",
+              "pay_declined",
+              "paid"
+            ],
+            "fields": [
+              "status",
+              "handled",
+              "settled"
+            ]
+          }
+        ]
+      },
+      "expectedFailures": [
+        {
+          "client": "*",
+          "server": "go",
+          "steps": [
+            "unpaid",
+            "unpaid_post"
+          ],
+          "fields": [
+            "body",
+            "contentType"
+          ],
+          "reason": "mpp-go answers an unpaid request with a bare 402 (WWW-Authenticate and Cache-Control only, no body); mppx adds an application/problem+json payment-required body."
+        },
+        {
+          "client": "*",
+          "server": "go",
+          "steps": [
+            "paid"
+          ],
+          "fields": [
+            "receipt.timestamp"
+          ],
+          "reason": "mpp-go formats receipt timestamps with milliseconds (2026-01-01T00:00:00.000Z); mppx keeps the method's timestamp as given (2026-01-01T00:00:00Z)."
+        }
+      ]
+    },
+    {
+      "name": "gone_after_verification",
+      "description": "A credential that validates for a resource that is missing gets 404 with no challenge and is not settled; the same credential sent again once the resource is back pays and gets 200.",
+      "server": {
+        "realm": "pairs.conformance",
+        "counters": true,
+        "routes": [
+          {
+            "path": "/gone",
+            "offers": [
+              {
+                "method": "tempo",
+                "intent": "charge",
+                "request": {
+                  "amount": "1000",
+                  "currency": "USD",
+                  "recipient": "merchant"
+                },
+                "expires": "2099-01-01T00:00:00Z"
+              }
+            ],
+            "gonePaidRequests": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "name": "unpaid",
+          "kind": "request",
+          "path": "/gone"
+        },
+        {
+          "name": "paid_gone",
+          "kind": "request",
+          "path": "/gone",
+          "credential": {
+            "from": "unpaid"
+          }
+        },
+        {
+          "name": "paid_again",
+          "kind": "request",
+          "path": "/gone",
+          "replay": "paid_gone"
+        }
+      ],
+      "requirements": {
+        "server": [
+          {
+            "ids": [
+              "req-core-101"
+            ],
+            "steps": [
+              "paid_gone",
+              "paid_again"
+            ],
+            "fields": [
+              "status",
+              "challenges",
+              "handled",
+              "settled"
+            ]
+          }
+        ]
+      },
+      "expectedFailures": [
+        {
+          "client": "*",
+          "server": "go",
+          "steps": [
+            "unpaid"
+          ],
+          "fields": [
+            "body",
+            "contentType"
+          ],
+          "reason": "mpp-go answers an unpaid request with a bare 402 (WWW-Authenticate and Cache-Control only, no body); mppx adds an application/problem+json payment-required body."
+        },
+        {
+          "client": "*",
+          "server": "go",
+          "steps": [
+            "paid_again"
+          ],
+          "fields": [
+            "receipt.timestamp"
+          ],
+          "reason": "mpp-go formats receipt timestamps with milliseconds (2026-01-01T00:00:00.000Z); mppx keeps the method's timestamp as given (2026-01-01T00:00:00Z)."
+        }
+      ]
+    },
+    {
+      "name": "gone_digest_mismatch",
+      "description": "A credential whose challenge binds a request body digest, sent with a different body to a resource missing after verification, gets the usual 402 and leaves the route's gone answer unused; with the body it names it gets 404, and sent again it pays and gets 200.",
+      "server": {
+        "realm": "pairs.conformance",
+        "counters": true,
+        "routes": [
+          {
+            "path": "/gone",
+            "digest": true,
+            "offers": [
+              {
+                "method": "tempo",
+                "intent": "charge",
+                "request": {
+                  "amount": "1000",
+                  "currency": "USD",
+                  "recipient": "merchant"
+                },
+                "expires": "2099-01-01T00:00:00Z"
+              }
+            ],
+            "gonePaidRequests": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "name": "unpaid",
+          "kind": "request",
+          "path": "/gone",
+          "method": "POST",
+          "body": "hello"
+        },
+        {
+          "name": "digest_mismatch",
+          "kind": "request",
+          "path": "/gone",
+          "method": "POST",
+          "body": "tampered",
+          "credential": {
+            "from": "unpaid",
+            "mutate": {
+              "digest": "sha-256=:LPJNul+wow4m6DsqxbninhsWHlwfp0JecwQzYpOLmCQ=:"
+            },
+            "rebind": true
+          }
+        },
+        {
+          "name": "paid_gone",
+          "kind": "request",
+          "path": "/gone",
+          "method": "POST",
+          "body": "hello",
+          "replay": "digest_mismatch"
+        },
+        {
+          "name": "paid_again",
+          "kind": "request",
+          "path": "/gone",
+          "method": "POST",
+          "body": "hello",
+          "replay": "digest_mismatch"
+        }
+      ],
+      "requirements": {
+        "server": [
+          {
+            "ids": [
+              "req-core-035"
+            ],
+            "steps": [
+              "digest_mismatch"
+            ],
+            "fields": [
+              "status"
+            ]
+          }
+        ]
+      },
+      "expectedFailures": [
+        {
+          "client": "*",
+          "server": "typescript",
+          "steps": [
+            "unpaid",
+            "digest_mismatch"
+          ],
+          "fields": [
+            "challenges.digestMatchesBody"
+          ],
+          "reason": "mppx writes the challenge digest as sha-256=<base64>, without the colons of the RFC 9530 Byte Sequence the core spec formats it with (sha-256=:<base64>:), so no sha-256=: member matches the body; the snapshot holds the spec's answer."
+        },
+        {
+          "client": "*",
+          "server": "go",
+          "steps": [
+            "unpaid",
+            "digest_mismatch"
+          ],
+          "fields": [
+            "challenges.digestMatchesBody"
+          ],
+          "reason": "mpp-go writes the challenge digest as sha-256=<base64>, as mppx does, without the colons of the RFC 9530 Byte Sequence the core spec formats it with (sha-256=:<base64>:), so no sha-256=: member matches the body."
+        },
+        {
+          "client": "*",
+          "server": "go",
+          "steps": [
+            "unpaid"
+          ],
+          "fields": [
+            "body",
+            "contentType"
+          ],
+          "reason": "mpp-go answers an unpaid request with a bare 402 (WWW-Authenticate and Cache-Control only, no body); mppx adds an application/problem+json payment-required body."
+        },
+        {
+          "client": "*",
+          "server": "go",
+          "steps": [
+            "paid_again"
+          ],
+          "fields": [
+            "receipt.timestamp"
+          ],
+          "reason": "mpp-go formats receipt timestamps with milliseconds (2026-01-01T00:00:00.000Z); mppx keeps the method's timestamp as given (2026-01-01T00:00:00Z)."
+        },
+        {
+          "client": "*",
+          "server": "python",
+          "steps": [
+            "unpaid",
+            "digest_mismatch"
+          ],
+          "fields": [
+            "challenges.digestMatchesBody"
+          ],
+          "reason": "pympp issues challenges without a digest for a request with a body; the core spec says servers SHOULD bind it, as mppx's digest route option and mpp-go do."
+        },
+        {
+          "client": "*",
+          "server": "python",
+          "steps": [
+            "digest_mismatch"
+          ],
+          "fields": [
+            "body"
+          ],
+          "reason": "pympp rejects the mismatched body with payment-required; mppx with invalid-challenge."
+        },
+        {
+          "client": "*",
+          "server": "python",
+          "steps": [
+            "paid_gone",
+            "paid_again"
+          ],
+          "reason": "pympp pins a credential's digest to the route's own body option and this route sets none, so it rejects the digest the challenge binds even when the body matches; mppx verifies the digest the challenge binds against the request body."
+        },
+        {
+          "client": "*",
+          "server": "rust",
+          "steps": [
+            "unpaid",
+            "digest_mismatch"
+          ],
+          "fields": [
+            "challenges.digestMatchesBody"
+          ],
+          "reason": "mpp-rs issues challenges without a digest for a request with a body; the core spec says servers SHOULD bind it, as mppx's digest route option and mpp-go do."
+        }
+      ]
+    },
+    {
       "name": "https_only_plain_http_server",
       "description": "A server in HTTPS-only mode, reached over plain HTTP at a non-loopback address, answers an unpaid request with 400 and issues no challenge.",
       "transport": "http",

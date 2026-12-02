@@ -53,6 +53,14 @@
               "type": "string"
             },
             "body": true,
+            "handled": {
+              "type": "integer",
+              "description": "In scenarios with server.counters: paid resource responses the server's routes produced during the step."
+            },
+            "settled": {
+              "type": "integer",
+              "description": "In scenarios with server.counters: settlements the server's stand-in method made during the step."
+            },
             "exposed": {
               "type": "array",
               "description": "Present only when a secret shows where it must not: credential (the Payment credential the step sent, in a non-2xx response) or secretKey (the server's challenge-binding secret, in any response). Never logged: a Payment credential the server adapter logged fails the pair and is never recorded.",
