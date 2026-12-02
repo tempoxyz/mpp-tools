@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 
@@ -162,5 +163,59 @@ func TestHTTPServerCountersAndGoneRoute(t *testing.T) {
 	wg.Wait()
 	if got := counters(); got["handled"] != 2 || got["settled"] != 2 {
 		t.Fatalf("counters = %v, want handled 2 and settled 2", got)
+	}
+}
+
+func TestHTTPServerGoneRouteChecksBodyDigest(t *testing.T) {
+	handler, err := newHTTPServerHandler(httpServerInput{
+		Realm:     "pairs.conformance",
+		SecretKey: "pair-conformance-secret-key-32-bytes-minimum",
+		Routes: []httpServerRoute{{
+			Path: "/gone",
+			Offers: []httpServerOffer{{
+				Method:  "tempo",
+				Intent:  "charge",
+				Request: map[string]string{"amount": "1000", "currency": "USD", "recipient": "merchant"},
+				Expires: "2099-01-01T00:00:00Z",
+			}},
+			GonePaidRequests: 1,
+		}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	post := func(body, authorization string) *httptest.ResponseRecorder {
+		request := httptest.NewRequest(http.MethodPost, "http://127.0.0.1/gone", strings.NewReader(body))
+		if authorization != "" {
+			request.Header.Set("Authorization", authorization)
+		}
+		recorder := httptest.NewRecorder()
+		handler.ServeHTTP(recorder, request)
+		return recorder
+	}
+	challenge, err := mpp.ParseChallenge(post("hello", "").Header().Get("WWW-Authenticate"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if challenge.Digest == "" {
+		t.Fatal("challenge binds no body digest")
+	}
+	authorization, err := mpp.FormatCredential(&mpp.Credential{
+		Challenge: challenge.ToEcho(),
+		Payload:   map[string]any{"type": "transaction", "signature": "0xabc"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// A body that does not match the challenge's digest gets the SDK's 402 and takes no gone slot.
+	if got := post("tampered", authorization).Code; got != http.StatusPaymentRequired {
+		t.Fatalf("digest mismatch status = %d, want 402", got)
+	}
+	if got := post("hello", authorization).Code; got != http.StatusNotFound {
+		t.Fatalf("gone status = %d, want 404", got)
+	}
+	if got := post("hello", authorization).Code; got != http.StatusOK {
+		t.Fatalf("paid again status = %d, want 200", got)
 	}
 }

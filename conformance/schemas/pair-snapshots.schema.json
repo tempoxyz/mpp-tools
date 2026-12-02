@@ -34,7 +34,13 @@
             "challenges": {
               "type": "array",
               "items": {
-                "type": "object"
+                "type": "object",
+                "properties": {
+                  "digestMatchesBody": {
+                    "type": "boolean",
+                    "description": "Present in place of digest on each challenge of a response to a request with a body: whether the challenge's digest has a sha-256=:<base64>: member equal to the SHA-256 of that body."
+                  }
+                }
               }
             },
             "receipt": {

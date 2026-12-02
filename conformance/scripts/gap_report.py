@@ -49,6 +49,7 @@ import xml.etree.ElementTree as ET
 import xml.parsers.expat
 from bisect import bisect_left
 from dataclasses import dataclass, field
+from fractions import Fraction
 from pathlib import Path
 from typing import Any, Callable, Sequence
 
@@ -75,6 +76,7 @@ from pair_runner import (
 )
 from server_verify_runner import CASE_FILE as SERVER_VERIFICATION_PATH, load_cases
 from tempo_node import NODE_OPERATIONS
+from sdk_version import pinned_version
 from vector_runner import VectorRunner, expects_failure
 from version_constraints import matches_constraint
 
@@ -669,7 +671,7 @@ def requirements_from_xml(
             return
         normalized = normalize(text)
         digest = hashlib.sha256(normalized.encode("utf-8")).hexdigest()[:8]
-        malformed = req_id is not None and not REQ_ID_RE.match(req_id)
+        malformed = req_id is not None and not REQ_ID_RE.fullmatch(req_id)
         if malformed:
             warnings.append(
                 f"{relative}:{line}: {req_id} does not match req-<draft>-<nnn>; not counted as tagged or covered"
@@ -870,8 +872,12 @@ def extract_requirements(
     )
 
 
-def draft_paths(specs_dir: Path) -> list[Path]:
-    """Return the drafts under specs/, or fail when specs_dir is not an mpp-specs checkout."""
+def draft_paths(specs_dir: Path, drafts: frozenset[str] | None = None) -> list[Path]:
+    """Return the drafts under specs/, or fail when specs_dir is not an mpp-specs checkout.
+
+    drafts, when given, keeps only the files with those short names, so a file the
+    report does not read (a symlinked draft it never selects) cannot fail it.
+    """
     if not specs_dir.is_dir():
         raise ValueError(f"specs path {specs_dir} does not exist or is not a directory")
     specs = specs_dir / "specs"
@@ -881,24 +887,29 @@ def draft_paths(specs_dir: Path) -> list[Path]:
     if specs.is_symlink():
         raise ValueError(f"{specs} is a symlink; pass an mpp-specs checkout")
     root = specs.resolve()
+    found = sorted(specs.rglob("*.md"))
+
+    def selected(path: Path) -> bool:
+        return drafts is None or draft_short_name(path.name) in drafts
+
     # A symlinked draft is refused rather than skipped: skipping it would drop its rules
     # from a report that still names a clean commit.
-    links = sorted(p for p in specs.rglob("*.md") if p.is_symlink())
+    links = [p for p in found if p.is_symlink() and selected(p)]
     if links:
         raise ValueError(f"{links[0]} is a symlink; drafts must be regular files")
-    paths = sorted(
+    paths = [
         p
-        for p in specs.rglob("*.md")
+        for p in found
         # is_file: rglob also matches a directory named *.md, which read_text cannot read.
-        if p.is_file() and p.resolve().is_relative_to(root)
-    )
+        if not p.is_symlink() and p.is_file() and p.resolve().is_relative_to(root)
+    ]
     # Every specs/**/*.md is read as a draft, as mpp-specs' gen.sh and linter do, but a
     # tree with no draft-*.md at all (only a README, say) is not an mpp-specs checkout.
     if not any(p.name.startswith("draft-") for p in paths):
         raise ValueError(
             f"{specs_dir} has no specs/**/draft-*.md drafts; pass an mpp-specs checkout"
         )
-    return paths
+    return [p for p in paths if selected(p)]
 
 
 def extract_all(
@@ -921,7 +932,7 @@ def extract_all(
         match = re.search(r"-(\d{2})\.md$", path.name)
         return (int(match.group(1)) if match else -1, path.name)
 
-    for path in sorted(draft_paths(specs_dir), key=revision, reverse=True):
+    for path in sorted(draft_paths(specs_dir, drafts), key=revision, reverse=True):
         relative = path.relative_to(specs_dir).as_posix()
         short = draft_short_name(path.name)
         if drafts is not None and short not in drafts:
@@ -1958,7 +1969,9 @@ def rejected_by_runner(claim: Claim, warnings: list[str]) -> bool:
 
 
 def version_checker(
-    warnings: list[str], resolver: Callable[[str], str] | None = None
+    warnings: list[str],
+    resolver: Callable[[str], str] | None = None,
+    unresolved: set[str] | None = None,
 ) -> VersionCheck:
     """Evaluate a claim's sdkVersions for an adapter the way the vector runner does.
 
@@ -1973,7 +1986,9 @@ def version_checker(
     - then the claim's own expression for the adapter, if any, must match.
 
     An adapter whose SDK version cannot be resolved (its toolchain is missing) is tried
-    once and then counts none of the claims in files that pin it, with one warning.
+    once and then counts none of the claims in files that pin it, with one warning; it
+    is added to unresolved, when given, so --fail-under can refuse to judge coverage
+    that a missing version, not a lost claim, lowered.
 
     For a pair claim it evaluates the sdkVersions of the expected failures that cover
     the claim on the adapter's pair, as pair_runner.expected_failures does: an entry
@@ -1983,7 +1998,8 @@ def version_checker(
     count then either.
     """
     runner = VectorRunner(sdk_version_resolver=resolver)
-    unresolved: set[str] = set()
+    if unresolved is None:
+        unresolved = set()
 
     def matches(adapter: str, expression: str, source: str) -> bool | None:
         """The match result, or None when the runner would raise and abort the file."""
@@ -2250,6 +2266,145 @@ def build_report(
     }
 
 
+def load_exclusions(path: Path) -> dict[str, str]:
+    """Return the requirement IDs an exclusions file lists as not testable, with reasons.
+
+    The file is {"exclusions": [{"id": "req-core-004", "reason": "..."}]}. Every ID must
+    be well formed and listed once, and every reason a non-empty line, so a stale or
+    unexplained exclusion fails the run instead of quietly lowering the bar.
+    """
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, RecursionError) as error:
+        raise ValueError(f"cannot read exclusions {path}: {error}") from None
+    entries = data.get("exclusions") if isinstance(data, dict) else None
+    if not isinstance(entries, list):
+        raise ValueError(f"{path}: expected an object with an exclusions array")
+    exclusions: dict[str, str] = {}
+    for index, entry in enumerate(entries):
+        where = f"{path}: exclusions[{index}]"
+        if not isinstance(entry, dict) or set(entry) != {"id", "reason"}:
+            raise ValueError(f"{where}: expected an object with id and reason only")
+        req_id, reason = entry["id"], entry["reason"]
+        if not isinstance(req_id, str) or not REQ_ID_RE.fullmatch(req_id):
+            raise ValueError(f"{where}: id is not a req-<draft>-<nnn> ID")
+        if not isinstance(reason, str) or not reason.strip() or "\n" in reason:
+            raise ValueError(f"{where}: reason must be one non-empty line")
+        try:
+            reason.encode("utf-8")
+        except UnicodeEncodeError:
+            raise ValueError(f"{where}: reason is not valid Unicode text") from None
+        if req_id in exclusions:
+            raise ValueError(f"{where}: {req_id} is listed twice")
+        exclusions[req_id] = reason.strip()
+    return exclusions
+
+
+def apply_exclusions(
+    report: dict[str, Any],
+    exclusions: dict[str, str],
+    only_drafts: frozenset[str] | None = None,
+) -> None:
+    """Move excluded uncovered rules out of each draft's uncovered list, in place.
+
+    Each draft entry gets an excluded list (the rule with its reason) and totals an
+    excluded count, so --fail-under can count coverage over the testable rules alone. An
+    excluded ID that a claim covers stays covered, and one that names no rule the report
+    read is ignored; both are reported as warnings so the file can be corrected.
+    """
+    found: set[str] = set()
+    for entry in report["drafts"]:
+        kept: list[dict[str, Any]] = []
+        excluded: list[dict[str, Any]] = []
+        for rule in entry["uncovered"]:
+            reason = exclusions.get(rule["key"])
+            if reason is None or rule.get("id_problem"):
+                kept.append(rule)
+            else:
+                excluded.append({**rule, "reason": reason})
+                found.add(rule["key"])
+        entry["uncovered"] = kept
+        entry["excluded"] = excluded
+    for req_id in sorted(exclusions):
+        if req_id in found:
+            continue
+        if req_id in report["coverage"]:
+            report["warnings"].append(
+                f"{req_id} is excluded as not testable but a claim covers it; "
+                "drop it from the exclusions"
+            )
+        elif not skipped_draft(req_id, only_drafts):
+            report["warnings"].append(f"{req_id} is excluded but names no rule; drop it from the exclusions")
+    report["totals"]["excluded"] = sum(len(entry["excluded"]) for entry in report["drafts"])
+
+
+# A --fail-under threshold: a draft short name and the covered rules it needs, as a
+# count ("core=64") or a percentage of its testable rules ("core=80%").
+FAIL_UNDER_RE = re.compile(r"^([a-z0-9]+(?:-[a-z0-9]+)*)=([0-9]+(?:\.[0-9]+)?)(%?)$")
+
+
+def parse_fail_under(value: str) -> tuple[str, Fraction, bool]:
+    """Parse a --fail-under value into (draft, threshold, is_percentage).
+
+    The threshold is exact, so a floor written to many digits is never rounded to a
+    share it is above.
+    """
+    match = FAIL_UNDER_RE.match(value.strip())
+    if not match:
+        raise argparse.ArgumentTypeError(
+            f"expected <draft>=<covered rules> or <draft>=<percent>%, such as core=64, not {value!r}"
+        )
+    draft, number, percent = match.groups()
+    threshold = Fraction(number)
+    if percent and threshold > 100:
+        raise argparse.ArgumentTypeError(f"{value!r}: a percentage is at most 100%")
+    return draft, threshold, bool(percent)
+
+
+def show_number(value: Fraction) -> str:
+    """Return a threshold for display: a whole number exactly, else to six digits."""
+    if value.denominator == 1:
+        return str(value.numerator)
+    try:
+        return f"{float(value):g}"
+    except OverflowError:
+        return str(value)
+
+
+def check_fail_under(
+    report: dict[str, Any], thresholds: Sequence[tuple[str, Fraction, bool]]
+) -> tuple[list[str], list[str]]:
+    """Check each draft's coverage against its threshold.
+
+    A draft's testable rules are its rules less the excluded ones. Returns one status
+    line per threshold and the lines of those that fail, including a threshold for a
+    draft the report did not read.
+    """
+    drafts = {entry["draft"]: entry for entry in report["drafts"]}
+    lines: list[str] = []
+    failures: list[str] = []
+    for draft, threshold, percent in thresholds:
+        entry = drafts.get(draft)
+        if entry is None:
+            line = f"{draft}: not in the report, so its coverage cannot be checked"
+            lines.append(line)
+            failures.append(line)
+            continue
+        excluded = len(entry.get("excluded", []))
+        testable = entry["rules"] - excluded
+        covered = entry["covered"]
+        share = Fraction(100 * covered, testable) if testable else Fraction(100)
+        wanted = f"{show_number(threshold)}%" if percent else show_number(threshold)
+        line = (
+            f"{draft}: {covered}/{testable} testable rules covered ({float(share):.1f}%, "
+            f"{excluded} excluded); at least {wanted} required"
+        )
+        lines.append(line)
+        if (share if percent else covered) < threshold:
+            failures.append(line)
+    return lines, failures
+
+
 # ASCII punctuation that Markdown can read as syntax inside a line: emphasis, code,
 # links and images, HTML and entities, strikethrough and table pipes. Line-start syntax
 # (list markers, numbered lists, headings) needs no escape, as render_markdown never
@@ -2296,13 +2451,26 @@ def render_markdown(report: dict[str, Any]) -> str:
         "",
         f"{totals['rules']} rules, {totals['tagged']} tagged with an ID, {totals['covered']} covered by a vector or flow.",
         f"{totals['table_rows']} table rows also carry a keyword; they are counted, not extracted.",
-        "",
-        "| Draft | Rules | Tagged | Covered | Table rows |",
-        "|-------|------:|-------:|--------:|-----------:|",
     ]
+    # The Excluded column and section appear only for a report made with --exclude.
+    excluding = "excluded" in totals
+    if excluding:
+        lines.append(f"{totals['excluded']} rules are excluded as not testable.")
+        lines += [
+            "",
+            "| Draft | Rules | Tagged | Covered | Excluded | Table rows |",
+            "|-------|------:|-------:|--------:|---------:|-----------:|",
+        ]
+    else:
+        lines += [
+            "",
+            "| Draft | Rules | Tagged | Covered | Table rows |",
+            "|-------|------:|-------:|--------:|-----------:|",
+        ]
     for entry in report["drafts"]:
+        excluded = f" {len(entry.get('excluded', []))} |" if excluding else ""
         lines.append(
-            f"| {md_text(entry['draft'])} | {entry['rules']} | {entry['tagged']} | {entry['covered']} | {entry['table_rows']} |"
+            f"| {md_text(entry['draft'])} | {entry['rules']} | {entry['tagged']} | {entry['covered']} |{excluded} {entry['table_rows']} |"
         )
     if report["profiles"]:
         lines += [
@@ -2335,6 +2503,16 @@ def render_markdown(report: dict[str, Any]) -> str:
             text = md_text(rule["excerpt"])
             problem = f" [{md_text(rule['id_problem'])} ID, not credited]" if rule.get("id_problem") else ""
             lines.append(f"- {md_code(rule['key'])} (line {rule['line']}){problem}: {text}")
+    if excluding and totals["excluded"]:
+        lines += ["", "## Excluded rules"]
+        for entry in report["drafts"]:
+            if not entry.get("excluded"):
+                continue
+            lines += ["", f"### {md_text(entry['draft'])} ({md_text(entry['file'])})", ""]
+            lines += [
+                f"- {md_code(rule['key'])} (line {rule['line']}): {md_text(rule['reason'])}"
+                for rule in entry["excluded"]
+            ]
     return "\n".join(lines) + "\n"
 
 
@@ -2401,7 +2579,7 @@ def git_commit(path: Path) -> str | None:
     return f"{commit}-dirty" if working != head else commit
 
 
-def specs_fingerprint(specs_dir: Path) -> str:
+def specs_fingerprint(specs_dir: Path, drafts: frozenset[str] | None = None) -> str:
     """Return a sha256 over the path and bytes of every draft draft_paths finds.
 
     generate compares it before and after reading the drafts. The commit label alone
@@ -2409,7 +2587,7 @@ def specs_fingerprint(specs_dir: Path) -> str:
     A draft that cannot be read hashes as a marker, so it differs from its contents.
     """
     digest = hashlib.sha256()
-    for path in draft_paths(specs_dir):
+    for path in draft_paths(specs_dir, drafts):
         name = path.relative_to(specs_dir).as_posix().encode("utf-8")
         try:
             data = path.read_bytes()
@@ -2459,7 +2637,7 @@ def generate(
     # commit named, so refuse to name one rather than attest the wrong source. The
     # fingerprint catches a draft that changes again in an already dirty checkout, whose
     # label stays '<HEAD>-dirty'.
-    fingerprint_before = specs_fingerprint(specs_dir)
+    fingerprint_before = specs_fingerprint(specs_dir, drafts)
     commit_before = git_commit(specs_dir)
     requirements, warnings, table_rows, draft_files = extract_all(
         specs_dir, render, drafts
@@ -2469,7 +2647,7 @@ def generate(
         raise ValueError(
             f"{specs_dir} changed while it was read ({commit_before} -> {commit}); run again"
         )
-    if specs_fingerprint(specs_dir) != fingerprint_before:
+    if specs_fingerprint(specs_dir, drafts) != fingerprint_before:
         raise ValueError(f"{specs_dir} drafts changed while they were read; run again")
     claims = load_claims(
         pair_scenarios_path=PAIR_SCENARIOS_PATH,
@@ -2478,26 +2656,33 @@ def generate(
     profiles = load_profiles()
     adapters = load_capabilities()
     specs: dict[str, str | None] = {"source": source, "commit": commit}
-    return build_report(
+    # Versions come from the adapters' lockfiles, which the conformance jobs install
+    # with --locked, so the report needs no SDK toolchain and counts the same claims.
+    unresolved: set[str] = set()
+    report = build_report(
         requirements,
         claims,
         profiles,
         warnings,
         specs,
         table_rows,
-        version_applies=version_checker(warnings),
+        version_applies=version_checker(warnings, pinned_version, unresolved),
         draft_files=draft_files,
         adapters=adapters,
         only_drafts=drafts,
     )
+    report["unresolved_adapters"] = sorted(unresolved)
+    return report
 
 
-def checked_renderer(specs_dir: Path, command: list[str] | None) -> KramdownRfc:
+def checked_renderer(
+    specs_dir: Path, command: list[str] | None, drafts: frozenset[str] | None = None
+) -> KramdownRfc:
     """Return a kramdown-rfc renderer checked against the version specs_dir pins.
 
     A missing specs directory is reported first, as before kramdown-rfc was needed.
     """
-    draft_paths(specs_dir)
+    draft_paths(specs_dir, drafts)
     kramdown = KramdownRfc(command)
     kramdown.require(locked_kramdown_rfc_version(specs_dir))
     return kramdown
@@ -2539,20 +2724,38 @@ def main(argv: list[str] | None = None) -> int:
         help="comma-separated draft short names to report on, such as "
         "core,intent-charge,tempo-charge (default, or when empty: every draft)",
     )
+    parser.add_argument(
+        "--exclude",
+        type=Path,
+        help="JSON file of requirement IDs that are not testable, each with a reason "
+        "(such as requirements-exclusions.json); they leave the uncovered list and the "
+        "rules --fail-under counts",
+    )
+    parser.add_argument(
+        "--fail-under",
+        type=parse_fail_under,
+        action="append",
+        default=[],
+        metavar="DRAFT=N",
+        help="exit 1 when a draft covers fewer than N of its testable rules (rules less "
+        "excluded ones), or less than N%% of them with a trailing %%; repeatable",
+    )
     args = parser.parse_args(argv)
 
     try:
         if args.specs:
             specs_dir = args.specs.resolve()
-            render = checked_renderer(specs_dir, args.kramdown_rfc)
+            render = checked_renderer(specs_dir, args.kramdown_rfc, args.drafts)
             report = generate(specs_dir, str(args.specs), render, args.drafts)
         else:
             with tempfile.TemporaryDirectory(prefix="mpp-specs-") as directory:
                 specs_dir = clone_specs(Path(directory) / "mpp-specs", args.ref)
-                render = checked_renderer(specs_dir, args.kramdown_rfc)
+                render = checked_renderer(specs_dir, args.kramdown_rfc, args.drafts)
                 report = generate(
                     specs_dir, f"{SPECS_REPOSITORY}@{args.ref}", render, args.drafts
                 )
+        if args.exclude:
+            apply_exclusions(report, load_exclusions(args.exclude), args.drafts)
     except ValueError as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
@@ -2565,6 +2768,23 @@ def main(argv: list[str] | None = None) -> int:
         f"wrote {args.json} and {args.markdown}",
         file=sys.stderr,
     )
+    unresolved = report.get("unresolved_adapters") or []
+    if args.fail_under and unresolved:
+        # Claims those versions gate are not counted, so a low count says nothing
+        # about lost coverage: fail as an error, not as a coverage regression.
+        print(
+            "error: cannot check --fail-under: pinned SDK version unknown for "
+            f"{', '.join(unresolved)} (see the report's warnings)",
+            file=sys.stderr,
+        )
+        return 2
+    lines, failures = check_fail_under(report, args.fail_under)
+    for line in lines:
+        print(line, file=sys.stderr)
+    if failures:
+        drafts = ", ".join(line.split(":", 1)[0] for line in failures)
+        print(f"error: coverage fell below --fail-under for {drafts}", file=sys.stderr)
+        return 1
     return 0
 
 

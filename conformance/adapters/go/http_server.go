@@ -318,7 +318,9 @@ func newHTTPServerHandler(input httpServerInput) (http.Handler, error) {
 // credentialValidates reports whether the request's Payment credential passes
 // mpp-go's Mpp.ValidateCredential for one of the route's offers: the challenge
 // id's HMAC binding, realm, method, intent, expiry and the method's
-// non-mutating Validate, without settling.
+// non-mutating Validate, without settling. ValidateCredential never sees the
+// request, so the body digest the challenge binds is compared here, as the
+// payment middleware does; a mismatch falls through to its 402.
 func credentialValidates(r *http.Request, payments []*server.Mpp) bool {
 	for _, payment := range payments {
 		header := r.Header.Get(payment.CredentialHeader())
@@ -330,11 +332,22 @@ func credentialValidates(r *http.Request, payments []*server.Mpp) bool {
 		if err != nil {
 			continue
 		}
-		if _, err := payment.ValidateCredential(r.Context(), credential); err == nil {
+		if _, err := payment.ValidateCredential(r.Context(), credential); err == nil && matchesBodyDigest(r, credential) {
 			return true
 		}
 	}
 	return false
+}
+
+// matchesBodyDigest reports whether the request body matches the digest the
+// credential's challenge binds: true when it binds none. It restores r.Body
+// for the handler that runs next.
+func matchesBodyDigest(r *http.Request, credential *mpp.Credential) bool {
+	if credential.Challenge.Digest == "" {
+		return true
+	}
+	body, err := server.ReadRequestBody(r)
+	return err == nil && mpp.VerifyBodyDigest(credential.Challenge.Digest, body)
 }
 
 // handleHTTPServer starts the http.server operation: it writes the adapter

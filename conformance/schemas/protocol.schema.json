@@ -535,6 +535,10 @@
             "deniedToken": { "type": "string", "minLength": 1 }
           }
         },
+        "digest": {
+          "type": "boolean",
+          "description": "Bind each challenge the route issues for a request with a body to that body's digest, as the SDK's digest route option does, and accept a credential only with the same body. A server adapter whose SDK always binds the digest, or cannot, ignores it."
+        },
         "deniedPaidRequests": {
           "type": "integer",
           "minimum": 0,

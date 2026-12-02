@@ -29,7 +29,7 @@ import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { createInterface } from 'node:readline'
 
-import { Challenge, Credential, Errors, Method, Receipt, z } from 'mppx'
+import { BodyDigest, Challenge, Credential, Errors, Method, Receipt, z } from 'mppx'
 import * as Client from 'mppx/client'
 import { Proof } from 'mppx/tempo'
 import { Mppx, Request as ServerRequest, Store, stripe, tempo } from 'mppx/server'
@@ -1037,6 +1037,7 @@ type HttpServerInput = {
 		bearerAuth?: HttpServerBearerAuth
 		deniedPaidRequests?: number
 		gonePaidRequests?: number
+		digest?: boolean
 	}[]
 }
 
@@ -1144,9 +1145,10 @@ async function startHttpServer(input: HttpServerInput): Promise<AdapterResponse>
 	const handlers = new Map(
 		input.routes.map((route) => {
 			const identity = route.bearerAuth ? { identity: [bearerVerifier(route.bearerAuth)] } : {}
+			const digest = route.digest ? { digest: true } : {}
 			const entries = route.offers.map(
 				({ method, intent, request, ...options }) =>
-					[methods[keys.indexOf(`${method}/${intent}`)]!, { ...request, ...options, ...identity }] as const,
+					[methods[keys.indexOf(`${method}/${intent}`)]!, { ...request, ...options, ...identity, ...digest }] as const,
 			)
 			const handler =
 				entries.length === 1
@@ -1167,6 +1169,9 @@ async function startHttpServer(input: HttpServerInput): Promise<AdapterResponse>
 			// The resource is missing after the payment verified: mppx validates the
 			// credential without settling it, and the route answers 404 with no
 			// challenge, so the same credential pays once the resource is back.
+			// validateCredential() never sees the request, so the body digest the
+			// challenge binds is compared here, as the route handler does; a
+			// mismatch falls through to the handler's 402 and takes no slot.
 			const limit = entry.route.gonePaidRequests ?? 0
 			if ((gone.get(entry.route.path) ?? 0) < limit) {
 				const header = request.headers.get(input.requiresAuth ? 'payment-authorization' : 'authorization')
@@ -1180,7 +1185,8 @@ async function startHttpServer(input: HttpServerInput): Promise<AdapterResponse>
 				const valid =
 					header !== null &&
 					/^Payment\s/i.test(header) &&
-					(await Promise.all(entry.route.offers.map(validates))).some(Boolean)
+					(await Promise.all(entry.route.offers.map(validates))).some(Boolean) &&
+					(await matchesBodyDigest(request, header))
 				// Checked again after the awaits and recorded with none between, so
 				// concurrent copies of one credential take at most `limit` slots.
 				const goneSoFar = gone.get(entry.route.path) ?? 0
@@ -1215,6 +1221,20 @@ async function startHttpServer(input: HttpServerInput): Promise<AdapterResponse>
 	const { port } = server.address() as AddressInfo
 	process.once('SIGTERM', () => server.close(() => process.exit(0)))
 	return adapterSuccess({ url: `http://127.0.0.1:${port}`, countersUrl: `http://127.0.0.1:${port}${COUNTERS_PATH}` })
+}
+
+// Whether a request's body matches the digest its Payment credential's
+// challenge binds, as mppx's route handler checks it: true when the challenge
+// binds no digest, false for a credential that does not parse.
+async function matchesBodyDigest(request: Request, header: string): Promise<boolean> {
+	try {
+		const { digest } = Credential.deserialize(header).challenge
+		if (digest === undefined) return true
+		// The request's own bytes: text() would replace invalid UTF-8 and drop a BOM.
+		return BodyDigest.verify(digest as never, new Uint8Array(await request.clone().arrayBuffer()))
+	} catch {
+		return false
+	}
 }
 
 // Where a server reports its counters; route paths cannot contain a dot.

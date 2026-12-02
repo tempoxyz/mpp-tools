@@ -542,6 +542,10 @@ read-only validate stage and a settling broadcast stage) with `404`
 so the same credential pays once the route serves again. A credential that
 fails validation gets the SDK's usual `402`. A server adapter whose SDK cannot
 validate a credential without settling it returns `unsupported_operation`.
+A route's optional `digest` (a boolean) is the SDK's digest
+route option: each challenge issued for a request with a body binds that body's
+digest, and a credential pays only with the same body. An adapter whose SDK
+always binds the digest, or has no such option, ignores it.
 
 The server's info may carry `countersUrl`, which answers `GET` with its
 running totals `{ "handled": integer, "settled": integer }`: paid `200`
@@ -563,6 +567,12 @@ snapshots, sorted, as `responses`. Besides the protocol fields, a step's
 snapshot carries `exposed` only when a response carries a secret it must not:
 `credential` for the Payment credential the step sent, in a non-2xx response,
 and `secretKey` for the server's challenge-binding secret, in any response.
+For a step with a `body`, each challenge records `digestMatchesBody` in place
+of its `digest`: `true` when the `digest` parameter contains `sha-256=:`
+and the base64 that follows it, up to the next `:`, decodes to the SHA-256 of
+the body; `false` otherwise, including when `digest` is absent. The runner
+parses the value no further. An expected failure's `fields` reach into lists:
+`challenges.digestMatchesBody` covers that field of every challenge of the step.
 
 ## Canonical Values
 

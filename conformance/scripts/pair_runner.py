@@ -15,6 +15,7 @@ from __future__ import annotations
 import argparse
 import base64
 import binascii
+import hashlib
 import json
 import re
 import sys
@@ -218,10 +219,29 @@ def quote(value: str) -> str:
     return f'"{escaped}"'
 
 
-def normalize_challenge(params: dict[str, str]) -> dict[str, Any]:
+def digest_matches_body(digest: str | None, body: str) -> bool:
+    """Whether a challenge's digest has a sha-256 Byte Sequence equal to the SHA-256 of body.
+
+    It reads only the base64 between "sha-256=:" and the next ':'.
+    """
+    if digest is None or "sha-256=:" not in digest:
+        return False
+    encoded = digest.split("sha-256=:", 1)[1].split(":", 1)[0]
+    try:
+        value = base64.b64decode(encoded + "=" * (-len(encoded) % 4), validate=True)
+    except (binascii.Error, ValueError):
+        return False
+    return value == hashlib.sha256(body.encode("utf-8")).digest()
+
+
+def normalize_challenge(params: dict[str, str], request_body: str | None = None) -> dict[str, Any]:
+    """The snapshot of one challenge. For a request with a body, digest is
+    replaced by digestMatchesBody, whether it binds that body."""
     challenge: dict[str, Any] = dict(params)
     if "id" in challenge:
         challenge["id"] = MASK
+    if request_body is not None:
+        challenge["digestMatchesBody"] = digest_matches_body(challenge.pop("digest", None), request_body)
     if "request" in challenge:
         try:
             request = b64url_json(challenge["request"])
@@ -252,11 +272,11 @@ def header_values(headers: Any, name: str) -> list[str]:
     return [str(value) for key, value in items if str(key).lower() == name.lower()]
 
 
-def normalize_response(status: int, headers: Any, body: bytes | str) -> dict[str, Any]:
+def normalize_response(status: int, headers: Any, body: bytes | str, request_body: str | None = None) -> dict[str, Any]:
     """The snapshot of one HTTP response, with volatile values masked."""
     snapshot: dict[str, Any] = {"status": status}
     challenges = [
-        normalize_challenge(challenge)
+        normalize_challenge(challenge, request_body)
         for value in header_values(headers, "WWW-Authenticate")
         for challenge in split_challenges(value)
     ]
@@ -429,7 +449,7 @@ class ScenarioRun:
             return self.send_parallel(step, url, headers)
         status, response_headers, body = http_request(url, headers, step.get("method", "GET"), step.get("body"))
         self.responses[step["name"]] = (status, response_headers, body)
-        snapshot = normalize_response(status, response_headers, body)
+        snapshot = normalize_response(status, response_headers, body, step.get("body"))
         exposed = exposed_secrets(status, response_headers, body, sent_credential(headers))
         return {**snapshot, "exposed": exposed} if exposed else snapshot
 
@@ -619,6 +639,9 @@ MISSING = object()
 # A list index in a dotted field, in one spelling only (responses.0, never
 # responses.00), so the gap report's literal field match agrees with masking.
 LIST_INDEX = re.compile(r"0|[1-9][0-9]*")
+# A member name below a list, such as challenges.digest, reaches every element;
+# any other key (responses.00, responses.+0) names nothing.
+MEMBER_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 
 
 def child(value: Any, key: str) -> Any:
@@ -631,25 +654,47 @@ def child(value: Any, key: str) -> Any:
 
 
 def field_value(snapshot: dict[str, Any], field: str) -> Any:
-    """The value at a dotted field of a step snapshot, such as receipt.timestamp, or MISSING."""
-    value: Any = snapshot
-    for key in field.split("."):
-        value = child(value, key)
+    """The value at a dotted field of a step snapshot, such as receipt.timestamp, or MISSING.
+
+    A numeric key picks a list item (responses.0). A member name below a list,
+    such as challenges.digest, is the list of that field of each element.
+    """
+
+    def at(value: Any, keys: list[str]) -> Any:
+        if not keys:
+            return value
+        if isinstance(value, list) and MEMBER_NAME.fullmatch(keys[0]):
+            return [at(item, keys) for item in value]
+        value = child(value, keys[0])
         if value is MISSING:
             return MISSING
-    return value
+        return at(value, keys[1:])
+
+    return at(snapshot, field.split("."))
 
 
 def without_fields(snapshot: dict[str, Any], fields: list[str]) -> dict[str, Any]:
-    """A copy of a step snapshot with the given dotted fields removed."""
+    """A copy of a step snapshot with the given dotted fields removed.
+
+    A field below a list, such as challenges.digest, is removed from each element.
+    """
+
+    def remove(value: Any, keys: list[str]) -> None:
+        if isinstance(value, list) and MEMBER_NAME.fullmatch(keys[0]):
+            for item in value:
+                remove(item, keys)
+        elif isinstance(value, list):
+            if len(keys) > 1:
+                remove(child(value, keys[0]), keys[1:])
+        elif isinstance(value, dict):
+            if len(keys) == 1:
+                value.pop(keys[0], None)
+            elif keys[0] in value:
+                remove(value[keys[0]], keys[1:])
+
     copy = json.loads(json.dumps(snapshot))
     for field in fields:
-        *parents, last = field.split(".")
-        value = copy
-        for key in parents:
-            value = child(value, key)
-        if isinstance(value, dict):
-            value.pop(last, None)
+        remove(copy, field.split("."))
     return copy
 
 
