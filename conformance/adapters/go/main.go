@@ -371,7 +371,7 @@ func handleFormatReceipt(input string) {
 		setReceiptExtra(receipt, extra)
 	}
 
-	formatted, err := formatConformanceReceipt(receipt)
+	formatted, err := mpp.FormatReceiptWithError(receipt)
 	if err != nil {
 		printJSON(commandResponse{Success: false, Error: err.Error(), ErrorType: "format_error"})
 		return
@@ -932,32 +932,6 @@ func generateConformanceChallengeID(secretKey, realm, method, intent string, req
 		Opaque:    opaqueMap,
 		Header:    header,
 	})
-}
-
-func formatConformanceReceipt(receipt *mpp.Receipt) (string, error) {
-	payload := map[string]any{
-		"status":    receipt.Status,
-		"timestamp": formatReceiptTimestamp(receipt.Timestamp),
-		"reference": receipt.Reference,
-		"method":    receipt.Method,
-	}
-	if receipt.ExternalID != "" {
-		payload["externalId"] = receipt.ExternalID
-	}
-	if receipt.SubscriptionID != "" {
-		payload["subscriptionId"] = receipt.SubscriptionID
-	}
-	if extra := receiptExtra(receipt); len(extra) > 0 {
-		payload["extra"] = extra
-	}
-	addReceiptExtensions(payload, receipt.Extensions)
-
-	encoded, err := json.Marshal(payload)
-	if err != nil {
-		return "", err
-	}
-
-	return base64.RawURLEncoding.EncodeToString(encoded), nil
 }
 
 func formatReceiptTimestamp(timestamp time.Time) string {
