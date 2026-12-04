@@ -1199,7 +1199,10 @@
             "both_fields",
             "comma_joined"
           ],
-          "reason": "pympp does not count Payment credentials yet; the core spec answers a request with more than one Payment credential with 400 bad-request and no challenge."
+          "sdkVersions": {
+            "python": "<=0.27.1"
+          },
+          "reason": "pympp 0.27.1 and earlier do not count Payment credentials (tempoxyz/pympp#480 adds it); the core spec answers a request with more than one Payment credential with 400 bad-request and no challenge."
         },
         {
           "client": "*",
