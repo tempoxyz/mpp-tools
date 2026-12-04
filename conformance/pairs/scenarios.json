@@ -2333,7 +2333,10 @@
             "contentType",
             "body"
           ],
-          "reason": "pympp answers a request its route identity verifier forbids with a 403 whose reason is plain text; mppx answers with an application/problem+json access-denied Problem Details body."
+          "sdkVersions": {
+            "python": "<=0.27.1"
+          },
+          "reason": "pympp 0.27.1 and earlier answer a request their route identity verifier forbids with a 403 whose reason is plain text; mppx 0.22.4 and later (wevm/mppx#1409, and tempoxyz/pympp#482 once released) answer with an application/problem+json access-denied Problem Details body."
         },
         {
           "client": "*",
@@ -2346,7 +2349,26 @@
             "contentType",
             "body"
           ],
-          "reason": "mpp-rs answers a request its route identity verifier forbids with a 403 whose reason is plain text; mppx answers with an application/problem+json access-denied Problem Details body."
+          "sdkVersions": {
+            "rust": "<=0.22.0"
+          },
+          "reason": "mpp-rs 0.22.0 and earlier answer a request their route identity verifier forbids with a 403 whose reason is plain text; mppx 0.22.4 and later (wevm/mppx#1409, and tempoxyz/mpp-rs#780 once released) answer with an application/problem+json access-denied Problem Details body."
+        },
+        {
+          "client": "*",
+          "server": "typescript",
+          "steps": [
+            "denied_token",
+            "paid_denied_token"
+          ],
+          "fields": [
+            "contentType",
+            "body"
+          ],
+          "sdkVersions": {
+            "typescript": "<0.22.4"
+          },
+          "reason": "mppx before 0.22.4 answers a request its route identity verifier forbids with a 403 whose reason is plain text; from 0.22.4 (wevm/mppx#1409) it answers with an application/problem+json access-denied Problem Details body, as the snapshot records."
         }
       ]
     },
