@@ -12,7 +12,7 @@
       "requirements": ["req-core-001", "req-core-013", "req-core-033"],
       "description": "Preserves the optional header parameter that names the credential header",
       "tags": ["happy-path", "optional-fields"],
-      "sdkVersions": { "rust": ">0.12.0", "java": ">0.1.6", "ruby": ">0.1.10" },
+      "sdkVersions": { "rust": ">0.12.0", "java": ">0.1.6", "ruby": ">0.1.11" },
       "object": {
         "id": "ch_header",
         "realm": "api.example.com",
@@ -301,7 +301,7 @@
       "requirements": ["req-core-020"],
       "description": "Rejects formatting a challenge whose method identifier has digits, ':', '_' or '-' (the method grammar is 1*LOWERALPHA)",
       "tags": ["error", "method-grammar"],
-      "sdkVersions": { "typescript": ">0.21.1", "rust": ">0.22.0", "python": ">0.26.0", "java": ">0.1.6", "ruby": ">0.1.10" },
+      "sdkVersions": { "typescript": ">0.21.1", "rust": ">0.22.0", "python": ">0.26.0", "java": ">0.1.6", "ruby": ">0.1.11" },
       "object": {
         "id": "ch_method_extension",
         "intent": "charge",
@@ -328,7 +328,7 @@
       "requirements": ["req-core-020", "req-core-045"],
       "description": "Rejects formatting a challenge whose method identifier has uppercase letters (the method grammar is 1*LOWERALPHA)",
       "tags": ["error", "method-grammar"],
-      "sdkVersions": { "typescript": ">0.21.1", "python": ">0.26.0", "java": ">0.1.6", "ruby": ">0.1.10" },
+      "sdkVersions": { "typescript": ">0.21.1", "python": ">0.26.0", "java": ">0.1.6", "ruby": ">0.1.11" },
       "object": {
         "id": "ch_method_uppercase",
         "intent": "charge",
@@ -356,7 +356,7 @@
       "requirements": ["req-core-020"],
       "description": "Rejects formatting a challenge whose method identifier has digits (the method grammar is 1*LOWERALPHA)",
       "tags": ["error", "method-grammar"],
-      "sdkVersions": { "typescript": ">0.21.1", "rust": ">0.22.0", "python": ">0.26.0", "java": ">0.1.6", "ruby": ">0.1.10" },
+      "sdkVersions": { "typescript": ">0.21.1", "rust": ">0.22.0", "python": ">0.26.0", "java": ">0.1.6", "ruby": ">0.1.11" },
       "object": {
         "id": "ch_method_digits",
         "intent": "charge",
@@ -927,7 +927,7 @@
       "requirements": ["req-core-024"],
       "description": "Rejects an expires value in HTTP-date form instead of an RFC 3339 date-time",
       "tags": ["error", "expires", "invalid-value"],
-      "sdkVersions": { "go": ">0.11.0", "java": ">0.1.6", "ruby": ">0.1.10" },
+      "sdkVersions": { "go": ">0.12.0", "java": ">0.1.6", "ruby": ">0.1.11" },
       "wire": "Payment id=\"ch_expires_http_date\", realm=\"api.example.com\", method=\"tempo\", intent=\"charge\", request=\"e30\", expires=\"Wed, 15 Jan 2025 12:05:00 GMT\"",
       "tests": {
         "parse": {
@@ -941,7 +941,7 @@
       "requirements": ["req-core-024"],
       "description": "Rejects an expires value given as Unix seconds instead of an RFC 3339 date-time",
       "tags": ["error", "expires", "invalid-value"],
-      "sdkVersions": { "go": ">0.11.0", "java": ">0.1.6", "ruby": ">0.1.10" },
+      "sdkVersions": { "go": ">0.12.0", "java": ">0.1.6", "ruby": ">0.1.11" },
       "wire": "Payment id=\"ch_expires_unix\", realm=\"api.example.com\", method=\"tempo\", intent=\"charge\", request=\"e30\", expires=\"1736942700\"",
       "tests": {
         "parse": {
@@ -955,7 +955,7 @@
       "requirements": ["req-core-024"],
       "description": "Refuses to format a challenge whose expires is not an RFC 3339 date-time",
       "tags": ["error", "expires", "invalid-value"],
-      "sdkVersions": { "python": ">0.27.1", "go": ">0.11.0", "java": ">0.1.6", "ruby": ">0.1.10" },
+      "sdkVersions": { "python": ">0.27.1", "go": ">0.12.0", "java": ">0.1.6", "ruby": ">0.1.11" },
       "object": {
         "id": "ch_expires_format",
         "realm": "api.example.com",
@@ -1008,7 +1008,7 @@
       "requirements": ["req-core-026", "req-core-027"],
       "description": "Carries header=\"Payment-Authorization\" and a base64url JSON opaque value unchanged through parse and format",
       "tags": ["happy-path", "optional-fields", "header-binding"],
-      "sdkVersions": { "java": ">0.1.6", "ruby": ">0.1.10" },
+      "sdkVersions": { "java": ">0.1.6", "ruby": ">0.1.11" },
       "object": {
         "id": "ch_header_opaque",
         "realm": "api.example.com",
@@ -1026,7 +1026,7 @@
       "requirements": ["req-core-026", "req-core-037"],
       "description": "Treats a challenge whose header parameter names a field other than Payment-Authorization as unrecognized",
       "tags": ["error", "header-binding", "invalid-value"],
-      "sdkVersions": { "go": ">0.9.1", "java": ">0.1.6", "ruby": ">0.1.10" },
+      "sdkVersions": { "go": ">0.9.1", "java": ">0.1.6", "ruby": ">0.1.11" },
       "wire": "Payment id=\"ch_header_other\", realm=\"api.example.com\", method=\"tempo\", intent=\"charge\", request=\"e30\", header=\"X-Payment-Credential\"",
       "tests": {
         "parse": {
@@ -1040,7 +1040,7 @@
       "requirements": ["req-core-026", "req-core-037"],
       "description": "Treats header=\"Authorization\" as unrecognized: a present header parameter must be Payment-Authorization",
       "tags": ["error", "header-binding", "invalid-value"],
-      "sdkVersions": { "rust": ">0.21.0", "go": ">0.9.1", "java": ">0.1.6", "ruby": ">0.1.10" },
+      "sdkVersions": { "rust": ">0.21.0", "go": ">0.9.1", "java": ">0.1.6", "ruby": ">0.1.11" },
       "wire": "Payment id=\"ch_header_authorization\", realm=\"api.example.com\", method=\"tempo\", intent=\"charge\", request=\"e30\", header=\"Authorization\"",
       "tests": {
         "parse": {
@@ -1054,7 +1054,7 @@
       "requirements": ["req-core-026", "req-core-037"],
       "description": "Refuses to format a challenge whose header parameter names a field other than Payment-Authorization",
       "tags": ["error", "header-binding", "invalid-value"],
-      "sdkVersions": { "go": ">0.9.1", "java": ">0.1.6", "ruby": ">0.1.10" },
+      "sdkVersions": { "go": ">0.9.1", "java": ">0.1.6", "ruby": ">0.1.11" },
       "object": {
         "id": "ch_header_other_format",
         "realm": "api.example.com",

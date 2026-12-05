@@ -47,6 +47,9 @@
             "body",
             "contentType"
           ],
+          "sdkVersions": {
+            "go": "<0.12.0"
+          },
           "reason": "mpp-go answers an unpaid request with a bare 402 (WWW-Authenticate and Cache-Control only, no body); mppx adds an application/problem+json payment-required body."
         },
         {
@@ -58,6 +61,9 @@
           "fields": [
             "receipt.timestamp"
           ],
+          "sdkVersions": {
+            "go": "<0.12.0"
+          },
           "reason": "mpp-go formats receipt timestamps with milliseconds (2026-01-01T00:00:00.000Z); mppx keeps the method's timestamp as given (2026-01-01T00:00:00Z)."
         }
       ],
@@ -228,6 +234,9 @@
             "body",
             "contentType"
           ],
+          "sdkVersions": {
+            "go": "<0.12.0"
+          },
           "reason": "mpp-go answers an unpaid request with a bare 402 (WWW-Authenticate and Cache-Control only, no body); mppx adds an application/problem+json payment-required body."
         },
         {
@@ -239,6 +248,9 @@
           "fields": [
             "receipt.timestamp"
           ],
+          "sdkVersions": {
+            "go": "<0.12.0"
+          },
           "reason": "mpp-go formats receipt timestamps with milliseconds (2026-01-01T00:00:00.000Z); mppx keeps the method's timestamp as given (2026-01-01T00:00:00Z)."
         },
         {
@@ -247,6 +259,9 @@
           "steps": [
             "replayed"
           ],
+          "sdkVersions": {
+            "rust": "<0.23.0"
+          },
           "reason": "mpp-rs answers a replayed credential with 403 verification-failed and no challenge (ErrorCode::CredentialReplayed); the core spec answers 402 invalid-challenge with a fresh challenge."
         }
       ]
@@ -323,6 +338,9 @@
             "body",
             "contentType"
           ],
+          "sdkVersions": {
+            "go": "<0.12.0"
+          },
           "reason": "mpp-go answers an unpaid request with a bare 402 (WWW-Authenticate and Cache-Control only, no body); mppx adds an application/problem+json payment-required body."
         }
       ]
@@ -388,6 +406,9 @@
             "body",
             "contentType"
           ],
+          "sdkVersions": {
+            "go": "<0.12.0"
+          },
           "reason": "mpp-go answers an unpaid request with a bare 402 (WWW-Authenticate and Cache-Control only, no body); mppx adds an application/problem+json payment-required body."
         }
       ],
@@ -506,6 +527,9 @@
             "body",
             "contentType"
           ],
+          "sdkVersions": {
+            "go": "<0.12.0"
+          },
           "reason": "mpp-go answers an unpaid request with a bare 402 (WWW-Authenticate and Cache-Control only, no body); mppx adds an application/problem+json payment-required body."
         }
       ],
@@ -633,6 +657,9 @@
             "body",
             "contentType"
           ],
+          "sdkVersions": {
+            "go": "<0.12.0"
+          },
           "reason": "mpp-go answers an unpaid request with a bare 402 (WWW-Authenticate and Cache-Control only, no body); mppx adds an application/problem+json payment-required body."
         }
       ],
@@ -758,6 +785,9 @@
             "body",
             "contentType"
           ],
+          "sdkVersions": {
+            "go": "<0.12.0"
+          },
           "reason": "mpp-go answers an unpaid request with a bare 402 (WWW-Authenticate and Cache-Control only, no body); mppx adds an application/problem+json payment-required body."
         },
         {
@@ -769,6 +799,9 @@
           "fields": [
             "receipt.timestamp"
           ],
+          "sdkVersions": {
+            "go": "<0.12.0"
+          },
           "reason": "mpp-go formats receipt timestamps with milliseconds (2026-01-01T00:00:00.000Z); mppx keeps the method's timestamp as given (2026-01-01T00:00:00Z)."
         }
       ],
@@ -908,6 +941,9 @@
           "fields": [
             "receipt.timestamp"
           ],
+          "sdkVersions": {
+            "go": "<0.12.0"
+          },
           "reason": "mpp-go formats receipt timestamps with milliseconds (2026-01-01T00:00:00.000Z); mppx keeps the method's timestamp as given (2026-01-01T00:00:00Z)."
         },
         {
@@ -920,6 +956,9 @@
             "body",
             "contentType"
           ],
+          "sdkVersions": {
+            "go": "<0.12.0"
+          },
           "reason": "mpp-go answers an unpaid request with a bare 402 (WWW-Authenticate and Cache-Control only, no body); mppx adds an application/problem+json payment-required body."
         }
       ],
@@ -1002,6 +1041,9 @@
             "body",
             "contentType"
           ],
+          "sdkVersions": {
+            "go": "<0.12.0"
+          },
           "reason": "mpp-go answers an unpaid request with a bare 402 (WWW-Authenticate and Cache-Control only, no body); mppx adds an application/problem+json payment-required body."
         },
         {
@@ -1013,6 +1055,9 @@
           "fields": [
             "receipt.timestamp"
           ],
+          "sdkVersions": {
+            "go": "<0.12.0"
+          },
           "reason": "mpp-go formats receipt timestamps with milliseconds (2026-01-01T00:00:00.000Z); mppx keeps the method's timestamp as given (2026-01-01T00:00:00Z)."
         }
       ],
@@ -1099,6 +1144,9 @@
             "body",
             "contentType"
           ],
+          "sdkVersions": {
+            "go": "<0.12.0"
+          },
           "reason": "mpp-go answers an unpaid request with a bare 402 (WWW-Authenticate and Cache-Control only, no body); mppx adds an application/problem+json payment-required body."
         }
       ],
@@ -1211,6 +1259,9 @@
             "both_fields",
             "comma_joined"
           ],
+          "sdkVersions": {
+            "rust": "<0.23.0"
+          },
           "reason": "mpp-rs does not count Payment credentials yet; the core spec answers a request with more than one Payment credential with 400 bad-request and no challenge."
         },
         {
@@ -1223,6 +1274,9 @@
             "body",
             "contentType"
           ],
+          "sdkVersions": {
+            "go": "<0.12.0"
+          },
           "reason": "mpp-go answers an unpaid request with a bare 402 (WWW-Authenticate and Cache-Control only, no body); mppx adds an application/problem+json payment-required body."
         }
       ],
@@ -1387,6 +1441,9 @@
             "body",
             "contentType"
           ],
+          "sdkVersions": {
+            "go": "<0.12.0"
+          },
           "reason": "mpp-go answers an unpaid request with a bare 402 (WWW-Authenticate and Cache-Control only, no body); mppx adds an application/problem+json payment-required body."
         },
         {
@@ -1398,6 +1455,9 @@
           "fields": [
             "receipt.timestamp"
           ],
+          "sdkVersions": {
+            "go": "<0.12.0"
+          },
           "reason": "mpp-go formats receipt timestamps with milliseconds (2026-01-01T00:00:00.000Z); mppx keeps the method's timestamp as given (2026-01-01T00:00:00Z)."
         },
         {
@@ -1499,6 +1559,9 @@
             "body",
             "contentType"
           ],
+          "sdkVersions": {
+            "go": "<0.12.0"
+          },
           "reason": "mpp-go answers an unpaid request with a bare 402 (WWW-Authenticate and Cache-Control only, no body); mppx adds an application/problem+json payment-required body."
         }
       ]
@@ -1554,6 +1617,9 @@
             "body",
             "contentType"
           ],
+          "sdkVersions": {
+            "go": "<0.12.0"
+          },
           "reason": "mpp-go answers an unpaid request with a bare 402 (WWW-Authenticate and Cache-Control only, no body); mppx adds an application/problem+json payment-required body."
         }
       ],
@@ -1729,6 +1795,9 @@
           "fields": [
             "challenges"
           ],
+          "sdkVersions": {
+            "go": "<0.12.0"
+          },
           "reason": "mpp-go's server ignores Accept-Payment (only mpp-go's client sends it) and returns every offer in server order; the core spec says servers SHOULD drop challenges the client gives q=0 and order the rest by its q values, as mppx does."
         },
         {
@@ -1742,6 +1811,9 @@
             "body",
             "contentType"
           ],
+          "sdkVersions": {
+            "go": "<0.12.0"
+          },
           "reason": "mpp-go answers an unpaid request with a bare 402 (WWW-Authenticate and Cache-Control only, no body); mppx adds an application/problem+json payment-required body."
         }
       ],
@@ -1865,6 +1937,9 @@
             "body",
             "contentType"
           ],
+          "sdkVersions": {
+            "go": "<0.12.0"
+          },
           "reason": "mpp-go answers an unpaid request with a bare 402 (WWW-Authenticate and Cache-Control only, no body); mppx adds an application/problem+json payment-required body.",
           "steps": [
             "absent",
@@ -2482,6 +2557,9 @@
           "fields": [
             "challenges.digestMatchesBody"
           ],
+          "sdkVersions": {
+            "typescript": "<0.22.7"
+          },
           "reason": "mppx writes the challenge digest as sha-256=<base64>, without the colons of the RFC 9530 Byte Sequence the core spec formats it with (sha-256=:<base64>:), so no sha-256=: member matches the body; the snapshot holds the spec's answer."
         },
         {
@@ -2494,6 +2572,9 @@
           "fields": [
             "challenges.digestMatchesBody"
           ],
+          "sdkVersions": {
+            "go": "<0.12.0"
+          },
           "reason": "mpp-go writes the challenge digest as sha-256=<base64>, as mppx does, without the colons of the RFC 9530 Byte Sequence the core spec formats it with (sha-256=:<base64>:), so no sha-256=: member matches the body."
         },
         {
@@ -2525,6 +2606,9 @@
             "body",
             "contentType"
           ],
+          "sdkVersions": {
+            "go": "<0.12.0"
+          },
           "reason": "mpp-go answers an unpaid request with a bare 402 (WWW-Authenticate and Cache-Control only, no body); mppx adds an application/problem+json payment-required body."
         },
         {
@@ -2536,6 +2620,9 @@
           "fields": [
             "receipt.timestamp"
           ],
+          "sdkVersions": {
+            "go": "<0.12.0"
+          },
           "reason": "mpp-go formats receipt timestamps with milliseconds (2026-01-01T00:00:00.000Z); mppx keeps the method's timestamp as given (2026-01-01T00:00:00Z)."
         },
         {
@@ -2610,6 +2697,9 @@
           "fields": [
             "receipt.timestamp"
           ],
+          "sdkVersions": {
+            "go": "<0.12.0"
+          },
           "reason": "mpp-go formats receipt timestamps with milliseconds (2026-01-01T00:00:00.000Z); mppx keeps the method's timestamp as given (2026-01-01T00:00:00Z)."
         },
         {
@@ -2807,6 +2897,9 @@
           "fields": [
             "receipt.timestamp"
           ],
+          "sdkVersions": {
+            "go": "<0.12.0"
+          },
           "reason": "mpp-go formats receipt timestamps with milliseconds (2026-01-01T00:00:00.000Z); mppx keeps the method's timestamp as given (2026-01-01T00:00:00Z)."
         },
         {
@@ -2940,6 +3033,9 @@
             "body",
             "contentType"
           ],
+          "sdkVersions": {
+            "go": "<0.12.0"
+          },
           "reason": "mpp-go answers an unpaid request with a bare 402 (WWW-Authenticate and Cache-Control only, no body); mppx adds an application/problem+json payment-required body."
         },
         {
@@ -2951,6 +3047,9 @@
           "fields": [
             "receipt.timestamp"
           ],
+          "sdkVersions": {
+            "go": "<0.12.0"
+          },
           "reason": "mpp-go formats receipt timestamps with milliseconds (2026-01-01T00:00:00.000Z); mppx keeps the method's timestamp as given (2026-01-01T00:00:00Z)."
         },
         {
@@ -3050,6 +3149,9 @@
             "body",
             "contentType"
           ],
+          "sdkVersions": {
+            "go": "<0.12.0"
+          },
           "reason": "mpp-go answers an unpaid request with a bare 402 (WWW-Authenticate and Cache-Control only, no body); mppx adds an application/problem+json payment-required body."
         },
         {
@@ -3061,6 +3163,9 @@
           "fields": [
             "receipt.timestamp"
           ],
+          "sdkVersions": {
+            "go": "<0.12.0"
+          },
           "reason": "mpp-go formats receipt timestamps with milliseconds (2026-01-01T00:00:00.000Z); mppx keeps the method's timestamp as given (2026-01-01T00:00:00Z)."
         },
         {
@@ -3198,6 +3303,9 @@
             "body",
             "contentType"
           ],
+          "sdkVersions": {
+            "go": "<0.12.0"
+          },
           "reason": "mpp-go answers an unpaid request with a bare 402 (WWW-Authenticate and Cache-Control only, no body); mppx adds an application/problem+json payment-required body."
         },
         {
@@ -3209,7 +3317,24 @@
           "fields": [
             "receipt.timestamp"
           ],
+          "sdkVersions": {
+            "go": "<0.12.0"
+          },
           "reason": "mpp-go formats receipt timestamps with milliseconds (2026-01-01T00:00:00.000Z); mppx keeps the method's timestamp as given (2026-01-01T00:00:00Z)."
+        },
+        {
+          "client": "*",
+          "server": "go",
+          "steps": [
+            "unpaid_post"
+          ],
+          "fields": [
+            "challenges.digestMatchesBody"
+          ],
+          "sdkVersions": {
+            "go": ">=0.12.0"
+          },
+          "reason": "mpp-go 0.12.0 and later bind the request body to an unpaid POST's challenge with an RFC 9530 digest; mppx issues that challenge without one."
         }
       ]
     },
@@ -3289,6 +3414,9 @@
             "body",
             "contentType"
           ],
+          "sdkVersions": {
+            "go": "<0.12.0"
+          },
           "reason": "mpp-go answers an unpaid request with a bare 402 (WWW-Authenticate and Cache-Control only, no body); mppx adds an application/problem+json payment-required body."
         },
         {
@@ -3300,6 +3428,9 @@
           "fields": [
             "receipt.timestamp"
           ],
+          "sdkVersions": {
+            "go": "<0.12.0"
+          },
           "reason": "mpp-go formats receipt timestamps with milliseconds (2026-01-01T00:00:00.000Z); mppx keeps the method's timestamp as given (2026-01-01T00:00:00Z)."
         }
       ]
@@ -3395,6 +3526,9 @@
           "fields": [
             "challenges.digestMatchesBody"
           ],
+          "sdkVersions": {
+            "typescript": "<0.22.7"
+          },
           "reason": "mppx writes the challenge digest as sha-256=<base64>, without the colons of the RFC 9530 Byte Sequence the core spec formats it with (sha-256=:<base64>:), so no sha-256=: member matches the body; the snapshot holds the spec's answer."
         },
         {
@@ -3407,6 +3541,9 @@
           "fields": [
             "challenges.digestMatchesBody"
           ],
+          "sdkVersions": {
+            "go": "<0.12.0"
+          },
           "reason": "mpp-go writes the challenge digest as sha-256=<base64>, as mppx does, without the colons of the RFC 9530 Byte Sequence the core spec formats it with (sha-256=:<base64>:), so no sha-256=: member matches the body."
         },
         {
@@ -3419,6 +3556,9 @@
             "body",
             "contentType"
           ],
+          "sdkVersions": {
+            "go": "<0.12.0"
+          },
           "reason": "mpp-go answers an unpaid request with a bare 402 (WWW-Authenticate and Cache-Control only, no body); mppx adds an application/problem+json payment-required body."
         },
         {
@@ -3430,6 +3570,9 @@
           "fields": [
             "receipt.timestamp"
           ],
+          "sdkVersions": {
+            "go": "<0.12.0"
+          },
           "reason": "mpp-go formats receipt timestamps with milliseconds (2026-01-01T00:00:00.000Z); mppx keeps the method's timestamp as given (2026-01-01T00:00:00Z)."
         },
         {
@@ -3530,6 +3673,9 @@
           "steps": [
             "unpaid"
           ],
+          "sdkVersions": {
+            "go": "<0.12.0"
+          },
           "reason": "mpp-go has no HTTPS-only mode: it issues a challenge over plain HTTP to a non-loopback host."
         },
         {
@@ -3562,6 +3708,9 @@
           "steps": [
             "unpaid"
           ],
+          "sdkVersions": {
+            "rust": "<0.23.0"
+          },
           "reason": "mpp-rs has no HTTPS-only mode: it issues a challenge over plain HTTP to a non-loopback host."
         }
       ],
@@ -3637,6 +3786,9 @@
           "steps": [
             "pay"
           ],
+          "sdkVersions": {
+            "go": "<0.12.0"
+          },
           "reason": "mpp-go has no HTTPS-only mode: its client pays a challenge over plain HTTP to a non-loopback host."
         },
         {
@@ -3653,6 +3805,9 @@
           "steps": [
             "pay"
           ],
+          "sdkVersions": {
+            "rust": "<0.23.0"
+          },
           "reason": "mpp-rs has no HTTPS-only mode: its client pays a challenge over plain HTTP to a non-loopback host."
         }
       ],
@@ -3722,6 +3877,9 @@
             "body",
             "contentType"
           ],
+          "sdkVersions": {
+            "go": "<0.12.0"
+          },
           "reason": "mpp-go answers an unpaid request with a bare 402 (WWW-Authenticate and Cache-Control only, no body); mppx adds an application/problem+json payment-required body."
         },
         {
@@ -3733,6 +3891,9 @@
           "fields": [
             "receipt.timestamp"
           ],
+          "sdkVersions": {
+            "go": "<0.12.0"
+          },
           "reason": "mpp-go formats receipt timestamps with milliseconds (2026-01-01T00:00:00.000Z); mppx keeps the method's timestamp as given (2026-01-01T00:00:00Z)."
         }
       ]
@@ -3787,6 +3948,9 @@
             "body",
             "contentType"
           ],
+          "sdkVersions": {
+            "go": "<0.12.0"
+          },
           "reason": "mpp-go answers an unpaid request with a bare 402 (WWW-Authenticate and Cache-Control only, no body); mppx adds an application/problem+json payment-required body."
         },
         {
@@ -3798,6 +3962,9 @@
           "fields": [
             "receipt.timestamp"
           ],
+          "sdkVersions": {
+            "go": "<0.12.0"
+          },
           "reason": "mpp-go formats receipt timestamps with milliseconds (2026-01-01T00:00:00.000Z); mppx keeps the method's timestamp as given (2026-01-01T00:00:00Z)."
         }
       ]

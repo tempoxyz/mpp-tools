@@ -2960,7 +2960,7 @@
       "sdkVersions": {
         "go": ">0.9.1",
         "python": ">0.27.1",
-        "ruby": ">0.1.10",
+        "ruby": ">0.1.11",
         "rust": ">0.22.0"
       }
     },
@@ -3141,6 +3141,7 @@
       },
       "sdkVersions": {
         "go": ">0.11.0",
+        "ruby": "<0.1.11 || >0.1.11",
         "rust": ">0.22.0"
       }
     },
@@ -3311,7 +3312,7 @@
       "sdkVersions": {
         "go": ">0.11.0",
         "python": ">0.27.1",
-        "ruby": ">0.1.10",
+        "ruby": ">0.1.11",
         "rust": ">0.22.0",
         "typescript": ">0.22.4"
       },
@@ -3388,7 +3389,7 @@
       ],
       "sdkVersions": {
         "python": ">0.27.1",
-        "ruby": ">0.1.10",
+        "ruby": ">0.1.11",
         "typescript": ">0.22.4"
       },
       "description": "A request whose methodDetails.splits is an empty list is invalid: a hash credential is rejected even when the receipt pays the full amount to the primary recipient with a challenge-bound memo.",

@@ -248,8 +248,7 @@
     {
       "id": "credential-trailing-text",
       "adapters": [
-        "go",
-        "rust"
+        "go"
       ],
       "operations": [
         "credential.parse"
@@ -259,7 +258,7 @@
       ],
       "inputPattern": "^\\S+\\s+[A-Za-z0-9_=+/-]+\\s*,",
       "category": "sdk-bug",
-      "reason": "mpp-go and mpp-rs accept an Authorization value with text after the base64url credential (such as ', Basic realm=\"x\"'); mppx rejects it. Fix: tempoxyz/mpp-go#334 and tempoxyz/mpp-rs#752; remove each SDK once its fix is pinned."
+      "reason": "mpp-go accepts an Authorization value with text after the base64url credential (such as ', Basic realm=\"x\"'); mppx rejects it. Fix: tempoxyz/mpp-go#334; remove once pinned."
     },
     {
       "id": "python-base64-ignores-invalid-chars",
@@ -597,43 +596,9 @@
       "reason": "mppx keeps a receipt's unknown fields, so a receipt with \"extra\": null or false passes through the TypeScript adapter and fails the conformance Receipt schema, which types extra as an object. extra is not a field the draft defines; the other SDKs drop it."
     },
     {
-      "id": "go-base64-skips-newlines",
-      "adapters": [
-        "go"
-      ],
-      "operations": [
-        "base64url.decode",
-        "credential.parse",
-        "receipt.parse"
-      ],
-      "kinds": [
-        "accepts"
-      ],
-      "inputPattern": "\\S[\\r\\n]+\\S",
-      "category": "sdk-bug",
-      "reason": "mpp-go decodes base64url with encoding/base64, which skips CR and LF, so a value with a line break inside decodes where mppx rejects it. Fix: tempoxyz/mpp-go#333; remove once pinned."
-    },
-    {
-      "id": "go-accepts-non-object-request",
-      "adapters": [
-        "go"
-      ],
-      "operations": [
-        "challenge.parse",
-        "credential.parse"
-      ],
-      "kinds": [
-        "crash"
-      ],
-      "messagePattern": "at request: .* is not of type 'object'|'challenge' is a required property",
-      "category": "sdk-bug",
-      "reason": "mpp-go accepts a challenge request that decodes to JSON null (or, in a credential echo, a request that is a JSON object instead of a base64url string), so the adapter's value fails the schema. mppx rejects both. Fix: tempoxyz/mpp-go#333; remove once pinned."
-    },
-    {
       "id": "credential-leading-comma",
       "adapters": [
-        "go",
-        "rust"
+        "go"
       ],
       "operations": [
         "credential.parse"
@@ -643,7 +608,7 @@
       ],
       "inputPattern": "^\\s*,",
       "category": "sdk-bug",
-      "reason": "mpp-go and mpp-rs accept an Authorization value that starts with a comma (\",Payment <token>\"); mppx rejects it as missing the Payment scheme. Fix: tempoxyz/mpp-go#334 and tempoxyz/mpp-rs#752; remove each SDK once its fix is pinned."
+      "reason": "mpp-go accepts an Authorization value that starts with a comma (\",Payment <token>\"); mppx rejects it as missing the Payment scheme. Fix: tempoxyz/mpp-go#334; remove once pinned."
     },
     {
       "id": "echo-null-optional",
@@ -728,39 +693,6 @@
       "inputPattern": "[+/]",
       "category": "harmless",
       "reason": "mpp-rs decodes the standard base64 alphabet ('+', '/') as well as base64url, on purpose since mpp-rs#149 (a server sent the request in standard base64). mppx's Credential and Receipt decoding (ox) does too; only the TypeScript adapter's base64url-decode command rejects it. Whether parsers must reject it is an open spec question."
-    },
-    {
-      "id": "rust-base64-inner-padding",
-      "adapters": [
-        "rust"
-      ],
-      "operations": [
-        "base64url.decode",
-        "credential.parse",
-        "receipt.parse"
-      ],
-      "kinds": [
-        "accepts"
-      ],
-      "inputPattern": "=[A-Za-z0-9_+/-]",
-      "category": "sdk-bug",
-      "reason": "mpp-rs accepts '=' before other base64 characters (\"=eyJ...\", \"Payment =eyJ...\"), decoding them as if it were absent; mppx's decode then yields invalid JSON. Fix: tempoxyz/mpp-rs#751; remove once pinned."
-    },
-    {
-      "id": "rust-lenient-auth-param-tokens",
-      "adapters": [
-        "rust"
-      ],
-      "operations": [
-        "challenge.parse"
-      ],
-      "kinds": [
-        "accepts",
-        "value"
-      ],
-      "inputPattern": "(?:^\\S+\\s+|,\\s*)[A-Za-z0-9!#$%&'*+.^_`|~-]+\\s*=\\s*(?:\"(?:[^\"\\\\]|\\\\.)*\"|[A-Za-z0-9!#$%&'*+.^_`|~-]+)\\s+[A-Za-z0-9!#$%&'*+.^_`|~-]+\\s*=|(?:^\\S+\\s+|,\\s*)[A-Za-z0-9!#$%&'*+.^_`|~-]+\\s*=\\s*(?!\")[^\\s,A-Za-z0-9!#$%&'*+.^_`|~-]|,\\s*[A-Za-z0-9!#$%&'*+.^_`|~-]*\"[A-Za-z0-9!#$%&'*+.^_`|~-]*\\s*=|=\\s*\"(?:[^\"\\\\]|\\\\.)*\"[^\\s,]",
-      "category": "sdk-bug",
-      "reason": "mpp-rs reads auth-params the grammar rejects: no comma between them (id=\"a\" realm=\"b\"), a value starting with a character outside tchar (id=\\,) and a name containing a quote (d\"escription=), and text right after a closing quote (intent=\"a\"b\"). mppx rejects these. Fix: tempoxyz/mpp-rs#752; remove once pinned."
     },
     {
       "id": "python-case-sensitive-param-names",

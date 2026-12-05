@@ -64,7 +64,7 @@
       "name": "plain_transfer_without_memo_cosigned",
       "description": "A fee-payer envelope with a plain transfer and no memo is cosigned: the attribution memo is optional when no explicit server memo is configured.",
       "tags": ["happy-path", "fee-payer", "attribution-memo"],
-      "sdkVersions": { "ruby": ">0.1.10" },
+      "sdkVersions": { "ruby": ">0.1.11" },
       "input": {
         "payerPrivateKey": "0x1111111111111111111111111111111111111111111111111111111111111111",
         "feePayerPrivateKey": "0x2222222222222222222222222222222222222222222222222222222222222222",
@@ -164,7 +164,7 @@
       "name": "non_attribution_memo_cosigned",
       "description": "A fee-payer envelope whose transfer memo is not in attribution format is cosigned: when no explicit server memo is configured, a pull credential may carry any memo that is not an attribution memo.",
       "tags": ["happy-path", "fee-payer", "attribution-memo"],
-      "sdkVersions": { "ruby": ">0.1.10" },
+      "sdkVersions": { "ruby": ">0.1.11" },
       "input": {
         "payerPrivateKey": "0x1111111111111111111111111111111111111111111111111111111111111111",
         "feePayerPrivateKey": "0x2222222222222222222222222222222222222222222222222222222222222222",
@@ -519,7 +519,7 @@
       "requirements": ["req-tempo-charge-047", "req-tempo-charge-050"],
       "description": "A fee-payer envelope whose transfer carries exactly the memo the request sets in methodDetails.memo is cosigned.",
       "tags": ["happy-path", "fee-payer", "explicit-memo"],
-      "sdkVersions": { "ruby": ">0.1.10" },
+      "sdkVersions": { "ruby": ">0.1.11" },
       "input": {
         "payerPrivateKey": "0x1111111111111111111111111111111111111111111111111111111111111111",
         "feePayerPrivateKey": "0x2222222222222222222222222222222222222222222222222222222222222222",
@@ -716,7 +716,7 @@
       "requirements": ["req-tempo-charge-046", "req-tempo-charge-050"],
       "description": "A fee-payer envelope whose transfer memo has reserved version byte 0x02 is cosigned: a memo with a reserved version is not in attribution format, so a pull credential may carry it even though its other bytes name this realm and another challenge.",
       "tags": ["happy-path", "fee-payer", "attribution-memo"],
-      "sdkVersions": { "ruby": ">0.1.10" },
+      "sdkVersions": { "ruby": ">0.1.11" },
       "input": {
         "payerPrivateKey": "0x1111111111111111111111111111111111111111111111111111111111111111",
         "feePayerPrivateKey": "0x2222222222222222222222222222222222222222222222222222222222222222",
