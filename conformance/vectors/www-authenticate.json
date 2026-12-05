@@ -927,7 +927,7 @@
       "requirements": ["req-core-024"],
       "description": "Rejects an expires value in HTTP-date form instead of an RFC 3339 date-time",
       "tags": ["error", "expires", "invalid-value"],
-      "sdkVersions": { "go": ">0.11.0", "java": ">0.1.6", "ruby": ">0.1.10" },
+      "sdkVersions": { "go": ">0.12.0", "java": ">0.1.6", "ruby": ">0.1.10" },
       "wire": "Payment id=\"ch_expires_http_date\", realm=\"api.example.com\", method=\"tempo\", intent=\"charge\", request=\"e30\", expires=\"Wed, 15 Jan 2025 12:05:00 GMT\"",
       "tests": {
         "parse": {
@@ -941,7 +941,7 @@
       "requirements": ["req-core-024"],
       "description": "Rejects an expires value given as Unix seconds instead of an RFC 3339 date-time",
       "tags": ["error", "expires", "invalid-value"],
-      "sdkVersions": { "go": ">0.11.0", "java": ">0.1.6", "ruby": ">0.1.10" },
+      "sdkVersions": { "go": ">0.12.0", "java": ">0.1.6", "ruby": ">0.1.10" },
       "wire": "Payment id=\"ch_expires_unix\", realm=\"api.example.com\", method=\"tempo\", intent=\"charge\", request=\"e30\", expires=\"1736942700\"",
       "tests": {
         "parse": {
@@ -955,7 +955,7 @@
       "requirements": ["req-core-024"],
       "description": "Refuses to format a challenge whose expires is not an RFC 3339 date-time",
       "tags": ["error", "expires", "invalid-value"],
-      "sdkVersions": { "python": ">0.27.1", "go": ">0.11.0", "java": ">0.1.6", "ruby": ">0.1.10" },
+      "sdkVersions": { "python": ">0.27.1", "go": ">0.12.0", "java": ">0.1.6", "ruby": ">0.1.10" },
       "object": {
         "id": "ch_expires_format",
         "realm": "api.example.com",
