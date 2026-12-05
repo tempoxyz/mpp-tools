@@ -3055,9 +3055,6 @@
     {
       "name": "batched_transfer_for_other_challenge_first_ignored",
       "requirements": ["req-tempo-charge-057"],
-      "sdkVersions": {
-        "ruby": "<0.1.11 || >0.1.11"
-      },
       "description": "A batched transaction pays two challenges with equal transfers to the same recipient, another challenge first: the earlier transfer carrying another challenge's attribution memo is skipped and this challenge's bound transfer pays it.",
       "tags": [
         "happy-path",
@@ -3144,6 +3141,7 @@
       },
       "sdkVersions": {
         "go": ">0.11.0",
+        "ruby": "<0.1.11 || >0.1.11",
         "rust": ">0.22.0"
       }
     },
