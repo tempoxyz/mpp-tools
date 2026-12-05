@@ -3179,9 +3179,9 @@ dependencies = [
 
 [[package]]
 name = "mpp"
-version = "0.22.0"
+version = "0.23.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fbc907d82aa1816e1b497bfa8ee542cebaeb61779134d493228536f54c6ce6d8"
+checksum = "7de75965092f0456be185f503de449c1157adedcf10698fcd7696e975c30d04e"
 dependencies = [
  "alloy",
  "async-stream",
@@ -3191,6 +3191,7 @@ dependencies = [
  "base64 0.22.1",
  "bytes",
  "futures-core",
+ "getrandom 0.2.17",
  "hex",
  "hmac 0.13.0",
  "http",
@@ -3207,6 +3208,7 @@ dependencies = [
  "thiserror 2.0.18",
  "time",
  "tokio",
+ "tracing",
  "uuid",
 ]
 
