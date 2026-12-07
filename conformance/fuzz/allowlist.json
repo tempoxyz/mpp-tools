@@ -422,9 +422,10 @@
       "reason": "pympp and mpp-go refuse to bind a credential header that is not an HTTP field name (an RFC 9110 token), such as one with quotes or ':'. mppx binds any string. A challenge cannot name such a header, so rejecting it is stricter, not wrong."
     },
     {
-      "id": "python-payment-authorization-header-only",
+      "id": "payment-authorization-header-only",
       "adapters": [
-        "python"
+        "python",
+        "go"
       ],
       "operations": [
         "challenge.id"
@@ -432,9 +433,9 @@
       "kinds": [
         "rejects"
       ],
-      "messagePattern": "Unsupported credential header",
+      "messagePattern": "(?i)unsupported credential header",
       "category": "harmless",
-      "reason": "pympp 0.26 binds only Payment-Authorization (any case) as a challenge's explicit credential header and refuses any other name. mppx 0.21 accepts only Payment-Authorization in a challenge too, but its id computation binds any string. A challenge cannot select another header, so rejecting it is stricter, not wrong."
+      "reason": "pympp 0.26 and mpp-go 0.12 bind only Payment-Authorization (any case) as a challenge's explicit credential header and refuse any other name. mppx 0.21 accepts only Payment-Authorization in a challenge too, but its id computation binds any string. A challenge cannot select another header, so rejecting it is stricter, not wrong."
     },
     {
       "id": "mppx-credential-without-payload",
@@ -775,6 +776,59 @@
       "decodedPattern": "(?m)^challenge: .*\"(?:id|realm|method|intent|expires|digest|description|opaque)\":(?:true|false|-?\\d|\\[|\\{)",
       "category": "sdk-bug",
       "reason": "mpp-go converts a non-string field in a credential's challenge echo to text (\"id\": [] parses as \"[]\"); mppx rejects it. Not fixed in mpp-go yet."
+    },
+    {
+      "id": "credential-non-string-source",
+      "adapters": [
+        "python",
+        "go",
+        "rust"
+      ],
+      "operations": [
+        "credential.parse"
+      ],
+      "kinds": [
+        "accepts"
+      ],
+      "decodedPattern": "(?m)^credential: .*\"source\":(?:null|true|false|-?\\d|\\[|\\{)",
+      "category": "sdk-bug",
+      "reason": "These SDKs read a null or non-string source as absent; mppx requires source, when present, to be a string. Remove an SDK when it rejects it."
+    },
+    {
+      "id": "format-non-string-source",
+      "adapters": [
+        "python",
+        "rust"
+      ],
+      "operations": [
+        "credential.format"
+      ],
+      "kinds": [
+        "value"
+      ],
+      "fields": [
+        "challenge",
+        "payload",
+        "unparseable"
+      ],
+      "inputPattern": "\"source\": (?!\")",
+      "category": "harmless",
+      "reason": "source must be a string, so mppx cannot parse a header formatted from an object source and the headers are compared as text. Python writes the challenge echo with sorted keys, and Python and Rust drop an empty object source; JSON member order does not matter and the input is invalid."
+    },
+    {
+      "id": "rust-rejects-ctl-in-quoted-string",
+      "adapters": [
+        "rust"
+      ],
+      "operations": [
+        "challenge.format"
+      ],
+      "kinds": [
+        "rejects"
+      ],
+      "messagePattern": "outside printable ASCII",
+      "category": "harmless",
+      "reason": "RFC 9110 qdtext excludes control characters, so mpp-rs refuses to format a parameter holding one. mppx writes it unchanged."
     }
   ]
 }
