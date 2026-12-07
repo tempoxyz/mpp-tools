@@ -273,7 +273,8 @@ def decoded_text(operation: str, input_value: Any) -> str | None:
     An allowlist decodedPattern is matched against it, so an entry can name what
     an encoded document holds (such as a null field) rather than its encoding.
     Each line names its document: "challenge: " and "request: " for a
-    credential's challenge echo and its decoded request, "request: " for a
+    credential's challenge echo and its decoded request, "credential: " for
+    its other members (payload, source), "request: " for a
     challenge's request auth-param, and "receipt: " for a receipt. Documents are
     re-serialized compactly ({"expires":null}), so patterns need not allow for
     whitespace. Anchor a pattern to its line with (?m)^challenge: and the like.
@@ -301,6 +302,7 @@ def decoded_text(operation: str, input_value: Any) -> str | None:
         request = _decoded_json(challenge["request"]) if isinstance(challenge.get("request"), str) else None
         if request is not None:
             lines.append(f"request: {_compact(request)}")
+        lines.append(f"credential: {_compact({key: value for key, value in credential.items() if key != 'challenge'})}")
         return "\n".join(lines)
     return None
 
