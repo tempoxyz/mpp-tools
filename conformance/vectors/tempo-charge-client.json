@@ -307,7 +307,7 @@
         "memo"
       ],
       "sdkVersions": {
-        "python": ">0.27.1",
+        "python": ">0.28.0",
         "rust": ">0.22.0",
         "ruby": ">0.1.11"
       },
@@ -369,7 +369,7 @@
         "memo"
       ],
       "sdkVersions": {
-        "python": ">0.27.1",
+        "python": ">0.28.0",
         "rust": ">0.22.0",
         "ruby": ">0.1.11"
       },
@@ -426,7 +426,7 @@
         "memo"
       ],
       "sdkVersions": {
-        "python": ">0.27.1",
+        "python": ">0.28.0",
         "rust": ">0.22.0",
         "ruby": ">0.1.11"
       },
@@ -619,7 +619,7 @@
         "memo"
       ],
       "sdkVersions": {
-        "python": ">0.27.1",
+        "python": ">0.28.0",
         "ruby": ">0.1.11"
       },
       "input": {
@@ -789,7 +789,7 @@
         "memo"
       ],
       "sdkVersions": {
-        "python": ">0.27.1",
+        "python": ">0.28.0",
         "rust": ">0.22.0",
         "ruby": ">0.1.11"
       },
