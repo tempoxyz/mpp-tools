@@ -2589,7 +2589,10 @@
           "steps": [
             "digest_match"
           ],
-          "reason": "pympp pins a credential's digest to the route's own body option and this route sets none, so it rejects the digest the challenge binds even when the body matches; mppx verifies the digest the challenge binds against the request body."
+          "sdkVersions": {
+            "python": "<0.29.0"
+          },
+          "reason": "pympp 0.28.0 and earlier pin a credential's digest to the route's own body option and this route sets none, so they reject the digest the challenge binds even when the body matches; mppx verifies the digest the challenge binds against the request body, and pympp 0.29.0 binds and verifies it on a digest route."
         },
         {
           "client": "*",
@@ -2644,7 +2647,7 @@
           "fields": [
             "challenges.digestMatchesBody"
           ],
-          "reason": "pympp issues challenges without a digest for a request with a body; the core spec says servers SHOULD bind it, as mppx's digest route option and mpp-go do."
+          "reason": "pympp writes the challenge digest as sha-256=<base64>, as mppx before 0.22.7 did, without the colons of the RFC 9530 Byte Sequence the core spec formats it with (sha-256=:<base64>:), so no sha-256=: member matches the body; before 0.29.0 it bound no digest at all."
         },
         {
           "client": "*",
@@ -2923,7 +2926,10 @@
             "other_currency",
             "long_validity"
           ],
-          "reason": "pympp's client has no spending options independent of the payment method: its limits (max_atomic_amount, expected_recipients, currencies) belong to its Tempo charge client, so the stand-in method pays whatever the challenge asks."
+          "sdkVersions": {
+            "python": "<0.29.0"
+          },
+          "reason": "pympp 0.28.0 and earlier have no client spending options independent of the payment method: their limits (max_atomic_amount, expected_recipients, currencies) belong to the Tempo charge client, so the stand-in method pays whatever the challenge asks; 0.29.0 adds max_payment and authorize, which the Python adapter maps the policy onto."
         },
         {
           "client": "rust",
@@ -3076,7 +3082,10 @@
           "steps": [
             "understated"
           ],
-          "reason": "pympp's client has no spending options independent of the payment method: its limits (max_atomic_amount, expected_recipients, currencies) belong to its Tempo charge client, so the stand-in method pays whatever the challenge asks."
+          "sdkVersions": {
+            "python": "<0.29.0"
+          },
+          "reason": "pympp 0.28.0 and earlier have no client spending options independent of the payment method: their limits (max_atomic_amount, expected_recipients, currencies) belong to the Tempo charge client, so the stand-in method pays whatever the challenge asks; 0.29.0 adds max_payment and authorize, which the Python adapter maps the policy onto."
         },
         {
           "client": "rust",
@@ -3210,7 +3219,10 @@
           "steps": [
             "paid_old_challenge"
           ],
-          "reason": "pympp takes one challenge-binding secret, so after a rotation it rejects a challenge issued under the previous secret."
+          "sdkVersions": {
+            "python": "<0.29.0"
+          },
+          "reason": "pympp 0.28.0 and earlier take one challenge-binding secret, so after a rotation they reject a challenge issued under the previous secret; 0.29.0 accepts previous secrets."
         },
         {
           "client": "*",
@@ -3629,7 +3641,7 @@
           "fields": [
             "challenges.digestMatchesBody"
           ],
-          "reason": "pympp issues challenges without a digest for a request with a body; the core spec says servers SHOULD bind it, as mppx's digest route option and mpp-go do."
+          "reason": "pympp writes the challenge digest as sha-256=<base64>, as mppx before 0.22.7 did, without the colons of the RFC 9530 Byte Sequence the core spec formats it with (sha-256=:<base64>:), so no sha-256=: member matches the body; before 0.29.0 it bound no digest at all."
         },
         {
           "client": "*",
@@ -3652,7 +3664,10 @@
             "paid_gone",
             "paid_again"
           ],
-          "reason": "pympp pins a credential's digest to the route's own body option and this route sets none, so it rejects the digest the challenge binds even when the body matches; mppx verifies the digest the challenge binds against the request body."
+          "sdkVersions": {
+            "python": "<0.29.0"
+          },
+          "reason": "pympp 0.28.0 and earlier pin a credential's digest to the route's own body option and this route sets none, so they reject the digest the challenge binds even when the body matches; mppx verifies the digest the challenge binds against the request body, and pympp 0.29.0 binds and verifies it on a digest route."
         },
         {
           "client": "*",
@@ -3742,7 +3757,10 @@
           "steps": [
             "unpaid"
           ],
-          "reason": "pympp has no HTTPS-only mode: it issues a challenge over plain HTTP to a non-loopback host."
+          "sdkVersions": {
+            "python": "<0.29.0"
+          },
+          "reason": "pympp before 0.29.0 has no HTTPS-only mode: it issues a challenge over plain HTTP to a non-loopback host."
         },
         {
           "client": "*",

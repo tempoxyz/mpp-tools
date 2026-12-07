@@ -394,6 +394,39 @@ def _engine_client_method(method: "ConformancePaymentMethod"):
     )
 
 
+def spending_authorize(policy: dict | None):
+    """Map a pay step's client policy onto pympp's authorize hook, as the TypeScript golden
+    adapter maps it onto mppx's spending options. It reads only the challenge's request and
+    expiry, never its description. No policy sets no limit."""
+    if not policy:
+        return None
+    from datetime import datetime, timezone
+
+    max_amount = int(policy["maxAmount"]) if "maxAmount" in policy else None
+    currencies = policy.get("currencies")
+    recipients = policy.get("recipients")
+    max_validity = policy.get("maxValiditySeconds")
+
+    def authorize(plan, context) -> None:
+        needed = plan.requirement
+        if max_amount is not None and needed.amount > max_amount:
+            raise ValueError("amount over the limit")
+        if currencies is not None and needed.asset not in currencies:
+            raise ValueError("currency not allowed")
+        if recipients is not None and needed.recipient not in recipients:
+            raise ValueError("recipient not allowed")
+        if max_validity is not None:
+            # A challenge without an expiry has an unbounded validity window.
+            expires = context.challenge.expires
+            if not expires:
+                raise ValueError("validity window too long")
+            at = datetime.fromisoformat(expires.replace("Z", "+00:00"))
+            if at.timestamp() > datetime.now(timezone.utc).timestamp() + max_validity:
+                raise ValueError("validity window too long")
+
+    return authorize
+
+
 async def run_http_payment_request(input_value: dict):
     mode = input_value.get("mode")
     if mode == "plain":
@@ -424,7 +457,11 @@ async def run_http_payment_request(input_value: dict):
     elif ENGINE_API:
         from mpp.client import Mpp
 
-        engine = Mpp(methods=[_engine_client_method(method) for method in methods])
+        authorize = spending_authorize(input_value.get("policy"))
+        engine = Mpp(
+            methods=[_engine_client_method(method) for method in methods],
+            **({"authorize": authorize} if authorize is not None else {}),
+        )
         async with engine, engine.client() as client:
             response = await client.request(input_value["method"], input_value["url"], **request)
     else:
@@ -1078,15 +1115,19 @@ def serve_http(input_value: dict) -> None:
     server = Mpp(
         methods=[conformance_method(name, intent) for name, intent in keys],
         realm=input_value["realm"],
-        secret_key=input_value["secretKey"],
+        # The current secret signs new challenges; previous ones still verify old challenges.
+        secret_key=[input_value["secretKey"], *input_value.get("previousSecretKeys", [])],
         requires_auth=bool(input_value.get("requiresAuth")),
     )
 
-    def route_options(offer: dict) -> dict:
+    def route_options(offer: dict, route: dict) -> dict:
         options = dict(offer["request"])
         for key in ("expires", "description", "meta"):
             if key in offer:
                 options[key] = offer[key]
+        # A digest route binds its challenges to the request body.
+        if offer.get("digest", route.get("digest")):
+            options["digest"] = True
         return options
 
     def bearer_verifier(auth: dict):
@@ -1112,7 +1153,7 @@ def serve_http(input_value: dict) -> None:
     for route in routes:
         extra = {"identity": [bearer_verifier(route["bearerAuth"])]} if "bearerAuth" in route else {}
         entries = [
-            (f"{offer['method']}/{offer['intent']}", {**route_options(offer), **extra})
+            (f"{offer['method']}/{offer['intent']}", {**route_options(offer, route), **extra})
             for offer in route["offers"]
         ]
         if len(entries) == 1:
@@ -1213,7 +1254,9 @@ def serve_http(input_value: dict) -> None:
         def handle_request(self) -> None:
             length = int(self.headers.get("Content-Length") or 0)
             body = self.rfile.read(length) if length else None
-            url = f"http://{self.server.server_address[0]}:{self.server.server_address[1]}{self.path}"
+            # The Host header names the origin the client used, as a proxy in front passes it through.
+            host = self.headers.get("Host") or f"{self.server.server_address[0]}:{self.server.server_address[1]}"
+            url = f"http://{host}{self.path}"
             try:
                 response = asyncio.run_coroutine_threadsafe(
                     respond(self.command, url, list(self.headers.items()), body), loop
