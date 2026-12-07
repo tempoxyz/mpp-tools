@@ -2656,7 +2656,10 @@
           "fields": [
             "challenges.digestMatchesBody"
           ],
-          "reason": "mpp-rs issues challenges without a digest for a request with a body; the core spec says servers SHOULD bind it, as mppx's digest route option and mpp-go do."
+          "sdkVersions": {
+            "rust": "<0.23.1"
+          },
+          "reason": "mpp-rs 0.23.0 and earlier issue challenges without a digest for a request with a body; the core spec says servers SHOULD bind it, as mppx's digest route option and mpp-go do, and mpp-rs 0.23.1 binds it."
         }
       ]
     },
@@ -2931,7 +2934,10 @@
             "other_currency",
             "long_validity"
           ],
-          "reason": "mpp-rs's client has no spending options independent of the payment method: its limits belong to its Tempo provider, so the stand-in method pays whatever the challenge asks."
+          "sdkVersions": {
+            "rust": "<0.23.1"
+          },
+          "reason": "mpp-rs 0.23.0 and earlier have no client spending options independent of the payment method: their limits belong to the Tempo provider, so the stand-in method pays whatever the challenge asks; 0.23.1 adds LimitedProvider."
         },
         {
           "client": "go",
@@ -3078,7 +3084,10 @@
           "steps": [
             "understated"
           ],
-          "reason": "mpp-rs's client has no spending options independent of the payment method: its limits belong to its Tempo provider, so the stand-in method pays whatever the challenge asks."
+          "sdkVersions": {
+            "rust": "<0.23.1"
+          },
+          "reason": "mpp-rs 0.23.0 and earlier have no client spending options independent of the payment method: their limits belong to the Tempo provider, so the stand-in method pays whatever the challenge asks; 0.23.1 adds LimitedProvider."
         },
         {
           "client": "go",
@@ -3209,7 +3218,10 @@
           "steps": [
             "paid_old_challenge"
           ],
-          "reason": "mpp-rs takes one challenge-binding secret, so after a rotation it rejects a challenge issued under the previous secret."
+          "sdkVersions": {
+            "rust": "<0.23.1"
+          },
+          "reason": "mpp-rs 0.23.0 and earlier take one challenge-binding secret, so after a rotation they reject a challenge issued under the previous secret; 0.23.1 accepts previous secrets."
         },
         {
           "client": "*",
@@ -3353,6 +3365,20 @@
             "go": ">=0.12.0"
           },
           "reason": "mpp-go 0.12.0 and later bind the request body to an unpaid POST's challenge with an RFC 9530 digest; mppx issues that challenge without one."
+        },
+        {
+          "client": "*",
+          "server": "rust",
+          "steps": [
+            "unpaid_post"
+          ],
+          "fields": [
+            "challenges.digestMatchesBody"
+          ],
+          "sdkVersions": {
+            "rust": ">=0.23.1"
+          },
+          "reason": "mpp-rs 0.23.1 and later bind the request body to an unpaid POST's challenge with an RFC 9530 digest; mppx issues that challenge without one."
         }
       ]
     },
@@ -3638,7 +3664,10 @@
           "fields": [
             "challenges.digestMatchesBody"
           ],
-          "reason": "mpp-rs issues challenges without a digest for a request with a body; the core spec says servers SHOULD bind it, as mppx's digest route option and mpp-go do."
+          "sdkVersions": {
+            "rust": "<0.23.1"
+          },
+          "reason": "mpp-rs 0.23.0 and earlier issue challenges without a digest for a request with a body; the core spec says servers SHOULD bind it, as mppx's digest route option and mpp-go do, and mpp-rs 0.23.1 binds it."
         }
       ]
     },
