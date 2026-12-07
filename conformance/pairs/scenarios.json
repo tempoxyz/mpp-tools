@@ -2969,7 +2969,10 @@
             "other_currency",
             "long_validity"
           ],
-          "reason": "mpp-go's client has no spending options independent of the payment method: PaymentPolicy belongs to its Tempo charge method, so the stand-in method pays whatever the challenge asks."
+          "sdkVersions": {
+            "go": "<0.12.0"
+          },
+          "reason": "mpp-go's client before 0.12.0 has no spending options independent of the payment method: PaymentPolicy belongs to its Tempo charge method, so the stand-in method pays whatever the challenge asks. 0.12.0 adds WithMaxPayment and WithAuthorize, which the Go adapter maps the policy onto."
         }
       ],
       "requirements": {
@@ -3110,7 +3113,10 @@
           "steps": [
             "understated"
           ],
-          "reason": "mpp-go's client has no spending options independent of the payment method: PaymentPolicy belongs to its Tempo charge method, so the stand-in method pays whatever the challenge asks."
+          "sdkVersions": {
+            "go": "<0.12.0"
+          },
+          "reason": "mpp-go's client before 0.12.0 has no spending options independent of the payment method: PaymentPolicy belongs to its Tempo charge method, so the stand-in method pays whatever the challenge asks. 0.12.0 adds WithMaxPayment and WithAuthorize, which the Go adapter maps the policy onto."
         }
       ],
       "requirements": {
@@ -3238,7 +3244,10 @@
           "steps": [
             "paid_old_challenge"
           ],
-          "reason": "mpp-go takes one challenge-binding secret, so after a rotation it rejects a challenge issued under the previous secret."
+          "sdkVersions": {
+            "go": "<0.12.0"
+          },
+          "reason": "mpp-go before 0.12.0 takes one challenge-binding secret, so after a rotation it rejects a challenge issued under the previous secret; 0.12.0 adds WithPreviousSecretKeys."
         }
       ],
       "requirements": {
