@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -80,6 +81,67 @@ type httpPaymentRequest struct {
 	Body    *string           `json:"body"`
 	Payment httpPayment       `json:"payment"`
 	Mode    string            `json:"mode"`
+	// Policy is what the paying client accepts, checked before it creates a
+	// Credential.
+	Policy *httpPaymentPolicy `json:"policy,omitempty"`
+}
+
+// httpPaymentPolicy is a pay step's client spending policy.
+type httpPaymentPolicy struct {
+	MaxAmount          string   `json:"maxAmount,omitempty"`
+	Currencies         []string `json:"currencies,omitempty"`
+	Recipients         []string `json:"recipients,omitempty"`
+	MaxValiditySeconds *int64   `json:"maxValiditySeconds,omitempty"`
+}
+
+// spendingOptions maps a client policy onto mpp-go's spending options, as the
+// TypeScript golden adapter maps it onto mppx's: WithMaxPayment per allowed
+// currency (a payment in any other asset is refused) and a WithAuthorize hook
+// for the rest. Both read only the Challenge's request and expiry, never its
+// description.
+func spendingOptions(policy *httpPaymentPolicy, method string) ([]client.Option, error) {
+	if policy == nil {
+		return nil, nil
+	}
+	var maxAmount *big.Int
+	if policy.MaxAmount != "" {
+		amount, ok := new(big.Int).SetString(policy.MaxAmount, 10)
+		if !ok {
+			return nil, fmt.Errorf("invalid policy maxAmount: %q", policy.MaxAmount)
+		}
+		maxAmount = amount
+	}
+	var options []client.Option
+	if maxAmount != nil && policy.Currencies != nil {
+		limits := make([]client.AssetLimit, 0, len(policy.Currencies))
+		for _, currency := range policy.Currencies {
+			limits = append(limits, client.AssetLimit{Network: method, Asset: currency, Amount: maxAmount})
+		}
+		options = append(options, client.WithMaxPayment(limits...))
+	}
+	options = append(options, client.WithAuthorize(func(_ context.Context, requirement client.Requirement, challenge *mpp.Challenge) error {
+		if maxAmount != nil && requirement.Amount.Cmp(maxAmount) > 0 {
+			return errors.New("amount over the limit")
+		}
+		if policy.Currencies != nil && !slices.Contains(policy.Currencies, requirement.Asset) {
+			return errors.New("currency not allowed")
+		}
+		if policy.Recipients != nil && (requirement.Recipient == "" || !slices.Contains(policy.Recipients, requirement.Recipient)) {
+			return errors.New("recipient not allowed")
+		}
+		if policy.MaxValiditySeconds != nil {
+			// A Challenge without an expiry has an unbounded validity window.
+			if challenge.Expires == "" {
+				return errors.New("validity window too long")
+			}
+			expires, err := time.Parse(time.RFC3339, challenge.Expires)
+			if err != nil || time.Until(expires) > time.Duration(*policy.MaxValiditySeconds)*time.Second {
+				return errors.New("validity window too long")
+			}
+		}
+		return nil
+	}))
+	return options, nil
 }
 
 type conformancePaymentMethod struct {
@@ -381,6 +443,14 @@ func handleFormatReceipt(input string) {
 }
 
 func handleBase64URLDecode(input string) {
+	// base64.RawURLEncoding skips embedded CR and LF, so reject every byte
+	// outside the base64url alphabet first, as mpp.B64Decode does.
+	if i := strings.IndexFunc(input, func(r rune) bool {
+		return !(r >= 'A' && r <= 'Z' || r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-' || r == '_')
+	}); i >= 0 {
+		printJSON(commandResponse{Success: false, Error: base64.CorruptInputError(i).Error(), ErrorType: "encoding_error"})
+		return
+	}
 	decoded, err := base64.RawURLEncoding.DecodeString(input)
 	if err != nil {
 		printJSON(commandResponse{Success: false, Error: err.Error(), ErrorType: "encoding_error"})
@@ -553,7 +623,11 @@ func runHTTPPaymentRequest(raw json.RawMessage) adapterResponse {
 	if input.Mode == "plain" {
 		response, err = http.DefaultClient.Do(request)
 	} else {
-		response, err = client.New(methods).Do(request)
+		options, policyErr := spendingOptions(input.Policy, "tempo")
+		if policyErr != nil {
+			return adapterResponse{OK: false, Error: &adapterError{Type: "http_error", Message: policyErr.Error()}}
+		}
+		response, err = client.New(methods, options...).Do(request)
 	}
 	if err != nil {
 		message := err.Error()

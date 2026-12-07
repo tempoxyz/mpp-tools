@@ -44,11 +44,14 @@ type errUnsupported struct{ reason string }
 func (e errUnsupported) Error() string { return e.reason }
 
 type httpServerInput struct {
-	Port         int               `json:"port"`
-	Realm        string            `json:"realm"`
-	SecretKey    string            `json:"secretKey"`
-	RequiresAuth bool              `json:"requiresAuth"`
-	Routes       []httpServerRoute `json:"routes"`
+	Port      int    `json:"port"`
+	Realm     string `json:"realm"`
+	SecretKey string `json:"secretKey"`
+	// PreviousSecretKeys are earlier challenge-binding secrets a restarted
+	// server still accepts Challenges bound with.
+	PreviousSecretKeys []string          `json:"previousSecretKeys,omitempty"`
+	RequiresAuth       bool              `json:"requiresAuth"`
+	Routes             []httpServerRoute `json:"routes"`
 }
 
 // countersPath is where the server reports its counters; route paths cannot
@@ -231,6 +234,7 @@ func newHTTPServerHandler(input httpServerInput) (http.Handler, error) {
 				input.Realm,
 				input.SecretKey,
 				server.WithRequiresAuth(input.RequiresAuth),
+				server.WithPreviousSecretKeys(input.PreviousSecretKeys...),
 			)
 			if err != nil {
 				return nil, err
