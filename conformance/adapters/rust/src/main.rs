@@ -582,6 +582,81 @@ impl Exchange for RedirectSafeExchange {
     }
 }
 
+/// Map a pay step's client policy onto mpp-rs's spending limits, as the
+/// TypeScript golden adapter maps it onto mppx's: a `max_payment` limit per
+/// allowed currency (a payment in any other asset is refused) and an
+/// `authorize` hook for the rest. Both read only the Challenge's request and
+/// expiry, never its description. No policy sets no limit.
+fn spending_limits(policy: Option<&Value>) -> Result<mpp::client::spend::SpendingLimits, String> {
+    use mpp::client::spend::{AssetLimit, SpendingLimits};
+    let Some(policy) = policy.filter(|policy| !policy.is_null()) else {
+        return Ok(SpendingLimits::new());
+    };
+    let strings = |name: &str| {
+        policy.get(name).and_then(Value::as_array).map(|values| {
+            values
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::to_owned)
+                .collect::<Vec<_>>()
+        })
+    };
+    let max_amount = policy
+        .get("maxAmount")
+        .and_then(Value::as_str)
+        .map(|amount| {
+            amount
+                .parse::<u128>()
+                .map_err(|_| format!("invalid policy maxAmount: {amount:?}"))
+        })
+        .transpose()?;
+    let currencies = strings("currencies");
+    let recipients = strings("recipients");
+    let max_validity = policy.get("maxValiditySeconds").and_then(Value::as_i64);
+    let mut limits = SpendingLimits::new();
+    if let (Some(max), Some(currencies)) = (max_amount, &currencies) {
+        limits = limits.max_payment(
+            currencies
+                .iter()
+                .map(|currency| AssetLimit::new("tempo", currency.as_str(), max)),
+        );
+    }
+    Ok(limits.authorize(move |requirement, challenge| {
+        if max_amount.is_some_and(|max| requirement.amount > max) {
+            return Err("amount over the limit".to_string());
+        }
+        if currencies
+            .as_ref()
+            .is_some_and(|currencies| !currencies.contains(&requirement.asset))
+        {
+            return Err("currency not allowed".to_string());
+        }
+        if let Some(recipients) = &recipients {
+            let allowed = requirement
+                .recipient
+                .as_ref()
+                .is_some_and(|recipient| recipients.contains(recipient));
+            if !allowed {
+                return Err("recipient not allowed".to_string());
+            }
+        }
+        if let Some(seconds) = max_validity {
+            // A Challenge without an expiry has an unbounded validity window.
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |elapsed| elapsed.as_secs() as i64);
+            let latest = now.saturating_add(seconds);
+            if !challenge
+                .expires_at()
+                .is_some_and(|expires| expires.unix_timestamp() <= latest)
+            {
+                return Err("validity window too long".to_string());
+            }
+        }
+        Ok(())
+    }))
+}
+
 /// Run an HTTP request through the SDK's 402 payment flow.
 /// Returns `(error_type, message)` on failure.
 fn run_http_payment_request(input: &Value) -> Result<Value, (&'static str, String)> {
@@ -614,6 +689,10 @@ fn run_http_payment_request(input: &Value) -> Result<Value, (&'static str, Strin
             ))
         }
     };
+
+    let limits = spending_limits(input.get("policy")).map_err(http_err)?;
+    let provider =
+        provider.map(|provider| mpp::client::spend::LimitedProvider::new(provider, limits));
 
     let client = reqwest::Client::new();
     let mut request = client.request(method, url);

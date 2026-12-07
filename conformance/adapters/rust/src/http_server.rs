@@ -79,6 +79,10 @@ struct HttpServerInput {
     port: u16,
     realm: String,
     secret_key: String,
+    /// Earlier challenge-binding secrets the server still accepts
+    /// Challenges bound with, after a rotation.
+    #[serde(default)]
+    previous_secret_keys: Vec<String>,
     #[serde(default)]
     requires_auth: bool,
     routes: Vec<RouteInput>,
@@ -335,8 +339,8 @@ impl ChargeConfig for RouteCharge {
 /// request's `Accept-Payment`, and each credential verified by the handler
 /// of the offer it echoes.
 ///
-/// Challenges carry no body digest, as mppx issues them; a credential whose
-/// challenge binds one is checked against the request body by mpp-rs.
+/// A request with a body gets Challenges that bind its digest, as the core
+/// spec recommends; mpp-rs checks a credential's digest against the body.
 struct RouteChallenger {
     secret_key: String,
     offers: Arc<Vec<RouteOffer>>,
@@ -345,7 +349,7 @@ struct RouteChallenger {
 }
 
 impl RouteChallenger {
-    fn offered(&self) -> Vec<PaymentChallenge> {
+    fn offered(&self, digest: Option<&str>) -> Vec<PaymentChallenge> {
         let challenges = self
             .offers
             .iter()
@@ -358,7 +362,7 @@ impl RouteChallenger {
                     offer.intent.as_str(),
                     offer.request.clone(),
                     offer.expires.as_deref(),
-                    None,
+                    digest,
                     offer.description.as_deref(),
                     offer.opaque.clone(),
                     payment.requires_auth().then(|| payment.credential_header()),
@@ -396,7 +400,7 @@ impl ChargeChallenger for RouteChallenger {
         _amount: &str,
         _options: ChallengeOptions,
     ) -> Result<PaymentChallenge, String> {
-        self.offered()
+        self.offered(None)
             .into_iter()
             .next()
             .ok_or_else(|| "route has no offers".to_string())
@@ -407,16 +411,20 @@ impl ChargeChallenger for RouteChallenger {
         _amount: &str,
         _options: ChallengeOptions,
     ) -> Result<Vec<PaymentChallenge>, String> {
-        Ok(self.offered())
+        Ok(self.offered(None))
     }
 
     fn challenges_with_body(
         &self,
-        amount: &str,
-        options: ChallengeOptions,
-        _body: &[u8],
+        _amount: &str,
+        _options: ChallengeOptions,
+        body: &[u8],
     ) -> Result<Vec<PaymentChallenge>, String> {
-        self.challenges(amount, options)
+        if body.is_empty() {
+            return Ok(self.offered(None));
+        }
+        let digest = mpp::body_digest::compute(body);
+        Ok(self.offered(Some(digest.as_str())))
     }
 
     fn verify_payment(
@@ -648,7 +656,8 @@ fn build_routes(
                 counters: Arc::clone(counters),
             };
             let mut payment = Mpp::new(method, input.realm.as_str(), input.secret_key.as_str())
-                .with_requires_auth(input.requires_auth);
+                .with_requires_auth(input.requires_auth)
+                .with_previous_secret_keys(input.previous_secret_keys.iter().cloned());
             if let Some(opaque) = &opaque {
                 payment = payment.with_opaque(opaque.clone());
             }
