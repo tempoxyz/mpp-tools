@@ -2929,7 +2929,7 @@
           "sdkVersions": {
             "python": "<0.29.0"
           },
-          "reason": "pympp 0.28.0 and earlier have no client spending options independent of the payment method: their limits (max_atomic_amount, expected_recipients, currencies) belong to the Tempo charge client, so the stand-in method pays whatever the challenge asks; 0.29.0 adds max_payment and authorize, which the Python adapter maps the policy onto."
+          "reason": "pympp 0.28.0 and earlier have no client spending options independent of the payment method: their limits (max_atomic_amount, expected_recipients, currencies) belong to the Tempo charge client, so the stand-in method pays whatever the challenge asks; 0.29.0 adds max_payment and authorize, and the Python adapter maps the policy onto authorize."
         },
         {
           "client": "rust",
@@ -3085,7 +3085,7 @@
           "sdkVersions": {
             "python": "<0.29.0"
           },
-          "reason": "pympp 0.28.0 and earlier have no client spending options independent of the payment method: their limits (max_atomic_amount, expected_recipients, currencies) belong to the Tempo charge client, so the stand-in method pays whatever the challenge asks; 0.29.0 adds max_payment and authorize, which the Python adapter maps the policy onto."
+          "reason": "pympp 0.28.0 and earlier have no client spending options independent of the payment method: their limits (max_atomic_amount, expected_recipients, currencies) belong to the Tempo charge client, so the stand-in method pays whatever the challenge asks; 0.29.0 adds max_payment and authorize, and the Python adapter maps the policy onto authorize."
         },
         {
           "client": "rust",
