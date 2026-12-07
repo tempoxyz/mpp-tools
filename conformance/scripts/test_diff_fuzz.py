@@ -221,6 +221,17 @@ class AllowlistTests(unittest.TestCase):
         self.assertIsNone(find_allowlisted(entries, other))
         self.assertIsNone(find_allowlisted(entries, divergence(kind="accepts")))
 
+    def test_decoded_pattern_sees_the_credential_members(self) -> None:
+        entries = parse_allowlist({"entries": [entry(
+            operations=["credential.parse"], kinds=["accepts"], decodedPattern='(?m)^credential: .*"source":null',
+        )]})
+        token = b64url('{"challenge":{"id":"0"},"payload":{},"source":null}')
+        credential = divergence(operation="credential.parse", kind="accepts", input={"header": f"Payment {token}"})
+        self.assertIsNotNone(find_allowlisted(entries, credential))
+        in_challenge = b64url('{"challenge":{"id":"0","source":null},"payload":{}}')
+        echo = divergence(operation="credential.parse", kind="accepts", input={"header": f"Payment {in_challenge}"})
+        self.assertIsNone(find_allowlisted(entries, echo))
+
     def test_decoded_pattern_sees_the_request(self) -> None:
         entries = parse_allowlist({"entries": [entry(
             operations=["credential.parse", "challenge.parse"], kinds=["value"], decodedPattern='(?m)^request: .*"__proto__"',
