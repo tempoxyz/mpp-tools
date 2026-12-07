@@ -4,8 +4,8 @@
   "type": "module",
   "engines": { "node": ">=24" },
   "dependencies": {
-    "ox": "1.8.20",
-    "viem": "2.58.4"
+    "ox": "1.9.1",
+    "viem": "2.58.8"
   },
   "overrides": {
     "viem": {
