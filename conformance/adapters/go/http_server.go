@@ -25,16 +25,49 @@ type httpServerOffer struct {
 }
 
 type httpServerRoute struct {
-	Path        string            `json:"path"`
-	Offers      []httpServerOffer `json:"offers"`
-	EchoHeaders []string          `json:"echoHeaders,omitempty"`
-	BearerAuth  json.RawMessage   `json:"bearerAuth,omitempty"`
+	Path        string                `json:"path"`
+	Offers      []httpServerOffer     `json:"offers"`
+	EchoHeaders []string              `json:"echoHeaders,omitempty"`
+	BearerAuth  *httpServerBearerAuth `json:"bearerAuth,omitempty"`
 	// DeniedPaidRequests is how many paid requests the route's own policy
 	// answers with 403 after the payment verified.
 	DeniedPaidRequests int `json:"deniedPaidRequests,omitempty"`
 	// GonePaidRequests is how many requests whose credential validates the
 	// route answers with 404, without settling, because the resource is missing.
 	GonePaidRequests int `json:"gonePaidRequests,omitempty"`
+}
+
+// httpServerBearerAuth is a route's other authentication: requests must carry
+// Authorization: Bearer <token>, and DeniedToken authenticates but is not allowed.
+type httpServerBearerAuth struct {
+	Token       string  `json:"token"`
+	DeniedToken *string `json:"deniedToken,omitempty"`
+}
+
+// bearerVerifier checks the route's bearer token as an mpp-go identity
+// verifier, which runs before a challenge is issued or the Payment credential
+// is read, as the golden adapter's verifier does with mppx.
+func bearerVerifier(auth *httpServerBearerAuth) *server.IdentityVerifier {
+	return &server.IdentityVerifier{
+		ReadsAuthorization: true,
+		Verify: func(r *http.Request) server.IdentityVerification {
+			header := r.Header.Get("Authorization")
+			if header == "" {
+				return server.IdentityVerification{Status: server.IdentityMissing, Header: http.Header{"Www-Authenticate": {"Bearer"}}}
+			}
+			if auth.DeniedToken != nil && header == "Bearer "+*auth.DeniedToken {
+				return server.IdentityVerification{Status: server.IdentityForbidden, Reason: "token not allowed"}
+			}
+			if header != "Bearer "+auth.Token {
+				return server.IdentityVerification{
+					Status: server.IdentityInvalid,
+					Reason: "invalid token",
+					Header: http.Header{"Www-Authenticate": {`Bearer error="invalid_token"`}},
+				}
+			}
+			return server.IdentityVerification{Status: server.IdentityValid, Value: auth.Token}
+		},
+	}
 }
 
 // errUnsupported marks scenario features mpp-go's server cannot serve, so the
@@ -155,13 +188,24 @@ type conformanceServerMethod struct {
 
 func (m conformanceServerMethod) Name() string { return m.name }
 
+// Intents serves the stand-in as charge and session: both intents check and
+// settle credentials the same way, so offers differ only in the intent their
+// challenges name.
 func (m conformanceServerMethod) Intents() map[string]server.Intent {
-	return map[string]server.Intent{"charge": conformanceChargeIntent(m)}
+	return map[string]server.Intent{
+		"charge":  conformanceChargeIntent{name: m.name, intent: "charge", settled: m.settled},
+		"session": conformanceChargeIntent{name: m.name, intent: "session", settled: m.settled},
+	}
 }
 
-type conformanceChargeIntent conformanceServerMethod
+// conformanceChargeIntent is one intent of the stand-in method.
+type conformanceChargeIntent struct {
+	name    string
+	intent  string
+	settled *settledChallenges
+}
 
-func (i conformanceChargeIntent) Name() string { return "charge" }
+func (i conformanceChargeIntent) Name() string { return i.intent }
 
 var _ server.BroadcastingIntent = conformanceChargeIntent{}
 
@@ -190,7 +234,7 @@ func (i conformanceChargeIntent) Validate(_ context.Context, credential *mpp.Cre
 	return &server.Validation{
 		Challenge:  credential.Challenge,
 		Credential: credential,
-		Intent:     "charge",
+		Intent:     i.intent,
 		Method:     i.name,
 		Request:    request,
 	}, nil
@@ -250,19 +294,20 @@ func newHTTPServerHandler(input httpServerInput) (http.Handler, error) {
 		if len(route.Offers) == 0 {
 			return nil, fmt.Errorf("route %s has no offers", route.Path)
 		}
-		if len(route.BearerAuth) > 0 {
-			// mpp-go has no route identity verifiers to run other authentication before payment.
-			return nil, errUnsupported{"bearerAuth needs route identity verifiers, which mpp-go does not have"}
+		var identity []*server.IdentityVerifier
+		if route.BearerAuth != nil {
+			identity = []*server.IdentityVerifier{bearerVerifier(route.BearerAuth)}
 		}
 		offers := make([]server.Offer, 0, len(route.Offers))
 		for _, offer := range route.Offers {
-			if offer.Intent != "" && offer.Intent != "charge" {
-				// ChargeMiddleware and ComposeMiddleware serve only the charge intent.
+			if offer.Intent != "" && offer.Intent != "charge" && offer.Intent != "session" {
 				return nil, errUnsupported{fmt.Sprintf("unsupported intent %q", offer.Intent)}
 			}
 			offers = append(offers, server.Offer{
 				Mpp: payments[offer.Method],
 				Params: server.ChargeParams{
+					Intent:      offer.Intent,
+					Identity:    identity,
 					Amount:      offer.Request["amount"],
 					Currency:    offer.Request["currency"],
 					Recipient:   offer.Request["recipient"],

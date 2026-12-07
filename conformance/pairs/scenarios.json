@@ -2130,17 +2130,6 @@
             "python": "<=0.27.1"
           },
           "reason": "pympp's server ignores Accept-Payment (only pympp's client sends it) and returns every offer in server order; the core spec says servers SHOULD filter and order challenges by the client's ranges, as mppx does."
-        },
-        {
-          "client": "*",
-          "server": "go",
-          "steps": [
-            "all_offers",
-            "ranked",
-            "wildcards",
-            "session_excluded"
-          ],
-          "reason": "The Go adapter skips this scenario (unsupported_operation): mpp-go's ChargeMiddleware and ComposeMiddleware serve only the charge intent. Listed so its claims do not count for mpp-go."
         }
       ]
     },
@@ -2406,22 +2395,6 @@
         ]
       },
       "expectedFailures": [
-        {
-          "client": "*",
-          "server": "go",
-          "steps": [
-            "no_auth",
-            "invalid_token",
-            "denied_token",
-            "authenticated",
-            "paid_invalid_token",
-            "paid_denied_token",
-            "paid_resent",
-            "token_in_opaque",
-            "pay"
-          ],
-          "reason": "The Go adapter skips this scenario (unsupported_operation): mpp-go has no route identity verifiers to run other authentication before payment. Listed so its claims do not count for mpp-go."
-        },
         {
           "client": "*",
           "server": "rust",
