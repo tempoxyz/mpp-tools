@@ -10,7 +10,7 @@
       "name": "matching_external_id_returns_bound_receipt",
       "description": "A credential whose payload externalId matches the server-bound request externalId returns a receipt attributed to that externalId.",
       "tags": ["happy-path", "stripe", "external-id-binding"],
-      "adapters": ["typescript", "ruby", "rust", "python"],
+      "adapters": ["typescript", "ruby", "rust", "python", "go"],
       "input": {
         "request": {
           "amount": "2500",
@@ -47,7 +47,7 @@
       "name": "forged_payload_external_id_rejected",
       "description": "A credential payload cannot replace the externalId that was bound into the server request.",
       "tags": ["error", "stripe", "external-id-binding"],
-      "adapters": ["typescript", "ruby", "rust", "python"],
+      "adapters": ["typescript", "ruby", "rust", "python", "go"],
       "input": {
         "request": {
           "amount": "2500",
@@ -79,7 +79,7 @@
       "name": "payload_only_external_id_not_attributed",
       "description": "A payload externalId is ignored when no externalId was bound into the server request.",
       "tags": ["happy-path", "stripe", "external-id-binding"],
-      "adapters": ["typescript", "ruby", "rust", "python"],
+      "adapters": ["typescript", "ruby", "rust", "python", "go"],
       "input": {
         "request": {
           "amount": "2500",
@@ -111,7 +111,7 @@
       "name": "missing_payload_external_id_rejected_when_request_bound",
       "description": "A request-bound externalId must be echoed by the credential payload so stripped attribution cannot settle silently.",
       "tags": ["error", "stripe", "external-id-binding"],
-      "adapters": ["typescript", "ruby", "rust", "python"],
+      "adapters": ["typescript", "ruby", "rust", "python", "go"],
       "input": {
         "request": {
           "amount": "2500",
@@ -142,7 +142,7 @@
       "name": "replayed_payment_intent_rejected",
       "description": "A replayed Stripe PaymentIntent response cannot satisfy a request-bound externalId challenge.",
       "tags": ["error", "stripe", "external-id-binding"],
-      "adapters": ["typescript", "ruby", "rust", "python"],
+      "adapters": ["typescript", "ruby", "rust", "python", "go"],
       "input": {
         "request": {
           "amount": "2500",

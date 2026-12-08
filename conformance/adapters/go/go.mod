@@ -4,7 +4,7 @@ go 1.26.11
 
 require (
 	github.com/ethereum/go-ethereum v1.17.10
-	github.com/tempoxyz/mpp-go v0.12.2
+	github.com/tempoxyz/mpp-go v0.12.4
 	github.com/tempoxyz/tempo-go v0.8.0
 )
 

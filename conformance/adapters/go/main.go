@@ -531,6 +531,14 @@ func handleAdapterRequest() {
 		printJSON(runTempoProofTypedData(request.Input))
 		return
 	}
+	if request.Op == "stripe.external_id_binding" {
+		printJSON(runStripeExternalIDBinding(request.Input))
+		return
+	}
+	if request.Op == "stripe.charge.verify" {
+		printJSON(runStripeChargeVerify(request.Input))
+		return
+	}
 	if request.Op == "tempo.charge.credential" {
 		printJSON(runTempoChargeCredential(request.Input))
 		return
