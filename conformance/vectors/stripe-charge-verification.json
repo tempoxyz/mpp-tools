@@ -500,7 +500,7 @@
       "requirements": ["req-stripe-charge-006", "req-stripe-charge-010", "req-stripe-charge-015"],
       "description": "Server-configured Stripe Connect settlement (account context, application fee, business of record, destination transfer and transfer group) within the PaymentIntent amount is applied to the PaymentIntent.",
       "tags": ["happy-path", "stripe", "connect"],
-      "adapters": ["typescript", "python"],
+      "adapters": ["typescript", "python", "rust"],
       "input": {
         "request": {
           "amount": "2500",
@@ -570,7 +570,7 @@
       "requirements": ["req-stripe-charge-011", "req-intent-charge-005"],
       "description": "With server-side Connect settlement and an expiry configured on the route, the challenge it issues carries only the charge request (amount, currency, method details): no account context, application fee, business of record, transfer data or transfer group, and no expires, which the expires auth-param carries.",
       "tags": ["stripe", "connect", "challenge"],
-      "adapters": ["typescript"],
+      "adapters": ["typescript", "python", "rust"],
       "input": {
         "request": {
           "amount": "2500",
@@ -649,7 +649,7 @@
       "requirements": ["req-stripe-charge-018"],
       "description": "An application fee equal to the PaymentIntent amount is within bounds and is applied.",
       "tags": ["happy-path", "stripe", "connect"],
-      "adapters": ["typescript", "python"],
+      "adapters": ["typescript", "python", "rust"],
       "input": {
         "request": {
           "amount": "2500",
@@ -705,7 +705,7 @@
       "requirements": ["req-stripe-charge-015", "req-stripe-charge-018"],
       "description": "An application fee above the PaymentIntent amount is rejected before any PaymentIntent is created.",
       "tags": ["error", "stripe", "connect"],
-      "adapters": ["typescript", "python"],
+      "adapters": ["typescript", "python", "rust"],
       "input": {
         "request": {
           "amount": "2500",
@@ -743,7 +743,7 @@
       "requirements": ["req-stripe-charge-015", "req-stripe-charge-018"],
       "description": "A negative application fee is rejected before any PaymentIntent is created.",
       "tags": ["error", "stripe", "connect"],
-      "adapters": ["typescript", "python"],
+      "adapters": ["typescript", "python", "rust"],
       "input": {
         "request": {
           "amount": "2500",
@@ -781,7 +781,7 @@
       "requirements": ["req-stripe-charge-015", "req-stripe-charge-018"],
       "description": "An application fee that is not an integer is rejected before any PaymentIntent is created.",
       "tags": ["error", "stripe", "connect"],
-      "adapters": ["typescript", "python"],
+      "adapters": ["typescript", "python", "rust"],
       "input": {
         "request": {
           "amount": "2500",
@@ -819,7 +819,7 @@
       "requirements": ["req-stripe-charge-015", "req-stripe-charge-017"],
       "description": "Transfer data without a destination is rejected before any PaymentIntent is created.",
       "tags": ["error", "stripe", "connect"],
-      "adapters": ["typescript", "python"],
+      "adapters": ["typescript", "python", "rust"],
       "input": {
         "request": {
           "amount": "2500",
@@ -859,7 +859,7 @@
       "requirements": ["req-stripe-charge-015", "req-stripe-charge-019"],
       "description": "A transfer amount above the PaymentIntent amount is rejected before any PaymentIntent is created.",
       "tags": ["error", "stripe", "connect"],
-      "adapters": ["typescript", "python"],
+      "adapters": ["typescript", "python", "rust"],
       "input": {
         "request": {
           "amount": "2500",
@@ -900,7 +900,7 @@
       "requirements": ["req-stripe-charge-015", "req-stripe-charge-019"],
       "description": "A negative transfer amount is rejected before any PaymentIntent is created.",
       "tags": ["error", "stripe", "connect"],
-      "adapters": ["typescript", "python"],
+      "adapters": ["typescript", "python", "rust"],
       "input": {
         "request": {
           "amount": "2500",

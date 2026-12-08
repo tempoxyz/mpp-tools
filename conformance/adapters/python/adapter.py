@@ -910,7 +910,11 @@ async def verify_stripe_charge(input_value: dict):
         payment_intents.setdefault(
             json.dumps([call, options.get("idempotency_key")], sort_keys=True), call
         )
-    return success({"results": results, "paymentIntents": list(payment_intents.values())})
+    output = {"results": results, "paymentIntents": list(payment_intents.values())}
+    if input_value.get("issuedRequest"):
+        # The charge request the route's challenge was issued with, as decoded.
+        output["issuedRequest"] = issued.request
+    return success(output)
 
 
 # Problem types pympp's server reports, by the server.verify result errorType.
