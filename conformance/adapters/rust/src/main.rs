@@ -105,20 +105,30 @@ fn opaque_to_json(opaque: &Base64UrlJson) -> Value {
 fn challenge_from_json<T: DeserializeOwned>(value: &Value) -> Result<T, String> {
     let request = Base64UrlJson::from_value(&value.get("request").cloned().unwrap_or(json!({})))
         .map_err(|e| e.to_string())?;
-    let opaque = opt_base64url_json_field(value, "opaque")?;
-    serde_json::from_value(json!({
+    let mut object = json!({
         "id": str_field(value, "id"),
         "realm": str_field(value, "realm"),
         "method": str_field(value, "method"),
         "intent": str_field(value, "intent"),
         "request": request,
-        "expires": opt_str_field(value, "expires"),
-        "description": opt_str_field(value, "description"),
-        "digest": opt_str_field(value, "digest"),
-        "opaque": opaque,
-        "header": opt_str_field(value, "header"),
-    }))
-    .map_err(|e| e.to_string())
+    });
+    // Pass optional fields through only when present, as they are, so the SDK
+    // decides whether a value (such as null) is valid; mpp 0.24 rejects null.
+    for key in ["expires", "description", "digest", "header"] {
+        if let Some(field) = value.get(key) {
+            object[key] = field.clone();
+        }
+    }
+    match value.get("opaque") {
+        Some(Value::Null) => object["opaque"] = Value::Null,
+        Some(_) => {
+            if let Some(opaque) = opt_base64url_json_field(value, "opaque")? {
+                object["opaque"] = serde_json::to_value(opaque).map_err(|e| e.to_string())?;
+            }
+        }
+        None => {}
+    }
+    serde_json::from_value(object).map_err(|e| e.to_string())
 }
 
 fn copy_header(value: &impl Serialize, object: &mut Value) -> Result<(), String> {
@@ -2040,8 +2050,11 @@ fn generate_conformance_challenge_id(params: ChallengeIdParams<'_>) -> Result<St
         ));
     }
 
-    let request_json = stable_json(params.request).map_err(|e| e.to_string())?;
-    let request_b64 = base64url_encode(request_json.as_bytes());
+    // The SDK's JCS (RFC 8785) encoding, which mppx's challenge id binds.
+    let request_b64 = Base64UrlJson::from_value(params.request)
+        .map_err(|e| e.to_string())?
+        .raw()
+        .to_string();
     let mut hmac_input = vec![
         params.realm,
         params.method,
@@ -2063,72 +2076,4 @@ fn generate_conformance_challenge_id(params: ChallengeIdParams<'_>) -> Result<St
         .expect("HMAC can take key of any size");
     mac.update(hmac_input.as_bytes());
     Ok(base64url_encode(&mac.finalize().into_bytes()))
-}
-
-fn stable_json(value: &Value) -> Result<String, std::fmt::Error> {
-    let mut output = String::new();
-    write_stable_json(&mut output, value)?;
-    Ok(output)
-}
-
-fn write_stable_json(output: &mut String, value: &Value) -> Result<(), std::fmt::Error> {
-    match value {
-        Value::Null => output.push_str("null"),
-        Value::Bool(boolean) => {
-            if *boolean {
-                output.push_str("true");
-            } else {
-                output.push_str("false");
-            }
-        }
-        Value::Number(number) => output.push_str(&number.to_string()),
-        Value::String(text) => write_json_string(output, text)?,
-        Value::Array(items) => {
-            output.push('[');
-            for (index, item) in items.iter().enumerate() {
-                if index > 0 {
-                    output.push(',');
-                }
-                write_stable_json(output, item)?;
-            }
-            output.push(']');
-        }
-        Value::Object(map) => {
-            let mut entries = map.iter().collect::<Vec<_>>();
-            entries.sort_by_key(|(key, _)| *key);
-
-            output.push('{');
-            for (index, (key, item)) in entries.into_iter().enumerate() {
-                if index > 0 {
-                    output.push(',');
-                }
-                write_json_string(output, key)?;
-                output.push(':');
-                write_stable_json(output, item)?;
-            }
-            output.push('}');
-        }
-    }
-    Ok(())
-}
-
-fn write_json_string(output: &mut String, value: &str) -> Result<(), std::fmt::Error> {
-    use std::fmt::Write;
-
-    output.push('"');
-    for character in value.chars() {
-        match character {
-            '"' => output.push_str("\\\""),
-            '\\' => output.push_str("\\\\"),
-            '\u{08}' => output.push_str("\\b"),
-            '\u{0C}' => output.push_str("\\f"),
-            '\n' => output.push_str("\\n"),
-            '\r' => output.push_str("\\r"),
-            '\t' => output.push_str("\\t"),
-            control if control.is_control() => write!(output, "\\u{:04x}", control as u32)?,
-            other => output.push(other),
-        }
-    }
-    output.push('"');
-    Ok(())
 }
