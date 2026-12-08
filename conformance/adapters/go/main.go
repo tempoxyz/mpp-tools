@@ -543,6 +543,10 @@ func handleAdapterRequest() {
 		printJSON(runTempoChargeCredential(request.Input))
 		return
 	}
+	if request.Op == "tempo.charge.validate_transaction" {
+		printJSON(runTempoChargeValidateTransaction(request.Input))
+		return
+	}
 	if request.Op == "tempo.charge.credential_node" {
 		printJSON(runTempoChargeCredentialNode(request.Input))
 		return

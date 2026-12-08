@@ -205,6 +205,7 @@ Required for vector conformance:
 | `base64url.decode` | `{ "text": string }` | `{ "text": string }` |
 | `challenge.id` | challenge id params | `{ "id": string }` |
 | `tempo.fee_payer.cosign` | fee-payer transaction params plus sponsor config | cosigned transaction summary |
+| `tempo.charge.validate_transaction` | fee-payer transaction params, sponsor config, challenge and request | `{ "mode": "pull", "payer": string }` |
 | `tempo.receipt.verify` | Tempo credential plus receipt fixture | `{ "status": "success", "reference": string }` |
 | `tempo.receipt.verify_sequence` | ordered `steps`, each a `tempo.receipt.verify` input | `{ "results": StepResult[] }` |
 | `tempo.proof.verify` | zero-amount Tempo proof credential plus AccountKeychain fixture | `{ "status": "success", "reference": string }` |

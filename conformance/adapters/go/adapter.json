@@ -37,6 +37,7 @@
     "tempo.proof.verify",
     "tempo.proof.typed_data",
     "tempo.charge.credential",
+    "tempo.charge.validate_transaction",
     "tempo.charge.credential_node",
     "stripe.external_id_binding",
     "stripe.charge.verify"
