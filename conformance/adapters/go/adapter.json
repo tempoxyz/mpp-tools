@@ -16,7 +16,8 @@
   "cwd": ".",
   "profile": [
     "core",
-    "tempo-charge"
+    "tempo-charge",
+    "stripe-charge"
   ],
   "capabilities": [
     "challenge.parse",
@@ -36,6 +37,8 @@
     "tempo.proof.verify",
     "tempo.proof.typed_data",
     "tempo.charge.credential",
-    "tempo.charge.credential_node"
+    "tempo.charge.credential_node",
+    "stripe.external_id_binding",
+    "stripe.charge.verify"
   ]
 }
