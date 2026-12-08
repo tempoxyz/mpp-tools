@@ -252,6 +252,7 @@ OP_TO_COMMAND = {
     "tempo.receipt.verify_sequence": "verify-tempo-receipt-sequence",
     "tempo.proof.verify": "verify-tempo-proof",
     "tempo.proof.typed_data": "tempo-proof-typed-data",
+    "tempo.charge.validate_transaction": "validate-tempo-charge-transaction",
     "stripe.external_id_binding": "verify-stripe-external-id-binding",
     "stripe.charge.verify": "verify-stripe-charge",
 }
@@ -546,6 +547,104 @@ async def verify_with_fake_rpc(credential_data: dict, rpc: FakeRpcClient, store=
 async def verify_tempo_receipt(input_value: dict, store=None):
     rpc = FakeRpcClient(input_value["receipt"], input_value.get("rpcChainId", 4217))
     return await verify_with_fake_rpc(input_value["credential"], rpc, store)
+
+
+def _tempo_transaction_uint(value):
+    """Resolve a vector's transaction integer: "max" is 2^256-1 and "now+N" is N seconds from now."""
+    import time
+
+    if value is None:
+        return None
+    if value == "max":
+        return (1 << 256) - 1
+    if isinstance(value, str) and value.startswith("now+"):
+        return int(time.time()) + int(value[len("now+"):])
+    if isinstance(value, str):
+        return int(value, 0)
+    return int(value)
+
+
+async def validate_tempo_charge_transaction(input_value: dict):
+    """Validate a sponsored transaction credential with pympp's Tempo charge before broadcast.
+
+    The payer signs the vector's transaction awaiting a fee payer, and the charge,
+    configured with the vector's fee payer, validates it without broadcasting.
+    """
+    from pytempo import Call, TempoTransaction
+    from mpp.methods.tempo.account import TempoAccount
+    from mpp.methods.tempo.fee_payer_envelope import encode_fee_payer_envelope
+    from mpp.methods.tempo.intents import ChargeIntent
+    from mpp.store import MemoryStore
+
+    if ENGINE_API:
+        from mpp.errors import VerificationError
+    else:
+        from mpp.server.intent import VerificationError
+
+    tx_input = input_value["transaction"]
+    tx = TempoTransaction.create(
+        chain_id=int(tx_input["chainId"]),
+        gas_limit=_tempo_transaction_uint(tx_input["gasLimit"]),
+        max_fee_per_gas=_tempo_transaction_uint(tx_input["maxFeePerGas"]),
+        max_priority_fee_per_gas=_tempo_transaction_uint(tx_input["maxPriorityFeePerGas"]),
+        nonce=_tempo_transaction_uint(tx_input["nonce"]),
+        nonce_key=_tempo_transaction_uint(tx_input["nonceKey"]),
+        valid_before=_tempo_transaction_uint(tx_input.get("validBefore")),
+        fee_token=tx_input.get("feeToken"),
+        awaiting_fee_payer=True,
+        calls=tuple(
+            Call.create(
+                to=call["to"],
+                value=_tempo_transaction_uint(call.get("value", 0)),
+                data=call.get("data", "0x"),
+            )
+            for call in tx_input["calls"]
+        ),
+    )
+    signed = tx.sign(input_value["payerPrivateKey"])
+    envelope = "0x" + encode_fee_payer_envelope(signed).hex()
+
+    request = input_value["request"]
+    challenge_data = input_value["challenge"]
+    credential = Credential(
+        challenge=ChallengeEcho(
+            id=challenge_data["id"],
+            realm=challenge_data.get("realm", ""),
+            method=challenge_data["method"],
+            intent=challenge_data["intent"],
+            request=base64url_encode(json.dumps(request, separators=(",", ":"))),
+            expires=challenge_data.get("expires"),
+            digest=challenge_data.get("digest"),
+        ),
+        payload={"type": "transaction", "signature": envelope},
+    )
+
+    rpc = FakeRpcClient(chain_id=int(request.get("methodDetails", {}).get("chainId", 42431)))
+    intent = ChargeIntent(
+        rpc_url="https://rpc.test",
+        fee_payer=TempoAccount.from_key(input_value["feePayerPrivateKey"]),
+        fee_token=input_value.get("feeToken"),
+        store=MemoryStore(),
+    )
+    intent._http_client = rpc
+
+    try:
+        validation = await intent.validate(credential, request)
+    except Exception as exc:
+        if rpc.unexpected_call:
+            return error(f"fake RPC received {rpc.unexpected_call}", "unknown_error")
+        if isinstance(exc, VerificationError):
+            return error(str(exc), "verification_error")
+        raise
+    if rpc.unexpected_call:
+        return error(f"fake RPC received {rpc.unexpected_call}", "unknown_error")
+
+    return success(
+        {
+            "mode": validation.details["mode"],
+            "payer": validation.payer.lower() if validation.payer else None,
+        }
+    )
 
 
 async def verify_tempo_receipt_sequence(input_value: dict):
@@ -1602,6 +1701,9 @@ def run_legacy_command(command: str, input_data: str):
         elif command == "verify-tempo-receipt-sequence":
             params = json.loads(input_data)
             print(json.dumps(asyncio.run(verify_tempo_receipt_sequence(params))))
+        elif command == "validate-tempo-charge-transaction":
+            params = json.loads(input_data)
+            print(json.dumps(asyncio.run(validate_tempo_charge_transaction(params))))
         elif command == "verify-tempo-proof":
             params = json.loads(input_data)
             print(json.dumps(asyncio.run(verify_tempo_proof(params))))

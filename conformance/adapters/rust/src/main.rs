@@ -496,6 +496,14 @@ fn handle_adapter_request() {
         return;
     }
 
+    if op == "tempo.charge.validate_transaction" {
+        match run_tempo_charge_validate_transaction(&input_value) {
+            Ok(value) => print_adapter_success(value),
+            Err((error_type, message)) => print_adapter_error(&message, error_type),
+        }
+        return;
+    }
+
     if op == "tempo.proof.verify" {
         match run_tempo_proof_verify(&input_value) {
             Ok(value) => print_adapter_success(value),
@@ -759,8 +767,10 @@ fn run_http_payment_request(input: &Value) -> Result<Value, (&'static str, Strin
 /// decode or a method it does not answer.
 type UnexpectedRpcCall = Arc<Mutex<Option<String>>>;
 
-/// Serve JSON-RPC from a local HTTP server: `eth_chainId` is Tempo mainnet
-/// (4217) and `eth_getTransactionReceipt` returns `receipt` for its own
+/// Tempo mainnet's chain ID, which the fake RPC reports to charge verification.
+const TEMPO_MAINNET: u64 = 4217;
+
+/// Serve JSON-RPC from a local HTTP server: `eth_chainId` is `chain_id` and `eth_getTransactionReceipt` returns `receipt` for its own
 /// `transactionHash` and a "not found" error for any other hash, and
 /// `eth_getTransactionByHash` returns null. With `access_keys`, `eth_call` of
 /// AccountKeychain.getKey answers from them (an unknown key reads as the zero
@@ -768,6 +778,7 @@ type UnexpectedRpcCall = Arc<Mutex<Option<String>>>;
 fn serve_fake_tempo_rpc(
     receipt: Value,
     access_keys: Option<Vec<Value>>,
+    chain_id: u64,
     unexpected: UnexpectedRpcCall,
 ) -> io::Result<String> {
     let listener = TcpListener::bind("127.0.0.1:0")?;
@@ -775,7 +786,13 @@ fn serve_fake_tempo_rpc(
     std::thread::spawn(move || {
         for stream in listener.incoming() {
             let Ok(stream) = stream else { continue };
-            let _ = answer_fake_rpc(stream, &receipt, access_keys.as_deref(), &unexpected);
+            let _ = answer_fake_rpc(
+                stream,
+                &receipt,
+                access_keys.as_deref(),
+                chain_id,
+                &unexpected,
+            );
         }
     });
     Ok(url)
@@ -836,6 +853,7 @@ fn answer_fake_rpc(
     stream: std::net::TcpStream,
     receipt: &Value,
     access_keys: Option<&[Value]>,
+    chain_id: u64,
     unexpected: &UnexpectedRpcCall,
 ) -> io::Result<()> {
     let record = |call: String| {
@@ -862,7 +880,9 @@ fn answer_fake_rpc(
         Ok(call) if call.is_object() => {
             let id = call.get("id").cloned().unwrap_or(Value::Null);
             match call.get("method").and_then(Value::as_str) {
-                Some("eth_chainId") => json!({ "jsonrpc": "2.0", "id": id, "result": "0x1079" }),
+                Some("eth_chainId") => {
+                    json!({ "jsonrpc": "2.0", "id": id, "result": format!("{chain_id:#x}") })
+                }
                 // Proof verification supplies no receipt: a receipt or transaction
                 // lookup there is an SDK bug, not an ordinary rejection.
                 Some(method @ ("eth_getTransactionReceipt" | "eth_getTransactionByHash"))
@@ -1181,6 +1201,142 @@ fn run_tempo_proof_verify(input: &Value) -> Result<Value, (&'static str, String)
     verify_with_fake_tempo_rpc(input, None, Some(access_keys), new_tempo_store())
 }
 
+/// Resolve a vector's transaction integer: a JSON number, a decimal or hex
+/// string, "max" (2^256-1) or "now+N" (N seconds from now).
+fn tempo_transaction_uint(value: &Value) -> Result<mpp::U256, String> {
+    if let Some(number) = value.as_u64() {
+        return Ok(mpp::U256::from(number));
+    }
+    let text = value
+        .as_str()
+        .ok_or_else(|| format!("invalid transaction integer {value}"))?;
+    if text == "max" {
+        return Ok(mpp::U256::MAX);
+    }
+    if let Some(seconds) = text.strip_prefix("now+") {
+        let seconds: u64 = seconds
+            .parse()
+            .map_err(|_| format!("invalid transaction integer {text}"))?;
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_err(|e| e.to_string())?
+            .as_secs();
+        return Ok(mpp::U256::from(now + seconds));
+    }
+    text.parse()
+        .map_err(|_| format!("invalid transaction integer {text}"))
+}
+
+/// Validate a sponsored transaction credential with the SDK's server-side
+/// Tempo charge method, as a server does before broadcasting it: the payer
+/// signs the transaction awaiting a fee payer (the 0x78 envelope the SDK's
+/// client sends), and the method, configured with the fee payer, validates it
+/// for the request. The fake RPC answers only `eth_chainId`.
+fn run_tempo_charge_validate_transaction(input: &Value) -> Result<Value, (&'static str, String)> {
+    use mpp::client::tempo::charge::tx_builder::{build_tempo_tx, TempoTxOptions};
+    use mpp::client::tempo::signing::{sign_and_encode_fee_payer_envelope, TempoSigningMode};
+    use mpp::protocol::methods::tempo::Call;
+    use mpp::protocol::traits::ChargeMethod as _;
+
+    let unknown = |message: String| ("unknown_error", message);
+    let field = |name: &str| input.get(name).cloned().unwrap_or(Value::Null);
+    let tx = field("transaction");
+    let uint = |name: &str| -> Result<mpp::U256, (&'static str, String)> {
+        tempo_transaction_uint(tx.get(name).unwrap_or(&Value::Null)).map_err(unknown)
+    };
+    let small = |name: &str| -> Result<u64, (&'static str, String)> {
+        u64::try_from(uint(name)?).map_err(|e| unknown(format!("{name}: {e}")))
+    };
+    let chain_id = small("chainId")?;
+    let mut calls = Vec::new();
+    for call in tx
+        .get("calls")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        let to: mpp::Address = str_field(call, "to")
+            .parse()
+            .map_err(|e| unknown(format!("call to: {e}")))?;
+        calls.push(Call {
+            to: to.into(),
+            value: tempo_transaction_uint(call.get("value").unwrap_or(&json!(0)))
+                .map_err(unknown)?,
+            input: str_field(call, "data")
+                .parse()
+                .map_err(|e| unknown(format!("call data: {e}")))?,
+        });
+    }
+    let fee_token: mpp::Address = str_field(input, "feeToken")
+        .parse()
+        .map_err(|e| unknown(format!("feeToken: {e}")))?;
+    let max_fee = |name: &str| -> Result<u128, (&'static str, String)> {
+        u128::try_from(uint(name)?).map_err(|e| unknown(format!("{name}: {e}")))
+    };
+    let transaction = build_tempo_tx(TempoTxOptions {
+        calls,
+        chain_id,
+        fee_token,
+        nonce: small("nonce")?,
+        nonce_key: uint("nonceKey")?,
+        gas_limit: small("gasLimit")?,
+        max_fee_per_gas: max_fee("maxFeePerGas")?,
+        max_priority_fee_per_gas: max_fee("maxPriorityFeePerGas")?,
+        fee_payer: true,
+        valid_before: Some(small("validBefore")?),
+        key_authorization: None,
+    });
+    let signer = |name: &str| -> Result<mpp::PrivateKeySigner, (&'static str, String)> {
+        str_field(input, name).parse().map_err(
+            |e: <mpp::PrivateKeySigner as std::str::FromStr>::Err| unknown(format!("{name}: {e}")),
+        )
+    };
+    let (payer, fee_payer) = (signer("payerPrivateKey")?, signer("feePayerPrivateKey")?);
+    let envelope =
+        sign_and_encode_fee_payer_envelope(transaction, &payer, &TempoSigningMode::Direct)
+            .map_err(|e| unknown(e.to_string()))?;
+    let serialized: String = envelope.iter().map(|byte| format!("{byte:02x}")).collect();
+
+    let request_value = field("request");
+    let mut challenge_value = field("challenge");
+    challenge_value["request"] = request_value.clone();
+    let challenge: ChallengeEcho = challenge_from_json(&challenge_value).map_err(unknown)?;
+    let request: mpp::ChargeRequest =
+        serde_json::from_value(request_value).map_err(|e| unknown(e.to_string()))?;
+    let credential = PaymentCredential {
+        challenge,
+        payload: json!({ "type": "transaction", "signature": format!("0x{serialized}") }),
+        source: None,
+    };
+
+    let unexpected = UnexpectedRpcCall::default();
+    let rpc_url = serve_fake_tempo_rpc(Value::Null, None, chain_id, unexpected.clone())
+        .map_err(|e| unknown(e.to_string()))?;
+    let provider = mpp::server::tempo_provider(&rpc_url).map_err(|e| unknown(e.to_string()))?;
+    let method = mpp::server::TempoChargeMethod::new(provider)
+        .with_store(new_tempo_store())
+        .with_fee_payer(fee_payer)
+        .with_fee_payer_fee_token(fee_token);
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| unknown(e.to_string()))?;
+    let validated = runtime.block_on(method.validate(&credential, &request));
+    // A call the fake RPC could not serve means the setup is broken, so the
+    // outcome, even a rejection, says nothing about the SDK.
+    if let Some(call) = unexpected.lock().ok().and_then(|slot| slot.clone()) {
+        return Err(unknown(format!("fake RPC received {call}")));
+    }
+    let validation = validated.map_err(|e| match e.code {
+        Some(mpp::ErrorCode::NetworkError) => ("unknown_error", e.to_string()),
+        _ => ("verification_error", e.to_string()),
+    })?;
+    Ok(json!({
+        "mode": validation.details.get("mode").cloned().unwrap_or(Value::Null),
+        "payer": validation.payer,
+    }))
+}
+
 /// Verify one credential with the SDK's server-side Tempo charge method
 /// against a fake JSON-RPC, with store as the method's replay store.
 fn verify_with_fake_tempo_rpc(
@@ -1216,7 +1372,7 @@ fn verify_with_fake_tempo_rpc(
         .map(|receipt| rpc_receipt_envelope(receipt, credential.source.as_deref()))
         .unwrap_or(Value::Null);
     let unexpected = UnexpectedRpcCall::default();
-    let rpc_url = serve_fake_tempo_rpc(receipt, access_keys, unexpected.clone())
+    let rpc_url = serve_fake_tempo_rpc(receipt, access_keys, TEMPO_MAINNET, unexpected.clone())
         .map_err(|e| unknown(e.to_string()))?;
     let provider = mpp::server::tempo_provider(&rpc_url).map_err(|e| unknown(e.to_string()))?;
     let method = mpp::server::TempoChargeMethod::new(provider).with_store(store);

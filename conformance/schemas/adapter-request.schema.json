@@ -73,6 +73,10 @@
       "then": { "properties": { "input": { "$ref": "protocol.schema.json#/$defs/ServerVerifyRequest" } } }
     },
     {
+      "if": { "properties": { "op": { "const": "tempo.charge.validate_transaction" } }, "required": ["op"] },
+      "then": { "properties": { "input": { "$ref": "protocol.schema.json#/$defs/TempoChargeValidateTransactionInput" } } }
+    },
+    {
       "if": { "properties": { "op": { "const": "tempo.fee_payer.cosign" } }, "required": ["op"] },
       "then": { "properties": { "input": { "$ref": "protocol.schema.json#/$defs/TempoFeePayerCosignInput" } } }
     },

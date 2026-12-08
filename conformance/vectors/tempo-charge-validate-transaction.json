@@ -1,0 +1,1029 @@
+{
+  "version": "2.0.0",
+  "spec_ref": "draft-tempo-charge-00 Transaction Verification",
+  "description": "Servers validating a sponsored (fee payer) transaction credential before broadcasting it must apply the transaction verification and pull memo rules: matching amount, recipient and supported modes, an exact match for a memo the request sets, and no attribution memo for another challenge or realm.",
+  "commands": {
+    "operation": "tempo.charge.validate_transaction"
+  },
+  "scenarios": [
+    {
+      "name": "matching_attribution_memo_accepted",
+      "requirements": [
+        "req-tempo-charge-033",
+        "req-tempo-charge-050"
+      ],
+      "description": "A sponsored transaction whose transfer carries this challenge's attribution memo is accepted.",
+      "tags": [
+        "happy-path",
+        "fee-payer",
+        "attribution-memo"
+      ],
+      "input": {
+        "payerPrivateKey": "0x1111111111111111111111111111111111111111111111111111111111111111",
+        "feePayerPrivateKey": "0x2222222222222222222222222222222222222222222222222222222222222222",
+        "feeToken": "0x20c0000000000000000000000000000000000000",
+        "challenge": {
+          "id": "challenge-123",
+          "realm": "api.example.com",
+          "method": "tempo",
+          "intent": "charge",
+          "request": {},
+          "expires": "2099-01-01T00:00:00Z"
+        },
+        "request": {
+          "amount": "1000000",
+          "currency": "0x20c0000000000000000000000000000000000000",
+          "recipient": "0x742d35Cc6634c0532925a3b844bC9e7595F8fE00",
+          "methodDetails": {
+            "feePayer": true,
+            "chainId": 42431
+          }
+        },
+        "transaction": {
+          "chainId": 42431,
+          "maxPriorityFeePerGas": 1,
+          "maxFeePerGas": 1,
+          "gasLimit": 1000000,
+          "calls": [
+            {
+              "to": "0x20c0000000000000000000000000000000000000",
+              "value": 0,
+              "data": "0x95777d59000000000000000000000000742d35cc6634c0532925a3b844bc9e7595f8fe0000000000000000000000000000000000000000000000000000000000000f4240ef1ed712011ece072f76bd8b82350e00000000000000000000eb18f2d4402269"
+            }
+          ],
+          "accessList": [],
+          "nonceKey": "max",
+          "nonce": 0,
+          "validBefore": "now+60",
+          "feeToken": null
+        }
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "mode": "pull",
+          "payer": "0x19e7e376e7c213b7e7e7e46cc70a5dd086daff2a"
+        }
+      }
+    },
+    {
+      "name": "plain_transfer_without_memo_accepted",
+      "requirements": [
+        "req-tempo-charge-033",
+        "req-tempo-charge-050"
+      ],
+      "description": "A sponsored transaction with a plain transfer is accepted: the memo is optional when the request sets no methodDetails.memo.",
+      "tags": [
+        "happy-path",
+        "fee-payer",
+        "attribution-memo"
+      ],
+      "input": {
+        "payerPrivateKey": "0x1111111111111111111111111111111111111111111111111111111111111111",
+        "feePayerPrivateKey": "0x2222222222222222222222222222222222222222222222222222222222222222",
+        "feeToken": "0x20c0000000000000000000000000000000000000",
+        "challenge": {
+          "id": "challenge-123",
+          "realm": "api.example.com",
+          "method": "tempo",
+          "intent": "charge",
+          "request": {},
+          "expires": "2099-01-01T00:00:00Z"
+        },
+        "request": {
+          "amount": "1000000",
+          "currency": "0x20c0000000000000000000000000000000000000",
+          "recipient": "0x742d35Cc6634c0532925a3b844bC9e7595F8fE00",
+          "methodDetails": {
+            "feePayer": true,
+            "chainId": 42431
+          }
+        },
+        "transaction": {
+          "chainId": 42431,
+          "maxPriorityFeePerGas": 1,
+          "maxFeePerGas": 1,
+          "gasLimit": 1000000,
+          "calls": [
+            {
+              "to": "0x20c0000000000000000000000000000000000000",
+              "value": 0,
+              "data": "0xa9059cbb000000000000000000000000742d35cc6634c0532925a3b844bc9e7595f8fe0000000000000000000000000000000000000000000000000000000000000f4240"
+            }
+          ],
+          "accessList": [],
+          "nonceKey": "max",
+          "nonce": 0,
+          "validBefore": "now+60",
+          "feeToken": null
+        }
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "mode": "pull",
+          "payer": "0x19e7e376e7c213b7e7e7e46cc70a5dd086daff2a"
+        }
+      },
+      "sdkVersions": {
+        "rust": ">0.23.1"
+      }
+    },
+    {
+      "name": "non_attribution_memo_accepted",
+      "requirements": [
+        "req-tempo-charge-033",
+        "req-tempo-charge-050"
+      ],
+      "description": "A sponsored transaction whose transfer memo is not in attribution format is accepted when the request sets no methodDetails.memo.",
+      "tags": [
+        "happy-path",
+        "fee-payer",
+        "attribution-memo"
+      ],
+      "input": {
+        "payerPrivateKey": "0x1111111111111111111111111111111111111111111111111111111111111111",
+        "feePayerPrivateKey": "0x2222222222222222222222222222222222222222222222222222222222222222",
+        "feeToken": "0x20c0000000000000000000000000000000000000",
+        "challenge": {
+          "id": "challenge-123",
+          "realm": "api.example.com",
+          "method": "tempo",
+          "intent": "charge",
+          "request": {},
+          "expires": "2099-01-01T00:00:00Z"
+        },
+        "request": {
+          "amount": "1000000",
+          "currency": "0x20c0000000000000000000000000000000000000",
+          "recipient": "0x742d35Cc6634c0532925a3b844bC9e7595F8fE00",
+          "methodDetails": {
+            "feePayer": true,
+            "chainId": 42431
+          }
+        },
+        "transaction": {
+          "chainId": 42431,
+          "maxPriorityFeePerGas": 1,
+          "maxFeePerGas": 1,
+          "gasLimit": 1000000,
+          "calls": [
+            {
+              "to": "0x20c0000000000000000000000000000000000000",
+              "value": 0,
+              "data": "0x95777d59000000000000000000000000742d35cc6634c0532925a3b844bc9e7595f8fe0000000000000000000000000000000000000000000000000000000000000f424000000000000000000000000000000000000000000000000000000000deadbeef"
+            }
+          ],
+          "accessList": [],
+          "nonceKey": "max",
+          "nonce": 0,
+          "validBefore": "now+60",
+          "feeToken": null
+        }
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "mode": "pull",
+          "payer": "0x19e7e376e7c213b7e7e7e46cc70a5dd086daff2a"
+        }
+      },
+      "sdkVersions": {
+        "rust": ">0.23.1"
+      }
+    },
+    {
+      "name": "reserved_memo_version_accepted",
+      "requirements": [
+        "req-tempo-charge-033",
+        "req-tempo-charge-046",
+        "req-tempo-charge-050"
+      ],
+      "description": "A sponsored transaction whose transfer memo has reserved version byte 0x02 is accepted: a memo with a reserved version is not in attribution format.",
+      "tags": [
+        "happy-path",
+        "fee-payer",
+        "attribution-memo"
+      ],
+      "input": {
+        "payerPrivateKey": "0x1111111111111111111111111111111111111111111111111111111111111111",
+        "feePayerPrivateKey": "0x2222222222222222222222222222222222222222222222222222222222222222",
+        "feeToken": "0x20c0000000000000000000000000000000000000",
+        "challenge": {
+          "id": "challenge-123",
+          "realm": "api.example.com",
+          "method": "tempo",
+          "intent": "charge",
+          "request": {},
+          "expires": "2099-01-01T00:00:00Z"
+        },
+        "request": {
+          "amount": "1000000",
+          "currency": "0x20c0000000000000000000000000000000000000",
+          "recipient": "0x742d35Cc6634c0532925a3b844bC9e7595F8fE00",
+          "methodDetails": {
+            "feePayer": true,
+            "chainId": 42431
+          }
+        },
+        "transaction": {
+          "chainId": 42431,
+          "maxPriorityFeePerGas": 1,
+          "maxFeePerGas": 1,
+          "gasLimit": 1000000,
+          "calls": [
+            {
+              "to": "0x20c0000000000000000000000000000000000000",
+              "value": 0,
+              "data": "0x95777d59000000000000000000000000742d35cc6634c0532925a3b844bc9e7595f8fe0000000000000000000000000000000000000000000000000000000000000f4240ef1ed712021ece072f76bd8b82350e000000000000000000000ba7f8d2502b26"
+            }
+          ],
+          "accessList": [],
+          "nonceKey": "max",
+          "nonce": 0,
+          "validBefore": "now+60",
+          "feeToken": null
+        }
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "mode": "pull",
+          "payer": "0x19e7e376e7c213b7e7e7e46cc70a5dd086daff2a"
+        }
+      },
+      "sdkVersions": {
+        "rust": ">0.23.1"
+      }
+    },
+    {
+      "name": "wrong_challenge_memo_rejected",
+      "requirements": [
+        "req-tempo-charge-033",
+        "req-tempo-charge-050"
+      ],
+      "description": "A sponsored transaction whose transfer carries this realm's attribution memo for another challenge is rejected.",
+      "tags": [
+        "security",
+        "fee-payer",
+        "attribution-memo"
+      ],
+      "input": {
+        "payerPrivateKey": "0x1111111111111111111111111111111111111111111111111111111111111111",
+        "feePayerPrivateKey": "0x2222222222222222222222222222222222222222222222222222222222222222",
+        "feeToken": "0x20c0000000000000000000000000000000000000",
+        "challenge": {
+          "id": "challenge-123",
+          "realm": "api.example.com",
+          "method": "tempo",
+          "intent": "charge",
+          "request": {},
+          "expires": "2099-01-01T00:00:00Z"
+        },
+        "request": {
+          "amount": "1000000",
+          "currency": "0x20c0000000000000000000000000000000000000",
+          "recipient": "0x742d35Cc6634c0532925a3b844bC9e7595F8fE00",
+          "methodDetails": {
+            "feePayer": true,
+            "chainId": 42431
+          }
+        },
+        "transaction": {
+          "chainId": 42431,
+          "maxPriorityFeePerGas": 1,
+          "maxFeePerGas": 1,
+          "gasLimit": 1000000,
+          "calls": [
+            {
+              "to": "0x20c0000000000000000000000000000000000000",
+              "value": 0,
+              "data": "0x95777d59000000000000000000000000742d35cc6634c0532925a3b844bc9e7595f8fe0000000000000000000000000000000000000000000000000000000000000f4240ef1ed712011ece072f76bd8b82350e000000000000000000003cdecf7cf341bc"
+            }
+          ],
+          "accessList": [],
+          "nonceKey": "max",
+          "nonce": 0,
+          "validBefore": "now+60",
+          "feeToken": null
+        }
+      },
+      "expected": {
+        "ok": false,
+        "error": {
+          "type": "verification_error"
+        }
+      }
+    },
+    {
+      "name": "other_realm_memo_rejected",
+      "requirements": [
+        "req-tempo-charge-033",
+        "req-tempo-charge-050"
+      ],
+      "description": "A sponsored transaction whose transfer carries another realm's attribution memo is rejected: once settled it could be presented as a hash credential at that realm.",
+      "tags": [
+        "security",
+        "fee-payer",
+        "attribution-memo"
+      ],
+      "input": {
+        "payerPrivateKey": "0x1111111111111111111111111111111111111111111111111111111111111111",
+        "feePayerPrivateKey": "0x2222222222222222222222222222222222222222222222222222222222222222",
+        "feeToken": "0x20c0000000000000000000000000000000000000",
+        "challenge": {
+          "id": "challenge-123",
+          "realm": "api.example.com",
+          "method": "tempo",
+          "intent": "charge",
+          "request": {},
+          "expires": "2099-01-01T00:00:00Z"
+        },
+        "request": {
+          "amount": "1000000",
+          "currency": "0x20c0000000000000000000000000000000000000",
+          "recipient": "0x742d35Cc6634c0532925a3b844bC9e7595F8fE00",
+          "methodDetails": {
+            "feePayer": true,
+            "chainId": 42431
+          }
+        },
+        "transaction": {
+          "chainId": 42431,
+          "maxPriorityFeePerGas": 1,
+          "maxFeePerGas": 1,
+          "gasLimit": 1000000,
+          "calls": [
+            {
+              "to": "0x20c0000000000000000000000000000000000000",
+              "value": 0,
+              "data": "0x95777d59000000000000000000000000742d35cc6634c0532925a3b844bc9e7595f8fe0000000000000000000000000000000000000000000000000000000000000f4240ef1ed712015a4c194d451fddb3fa8400000000000000000000eb18f2d4402269"
+            }
+          ],
+          "accessList": [],
+          "nonceKey": "max",
+          "nonce": 0,
+          "validBefore": "now+60",
+          "feeToken": null
+        }
+      },
+      "expected": {
+        "ok": false,
+        "error": {
+          "type": "verification_error"
+        }
+      }
+    },
+    {
+      "name": "pre_standard_attribution_memo_rejected",
+      "requirements": [
+        "req-tempo-charge-033",
+        "req-tempo-charge-046",
+        "req-tempo-charge-050"
+      ],
+      "description": "A sponsored transaction whose transfer carries a pre-standard attribution memo (version 0x01, this realm, random last 7 bytes) is rejected: it is an attribution memo for another challenge.",
+      "tags": [
+        "security",
+        "fee-payer",
+        "attribution-memo"
+      ],
+      "input": {
+        "payerPrivateKey": "0x1111111111111111111111111111111111111111111111111111111111111111",
+        "feePayerPrivateKey": "0x2222222222222222222222222222222222222222222222222222222222222222",
+        "feeToken": "0x20c0000000000000000000000000000000000000",
+        "challenge": {
+          "id": "challenge-123",
+          "realm": "api.example.com",
+          "method": "tempo",
+          "intent": "charge",
+          "request": {},
+          "expires": "2099-01-01T00:00:00Z"
+        },
+        "request": {
+          "amount": "1000000",
+          "currency": "0x20c0000000000000000000000000000000000000",
+          "recipient": "0x742d35Cc6634c0532925a3b844bC9e7595F8fE00",
+          "methodDetails": {
+            "feePayer": true,
+            "chainId": 42431
+          }
+        },
+        "transaction": {
+          "chainId": 42431,
+          "maxPriorityFeePerGas": 1,
+          "maxFeePerGas": 1,
+          "gasLimit": 1000000,
+          "calls": [
+            {
+              "to": "0x20c0000000000000000000000000000000000000",
+              "value": 0,
+              "data": "0x95777d59000000000000000000000000742d35cc6634c0532925a3b844bc9e7595f8fe0000000000000000000000000000000000000000000000000000000000000f4240ef1ed712011ece072f76bd8b82350e000000000000000000009c41e07b35d2a8"
+            }
+          ],
+          "accessList": [],
+          "nonceKey": "max",
+          "nonce": 0,
+          "validBefore": "now+60",
+          "feeToken": null
+        }
+      },
+      "expected": {
+        "ok": false,
+        "error": {
+          "type": "verification_error"
+        }
+      }
+    },
+    {
+      "name": "explicit_server_memo_accepted",
+      "requirements": [
+        "req-tempo-charge-033",
+        "req-tempo-charge-050"
+      ],
+      "description": "A sponsored transaction whose transfer carries exactly the memo the request sets in methodDetails.memo is accepted.",
+      "tags": [
+        "happy-path",
+        "fee-payer",
+        "explicit-memo"
+      ],
+      "input": {
+        "payerPrivateKey": "0x1111111111111111111111111111111111111111111111111111111111111111",
+        "feePayerPrivateKey": "0x2222222222222222222222222222222222222222222222222222222222222222",
+        "feeToken": "0x20c0000000000000000000000000000000000000",
+        "challenge": {
+          "id": "challenge-123",
+          "realm": "api.example.com",
+          "method": "tempo",
+          "intent": "charge",
+          "request": {},
+          "expires": "2099-01-01T00:00:00Z"
+        },
+        "request": {
+          "amount": "1000000",
+          "currency": "0x20c0000000000000000000000000000000000000",
+          "recipient": "0x742d35Cc6634c0532925a3b844bC9e7595F8fE00",
+          "methodDetails": {
+            "feePayer": true,
+            "chainId": 42431,
+            "memo": "0x00000000000000000000000000000000000000000000000000000000deadbeef",
+            "supportedModes": [
+              "pull"
+            ]
+          }
+        },
+        "transaction": {
+          "chainId": 42431,
+          "maxPriorityFeePerGas": 1,
+          "maxFeePerGas": 1,
+          "gasLimit": 1000000,
+          "calls": [
+            {
+              "to": "0x20c0000000000000000000000000000000000000",
+              "value": 0,
+              "data": "0x95777d59000000000000000000000000742d35cc6634c0532925a3b844bc9e7595f8fe0000000000000000000000000000000000000000000000000000000000000f424000000000000000000000000000000000000000000000000000000000deadbeef"
+            }
+          ],
+          "accessList": [],
+          "nonceKey": "max",
+          "nonce": 0,
+          "validBefore": "now+60",
+          "feeToken": null
+        }
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "mode": "pull",
+          "payer": "0x19e7e376e7c213b7e7e7e46cc70a5dd086daff2a"
+        }
+      }
+    },
+    {
+      "name": "explicit_server_memo_mismatch_rejected",
+      "requirements": [
+        "req-tempo-charge-033",
+        "req-tempo-charge-050"
+      ],
+      "description": "A sponsored transaction whose transfer carries a memo other than the request's methodDetails.memo is rejected: memos the request sets must match exactly.",
+      "tags": [
+        "security",
+        "fee-payer",
+        "explicit-memo"
+      ],
+      "input": {
+        "payerPrivateKey": "0x1111111111111111111111111111111111111111111111111111111111111111",
+        "feePayerPrivateKey": "0x2222222222222222222222222222222222222222222222222222222222222222",
+        "feeToken": "0x20c0000000000000000000000000000000000000",
+        "challenge": {
+          "id": "challenge-123",
+          "realm": "api.example.com",
+          "method": "tempo",
+          "intent": "charge",
+          "request": {},
+          "expires": "2099-01-01T00:00:00Z"
+        },
+        "request": {
+          "amount": "1000000",
+          "currency": "0x20c0000000000000000000000000000000000000",
+          "recipient": "0x742d35Cc6634c0532925a3b844bC9e7595F8fE00",
+          "methodDetails": {
+            "feePayer": true,
+            "chainId": 42431,
+            "memo": "0x00000000000000000000000000000000000000000000000000000000deadbeef",
+            "supportedModes": [
+              "pull"
+            ]
+          }
+        },
+        "transaction": {
+          "chainId": 42431,
+          "maxPriorityFeePerGas": 1,
+          "maxFeePerGas": 1,
+          "gasLimit": 1000000,
+          "calls": [
+            {
+              "to": "0x20c0000000000000000000000000000000000000",
+              "value": 0,
+              "data": "0x95777d59000000000000000000000000742d35cc6634c0532925a3b844bc9e7595f8fe0000000000000000000000000000000000000000000000000000000000000f424000000000000000000000000000000000000000000000000000000000cafebabe"
+            }
+          ],
+          "accessList": [],
+          "nonceKey": "max",
+          "nonce": 0,
+          "validBefore": "now+60",
+          "feeToken": null
+        }
+      },
+      "expected": {
+        "ok": false,
+        "error": {
+          "type": "verification_error"
+        }
+      },
+      "sdkVersions": {
+        "typescript": ">0.22.7",
+        "python": ">0.29.0",
+        "rust": ">0.23.1"
+      }
+    },
+    {
+      "name": "explicit_server_memo_plain_transfer_rejected",
+      "requirements": [
+        "req-tempo-charge-033",
+        "req-tempo-charge-050"
+      ],
+      "description": "A sponsored transaction with a plain transfer is rejected when the request sets methodDetails.memo: the transfer must use transferWithMemo with that memo.",
+      "tags": [
+        "security",
+        "fee-payer",
+        "explicit-memo"
+      ],
+      "input": {
+        "payerPrivateKey": "0x1111111111111111111111111111111111111111111111111111111111111111",
+        "feePayerPrivateKey": "0x2222222222222222222222222222222222222222222222222222222222222222",
+        "feeToken": "0x20c0000000000000000000000000000000000000",
+        "challenge": {
+          "id": "challenge-123",
+          "realm": "api.example.com",
+          "method": "tempo",
+          "intent": "charge",
+          "request": {},
+          "expires": "2099-01-01T00:00:00Z"
+        },
+        "request": {
+          "amount": "1000000",
+          "currency": "0x20c0000000000000000000000000000000000000",
+          "recipient": "0x742d35Cc6634c0532925a3b844bC9e7595F8fE00",
+          "methodDetails": {
+            "feePayer": true,
+            "chainId": 42431,
+            "memo": "0x00000000000000000000000000000000000000000000000000000000deadbeef",
+            "supportedModes": [
+              "pull"
+            ]
+          }
+        },
+        "transaction": {
+          "chainId": 42431,
+          "maxPriorityFeePerGas": 1,
+          "maxFeePerGas": 1,
+          "gasLimit": 1000000,
+          "calls": [
+            {
+              "to": "0x20c0000000000000000000000000000000000000",
+              "value": 0,
+              "data": "0xa9059cbb000000000000000000000000742d35cc6634c0532925a3b844bc9e7595f8fe0000000000000000000000000000000000000000000000000000000000000f4240"
+            }
+          ],
+          "accessList": [],
+          "nonceKey": "max",
+          "nonce": 0,
+          "validBefore": "now+60",
+          "feeToken": null
+        }
+      },
+      "expected": {
+        "ok": false,
+        "error": {
+          "type": "verification_error"
+        }
+      },
+      "sdkVersions": {
+        "typescript": ">0.22.7",
+        "python": ">0.29.0",
+        "rust": ">0.23.1"
+      }
+    },
+    {
+      "name": "amount_mismatch_rejected",
+      "requirements": [
+        "req-tempo-charge-033"
+      ],
+      "description": "A sponsored transaction whose transfer amount differs from the request's amount is rejected.",
+      "tags": [
+        "security",
+        "fee-payer"
+      ],
+      "input": {
+        "payerPrivateKey": "0x1111111111111111111111111111111111111111111111111111111111111111",
+        "feePayerPrivateKey": "0x2222222222222222222222222222222222222222222222222222222222222222",
+        "feeToken": "0x20c0000000000000000000000000000000000000",
+        "challenge": {
+          "id": "challenge-123",
+          "realm": "api.example.com",
+          "method": "tempo",
+          "intent": "charge",
+          "request": {},
+          "expires": "2099-01-01T00:00:00Z"
+        },
+        "request": {
+          "amount": "2000000",
+          "currency": "0x20c0000000000000000000000000000000000000",
+          "recipient": "0x742d35Cc6634c0532925a3b844bC9e7595F8fE00",
+          "methodDetails": {
+            "feePayer": true,
+            "chainId": 42431
+          }
+        },
+        "transaction": {
+          "chainId": 42431,
+          "maxPriorityFeePerGas": 1,
+          "maxFeePerGas": 1,
+          "gasLimit": 1000000,
+          "calls": [
+            {
+              "to": "0x20c0000000000000000000000000000000000000",
+              "value": 0,
+              "data": "0xa9059cbb000000000000000000000000742d35cc6634c0532925a3b844bc9e7595f8fe0000000000000000000000000000000000000000000000000000000000000f4240"
+            }
+          ],
+          "accessList": [],
+          "nonceKey": "max",
+          "nonce": 0,
+          "validBefore": "now+60",
+          "feeToken": null
+        }
+      },
+      "expected": {
+        "ok": false,
+        "error": {
+          "type": "verification_error"
+        }
+      }
+    },
+    {
+      "name": "recipient_mismatch_rejected",
+      "requirements": [
+        "req-tempo-charge-033"
+      ],
+      "description": "A sponsored transaction whose transfer goes to an address other than the request's recipient is rejected.",
+      "tags": [
+        "security",
+        "fee-payer"
+      ],
+      "input": {
+        "payerPrivateKey": "0x1111111111111111111111111111111111111111111111111111111111111111",
+        "feePayerPrivateKey": "0x2222222222222222222222222222222222222222222222222222222222222222",
+        "feeToken": "0x20c0000000000000000000000000000000000000",
+        "challenge": {
+          "id": "challenge-123",
+          "realm": "api.example.com",
+          "method": "tempo",
+          "intent": "charge",
+          "request": {},
+          "expires": "2099-01-01T00:00:00Z"
+        },
+        "request": {
+          "amount": "1000000",
+          "currency": "0x20c0000000000000000000000000000000000000",
+          "recipient": "0x8ba1f109551bD432803012645Ac136ddd64DBA72",
+          "methodDetails": {
+            "feePayer": true,
+            "chainId": 42431
+          }
+        },
+        "transaction": {
+          "chainId": 42431,
+          "maxPriorityFeePerGas": 1,
+          "maxFeePerGas": 1,
+          "gasLimit": 1000000,
+          "calls": [
+            {
+              "to": "0x20c0000000000000000000000000000000000000",
+              "value": 0,
+              "data": "0xa9059cbb000000000000000000000000742d35cc6634c0532925a3b844bc9e7595f8fe0000000000000000000000000000000000000000000000000000000000000f4240"
+            }
+          ],
+          "accessList": [],
+          "nonceKey": "max",
+          "nonce": 0,
+          "validBefore": "now+60",
+          "feeToken": null
+        }
+      },
+      "expected": {
+        "ok": false,
+        "error": {
+          "type": "verification_error"
+        }
+      }
+    },
+    {
+      "name": "push_only_request_rejected",
+      "requirements": [
+        "req-tempo-charge-033"
+      ],
+      "description": "A sponsored transaction is rejected when the request sets methodDetails.supportedModes without pull.",
+      "tags": [
+        "security",
+        "fee-payer"
+      ],
+      "input": {
+        "payerPrivateKey": "0x1111111111111111111111111111111111111111111111111111111111111111",
+        "feePayerPrivateKey": "0x2222222222222222222222222222222222222222222222222222222222222222",
+        "feeToken": "0x20c0000000000000000000000000000000000000",
+        "challenge": {
+          "id": "challenge-123",
+          "realm": "api.example.com",
+          "method": "tempo",
+          "intent": "charge",
+          "request": {},
+          "expires": "2099-01-01T00:00:00Z"
+        },
+        "request": {
+          "amount": "1000000",
+          "currency": "0x20c0000000000000000000000000000000000000",
+          "recipient": "0x742d35Cc6634c0532925a3b844bC9e7595F8fE00",
+          "methodDetails": {
+            "feePayer": true,
+            "chainId": 42431,
+            "supportedModes": [
+              "push"
+            ]
+          }
+        },
+        "transaction": {
+          "chainId": 42431,
+          "maxPriorityFeePerGas": 1,
+          "maxFeePerGas": 1,
+          "gasLimit": 1000000,
+          "calls": [
+            {
+              "to": "0x20c0000000000000000000000000000000000000",
+              "value": 0,
+              "data": "0xa9059cbb000000000000000000000000742d35cc6634c0532925a3b844bc9e7595f8fe0000000000000000000000000000000000000000000000000000000000000f4240"
+            }
+          ],
+          "accessList": [],
+          "nonceKey": "max",
+          "nonce": 0,
+          "validBefore": "now+60",
+          "feeToken": null
+        }
+      },
+      "expected": {
+        "ok": false,
+        "error": {
+          "type": "verification_error"
+        }
+      }
+    },
+    {
+      "name": "split_memo_accepted",
+      "requirements": [
+        "req-tempo-charge-033",
+        "req-tempo-charge-050"
+      ],
+      "description": "A sponsored transaction is accepted when its split transfer uses transferWithMemo with exactly the memo the request sets in splits[i].memo.",
+      "tags": [
+        "happy-path",
+        "fee-payer",
+        "explicit-memo",
+        "splits"
+      ],
+      "input": {
+        "payerPrivateKey": "0x1111111111111111111111111111111111111111111111111111111111111111",
+        "feePayerPrivateKey": "0x2222222222222222222222222222222222222222222222222222222222222222",
+        "feeToken": "0x20c0000000000000000000000000000000000000",
+        "challenge": {
+          "id": "challenge-123",
+          "realm": "api.example.com",
+          "method": "tempo",
+          "intent": "charge",
+          "request": {},
+          "expires": "2099-01-01T00:00:00Z"
+        },
+        "request": {
+          "amount": "1000000",
+          "currency": "0x20c0000000000000000000000000000000000000",
+          "recipient": "0x742d35Cc6634c0532925a3b844bC9e7595F8fE00",
+          "methodDetails": {
+            "feePayer": true,
+            "chainId": 42431,
+            "splits": [
+              {
+                "amount": "250000",
+                "memo": "0x00000000000000000000000000000000000000000000000000000000cafebabe",
+                "recipient": "0x8ba1f109551bD432803012645Ac136ddd64DBA72"
+              }
+            ]
+          }
+        },
+        "transaction": {
+          "chainId": 42431,
+          "maxPriorityFeePerGas": 1,
+          "maxFeePerGas": 1,
+          "gasLimit": 1000000,
+          "calls": [
+            {
+              "to": "0x20c0000000000000000000000000000000000000",
+              "value": 0,
+              "data": "0x95777d59000000000000000000000000742d35cc6634c0532925a3b844bc9e7595f8fe0000000000000000000000000000000000000000000000000000000000000b71b0ef1ed712011ece072f76bd8b82350e00000000000000000000eb18f2d4402269"
+            },
+            {
+              "to": "0x20c0000000000000000000000000000000000000",
+              "value": 0,
+              "data": "0x95777d590000000000000000000000008ba1f109551bd432803012645ac136ddd64dba72000000000000000000000000000000000000000000000000000000000003d09000000000000000000000000000000000000000000000000000000000cafebabe"
+            }
+          ],
+          "accessList": [],
+          "nonceKey": "max",
+          "nonce": 0,
+          "validBefore": "now+60",
+          "feeToken": null
+        }
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "mode": "pull",
+          "payer": "0x19e7e376e7c213b7e7e7e46cc70a5dd086daff2a"
+        }
+      }
+    },
+    {
+      "name": "split_memo_mismatch_rejected",
+      "requirements": [
+        "req-tempo-charge-033",
+        "req-tempo-charge-050"
+      ],
+      "description": "A sponsored transaction is rejected when its split transfer carries a memo other than the request's splits[i].memo.",
+      "tags": [
+        "security",
+        "fee-payer",
+        "explicit-memo",
+        "splits"
+      ],
+      "input": {
+        "payerPrivateKey": "0x1111111111111111111111111111111111111111111111111111111111111111",
+        "feePayerPrivateKey": "0x2222222222222222222222222222222222222222222222222222222222222222",
+        "feeToken": "0x20c0000000000000000000000000000000000000",
+        "challenge": {
+          "id": "challenge-123",
+          "realm": "api.example.com",
+          "method": "tempo",
+          "intent": "charge",
+          "request": {},
+          "expires": "2099-01-01T00:00:00Z"
+        },
+        "request": {
+          "amount": "1000000",
+          "currency": "0x20c0000000000000000000000000000000000000",
+          "recipient": "0x742d35Cc6634c0532925a3b844bC9e7595F8fE00",
+          "methodDetails": {
+            "feePayer": true,
+            "chainId": 42431,
+            "splits": [
+              {
+                "amount": "250000",
+                "memo": "0x00000000000000000000000000000000000000000000000000000000cafebabe",
+                "recipient": "0x8ba1f109551bD432803012645Ac136ddd64DBA72"
+              }
+            ]
+          }
+        },
+        "transaction": {
+          "chainId": 42431,
+          "maxPriorityFeePerGas": 1,
+          "maxFeePerGas": 1,
+          "gasLimit": 1000000,
+          "calls": [
+            {
+              "to": "0x20c0000000000000000000000000000000000000",
+              "value": 0,
+              "data": "0x95777d59000000000000000000000000742d35cc6634c0532925a3b844bc9e7595f8fe0000000000000000000000000000000000000000000000000000000000000b71b0ef1ed712011ece072f76bd8b82350e00000000000000000000eb18f2d4402269"
+            },
+            {
+              "to": "0x20c0000000000000000000000000000000000000",
+              "value": 0,
+              "data": "0x95777d590000000000000000000000008ba1f109551bd432803012645ac136ddd64dba72000000000000000000000000000000000000000000000000000000000003d090000000000000000000000000000000000000000000000000000000000badf00d"
+            }
+          ],
+          "accessList": [],
+          "nonceKey": "max",
+          "nonce": 0,
+          "validBefore": "now+60",
+          "feeToken": null
+        }
+      },
+      "expected": {
+        "ok": false,
+        "error": {
+          "type": "verification_error"
+        }
+      }
+    },
+    {
+      "name": "split_memo_plain_transfer_rejected",
+      "requirements": [
+        "req-tempo-charge-033",
+        "req-tempo-charge-050"
+      ],
+      "description": "A sponsored transaction is rejected when the request sets splits[i].memo and the split transfer is a plain transfer.",
+      "tags": [
+        "security",
+        "fee-payer",
+        "explicit-memo",
+        "splits"
+      ],
+      "input": {
+        "payerPrivateKey": "0x1111111111111111111111111111111111111111111111111111111111111111",
+        "feePayerPrivateKey": "0x2222222222222222222222222222222222222222222222222222222222222222",
+        "feeToken": "0x20c0000000000000000000000000000000000000",
+        "challenge": {
+          "id": "challenge-123",
+          "realm": "api.example.com",
+          "method": "tempo",
+          "intent": "charge",
+          "request": {},
+          "expires": "2099-01-01T00:00:00Z"
+        },
+        "request": {
+          "amount": "1000000",
+          "currency": "0x20c0000000000000000000000000000000000000",
+          "recipient": "0x742d35Cc6634c0532925a3b844bC9e7595F8fE00",
+          "methodDetails": {
+            "feePayer": true,
+            "chainId": 42431,
+            "splits": [
+              {
+                "amount": "250000",
+                "memo": "0x00000000000000000000000000000000000000000000000000000000cafebabe",
+                "recipient": "0x8ba1f109551bD432803012645Ac136ddd64DBA72"
+              }
+            ]
+          }
+        },
+        "transaction": {
+          "chainId": 42431,
+          "maxPriorityFeePerGas": 1,
+          "maxFeePerGas": 1,
+          "gasLimit": 1000000,
+          "calls": [
+            {
+              "to": "0x20c0000000000000000000000000000000000000",
+              "value": 0,
+              "data": "0x95777d59000000000000000000000000742d35cc6634c0532925a3b844bc9e7595f8fe0000000000000000000000000000000000000000000000000000000000000b71b0ef1ed712011ece072f76bd8b82350e00000000000000000000eb18f2d4402269"
+            },
+            {
+              "to": "0x20c0000000000000000000000000000000000000",
+              "value": 0,
+              "data": "0xa9059cbb0000000000000000000000008ba1f109551bd432803012645ac136ddd64dba72000000000000000000000000000000000000000000000000000000000003d090"
+            }
+          ],
+          "accessList": [],
+          "nonceKey": "max",
+          "nonce": 0,
+          "validBefore": "now+60",
+          "feeToken": null
+        }
+      },
+      "expected": {
+        "ok": false,
+        "error": {
+          "type": "verification_error"
+        }
+      }
+    }
+  ]
+}

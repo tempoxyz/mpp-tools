@@ -36,6 +36,7 @@
     "tempo.proof.verify",
     "tempo.proof.typed_data",
     "tempo.charge.credential",
+    "tempo.charge.validate_transaction",
     "tempo.charge.credential_node"
   ]
 }

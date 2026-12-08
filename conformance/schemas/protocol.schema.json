@@ -17,6 +17,7 @@
         "challenge.id",
         "server.verify",
         "tempo.fee_payer.cosign",
+        "tempo.charge.validate_transaction",
         "tempo.receipt.verify",
         "tempo.receipt.verify_sequence",
         "tempo.proof.typed_data",
@@ -728,6 +729,29 @@
         "feePayerSignaturePresent": { "type": "boolean" },
         "accessListLength": { "type": "integer", "minimum": 0 },
         "callCount": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "TempoChargeValidateTransactionInput": {
+      "type": "object",
+      "description": "The payer signs the transaction awaiting a fee payer; the server's charge method, configured with the fee payer and its fee token, validates it for the challenge and request.",
+      "required": ["payerPrivateKey", "feePayerPrivateKey", "feeToken", "challenge", "request", "transaction"],
+      "additionalProperties": false,
+      "properties": {
+        "payerPrivateKey": { "$ref": "#/$defs/HexValue" },
+        "feePayerPrivateKey": { "$ref": "#/$defs/HexValue" },
+        "feeToken": { "$ref": "#/$defs/HexValue" },
+        "challenge": { "$ref": "#/$defs/Challenge" },
+        "request": { "$ref": "#/$defs/JsonObject" },
+        "transaction": { "$ref": "#/$defs/TempoFeePayerTransaction" }
+      }
+    },
+    "TempoChargeValidateTransactionOutput": {
+      "type": "object",
+      "required": ["mode", "payer"],
+      "additionalProperties": false,
+      "properties": {
+        "mode": { "type": "string", "const": "pull" },
+        "payer": { "$ref": "#/$defs/HexValue" }
       }
     },
     "TempoReceiptVerificationInput": {
