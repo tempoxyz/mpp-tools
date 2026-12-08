@@ -409,7 +409,7 @@
       "kinds": [
         "accepts"
       ],
-      "decodedPattern": "(?m)^challenge: .*\"(?:(?:id|realm|method|intent|request|expires|digest|description|opaque)\":(?:true|false|-?\\d|\\[|\\{)|(?:id|realm|method|intent|request)\":null)",
+      "decodedPattern": "(?m)^challenge: .*\"(?:expires|digest|description|opaque)\":(?:true|false|-?\\d|\\[|\\{)",
       "category": "sdk-bug",
       "reason": "pympp stringifies or keeps a non-string optional field in a credential's challenge echo (\"expires\": true parses as \"True\", \"description\": [] is accepted); mppx rejects it. Required fields were fixed in tempoxyz/pympp#456. Remove once optional fields are fixed and pinned."
     },
@@ -528,7 +528,12 @@
       "kinds": [
         "value"
       ],
-      "inputPattern": "[^\\x00-\\x7f]",
+      "fields": [
+        "id",
+        "realm",
+        "description"
+      ],
+      "inputPattern": "\"(?:id|realm|description)\": \"(?:[^\"\\\\]|\\\\.)*[^\\x00-\\x7f]",
       "category": "harmless",
       "reason": "mpp-rs writes a non-ASCII character in a quoted-string parameter (description \"\\u00a0\") as a \\u escape so the header stays ASCII and fits an HTTP header value; mppx writes the character unchanged as obs-text. Clients that need the raw bytes read them with parse_www_authenticate_all_bytes."
     }
