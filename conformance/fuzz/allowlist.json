@@ -312,23 +312,6 @@
       "messagePattern": "(?i)source|expected a string|^$"
     },
     {
-      "id": "python-source-repr",
-      "adapters": [
-        "python"
-      ],
-      "operations": [
-        "credential.parse"
-      ],
-      "kinds": [
-        "value"
-      ],
-      "fields": [
-        "source"
-      ],
-      "category": "sdk-bug",
-      "reason": "pympp's parse_authorization sets source=str(data[\"source\"]), so an object source becomes its Python repr (\"{'amount': None}\") instead of being kept or rejected."
-    },
-    {
       "id": "rust-jcs-escapes-c1",
       "adapters": [
         "rust"
