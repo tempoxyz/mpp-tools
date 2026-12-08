@@ -1722,9 +1722,10 @@ fn normalize_payment_intent_create(create: &StripeCreate, challenge_id: &str, sp
 /// credential answers it (or one re-signed with the vector's changed fields,
 /// or a tampered id), and stripe_verify_charge_with_options checks it against
 /// the route's request, `attempts` times on the same server and stub.
-/// mpp-rs's Stripe ChargeMethod takes no Connect settlement, so `connect` is
-/// not supported (Connect scenarios do not list rust).
+/// The vector's `connect` is the route's Connect settlement, loaded as the
+/// mppx-shaped JSON configuration ConnectSettlement deserializes.
 fn run_stripe_charge_verify(input: &Value) -> Result<Value, (&'static str, String)> {
+    use mpp::protocol::methods::stripe::ConnectSettlement;
     use mpp::server::{stripe, StripeChargeOptions, StripeConfig};
 
     const SECRET_KEY: &str = "conformance-stripe-secret-32-bytes-min";
@@ -1732,19 +1733,24 @@ fn run_stripe_charge_verify(input: &Value) -> Result<Value, (&'static str, Strin
     const EXPIRES: &str = "2099-01-29T12:05:30Z";
 
     let unknown = |message: String| ("unknown_error", message);
-    if input
-        .get("connect")
-        .is_some_and(|connect| !connect.is_null())
-    {
-        return Err(unknown(
-            "mpp-rs's Stripe charge takes no server-side Connect settlement".to_string(),
-        ));
-    }
+    let attempts = input.get("attempts").and_then(Value::as_u64).unwrap_or(1);
+    let settlement = match input.get("connect").filter(|connect| !connect.is_null()) {
+        None => None,
+        Some(connect) => match serde_json::from_value::<ConnectSettlement>(connect.clone()) {
+            Ok(settlement) => Some(settlement),
+            // A negative or fractional amount, or transfer data without a
+            // destination, is not a ConnectSettlement mpp-rs can hold, so no
+            // route takes it: every attempt is refused before Stripe.
+            Err(_) => {
+                let results: Vec<Value> = (0..attempts).map(|_| json!({ "ok": false })).collect();
+                return Ok(json!({ "results": results, "paymentIntents": [] }));
+            }
+        },
+    };
     let request = input.get("request").cloned().unwrap_or(json!({}));
     let payload = input.get("payload").cloned().unwrap_or(json!({}));
     let payment_intent = input.get("paymentIntent").cloned().unwrap_or(json!({}));
     let changes = input.get("challenge").cloned().unwrap_or(json!({}));
-    let attempts = input.get("attempts").and_then(Value::as_u64).unwrap_or(1);
     let spt = str_field(&payload, "spt");
     // As in the golden adapter, networkId defaults to "conformance" and
     // paymentMethodTypes to ["card"].
@@ -1787,23 +1793,28 @@ fn run_stripe_charge_verify(input: &Value) -> Result<Value, (&'static str, Strin
     let creates = StripeCreates::default();
     let api_base = serve_fake_stripe(payment_intent, None, unexpected.clone(), creates.clone())
         .map_err(|e| unknown(e.to_string()))?;
-    let mpp = mpp::server::Mpp::create_stripe(
-        stripe(StripeConfig {
-            secret_key: "sk_test_conformance",
-            network_id: &network_id,
-            payment_method_types: &payment_method_types,
-            currency: &currency,
-            decimals: 0,
-        })
-        .realm(REALM)
-        .secret_key(SECRET_KEY)
-        .stripe_api_base(&api_base),
-    )
-    .map_err(|e| unknown(e.to_string()))?;
+    let mut builder = stripe(StripeConfig {
+        secret_key: "sk_test_conformance",
+        network_id: &network_id,
+        payment_method_types: &payment_method_types,
+        currency: &currency,
+        decimals: 0,
+    })
+    .realm(REALM)
+    .secret_key(SECRET_KEY)
+    .stripe_api_base(&api_base);
+    if let Some(settlement) = settlement {
+        builder = builder.connect(settlement);
+    }
+    let mpp = mpp::server::Mpp::create_stripe(builder).map_err(|e| unknown(e.to_string()))?;
 
     // The challenge a request without a credential gets from this route.
     let issued = mpp
         .stripe_charge_with_options(&amount, options())
+        .map_err(|e| unknown(e.to_string()))?;
+    let issued_request = issued
+        .request
+        .decode_value()
         .map_err(|e| unknown(e.to_string()))?;
     let intent = changes.get("intent").and_then(Value::as_str);
     let expires = changes.get("expires").and_then(Value::as_str);
@@ -1889,7 +1900,12 @@ fn run_stripe_charge_verify(input: &Value) -> Result<Value, (&'static str, Strin
             payment_intents.push(call);
         }
     }
-    Ok(json!({ "results": results, "paymentIntents": payment_intents }))
+    let mut output = json!({ "results": results, "paymentIntents": payment_intents });
+    if input.get("issuedRequest").and_then(Value::as_bool) == Some(true) {
+        // The charge request the route's challenge was issued with, decoded.
+        output["issuedRequest"] = issued_request;
+    }
+    Ok(output)
 }
 
 fn legacy_command_for_operation(op: &str) -> Option<&'static str> {
