@@ -452,6 +452,21 @@
       "reason": "The TypeScript adapter's base64url-decode uses TextDecoder without ignoreBOM, which drops a leading U+FEFF; the other adapters keep it. Fix: pass ignoreBOM: true in golden/adapter.ts base64UrlDecode."
     },
     {
+      "id": "base64-standard-alphabet",
+      "adapters": [
+        "rust"
+      ],
+      "operations": [
+        "base64url.decode"
+      ],
+      "kinds": [
+        "accepts"
+      ],
+      "inputPattern": "[+/]",
+      "category": "harmless",
+      "reason": "mpp-rs decodes the standard base64 alphabet ('+', '/') as well as base64url, on purpose since mpp-rs#149 (a server sent the request in standard base64). mppx's Credential and Receipt decoding (ox) does too; only the TypeScript adapter's base64url-decode command rejects it. Whether parsers must reject it is an open spec question."
+    },
+    {
       "id": "rust-accepts-non-object-payload",
       "adapters": [
         "rust"
@@ -529,13 +544,11 @@
         "value"
       ],
       "fields": [
-        "id",
-        "realm",
         "description"
       ],
-      "inputPattern": "\"(?:id|realm|description)\": \"(?:[^\"\\\\]|\\\\.)*[^\\x00-\\x7f]",
+      "inputPattern": "\"description\": \"(?:[^\"\\\\]|\\\\.)*[\\x80-\\xff]",
       "category": "harmless",
-      "reason": "mpp-rs writes a non-ASCII character in a quoted-string parameter (description \"\\u00a0\") as a \\u escape so the header stays ASCII and fits an HTTP header value; mppx writes the character unchanged as obs-text. Clients that need the raw bytes read them with parse_www_authenticate_all_bytes."
+      "reason": "mpp-rs writes a description character in U+0080..U+00FF (such as \"\\u00a0\") as a \\u escape so the header stays ASCII and fits an HTTP header value; mppx writes it unchanged as obs-text. Above U+00FF both write the same escape. Clients that need the raw bytes read them with parse_www_authenticate_all_bytes."
     }
   ]
 }
