@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -307,6 +308,9 @@ func runStripeChargeVerify(raw json.RawMessage) adapterResponse {
 	if len(input.Connect) > 0 && string(input.Connect) != "null" {
 		settlement = &stripecharge.ConnectSettlement{}
 		if err := json.Unmarshal(input.Connect, settlement); err != nil {
+			if !isFractionalNumber(err) {
+				return stripeFailure(err.Error())
+			}
 			// A fractional amount is not a ConnectSettlement mpp-go can hold,
 			// so no route takes it: every attempt is refused before Stripe.
 			results := make([]any, attempts)
@@ -435,4 +439,15 @@ func runStripeChargeVerify(raw json.RawMessage) adapterResponse {
 		output["issuedRequest"] = issuedRequest
 	}
 	return adapterResponse{OK: true, Value: output}
+}
+
+// isFractionalNumber reports whether err is json refusing a non-integer
+// number for an integer field, the one decode error a route refuses rather
+// than a malformed fixture.
+func isFractionalNumber(err error) bool {
+	var typeErr *json.UnmarshalTypeError
+	if !errors.As(err, &typeErr) || !strings.HasPrefix(typeErr.Value, "number ") {
+		return false
+	}
+	return strings.ContainsAny(strings.TrimPrefix(typeErr.Value, "number "), ".eE")
 }
