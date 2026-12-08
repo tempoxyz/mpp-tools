@@ -2647,7 +2647,10 @@
           "fields": [
             "challenges.digestMatchesBody"
           ],
-          "reason": "pympp writes the challenge digest as sha-256=<base64>, as mppx before 0.22.7 did, without the colons of the RFC 9530 Byte Sequence the core spec formats it with (sha-256=:<base64>:), so no sha-256=: member matches the body; before 0.29.0 it bound no digest at all."
+          "sdkVersions": {
+            "python": "<0.30.0"
+          },
+          "reason": "pympp 0.29.0 and earlier write the challenge digest as sha-256=<base64>, as mppx before 0.22.7 did, without the colons of the RFC 9530 Byte Sequence the core spec formats it with (sha-256=:<base64>:), so no sha-256=: member matches the body; before 0.29.0 it bound no digest at all; pympp 0.30.0 writes the Byte Sequence form."
         },
         {
           "client": "*",
@@ -3641,7 +3644,10 @@
           "fields": [
             "challenges.digestMatchesBody"
           ],
-          "reason": "pympp writes the challenge digest as sha-256=<base64>, as mppx before 0.22.7 did, without the colons of the RFC 9530 Byte Sequence the core spec formats it with (sha-256=:<base64>:), so no sha-256=: member matches the body; before 0.29.0 it bound no digest at all."
+          "sdkVersions": {
+            "python": "<0.30.0"
+          },
+          "reason": "pympp 0.29.0 and earlier write the challenge digest as sha-256=<base64>, as mppx before 0.22.7 did, without the colons of the RFC 9530 Byte Sequence the core spec formats it with (sha-256=:<base64>:), so no sha-256=: member matches the body; before 0.29.0 it bound no digest at all; pympp 0.30.0 writes the Byte Sequence form."
         },
         {
           "client": "*",

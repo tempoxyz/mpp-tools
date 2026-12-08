@@ -561,8 +561,8 @@
         }
       },
       "sdkVersions": {
-        "typescript": ">0.22.7",
-        "python": ">0.29.0",
+        "typescript": ">0.22.8",
+        "python": ">0.30.0",
         "rust": ">0.23.1"
       }
     },
@@ -629,8 +629,8 @@
         }
       },
       "sdkVersions": {
-        "typescript": ">0.22.7",
-        "python": ">0.29.0",
+        "typescript": ">0.22.8",
+        "python": ">0.30.0",
         "rust": ">0.23.1"
       }
     },
