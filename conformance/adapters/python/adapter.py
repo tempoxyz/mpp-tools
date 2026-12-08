@@ -520,6 +520,12 @@ async def verify_with_fake_rpc(credential_data: dict, rpc: FakeRpcClient, store=
             request=request_b64,
             expires=challenge_data.get("expires"),
             digest=challenge_data.get("digest"),
+            # pympp 0.31 accepts hash and proof credentials only for a challenge with a nonce.
+            **(
+                {"opaque": challenge_data["opaque"]}
+                if challenge_data.get("opaque") is not None
+                else {}
+            ),
         ),
         payload=credential_data["payload"],
         source=credential_data.get("source"),

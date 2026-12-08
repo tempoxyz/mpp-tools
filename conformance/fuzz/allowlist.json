@@ -101,55 +101,6 @@
       "reason": "pympp, mpp-go and mpp-rs follow the method grammar (1*LOWERALPHA) and reject digits, ':', '_', '-' or uppercase letters in places the pinned mppx still accepts them (mppx 0.21 also formats any method). Fix: wevm/mppx#1341 (and tempoxyz/mpp-rs#737, tempoxyz/pympp#449 for their remaining cases); remove once the pinned mppx rejects them too (vectors/www-authenticate.json error_extended_method_identifier)."
     },
     {
-      "id": "empty-realm-rejected",
-      "adapters": [
-        "python",
-        "go"
-      ],
-      "operations": [
-        "challenge.parse",
-        "challenge.format"
-      ],
-      "kinds": [
-        "rejects"
-      ],
-      "messagePattern": "(?i)realm",
-      "category": "sdk-bug",
-      "reason": "pympp and mpp-go treat realm=\"\" as missing. mppx and mpp-rs accept an empty realm, and the Challenge schema allows one."
-    },
-    {
-      "id": "go-drops-empty-realm",
-      "adapters": [
-        "go"
-      ],
-      "operations": [
-        "credential.parse"
-      ],
-      "kinds": [
-        "crash"
-      ],
-      "messagePattern": "'realm' is a required property",
-      "category": "sdk-bug",
-      "reason": "mpp-go drops an empty challenge realm from a parsed credential, so the adapter's value fails the Credential schema."
-    },
-    {
-      "id": "multi-challenge-header",
-      "adapters": [
-        "python",
-        "go",
-        "rust"
-      ],
-      "operations": [
-        "challenge.parse"
-      ],
-      "kinds": [
-        "rejects"
-      ],
-      "inputPattern": ",\\s*(?i:basic|bearer|payment)\\b|^(?i:basic|bearer)\\b",
-      "category": "sdk-bug",
-      "reason": "mppx finds the Payment challenge in a WWW-Authenticate value that lists several challenges (RFC 9110 §11.6.1). pympp, mpp-go and mpp-rs parse only a value that is a single Payment challenge: another scheme before it is rejected, and one after it is read as more Payment parameters."
-    },
-    {
       "id": "scheme-separator-tab",
       "adapters": [
         "python",
@@ -166,21 +117,6 @@
       "inputPattern": "^(?i:payment)(?! )",
       "category": "harmless",
       "reason": "pympp, mpp-go and mpp-rs require a space after 'Payment'; mppx also accepts a tab. RFC 9110 separates the scheme with 1*SP."
-    },
-    {
-      "id": "python-echo-field-types",
-      "adapters": [
-        "python"
-      ],
-      "operations": [
-        "credential.parse"
-      ],
-      "kinds": [
-        "crash"
-      ],
-      "messagePattern": "at challenge\\.(id|realm|method|intent|request|expires|digest|description|opaque):",
-      "category": "sdk-bug",
-      "reason": "pympp does not type-check a credential's challenge echo: \"expires\": true parses and is stringified to \"True\", and a missing intent parses as \"\". mppx rejects both. Fix: tempoxyz/pympp#456; remove once pinned."
     },
     {
       "id": "source-is-a-string",
@@ -202,36 +138,6 @@
       "category": "harmless",
       "reason": "mpp-go and mpp-rs model a credential's source as a string (the payer DID): they reject an object source, or mpp-rs drops it when formatting. mppx and the Credential schema also allow an object.",
       "messagePattern": "(?i)source|expected a string|^$"
-    },
-    {
-      "id": "rust-jcs-escapes-c1",
-      "adapters": [
-        "rust"
-      ],
-      "operations": [
-        "challenge.id"
-      ],
-      "kinds": [
-        "value"
-      ],
-      "inputPattern": "[\\x7f-\\x9f]",
-      "category": "sdk-bug",
-      "reason": "mpp-rs canonicalizes the request with U+007F to U+009F escaped, while JCS (RFC 8785) escapes only U+0000 to U+001F, so ids for requests containing them differ from mppx's."
-    },
-    {
-      "id": "rust-jcs-integral-floats",
-      "adapters": [
-        "rust"
-      ],
-      "operations": [
-        "challenge.id"
-      ],
-      "kinds": [
-        "value"
-      ],
-      "inputPattern": "\\d\\.0[,}\\] ]|\\de[+-]?\\d",
-      "category": "sdk-bug",
-      "reason": "mpp-rs canonicalizes integral floats such as 0.0 as written, while JCS (RFC 8785) uses ECMAScript number serialization (0.0 becomes 0), so the ids differ from mppx's."
     },
     {
       "id": "header-size-limit",
@@ -385,8 +291,7 @@
       "id": "echo-null-optional",
       "adapters": [
         "python",
-        "go",
-        "rust"
+        "go"
       ],
       "operations": [
         "credential.parse"
@@ -396,22 +301,7 @@
       ],
       "decodedPattern": "(?m)^challenge: .*\"(expires|digest|description|opaque)\":null",
       "category": "harmless",
-      "reason": "pympp, mpp-go and mpp-rs read a null optional field in a credential's challenge echo (\"expires\": null) as absent; mppx rejects it. Same reading as reference-receipt-null-optional."
-    },
-    {
-      "id": "python-echo-required-field-types",
-      "adapters": [
-        "python"
-      ],
-      "operations": [
-        "credential.parse"
-      ],
-      "kinds": [
-        "accepts"
-      ],
-      "decodedPattern": "(?m)^challenge: .*\"(?:expires|digest|description|opaque)\":(?:true|false|-?\\d|\\[|\\{)",
-      "category": "sdk-bug",
-      "reason": "pympp stringifies or keeps a non-string optional field in a credential's challenge echo (\"expires\": true parses as \"True\", \"description\": [] is accepted); mppx rejects it. Required fields were fixed in tempoxyz/pympp#456. Remove once optional fields are fixed and pinned."
+      "reason": "pympp and mpp-go read a null optional field in a credential's challenge echo (\"expires\": null) as absent; mppx rejects it. Same reading as reference-receipt-null-optional."
     },
     {
       "id": "reference-drops-proto-key",
@@ -465,36 +355,6 @@
       "inputPattern": "[+/]",
       "category": "harmless",
       "reason": "mpp-rs decodes the standard base64 alphabet ('+', '/') as well as base64url, on purpose since mpp-rs#149 (a server sent the request in standard base64). mppx's Credential and Receipt decoding (ox) does too; only the TypeScript adapter's base64url-decode command rejects it. Whether parsers must reject it is an open spec question."
-    },
-    {
-      "id": "rust-accepts-non-object-payload",
-      "adapters": [
-        "rust"
-      ],
-      "operations": [
-        "credential.parse"
-      ],
-      "kinds": [
-        "crash"
-      ],
-      "messagePattern": "at payload: .* is not of type 'object'",
-      "category": "sdk-bug",
-      "reason": "mpp-rs accepts a credential whose payload is a JSON array or scalar, so the adapter's value fails the Credential schema. The draft types payload as an object; mppx rejects it once wevm/mppx#1350 lands. Not fixed in mpp-rs yet."
-    },
-    {
-      "id": "go-stringifies-echo-fields",
-      "adapters": [
-        "go"
-      ],
-      "operations": [
-        "credential.parse"
-      ],
-      "kinds": [
-        "accepts"
-      ],
-      "decodedPattern": "(?m)^challenge: .*\"(?:id|realm|method|intent|expires|digest|description|opaque)\":(?:true|false|-?\\d|\\[|\\{)",
-      "category": "sdk-bug",
-      "reason": "mpp-go converts a non-string field in a credential's challenge echo to text (\"id\": [] parses as \"[]\"); mppx rejects it. Not fixed in mpp-go yet."
     },
     {
       "id": "format-non-string-source",
