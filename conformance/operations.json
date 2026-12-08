@@ -138,6 +138,14 @@
       "comparison": "exact",
       "description": "Verify one normalized server credential against route parameters and return the normalized verification outcome."
     },
+    "tempo.charge.validate_transaction": {
+      "category": "vector",
+      "inputRef": "protocol.schema.json#/$defs/TempoChargeValidateTransactionInput",
+      "successRef": "protocol.schema.json#/$defs/TempoChargeValidateTransactionOutput",
+      "errorTypes": ["verification_error"],
+      "comparison": "exact",
+      "description": "Validate a sponsored Tempo charge transaction credential, signed by the payer and awaiting the fee payer, with the SDK's server-side charge method, as a server does before broadcasting it."
+    },
     "tempo.fee_payer.cosign": {
       "category": "vector",
       "inputRef": "protocol.schema.json#/$defs/TempoFeePayerCosignInput",
