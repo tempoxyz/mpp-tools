@@ -529,8 +529,8 @@
         "value"
       ],
       "inputPattern": "[^\\x00-\\x7f]",
-      "category": "sdk-bug",
-      "reason": "mpp-rs writes a non-ASCII character in a quoted-string parameter (description \"\\u00a0\") as a JSON-style \\u escape. RFC 9110 qdtext allows obs-text, and mppx writes the character unchanged, so the header differs."
+      "category": "harmless",
+      "reason": "mpp-rs writes a non-ASCII character in a quoted-string parameter (description \"\\u00a0\") as a \\u escape so the header stays ASCII and fits an HTTP header value; mppx writes the character unchanged as obs-text. Clients that need the raw bytes read them with parse_www_authenticate_all_bytes."
     }
   ]
 }
