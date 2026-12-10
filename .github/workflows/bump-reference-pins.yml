@@ -9,6 +9,12 @@ name: Bump reference SDK pins
 # fails, so the failures are reviewable. The reference-pins label keeps the
 # stale workflow away from it. .github/sts/bump-reference-pins.sts.yaml lets
 # this workflow, on main only, mint the token for that pull request.
+#
+# The SDKs install and run in bump-reference-pins-build.yml, a reusable
+# workflow whose job_workflow_ref the bump-reference-pins STS policy does not
+# match. The publish job here mints the token and runs no package manager or
+# SDK code: it copies the allowlisted files from the uploaded artifact and
+# opens the pull request.
 
 on:
   schedule:
@@ -22,16 +28,20 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  bump:
-    name: Bump reference SDK pins
-    runs-on: ubuntu-latest
-    timeout-minutes: 120
+  build:
+    uses: $/.github/workflows/bump-reference-pins-build.yml
     permissions:
       contents: read
       id-token: write
-    defaults:
-      run:
-        working-directory: conformance
+
+  publish:
+    name: Open the pull request
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
     steps:
       - name: Secure runner
         uses: tempoxyz/gh-actions/actions/secure-runner@ae362fbb5b5ff1100269c86935b781a09845144e # 2026-12-01T02-58-01Z-ae362fbb
@@ -40,64 +50,46 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Setup adapters
-        uses: $/.github/actions/setup-conformance
+      - name: Download the pin and golden files
+        # Data from the build job; nothing in it runs here.
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          adapter: all
-          # The Gemfile changes below; install from it after the bump.
-          ruby-bundler-cache: "false"
-          rust-cache-save: "false"
+          name: reference-pins
+          path: ${{ runner.temp }}/reference-pins
 
-      - name: Install the runner
-        run: make install-scripts install-ts
-
-      - name: Bump pins to the latest releases
-        id: bump
+      - name: Apply the pin and golden files
+        id: apply
         run: |
-          status=0
-          uv run --locked python scripts/bump_reference_pins.py bump --changes "$RUNNER_TEMP/pins.json" || status=$?
-          echo "status=$status" >> "$GITHUB_OUTPUT"
-
-      # A failed install or regeneration still opens the pull request, with the
-      # suites showing what broke; the last step then fails the run.
-      - name: Install adapters
-        id: install
-        continue-on-error: true
-        run: make install
-
-      - name: Regenerate flow goldens and pair snapshots
-        id: regenerate
-        continue-on-error: true
-        run: make update-flow-golden update-pair-snapshots
-
-      - name: Run vector, flow and pair suites
-        id: suites
-        run: |
-          for suite in test flow pair; do
-            status=0
-            make "$suite" > "$RUNNER_TEMP/$suite.log" 2>&1 || status=$?
-            cat "$RUNNER_TEMP/$suite.log"
-            echo "$suite=$status" >> "$GITHUB_OUTPUT"
+          src="$RUNNER_TEMP/reference-pins"
+          for path in \
+            conformance/package.json \
+            conformance/package-lock.json \
+            conformance/adapters/python/pyproject.toml \
+            conformance/adapters/python/uv.lock \
+            conformance/adapters/rust/Cargo.toml \
+            conformance/adapters/rust/Cargo.lock \
+            conformance/adapters/go/go.mod \
+            conformance/adapters/go/go.sum \
+            conformance/adapters/ruby/Gemfile \
+            conformance/adapters/ruby/Gemfile.lock \
+            conformance/adapters/java/build.gradle \
+            conformance/adapters/java/gradle.lockfile \
+            conformance/flows/golden-results.json \
+            conformance/pairs/snapshots.json; do
+            if [ ! -f "$src/files/$path" ] || [ -L "$src/files/$path" ]; then
+              echo "::error::$path is missing from the artifact or is not a regular file."
+              exit 1
+            fi
+            cp "$src/files/$path" "$path"
           done
-
-      - name: Write the pull request body
-        id: body
-        env:
-          VECTORS: ${{ steps.suites.outputs.test }}
-          FLOW: ${{ steps.suites.outputs.flow }}
-          PAIR: ${{ steps.suites.outputs.pair }}
-        run: |
-          uv run --locked python scripts/bump_reference_pins.py summary \
-            --changes "$RUNNER_TEMP/pins.json" --base HEAD \
-            --suite "vectors=$VECTORS:$RUNNER_TEMP/test.log" \
-            --suite "flow=$FLOW:$RUNNER_TEMP/flow.log" \
-            --suite "pair=$PAIR:$RUNNER_TEMP/pair.log" \
-            --output "$RUNNER_TEMP/body.md"
-          cat "$RUNNER_TEMP/body.md" >> "$GITHUB_STEP_SUMMARY"
+          if [ ! -f "$src/body.md" ] || [ -L "$src/body.md" ]; then
+            echo "::error::body.md is missing from the artifact or is not a regular file."
+            exit 1
+          fi
           delimiter="EOF_$(openssl rand -hex 16)"
           {
             echo "body<<$delimiter"
-            cat "$RUNNER_TEMP/body.md"
+            cat "$src/body.md"
             echo "$delimiter"
           } >> "$GITHUB_OUTPUT"
           if git diff --quiet; then
@@ -107,7 +99,7 @@ jobs:
           fi
 
       - name: Fetch GitHub token via STS
-        if: steps.body.outputs.changed == 'true'
+        if: steps.apply.outputs.changed == 'true'
         id: sts
         uses: tempoxyz/gh-actions/actions/github-sts@ae362fbb5b5ff1100269c86935b781a09845144e # 2026-12-01T02-58-01Z-ae362fbb
         with:
@@ -115,21 +107,21 @@ jobs:
           ttl: 15m
 
       - name: Create the reference-pins label
-        if: steps.body.outputs.changed == 'true'
+        if: steps.apply.outputs.changed == 'true'
         env:
           GH_TOKEN: ${{ steps.sts.outputs.token }}
           GH_REPO: ${{ github.repository }}
         run: gh label create reference-pins --color 0e8a16 --description "Reference SDK pin bumps; exempt from the stale workflow" --force
 
       - name: Open or update the pull request
-        if: steps.body.outputs.changed == 'true'
+        if: steps.apply.outputs.changed == 'true'
         uses: tempoxyz/gh-actions/actions/create-pull-request@ae362fbb5b5ff1100269c86935b781a09845144e # 2026-12-01T02-58-01Z-ae362fbb
         with:
           token: ${{ steps.sts.outputs.token }}
           branch: automation/bump-reference-pins
           commit-message: "chore(conformance): bump reference SDK pins"
           title: "chore(conformance): bump reference SDK pins"
-          body: ${{ steps.body.outputs.body }}
+          body: ${{ steps.apply.outputs.body }}
           labels: reference-pins
           add-paths: |
             conformance/package.json
@@ -148,7 +140,7 @@ jobs:
             conformance/pairs/snapshots.json
 
       - name: Fail when a pin, install or regeneration failed
-        if: steps.bump.outputs.status != '0' || steps.install.outcome == 'failure' || steps.regenerate.outcome == 'failure'
+        if: needs.build.outputs.bump != '0' || needs.build.outputs.install == 'failure' || needs.build.outputs.regenerate == 'failure'
         run: |
-          echo "::error::A pin could not be bumped, an adapter did not install, or the goldens did not regenerate; see the steps above."
+          echo "::error::A pin could not be bumped, an adapter did not install, or the goldens did not regenerate; see the build job."
           exit 1
