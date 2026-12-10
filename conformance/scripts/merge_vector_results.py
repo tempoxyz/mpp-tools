@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import secrets
 from pathlib import Path
 
 
@@ -16,7 +17,9 @@ def output(values: dict[str, str]) -> None:
     with open(output_path, "a", encoding="utf-8") as handle:
         for key, value in values.items():
             if "\n" in value:
-                handle.write(f"{key}<<EOF\n{value}\nEOF\n")
+                # A random delimiter, so no line of the value can end it early.
+                delimiter = f"EOF_{secrets.token_hex(16)}"
+                handle.write(f"{key}<<{delimiter}\n{value}\n{delimiter}\n")
             else:
                 handle.write(f"{key}={value}\n")
 

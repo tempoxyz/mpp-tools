@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 
@@ -134,6 +135,27 @@ class MergeVectorResultsTest(unittest.TestCase):
 
         self.assertEqual(merged["status"], "fail")
         self.assertIn("No adapters", merged["errors"][0]["error"])
+
+
+class GithubOutputTest(unittest.TestCase):
+    def test_multiline_values_cannot_end_their_delimiter_early(self) -> None:
+        sys.path.insert(0, str(SCRIPT.parent))
+        import merge_flow_results
+        import merge_vector_results
+
+        for module in (merge_vector_results, merge_flow_results):
+            with self.subTest(module=module.__name__), tempfile.TemporaryDirectory() as tmp:
+                path = Path(tmp) / "output"
+                value = "first line\nEOF\nstatus=pass"
+                with mock.patch.dict(os.environ, {"GITHUB_OUTPUT": str(path)}):
+                    module.output({"errors": value, "status": "fail"})
+                lines = path.read_text(encoding="utf-8").splitlines()
+                header = lines[0]
+                self.assertTrue(header.startswith("errors<<EOF_"), header)
+                delimiter = header.split("<<", 1)[1]
+                end = lines.index(delimiter)
+                self.assertEqual("\n".join(lines[1:end]), value)
+                self.assertEqual(lines[end + 1 :], ["status=fail"])
 
 
 if __name__ == "__main__":

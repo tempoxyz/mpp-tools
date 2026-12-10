@@ -1,0 +1,136 @@
+name: Bump reference SDK pins (build)
+
+# Bumps every conformance adapter to its SDK's latest release, installs the
+# adapters, regenerates the flow goldens and pair snapshots, runs the vector,
+# flow and pair suites, and uploads the changed pin and golden files with the
+# pull request body as the reference-pins artifact. bump-reference-pins.yml
+# calls it. This job installs and runs third-party SDK code, so it lives in its
+# own workflow: its job_workflow_ref does not match the bump-reference-pins STS
+# policy, and it gets no write token. id-token: write is only for the secure
+# runner.
+
+on:
+  workflow_call:
+    outputs:
+      bump:
+        description: bump_reference_pins.py bump's exit status.
+        value: ${{ jobs.build.outputs.bump }}
+      install:
+        description: The adapter install step's outcome.
+        value: ${{ jobs.build.outputs.install }}
+      regenerate:
+        description: The golden and snapshot regeneration step's outcome.
+        value: ${{ jobs.build.outputs.regenerate }}
+
+permissions: {}
+
+jobs:
+  build:
+    name: Bump, install and test
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      bump: ${{ steps.bump.outputs.status }}
+      install: ${{ steps.install.outcome }}
+      regenerate: ${{ steps.regenerate.outcome }}
+    defaults:
+      run:
+        working-directory: conformance
+    steps:
+      - name: Secure runner
+        uses: tempoxyz/gh-actions/actions/secure-runner@ae362fbb5b5ff1100269c86935b781a09845144e # 2026-12-01T02-58-01Z-ae362fbb
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup adapters
+        uses: $/.github/actions/setup-conformance
+        with:
+          adapter: all
+          # The Gemfile changes below; install from it after the bump.
+          ruby-bundler-cache: "false"
+          rust-cache-save: "false"
+
+      - name: Install the runner
+        run: make install-scripts install-ts
+
+      - name: Bump pins to the latest releases
+        id: bump
+        run: |
+          status=0
+          uv run --locked python scripts/bump_reference_pins.py bump --changes "$RUNNER_TEMP/pins.json" || status=$?
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+
+      # A failed install or regeneration still opens the pull request, with the
+      # suites showing what broke; the caller then fails the run.
+      - name: Install adapters
+        id: install
+        continue-on-error: true
+        run: make install
+
+      - name: Regenerate flow goldens and pair snapshots
+        id: regenerate
+        continue-on-error: true
+        run: make update-flow-golden update-pair-snapshots
+
+      - name: Run vector, flow and pair suites
+        id: suites
+        run: |
+          for suite in test flow pair; do
+            status=0
+            make "$suite" > "$RUNNER_TEMP/$suite.log" 2>&1 || status=$?
+            cat "$RUNNER_TEMP/$suite.log"
+            echo "$suite=$status" >> "$GITHUB_OUTPUT"
+          done
+
+      - name: Write the pull request body
+        env:
+          VECTORS: ${{ steps.suites.outputs.test }}
+          FLOW: ${{ steps.suites.outputs.flow }}
+          PAIR: ${{ steps.suites.outputs.pair }}
+        run: |
+          uv run --locked python scripts/bump_reference_pins.py summary \
+            --changes "$RUNNER_TEMP/pins.json" --base HEAD \
+            --suite "vectors=$VECTORS:$RUNNER_TEMP/test.log" \
+            --suite "flow=$FLOW:$RUNNER_TEMP/flow.log" \
+            --suite "pair=$PAIR:$RUNNER_TEMP/pair.log" \
+            --output "$RUNNER_TEMP/body.md"
+          cat "$RUNNER_TEMP/body.md" >> "$GITHUB_STEP_SUMMARY"
+
+      # Only the files the pull request may change, and its body, leave this job.
+      - name: Stage the pin and golden files
+        working-directory: .
+        run: |
+          out="$RUNNER_TEMP/reference-pins"
+          mkdir -p "$out/files"
+          cp "$RUNNER_TEMP/body.md" "$out/body.md"
+          for path in \
+            conformance/package.json \
+            conformance/package-lock.json \
+            conformance/adapters/python/pyproject.toml \
+            conformance/adapters/python/uv.lock \
+            conformance/adapters/rust/Cargo.toml \
+            conformance/adapters/rust/Cargo.lock \
+            conformance/adapters/go/go.mod \
+            conformance/adapters/go/go.sum \
+            conformance/adapters/ruby/Gemfile \
+            conformance/adapters/ruby/Gemfile.lock \
+            conformance/adapters/java/build.gradle \
+            conformance/adapters/java/gradle.lockfile \
+            conformance/flows/golden-results.json \
+            conformance/pairs/snapshots.json; do
+            mkdir -p "$out/files/$(dirname "$path")"
+            cp "$path" "$out/files/$path"
+          done
+
+      - name: Upload the pin and golden files
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: reference-pins
+          path: ${{ runner.temp }}/reference-pins
+          if-no-files-found: error
+          retention-days: 1
