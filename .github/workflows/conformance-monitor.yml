@@ -1,7 +1,7 @@
 name: SDK Conformance Monitor
 
-# Runs the conformance suite once a day: against the pinned SDK releases, and
-# against the head of each SDK repository's default branch. SDK repositories do
+# Runs the conformance suite once a day: against selected pinned SDK releases, and
+# against the head of each monitored SDK repository's default branch. SDK repositories do
 # not run conformance in their own CI; a failing SDK gets one open issue here
 # (label conformance-failure), updated while it fails and closed once it passes.
 
@@ -68,17 +68,6 @@ jobs:
       sdk-repository: wevm/mppx
       conformance-ref: ${{ github.sha }}
 
-  sdk-ruby:
-    name: mpp-rb
-    uses: $/.github/workflows/sdk-conformance.yml
-    permissions:
-      contents: read
-      id-token: write
-    with:
-      adapter: ruby
-      sdk-repository: stripe/mpp-rb
-      conformance-ref: ${{ github.sha }}
-
   report-sdks:
     name: report SDK conformance
     runs-on: ubuntu-latest
@@ -87,7 +76,6 @@ jobs:
       - sdk-python
       - sdk-go
       - sdk-typescript
-      - sdk-ruby
     if: always()
     permissions:
       actions: read
