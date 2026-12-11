@@ -208,6 +208,10 @@ gap-report:
 	@echo "→ Writing the requirement gap report..."
 	$(RUNNER_PYTHON) scripts/gap_report.py $(if $(SPECS_PATH),--specs "$(SPECS_PATH)",--ref "$(SPECS_REF)") $(if $(GAP_DRAFTS),--drafts "$(GAP_DRAFTS)") $(if $(GAP_EXCLUDE),--exclude "$(GAP_EXCLUDE)") $(foreach floor,$(GAP_FAIL_UNDER),--fail-under "$(floor)")
 
+.PHONY: charge-lifecycle
+charge-lifecycle:
+	$(RUNNER_PYTHON) scripts/charge_lifecycle.py $(LIFECYCLE_ARGS)
+
 abnf-fuzz:
 	@echo "→ Fuzzing adapters with cases generated from the specification's ABNF..."
 	$(RUNNER_PYTHON) scripts/abnf_fuzz.py $(if $(SPECS_PATH),--specs "$(SPECS_PATH)") $(ABNF_FUZZ_ARGS)
@@ -273,6 +277,7 @@ help:
 	@echo "  update-pair-snapshots  Regenerate pair snapshots from the TypeScript pair"
 	@echo "  update-flow-golden  Regenerate flow golden results"
 	@echo "  gap-report       Report spec requirements vectors and flows cover (SPECS_PATH=../mpp-specs)"
+	@echo "  charge-lifecycle  Check HTTP charge exchanges (LIFECYCLE_ARGS='--seed 0 --max-examples 25')"
 	@echo "  abnf-fuzz        Fuzz adapters with cases from the spec ABNF (SPECS_PATH=../mpp-specs, ABNF_FUZZ_ARGS='--seed 0 --cases 200')"
 	@echo "  test-typescript  Test TypeScript adapter only"
 	@echo "  test-rust        Test Rust adapter only"

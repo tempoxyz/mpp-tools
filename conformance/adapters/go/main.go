@@ -40,9 +40,10 @@ type adapterRequest struct {
 }
 
 type adapterResponse struct {
-	OK    bool          `json:"ok"`
-	Value any           `json:"value,omitempty"`
-	Error *adapterError `json:"error,omitempty"`
+	CredentialCalls *int          `json:"credentialCalls,omitempty"`
+	OK              bool          `json:"ok"`
+	Value           any           `json:"value,omitempty"`
+	Error           *adapterError `json:"error,omitempty"`
 }
 
 const minimumSecretKeyBytes = 32
@@ -75,12 +76,13 @@ type httpPayment struct {
 }
 
 type httpPaymentRequest struct {
-	URL     string            `json:"url"`
-	Method  string            `json:"method"`
-	Headers map[string]string `json:"headers"`
-	Body    *string           `json:"body"`
-	Payment httpPayment       `json:"payment"`
-	Mode    string            `json:"mode"`
+	ObserveCredentialCalls bool              `json:"observeCredentialCalls,omitempty"`
+	URL                    string            `json:"url"`
+	Method                 string            `json:"method"`
+	Headers                map[string]string `json:"headers"`
+	Body                   *string           `json:"body"`
+	Payment                httpPayment       `json:"payment"`
+	Mode                   string            `json:"mode"`
 	// Policy is what the paying client accepts, checked before it creates a
 	// Credential.
 	Policy *httpPaymentPolicy `json:"policy,omitempty"`
@@ -145,6 +147,7 @@ func spendingOptions(policy *httpPaymentPolicy, method string) ([]client.Option,
 }
 
 type conformancePaymentMethod struct {
+	calls   *int
 	payload map[string]any
 	source  string
 }
@@ -158,6 +161,9 @@ func (m conformancePaymentMethod) Intent() string {
 }
 
 func (m conformancePaymentMethod) CreateCredential(_ context.Context, challenge *mpp.Challenge) (*mpp.Credential, error) {
+	if m.calls != nil {
+		(*m.calls)++
+	}
 	return &mpp.Credential{
 		Challenge: challenge.ToEcho(),
 		Payload:   m.payload,
@@ -598,17 +604,22 @@ func handleHTTPPaymentRequest(raw json.RawMessage) {
 	printJSON(runHTTPPaymentRequest(raw))
 }
 
-func runHTTPPaymentRequest(raw json.RawMessage) adapterResponse {
+func runHTTPPaymentRequest(raw json.RawMessage) (result adapterResponse) {
 	var input httpPaymentRequest
 	if err := json.Unmarshal(raw, &input); err != nil {
 		return adapterResponse{OK: false, Error: &adapterError{Type: "http_error", Message: err.Error()}}
 	}
 
+	var calls int
+	if input.ObserveCredentialCalls {
+		defer func() { result.CredentialCalls = &calls }()
+	}
 	var methods []client.Method
 	switch input.Mode {
 	case "plain":
 	case "payment", "invalid_payload":
 		methods = []client.Method{conformancePaymentMethod{
+			calls:   &calls,
 			payload: input.Payment.Payload,
 			source:  stringSource(input.Payment.Source),
 		}}
