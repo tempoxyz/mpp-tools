@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Python conformance adapter using the pympp SDK."""
 
+import re
 import contextlib
 import dataclasses
 import io
@@ -269,6 +270,7 @@ class FakeRpcResponse:
         return self._payload
 
 
+CONFIGURABLE_ACCOUNT = "0xaacc000000000000000000000000000000000000"
 ACCOUNT_KEYCHAIN = "0xaaaaaaaa00000000000000000000000000000000"
 # AccountKeychain.getKey(address account, address keyId).
 GET_KEY_SELECTOR = "0xbc298553"
@@ -339,7 +341,11 @@ class FakeRpcClient:
         if method == "eth_call" and self._access_keys is not None and isinstance(params, list) and params:
             tx = params[0] if isinstance(params[0], dict) else {}
             data = str(tx.get("data") or tx.get("input") or "").lower()
-            if str(tx.get("to", "")).lower() == ACCOUNT_KEYCHAIN and data.startswith(GET_KEY_SELECTOR):
+            to = str(tx.get("to", "")).lower()
+            # getConfigCommitment(address): proof fixtures use unconfigured accounts.
+            if to == CONFIGURABLE_ACCOUNT and re.fullmatch(r"0x5bd933590{24}[0-9a-f]{40}", data):
+                return FakeRpcResponse({"jsonrpc": "2.0", "result": "0x" + "0" * 64, "id": call_id})
+            if to == ACCOUNT_KEYCHAIN and data.startswith(GET_KEY_SELECTOR):
                 result = self._get_key(data)
                 if result is not None:
                     return FakeRpcResponse({"jsonrpc": "2.0", "result": result, "id": call_id})
