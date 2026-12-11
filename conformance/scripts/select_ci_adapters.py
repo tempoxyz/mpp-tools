@@ -97,6 +97,9 @@ def output(values: dict[str, str]) -> None:
 
 
 def select_adapters(event_name: str, changed_files: list[str]) -> tuple[list[str], str]:
+    # The reusable workflow inherits the monitor's trigger. Keep Ruby in PR and push CI.
+    if event_name in ("schedule", "workflow_dispatch"):
+        return [name for name in ADAPTER_ORDER if name != "ruby"], "SDK monitor excludes Ruby"
     if event_name != "pull_request":
         return ADAPTER_ORDER, "non-PR event runs the full suite"
     if not changed_files:

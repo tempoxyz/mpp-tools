@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Open, update, or close one issue per SDK from the daily SDK conformance run.
 
-The SDK Conformance Monitor workflow tests the head of each SDK repository's
+The SDK Conformance Monitor workflow tests the head of each monitored SDK repository's
 default branch and passes its jobs' results here as NEEDS (toJSON(needs)). A
 failing SDK gets one open issue labeled conformance-failure, with a comment
 whenever a new SDK commit still fails; the issue closes once the SDK passes.
@@ -37,7 +37,6 @@ SDKS: dict[str, Sdk] = {
     "sdk-python": Sdk("python", "tempoxyz/pympp", "python"),
     "sdk-go": Sdk("go", "tempoxyz/mpp-go", "go"),
     "sdk-typescript": Sdk("typescript", "wevm/mppx", "javascript"),
-    "sdk-ruby": Sdk("ruby", "stripe/mpp-rb", "ruby"),
 }
 
 

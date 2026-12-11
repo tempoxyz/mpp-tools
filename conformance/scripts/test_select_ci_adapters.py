@@ -6,6 +6,11 @@ from select_ci_adapters import ADAPTER_ORDER, select_adapters
 
 
 class SelectAdaptersTests(unittest.TestCase):
+    def test_monitor_excludes_only_ruby(self) -> None:
+        for event in ("schedule", "workflow_dispatch"):
+            with self.subTest(event=event):
+                self.assertEqual(select_adapters(event, [])[0], ["typescript", "rust", "python", "go", "java"])
+
     def test_selects_expected_scope(self) -> None:
         cases = [
             (
