@@ -142,12 +142,19 @@ class VerdictTests(unittest.TestCase):
             "control character": challenge(realm='"a\x00b"'),
             "padded request": challenge(request=f'"{REQUEST}=="'),
             "duplicate parameter": challenge() + ', Realm="other"',
-            "trailing comma": challenge() + ",",
+            "excessive empty elements": challenge() + "," * 17,
+            "duplicate after empty element": challenge() + ', , Realm="other"',
             "tab after scheme": challenge().replace("Payment ", "Payment\t"),
             "empty id": challenge(id='""'),
         }
         for label, header in rejected.items():
             self.assertFalse(challenge_verdict(GRAMMAR, header).accept, label)
+
+    def test_recipients_ignore_empty_auth_params_but_senders_omit_them(self) -> None:
+        header = challenge(realm='"a,,b"')
+        for value in (header + ",", header.replace(", ", ", , "), header.replace("Payment ", "Payment , ")):
+            self.assertFalse(GRAMMAR.accepts("payment-challenge", value))
+            self.assertEqual(challenge_verdict(GRAMMAR, value), challenge_verdict(GRAMMAR, header))
 
     def test_challenge_whitespace_and_tokens_are_accepted(self) -> None:
         header = challenge(method="tempo", id="ch_1").replace("realm=", "realm \t= ").replace(", intent", "\t,intent")
@@ -231,7 +238,8 @@ class GenerationTests(unittest.TestCase):
                     "quoted-pair-any-char", "bws-around-equals", "ows-around-comma"}
         for case in cases:
             with self.subTest(case=case.input, mutation=case.mutation):
-                self.assertEqual(case.verdict.accept, case.mutation in accepted, case.verdict.reason)
+                empty_param = case.operation == "challenge.parse" and case.mutation in ("empty-list-element", "trailing-comma")
+                self.assertEqual(case.verdict.accept, case.mutation in accepted or empty_param, case.verdict.reason)
 
 
 def ok(value: object) -> dict:
