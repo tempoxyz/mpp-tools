@@ -1674,9 +1674,10 @@ fn run_stripe_external_id_binding(input: &Value) -> Result<Value, (&'static str,
         Err(e) => {
             let error_type = match e.code.map(|code| code.as_str()) {
                 Some("network-error") => return Err(unknown(e.to_string())),
-                // Challenge-binding failures: pinned mpp-rs reports them as
-                // credential-mismatch, later ones as invalid-challenge.
-                Some("credential-mismatch" | "invalid-challenge") => "invalid_challenge",
+                // Replayed credentials and binding failures share the invalid-challenge problem.
+                Some("credential-mismatch" | "invalid-challenge" | "credential-replayed") => {
+                    "invalid_challenge"
+                }
                 _ => "verification_failed",
             };
             return Ok(json!({ "ok": false, "errorType": error_type }));
