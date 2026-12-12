@@ -144,6 +144,8 @@ class TestResult:
     expected: Any = None
     actual: Any = None
     error: str | None = None
+    # A local Tempo node failure says nothing about the SDK under test.
+    node_unavailable: bool = False
 
     def to_check(self) -> dict[str, Any]:
         details: dict[str, Any] = {
@@ -336,6 +338,7 @@ class VectorRunner:
         description: str | None = None,
         tags: list[str] | None = None,
         spec_ref: str | None = None,
+        node_unavailable: bool = False,
     ) -> None:
         target = getattr(self._local, "results", self.results)
         target.append(TestResult(
@@ -347,6 +350,7 @@ class VectorRunner:
             description=description,
             tags=tags,
             spec_ref=spec_ref,
+            node_unavailable=node_unavailable,
             expected=expected,
             actual=actual,
             error=error,
@@ -617,6 +621,7 @@ class VectorRunner:
                         expected=expected,
                         actual=None,
                         error=f"Tempo node unavailable: {exc}",
+                        node_unavailable=True,
                     )
                     return
                 input_value = {**input_value, "rpcUrl": node.url}
@@ -851,6 +856,7 @@ class VectorRunner:
                     "error": r.error,
                     "expected": r.expected,
                     "actual": r.actual,
+                    "infrastructure": r.test_type == TestType.BUILD or r.node_unavailable,
                 })
         
         output = {

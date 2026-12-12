@@ -5,7 +5,7 @@ ADAPTERS := typescript rust python go ruby java
 TEST_TARGETS := $(addprefix test-,$(ADAPTERS))
 FLOW_TARGETS := $(addprefix flow-,$(ADAPTERS))
 
-.PHONY: all update-locks update-java install install-runner install-java use-local-sdk test test-all test-sdk $(TEST_TARGETS) test-json test-tempo-node flow flow-sdk $(FLOW_TARGETS) server-verify server-verify-sdk server-verify-go pair pair-sdk update-pair-snapshots update-flow-golden gap-report abnf-fuzz clean help
+.PHONY: all update-locks update-java install install-runner install-java use-local-sdk test test-all test-sdk $(TEST_TARGETS) test-json sdk-deltas test-tempo-node flow flow-sdk $(FLOW_TARGETS) server-verify server-verify-sdk server-verify-go pair pair-sdk update-pair-snapshots update-flow-golden gap-report abnf-fuzz clean help
 
 RUBY ?= ruby
 BUNDLE ?= bundle
@@ -154,6 +154,9 @@ test-tempo-node:
 $(TEST_TARGETS): test-%:
 	$(RUNNER_PYTHON) scripts/vector_runner.py --adapter "$*"
 
+sdk-deltas:
+	@$(RUNNER_PYTHON) scripts/sdk_deltas.py --latest $(if $(ADAPTER),--adapter "$(ADAPTER)")
+
 test-json:
 	@echo "→ Running conformance tests (JSON output)..."
 	$(RUNNER_PYTHON) scripts/vector_runner.py --output json
@@ -228,6 +231,7 @@ help:
 	@echo "  install-runner   Install shared runner dependencies only"
 	@echo "  use-local-sdk    Point one adapter at SDK_PATH, e.g. ADAPTER=rust SDK_PATH=../mpp-rs"
 	@echo "  test             Run conformance tests for all adapters"
+	@echo "  sdk-deltas       Compare pins with latest stable SDKs and run vectors (Docker; ADAPTER optional)"
 	@echo "  test-sdk         Run vector tests for ADAPTER"
 	@echo "  test-tempo-node  Run client transaction vectors on a local Tempo node (docker; ADAPTER optional)"
 	@echo "  flow             Run flow conformance tests"
