@@ -342,6 +342,8 @@ The built-in flow runner owns the end-to-end 402 state machine and calls the vec
 
 Run `make charge-lifecycle LIFECYCLE_ARGS='--seed 0'` after building the TypeScript, Python, Go and Rust adapters. The runner replays fixed HTTP cases before generating variations. Select adapters with `--adapters typescript,python`. Replay a single case from the conformance directory with `uv run --locked python scripts/charge_lifecycle.py --case '["GET","success","hash",1]'`.
 
+Use `make charge-lifecycle LIFECYCLE_ARGS='--policy-only --seed 0'` to isolate client spending policies. The suite tests prices below, at and above the cap, plus matching and nonmatching currency and recipient lists. A refusal must name the expected reason, call no credential provider and send no paid request. An allowed offer must produce one credential and one paid request.
+
 For these cases, `http.payment_request` accepts `observeCredentialCalls: true`. Supporting adapters include `credentialCalls` on the response envelope, including errors. Count calls to the synthetic credential provider during this request, not HTTP sends, signatures or settlements. Omit the field when not requested. The lifecycle runner requires an observed count; missing does not mean zero.
 
 Optional for server verification conformance:
