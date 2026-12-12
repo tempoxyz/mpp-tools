@@ -19,10 +19,10 @@
   "dependencies": {
     "mppx": "0.22.9",
     "ox": "0.14.65",
-    "viem": "2.58.4"
+    "viem": "2.58.8"
   },
   "devDependencies": {
-    "@types/node": "^26.6.6",
+    "@types/node": "^26.6.11",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2"
   },
