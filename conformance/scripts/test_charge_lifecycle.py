@@ -123,3 +123,21 @@ class ChargeLifecycleTest(unittest.TestCase):
             ):
                 with self.assertRaises(AssertionError):
                     lifecycle.check(client, ("GET", "over-limit", "hash", 2))
+
+    def test_accepts_correct_policy_outcomes(self):
+        client = SimpleNamespace(adapter=SimpleNamespace(name="test"))
+        allowed = {"ok": True, "value": {"status": 200}, "credentialCalls": 1}
+        refused = {
+            "ok": False,
+            "error": {"type": "http_error", "message": "amount over the limit"},
+            "credentialCalls": 0,
+        }
+        for scenario, seen, result in [
+            ("at-limit", ["none", "new"], allowed),
+            ("over-limit", ["none"], refused),
+        ]:
+            with (
+                self.subTest(scenario=scenario),
+                patch.object(lifecycle, "exercise", return_value=(seen, result)),
+            ):
+                lifecycle.check(client, ("GET", scenario, "hash", 2))
