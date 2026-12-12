@@ -3,8 +3,8 @@
   "spec_ref": "draft-ietf-httpauth-payment §5.3",
   "description": "Payment-Receipt header parsing and formatting",
   "commands": {
-    "parse": "parse-receipt",
-    "format": "format-receipt"
+    "parse": "receipt.parse",
+    "format": "receipt.format"
   },
   "scenarios": [
     {

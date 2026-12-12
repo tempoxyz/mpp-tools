@@ -29,6 +29,26 @@ def adapter(name: str, capabilities: list[str], command: list[str] | None = None
     return AdapterConfig(name=name, command=command or ["true"], capabilities=capabilities)
 
 
+class ParallelScenariosTest(unittest.TestCase):
+    def test_same_pair_runs_independent_scenarios_concurrently(self) -> None:
+        barrier = threading.Barrier(2)
+        scenarios = [{"name": "one"}, {"name": "two"}]
+        ports = []
+
+        def run(client, server, scenario, port):
+            ports.append(port)
+            barrier.wait(timeout=5)
+            return []
+
+        with mock.patch("sys.argv", ["pairs", "--adapter", "typescript", "--jobs", "2", "--base-port", "8000"]), \
+                mock.patch.object(pair_runner, "load_scenarios", return_value=scenarios), \
+                mock.patch.object(pair_runner, "load_snapshots", return_value={"one": [], "two": []}), \
+                mock.patch.object(pair_runner, "run_scenario", side_effect=run), \
+                mock.patch("builtins.print"):
+            self.assertEqual(pair_runner.main(), 0)
+        self.assertEqual(sorted(ports), [8000, 8001])
+
+
 class LoadScenariosTest(unittest.TestCase):
     def setUp(self) -> None:
         self.document = json.loads(pair_runner.SCENARIOS_PATH.read_text(encoding="utf-8"))

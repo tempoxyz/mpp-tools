@@ -801,24 +801,12 @@ class DivergenceFound(Exception):
     pass
 
 
-class Fuzzer:
-    def __init__(
-        self,
-        adapters: dict[str, AdapterConfig],
-        allowlist: list[AllowlistEntry],
-        *,
-        reference: str = REFERENCE,
-        verbose: bool = False,
-    ):
-        self.reference = reference
-        self.verbose = verbose
+class FuzzAdapters:
+    """Run each fuzz input on every supporting SDK, retrying process failures once."""
+
+    def __init__(self, adapters: dict[str, AdapterConfig]):
         self.sessions = {name: AdapterSession(config) for name, config in adapters.items()}
-        self.allowlist = allowlist
         self.pool = ThreadPoolExecutor(max_workers=max(1, len(self.sessions)))
-        self.findings: list[Divergence] = []
-        self.known: set[tuple[str, ...]] = set()
-        self.allowlisted: Counter[str] = Counter()
-        self.cases: Counter[str] = Counter()
 
     def close(self) -> None:
         self.pool.shutdown(wait=True)
@@ -842,16 +830,39 @@ class Fuzzer:
             return response
         return response
 
+    def responses(self, operation: str, input_value: Any) -> dict[str, dict[str, Any]]:
+        """Collect responses in adapter order, regardless of completion order."""
+        names = [name for name, s in self.sessions.items() if operation in s.adapter.capabilities]
+        futures = {name: self.pool.submit(self._call, name, operation, input_value) for name in names}
+        return {name: future.result() for name, future in futures.items()}
+
+
+class Fuzzer(FuzzAdapters):
+    def __init__(
+        self,
+        adapters: dict[str, AdapterConfig],
+        allowlist: list[AllowlistEntry],
+        *,
+        reference: str = REFERENCE,
+        verbose: bool = False,
+    ):
+        self.reference = reference
+        self.verbose = verbose
+        super().__init__(adapters)
+        self.allowlist = allowlist
+        self.findings: list[Divergence] = []
+        self.known: set[tuple[str, ...]] = set()
+        self.allowlisted: Counter[str] = Counter()
+        self.cases: Counter[str] = Counter()
+
     def check(self, operation: str, input_value: Any) -> list[Divergence]:
         """Run one input on every adapter and return its divergences from the reference."""
         self.cases[operation] += 1
-        names = [name for name, s in self.sessions.items() if operation in s.adapter.capabilities]
-        futures = {name: self.pool.submit(self._call, name, operation, input_value) for name in names}
-        responses = {name: future.result() for name, future in futures.items()}
+        responses = self.responses(operation, input_value)
         outcomes = {name: self._outcome(operation, response) for name, response in responses.items()}
         reference = outcomes[self.reference]
         divergences = []
-        for name in names:
+        for name in responses:
             if name == self.reference:
                 continue
             classified = classify(reference, outcomes[name])

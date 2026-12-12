@@ -2,12 +2,14 @@ from __future__ import annotations
 
 import json
 import unittest
+from unittest import mock
 
 from harness import validate_value, validate_vector_scenarios
 from diff_fuzz import (
     ALLOWLIST_PATH,
     MAX_FIELD_DEPTH,
     Divergence,
+    Fuzzer,
     VECTOR_FILES,
     _numbers,
     b64url,
@@ -264,14 +266,30 @@ class AllowlistTests(unittest.TestCase):
                 parse_allowlist(document)
 
 
+class FuzzAdaptersTest(unittest.TestCase):
+    def test_only_process_errors_retry_and_unsupported_adapters_are_skipped(self) -> None:
+        config = mock.Mock(capabilities=["challenge.parse"])
+        with mock.patch("diff_fuzz.AdapterSession", side_effect=lambda adapter: mock.Mock(adapter=adapter)):
+            fuzzer = Fuzzer({"typescript": config, "other": mock.Mock(capabilities=[])}, [])
+            self.addCleanup(fuzzer.close)
+            session = fuzzer.sessions["typescript"]
+            session.call.side_effect = [
+                {"ok": False, "error": {"message": "Timeout"}},
+                {"ok": False, "error": {"type": "parse_error", "message": "invalid"}},
+            ]
+            self.assertEqual(fuzzer.check("challenge.parse", {"header": "bad"}), [])
+            self.assertEqual(session.call.call_count, 2)
+            fuzzer.sessions["other"].call.assert_not_called()
+
+
 class VectorScenarioTests(unittest.TestCase):
     def assert_valid_vector(self, operation: str, scenario: dict) -> None:
         commands = {
-            "challenge.parse": {"parse": "parse-www-authenticate", "format": "format-www-authenticate"},
-            "challenge.format": {"parse": "parse-www-authenticate", "format": "format-www-authenticate"},
-            "receipt.parse": {"parse": "parse-receipt", "format": "format-receipt"},
-            "base64url.decode": {"parse": "base64url-decode", "format": "base64url-encode"},
-            "challenge.id": {"generate": "generate-challenge-id"},
+            "challenge.parse": {"parse": "challenge.parse", "format": "challenge.format"},
+            "challenge.format": {"parse": "challenge.parse", "format": "challenge.format"},
+            "receipt.parse": {"parse": "receipt.parse", "format": "receipt.format"},
+            "base64url.decode": {"parse": "base64url.decode", "format": "base64url.encode"},
+            "challenge.id": {"generate": "challenge.id"},
         }[operation]
         vector = {
             "version": "1.0.0",

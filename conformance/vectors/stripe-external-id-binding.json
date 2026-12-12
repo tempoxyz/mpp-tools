@@ -3,7 +3,7 @@
   "spec_ref": "draft-ietf-httpauth-payment challenge-id HMAC binding; draft-stripe-charge externalId receipt attribution",
   "description": "Stripe charge receipt externalId attribution must come from the server-bound request and cannot be forged from credential payload.",
   "commands": {
-    "generate": "verify-stripe-external-id-binding"
+    "generate": "stripe.external_id_binding"
   },
   "scenarios": [
     {

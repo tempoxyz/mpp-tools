@@ -104,6 +104,13 @@ class BuildAdapterTimeoutTests(unittest.TestCase):
             error = build_adapter(self.adapter)
         return error, run
 
+    def test_only_explicit_prebuilds_skip_the_build(self) -> None:
+        error, run = self.run_build({"CONFORMANCE_PREBUILT": "test"})
+        self.assertIsNone(error)
+        run.assert_not_called()
+        _, run = self.run_build({"CONFORMANCE_PREBUILT": "test-other"})
+        run.assert_called_once()
+
     def test_default_timeout(self) -> None:
         error, run = self.run_build({})
         self.assertIsNone(error)

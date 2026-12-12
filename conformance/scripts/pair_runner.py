@@ -846,7 +846,7 @@ def main() -> int:
     parser.add_argument("--server", default="all")
     parser.add_argument("--scenario", action="append", help="Run only this scenario (repeatable)")
     parser.add_argument("--base-port", type=int, help="Bind servers to ports base..base+99 instead of any free port")
-    parser.add_argument("--jobs", type=int, default=2, help="Pairs to run in parallel")
+    parser.add_argument("--jobs", type=int, default=4, help="Independent pair scenarios to run in parallel")
     parser.add_argument("--update", action="store_true", help="Regenerate pairs/snapshots.json from the TypeScript pair")
     parser.add_argument(
         "--allow-xpass",
@@ -897,32 +897,30 @@ def main() -> int:
     def is_failure(result: PairResult) -> bool:
         return result.failed and not (args.allow_xpass and result.status == "xpass")
 
-    def run_pair(pair: tuple[str, str]) -> list[PairResult]:
-        client_name, server_name = pair
-        client, server = AdapterClient(adapters[client_name]), AdapterClient(adapters[server_name])
+    def run_case(task: tuple[tuple[str, str], dict[str, Any]]) -> PairResult:
+        (client_name, server_name), scenario = task
+        name = scenario["name"]
         build_error = build_errors[client_name] or build_errors[server_name]
-        results: list[PairResult] = []
-        for scenario in scenarios:
-            if build_error:
-                results.append(PairResult(client_name, server_name, scenario["name"], "fail", build_error))
-                continue
-            actual: list[dict[str, Any]] | Exception
-            try:
-                actual = run_scenario(client, server, scenario, ports.take())
-            except ScenarioSkipped as exc:
-                results.append(PairResult(client_name, server_name, scenario["name"], "skip", str(exc)))
-                continue
-            except Exception as exc:
-                actual = exc
-            results.append(compare(scenario, snapshots.get(scenario["name"]), actual, client_name, server_name))
-        print(f"{client_name} client -> {server_name} server: {'failed' if any(is_failure(r) for r in results) else 'ok'}", flush=True)
-        return results
+        if build_error:
+            return PairResult(client_name, server_name, name, "fail", build_error)
+        client, server = AdapterClient(adapters[client_name]), AdapterClient(adapters[server_name])
+        actual: list[dict[str, Any]] | Exception
+        try:
+            actual = run_scenario(client, server, scenario, ports.take())
+        except ScenarioSkipped as exc:
+            return PairResult(client_name, server_name, name, "skip", str(exc))
+        except Exception as exc:
+            actual = exc
+        return compare(scenario, snapshots.get(name), actual, client_name, server_name)
 
-    results: list[PairResult] = []
+    # Each scenario owns its server and runs its steps in order. Keep the
+    # report in matrix order even if a later scenario finishes first.
+    tasks = ((pair, scenario) for pair in pairs for scenario in scenarios)
     with ThreadPoolExecutor(max_workers=max(1, args.jobs)) as pool:
-        for pair_results in pool.map(run_pair, pairs):
-            results.extend(pair_results)
-
+        results = list(pool.map(run_case, tasks))
+    for client, server in pairs:
+        failed = any(is_failure(r) for r in results if (r.client, r.server) == (client, server))
+        print(f"{client} client -> {server} server: {'failed' if failed else 'ok'}", flush=True)
     print("")
     if results:
         print(format_matrix(results))
