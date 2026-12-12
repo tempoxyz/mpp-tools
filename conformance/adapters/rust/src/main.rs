@@ -812,10 +812,8 @@ const ACCOUNT_KEYCHAIN: &str = "0xaaaaaaaa00000000000000000000000000000000";
 /// AccountKeychain.getKey(address account, address keyId).
 const GET_KEY_SELECTOR: &str = "0xbc298553";
 
-/// Answer an `eth_call` of AccountKeychain.getKey with the
-/// (signatureType, keyId, expiry, enforceLimits, isRevoked) words of the
-/// matching access key, or the zero key.
-fn answer_get_key(call: &Value, access_keys: &[Value]) -> Option<String> {
+/// Serve the account state used by proof verification.
+fn answer_proof_call(call: &Value, access_keys: &[Value]) -> Option<String> {
     let tx = call.pointer("/params/0")?;
     let to = tx.get("to").and_then(Value::as_str)?;
     let data = tx
@@ -823,6 +821,14 @@ fn answer_get_key(call: &Value, access_keys: &[Value]) -> Option<String> {
         .or_else(|| tx.get("data"))
         .and_then(Value::as_str)?
         .to_ascii_lowercase();
+    // getConfigCommitment(address): proof fixtures use unconfigured accounts.
+    if to.eq_ignore_ascii_case("0xaacc000000000000000000000000000000000000")
+        && data.len() == 74
+        && data.starts_with("0x5bd93359000000000000000000000000")
+        && data[34..].bytes().all(|b| b.is_ascii_hexdigit())
+    {
+        return Some(format!("0x{:064x}", 0));
+    }
     if !to.eq_ignore_ascii_case(ACCOUNT_KEYCHAIN)
         || !data.starts_with(GET_KEY_SELECTOR)
         || data.len() != GET_KEY_SELECTOR.len() + 128
@@ -926,9 +932,9 @@ fn answer_fake_rpc(
                     json!({ "jsonrpc": "2.0", "id": id, "result": null })
                 }
                 Some("eth_call")
-                    if access_keys.is_some_and(|keys| answer_get_key(&call, keys).is_some()) =>
+                    if access_keys.is_some_and(|keys| answer_proof_call(&call, keys).is_some()) =>
                 {
-                    let result = access_keys.and_then(|keys| answer_get_key(&call, keys));
+                    let result = access_keys.and_then(|keys| answer_proof_call(&call, keys));
                     json!({ "jsonrpc": "2.0", "id": id, "result": result })
                 }
                 other => {

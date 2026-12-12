@@ -1220,7 +1220,7 @@ func runTempoProofVerify(raw json.RawMessage) adapterResponse {
 		case "eth_chainId":
 			result, ok = "0x1079", true
 		case "eth_call":
-			result, ok = answerAccountKeychainGetKey(call.Params, input.AccessKeys)
+			result, ok = answerProofCall(call.Params, input.AccessKeys)
 		}
 		if ok {
 			response["result"] = result
@@ -1256,16 +1256,23 @@ func runTempoProofVerify(raw json.RawMessage) adapterResponse {
 	return adapterResponse{OK: true, Value: map[string]any{"status": receipt.Status, "reference": receipt.Reference}}
 }
 
-// answerAccountKeychainGetKey answers an eth_call of AccountKeychain.getKey
-// with (signatureType, keyId, expiry, enforceLimits, isRevoked) words.
-func answerAccountKeychainGetKey(params []any, keys []tempoAccessKeyFixture) (string, bool) {
+// answerProofCall serves the account state used by proof verification.
+func answerProofCall(params []any, keys []tempoAccessKeyFixture) (string, bool) {
 	if len(params) == 0 {
 		return "", false
 	}
 	tx, _ := params[0].(map[string]any)
 	to, _ := tx["to"].(string)
 	data, _ := tx["data"].(string)
+	if data == "" {
+		data, _ = tx["input"].(string)
+	}
 	data = strings.ToLower(data)
+	// getConfigCommitment(address): proof fixtures use unconfigured accounts.
+	if strings.EqualFold(to, "0xaacc000000000000000000000000000000000000") &&
+		len(data) == 74 && strings.HasPrefix(data, "0x5bd93359"+strings.Repeat("0", 24)) && common.IsHexAddress(data[34:]) {
+		return common.Hash{}.Hex(), true
+	}
 	if !strings.EqualFold(to, "0xaAAAaaAA00000000000000000000000000000000") ||
 		!strings.HasPrefix(data, accountKeychainGetKeySelector) ||
 		len(data) != len(accountKeychainGetKeySelector)+128 {
