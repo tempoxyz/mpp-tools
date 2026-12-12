@@ -10,7 +10,7 @@ import sys
 import tempfile
 
 from harness import load_vector
-from sdk_version import pinned_version
+from sdk_version import GO_MODULE, pinned_version
 from vector_runner import CONFORMANCE_DIR, discover_vector_files
 from version_constraints import matches_constraint
 
@@ -38,6 +38,7 @@ def command(root, *args):
         # Only the local node is needed. Some HTTP clients parse IPv6 CIDRs
         # in inherited proxy exclusions as ports before making any request.
         env["NO_PROXY"] = env["no_proxy"] = "localhost,127.0.0.1"
+    env["GOWORK"] = "off"
     env["npm_config_ignore_scripts"] = "true"
     return subprocess.run(args, cwd=root, env=env, capture_output=True, text=True, check=False)
 
@@ -60,6 +61,12 @@ def check_latest(root, adapter, row, vectors):
     installed = command(root, sys.executable, "scripts/sdk_version.py", "--adapter", adapter)
     if installed.returncode or installed.stdout.strip().split("@")[-1] != row["latest"]:
         return
+    if adapter == "go":
+        # go list reports the required version even with a local replacement.
+        module = command(root / "adapters/go", "go", "list", "-m", "-json", GO_MODULE)
+        if module.returncode or json.loads(module.stdout).get("Replace"):
+            row["error"] = "cannot verify Go module source (check replace directives)"
+            return
     row["error"] = "vector runner"
     run = command(root, sys.executable, "scripts/vector_runner.py", "--adapter", adapter,
                   "--tempo-node", "--output", "json")
@@ -81,8 +88,31 @@ def check_latest(root, adapter, row, vectors):
         del row["error"]
 
 
+def copy_checkout(root, vectors):
+    """Copy tracked harness files and exactly the vectors discovered on disk."""
+    paths = command(CONFORMANCE_DIR, "git", "ls-files", "-z")
+    paths.check_returncode()
+    files = {path for path in paths.stdout.split("\0") if path and not path.startswith("vectors/")}
+    files.update(f"vectors/{name}.json" for name in vectors)
+    for path in files:
+        (root / path).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(CONFORMANCE_DIR / path, root / path)
+
+
 def inspect(adapter, vectors, latest):
     """Use fresh tracked files per SDK so one failed install cannot taint the next."""
+    if latest:
+        # use-local-sdk rewrites these manifests. A version alone cannot
+        # identify the registry release when a local path is in effect.
+        manifests = {
+            "typescript": ("package.json", "package-lock.json"),
+            "python": ("adapters/python/pyproject.toml", "adapters/python/uv.lock"),
+            "rust": ("adapters/rust/Cargo.toml", "adapters/rust/Cargo.lock"),
+            "go": ("adapters/go/go.mod", "adapters/go/go.sum"),
+        }
+        diff = command(CONFORMANCE_DIR, "git", "diff", "--quiet", "HEAD", "--", *manifests[adapter])
+        if diff.returncode:
+            return dict(sdk=adapter, error="expected clean SDK manifests and locks; check local overrides")
     version = pinned_version(adapter)
     row = dict(sdk=adapter, pin=version, pin_skips=skips(adapter, version, vectors))
     if latest:
@@ -90,12 +120,7 @@ def inspect(adapter, vectors, latest):
         try:
             with tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
-                paths = command(CONFORMANCE_DIR, "git", "ls-files", "-z")
-                paths.check_returncode()
-                for path in paths.stdout.split("\0"):
-                    if path:
-                        (root / path).parent.mkdir(parents=True, exist_ok=True)
-                        shutil.copy(CONFORMANCE_DIR / path, root / path)
+                copy_checkout(root, vectors)
                 check_latest(root, adapter, row, vectors)
         except (OSError, subprocess.SubprocessError, ValueError, KeyError) as exc:
             row["error"] += f" ({type(exc).__name__})"
@@ -104,6 +129,8 @@ def inspect(adapter, vectors, latest):
 
 def render(row):
     """Separate skipped scenarios from measured failures."""
+    if "pin" not in row:
+        return f"{row['sdk']}  NOT VERIFIED: {row['error']}"
     lines = [f"{row['sdk']}  pin {row['pin']}  skipped {len(row['pin_skips'])}"]
     if "latest" in row:
         lines[0] += f"  latest {row['latest'] or '?'}"

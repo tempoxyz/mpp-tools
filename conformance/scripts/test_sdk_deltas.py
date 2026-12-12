@@ -63,3 +63,34 @@ class DeltaTest(unittest.TestCase):
             row = report.inspect("rust", {}, False)
         self.assertNotIn("latest", row)
         self.assertNotIn("passed", row)
+
+    def test_copy_includes_new_vectors_and_omits_deleted_ones(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory)
+            (source / "vectors").mkdir()
+            (source / "vectors/new.json").write_text("{}")
+            target = source / "copy"
+            tracked = CompletedProcess([], 0, "vectors/deleted.json\0")
+            with patch.object(report, "CONFORMANCE_DIR", source), patch.object(report, "command", return_value=tracked):
+                report.copy_checkout(target, {"new": []})
+            self.assertEqual(list((target / "vectors").iterdir()), [target / "vectors/new.json"])
+
+    def test_local_manifests_are_not_releases(self):
+        for adapter in report.ADAPTERS:
+            with self.subTest(adapter=adapter), patch.object(report, "command", return_value=CompletedProcess([], 1)):
+                row = report.inspect(adapter, {}, True)
+                self.assertIn("NOT VERIFIED", report.render(row))
+                self.assertNotIn("latest", row)
+
+    def test_go_replace_is_not_the_required_release(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "changes.json").write_text('[{"to":"v0.13.1","changed":true}]')
+            row = {}
+            with patch.object(report, "command", side_effect=[
+                CompletedProcess([], 0),
+                CompletedProcess([], 0, "github.com/tempoxyz/mpp-go@v0.13.1"),
+                CompletedProcess([], 0, '{"Replace":{"Path":"../local"}}'),
+            ]):
+                report.check_latest(root, "go", row, {})
+            self.assertIn("replace", row["error"])
