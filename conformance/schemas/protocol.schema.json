@@ -453,6 +453,7 @@
             }
           }
         },
+        "observeCredentialCalls": { "type": "boolean", "description": "Ask supporting adapters to count calls to the synthetic payment method for this exchange." },
         "mode": { "$ref": "#/$defs/HttpPaymentMode" },
         "policy": { "$ref": "#/$defs/HttpPaymentPolicy" }
       }

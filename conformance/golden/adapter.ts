@@ -968,6 +968,7 @@ function responseValueForOperation(op: string, result: unknown): unknown {
 }
 
 type HttpPaymentRequest = {
+	observeCredentialCalls?: boolean
 	url: string
 	method: string
 	headers: Record<string, string>
@@ -1046,6 +1047,7 @@ const httpPaymentMethod = Method.toClient(
 	}),
 	{
 		async createCredential({ challenge }) {
+			if (currentHttpPayment) currentHttpPayment.calls++
 			return Credential.serialize(
 				Credential.from({
 					challenge,
@@ -1057,9 +1059,11 @@ const httpPaymentMethod = Method.toClient(
 	},
 )
 
-let currentHttpPayment: { payment: HttpPaymentRequest['payment']; source?: string } | undefined
+let currentHttpPayment: { calls: number; payment: HttpPaymentRequest['payment']; source?: string } | undefined
 
-async function runHttpPaymentRequest(input: HttpPaymentRequest): Promise<AdapterResponse> {
+async function runHttpPaymentRequest(input: HttpPaymentRequest): Promise<AdapterResponse & { credentialCalls?: number }> {
+	const observe = (response: AdapterResponse) =>
+		input.observeCredentialCalls ? { ...response, credentialCalls: currentHttpPayment?.calls ?? 0 } : response
 	try {
 		if (input.mode === 'plain') {
 			const response = await fetch(input.url, {
@@ -1067,16 +1071,17 @@ async function runHttpPaymentRequest(input: HttpPaymentRequest): Promise<Adapter
 				headers: input.headers,
 				body: input.body,
 			})
-			return adapterSuccess({
+			return observe(adapterSuccess({
 				status: response.status,
 				headers: headersToObject(response.headers),
 				body: await response.text(),
-			})
+			}))
 		}
 		if (input.mode !== 'payment' && input.mode !== 'invalid_payload') {
-			return adapterError(`Unsupported http.payment_request mode: ${input.mode}`, 'unsupported_operation')
+			return observe(adapterError(`Unsupported http.payment_request mode: ${input.mode}`, 'unsupported_operation'))
 		}
 		currentHttpPayment = {
+			calls: 0,
 			payment: input.payment,
 			source: typeof input.payment.source === 'string' ? input.payment.source : undefined,
 		}
@@ -1091,13 +1096,13 @@ async function runHttpPaymentRequest(input: HttpPaymentRequest): Promise<Adapter
 			headers: input.headers,
 			body: input.body,
 		})
-		return adapterSuccess({
+		return observe(adapterSuccess({
 			status: response.status,
 			headers: headersToObject(response.headers),
 			body: await response.text(),
-		})
+		}))
 	} catch (err) {
-		return adapterError(err instanceof Error ? err.message : String(err), 'http_error')
+		return observe(adapterError(err instanceof Error ? err.message : String(err), 'http_error'))
 	} finally {
 		currentHttpPayment = undefined
 	}

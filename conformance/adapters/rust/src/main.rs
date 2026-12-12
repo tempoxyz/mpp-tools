@@ -12,6 +12,7 @@ use sha2::Sha256;
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 mod http_server;
@@ -432,10 +433,17 @@ fn handle_adapter_request() {
     let input_value = request.get("input").cloned().unwrap_or(json!({}));
 
     if op == "http.payment_request" {
-        match run_http_payment_request(&input_value) {
-            Ok(value) => print_adapter_success(value),
-            Err((error_type, message)) => print_adapter_error(&message, error_type),
+        let calls = Arc::new(AtomicUsize::new(0));
+        let mut response = match run_http_payment_request(&input_value, calls.clone()) {
+            Ok(value) => json!({"ok": true, "value": value}),
+            Err((kind, message)) => {
+                json!({"ok": false, "error": {"type": kind, "message": message}})
+            }
+        };
+        if input_value["observeCredentialCalls"] == true {
+            response["credentialCalls"] = json!(calls.load(Ordering::Relaxed));
         }
+        println!("{response}");
         return;
     }
 
@@ -542,6 +550,7 @@ fn handle_adapter_request() {
 
 #[derive(Clone)]
 struct ConformancePaymentProvider {
+    calls: Arc<AtomicUsize>,
     payload: Value,
     source: Option<String>,
 }
@@ -552,6 +561,7 @@ impl PaymentProvider for ConformancePaymentProvider {
     }
 
     async fn pay(&self, challenge: &PaymentChallenge) -> Result<PaymentCredential, MppError> {
+        self.calls.fetch_add(1, Ordering::Relaxed);
         Ok(PaymentCredential {
             challenge: challenge.to_echo(),
             source: self.source.clone(),
@@ -677,7 +687,10 @@ fn spending_limits(policy: Option<&Value>) -> Result<mpp::client::spend::Spendin
 
 /// Run an HTTP request through the SDK's 402 payment flow.
 /// Returns `(error_type, message)` on failure.
-fn run_http_payment_request(input: &Value) -> Result<Value, (&'static str, String)> {
+fn run_http_payment_request(
+    input: &Value,
+    calls: Arc<AtomicUsize>,
+) -> Result<Value, (&'static str, String)> {
     let http_err = |message: String| ("http_error", message);
     let field = |name: &str| {
         input
@@ -694,6 +707,7 @@ fn run_http_payment_request(input: &Value) -> Result<Value, (&'static str, Strin
     let provider = match mode {
         "plain" => None,
         "payment" | "invalid_payload" => Some(ConformancePaymentProvider {
+            calls,
             payload: payment.get("payload").cloned().unwrap_or(json!({})),
             source: payment
                 .get("source")

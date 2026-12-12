@@ -340,6 +340,10 @@ Required for flow conformance:
 
 The built-in flow runner owns the end-to-end 402 state machine and calls the vector operations above to parse challenges, format credentials, and parse receipts.
 
+Run `make charge-lifecycle LIFECYCLE_ARGS='--seed 0'` after building the TypeScript, Python, Go and Rust adapters. The runner replays fixed HTTP cases before generating variations. Select adapters with `--adapters typescript,python`. Replay a single case from the conformance directory with `uv run --locked python scripts/charge_lifecycle.py --case '["GET","success","hash",1]'`.
+
+For these cases, `http.payment_request` accepts `observeCredentialCalls: true`. Supporting adapters include `credentialCalls` on the response envelope, including errors. Count calls to the synthetic credential provider during this request, not HTTP sends, signatures or settlements. Omit the field when not requested. The lifecycle runner requires an observed count; missing does not mean zero.
+
 Optional for server verification conformance:
 
 | Operation | Input | Output |

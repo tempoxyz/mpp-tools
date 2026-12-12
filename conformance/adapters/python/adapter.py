@@ -370,11 +370,13 @@ def adapter_error(message: str, error_type: str = "unknown_error"):
 class ConformancePaymentMethod:
     name = "tempo"
 
-    def __init__(self, payload, source: str | None):
+    def __init__(self, payload, source: str | None, calls):
+        self.calls = calls
         self.payload = payload
         self.source = source
 
     async def create_credential(self, challenge: Challenge) -> Credential:
+        self.calls.append(None)
         return Credential(
             challenge=challenge.to_echo(),
             payload=self.payload,
@@ -434,7 +436,7 @@ def spending_authorize(policy: dict | None):
     return authorize
 
 
-async def run_http_payment_request(input_value: dict):
+async def run_http_payment_request(input_value: dict, calls: list[None]):
     mode = input_value.get("mode")
     if mode == "plain":
         methods = []
@@ -442,6 +444,7 @@ async def run_http_payment_request(input_value: dict):
         payment = input_value.get("payment") or {}
         methods = [
             ConformancePaymentMethod(
+                calls=calls,
                 payload=payment.get("payload") or {},
                 source=payment.get("source"),
             )
@@ -1552,10 +1555,14 @@ def run_adapter_request(request: dict, legacy=run_legacy_subprocess):
     if op == "tempo.charge.credential_node":
         return asyncio.run(create_tempo_charge_credential_node(input_value))
     if op == "http.payment_request":
+        calls: list[None] = []
         try:
-            return adapter_success(asyncio.run(run_http_payment_request(input_value)))
+            response = adapter_success(asyncio.run(run_http_payment_request(input_value, calls)))
         except Exception as exc:
-            return adapter_error(str(exc), "http_error")
+            response = adapter_error(str(exc), "http_error")
+        if input_value.get("observeCredentialCalls"):
+            response["credentialCalls"] = len(calls)
+        return response
     if op == "server.verify":
         try:
             return adapter_success(asyncio.run(run_server_verify(input_value)))
