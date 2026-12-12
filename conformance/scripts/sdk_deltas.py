@@ -21,19 +21,18 @@ def skips(adapter, version, vectors):
     """Apply the runner's adapter filter before its version filter."""
     found = {}
     for vector, scenarios in vectors.items():
+        seen = {}
         for case in scenarios:
+            # Scenario names need not be unique: number repeats by position, so
+            # the same scenario has the same key at every version.
+            seen[case["name"]] = seen.get(case["name"], 0) + 1
             if case.get("adapters") and adapter not in case["adapters"]:
                 continue
             rule = case.get("sdkVersions", {}).get(adapter)
             if not rule or matches_constraint(version, rule):
                 continue
-            # Scenario names need not be unique, and the runner counts each one.
-            key = base = f"{vector}::{case['name']}"
-            count = 1
-            while key in found:
-                count += 1
-                key = f"{base} #{count}"
-            found[key] = rule
+            count = seen[case["name"]]
+            found[f"{vector}::{case['name']}" + (f" #{count}" if count > 1 else "")] = rule
     return found
 
 
@@ -124,7 +123,7 @@ def inspect(adapter, vectors, latest):
     try:
         version = pinned_version(adapter)
         row = dict(sdk=adapter, pin=version, pin_skips=skips(adapter, version, vectors))
-    except (OSError, subprocess.SubprocessError, ValueError, KeyError) as exc:
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, RuntimeError) as exc:
         return dict(sdk=adapter, error=f"pinned version or version gates ({type(exc).__name__})")
     if latest:
         row["error"] = "copy checkout"

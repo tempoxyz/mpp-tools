@@ -67,12 +67,18 @@ class DeltaTest(unittest.TestCase):
                             {"name": "dup", "sdkVersions": {"go": ">=2.0.0"}}]}
         found = report.skips("go", "v0.13.0", cases)
         self.assertEqual(found, {"charge::dup": ">=1.0.0", "charge::dup #2": ">=2.0.0"})
+        cases = {"charge": [{"name": "dup", "sdkVersions": {"go": "<1.0.0"}},
+                            {"name": "dup", "sdkVersions": {"go": ">=1.0.0"}}]}
+        self.assertEqual(report.skips("go", "v0.9.0", cases), {"charge::dup #2": ">=1.0.0"})
+        self.assertEqual(report.skips("go", "v1.0.0", cases), {"charge::dup": "<1.0.0"})
 
     def test_malformed_gate_is_incomplete_not_a_crash(self):
         with patch.object(report, "pinned_version", return_value="v0.13.0"):
             row = report.inspect("go", {"charge": [{"name": "a", "sdkVersions": {"go": " "}}]}, False)
         self.assertIn("NOT VERIFIED", report.render(row))
         self.assertIn("ValueError", row["error"])
+        with patch.object(report, "pinned_version", side_effect=RuntimeError("two pins")):
+            self.assertIn("RuntimeError", report.inspect("go", {}, False)["error"])
 
     def test_distinguishes_shared_and_changed_skips(self):
         text = report.render(dict(sdk="go", pin="v0.13.0", latest="v0.13.1",
