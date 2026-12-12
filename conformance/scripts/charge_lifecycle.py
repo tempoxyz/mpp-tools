@@ -22,8 +22,30 @@ from harness import AdapterSession, discover_adapters
 VERBS = ("GET", "HEAD", "POST")
 ATTACHED = {"attached": "Authorization", "alternate": "Payment-Authorization"}
 RESPONSES = {"success": 200, "unavailable": 503, "terminal": 402}
-SCENARIOS = (*RESPONSES, *ATTACHED)
+REFUSALS = {
+    "over-limit": "amount over the limit",
+    "other-currency": "currency not allowed",
+    "other-recipient": "recipient not allowed",
+}
+POLICIES = ("below-limit", "at-limit", "allowlisted", *REFUSALS)
+SCENARIOS = (*RESPONSES, *ATTACHED, *POLICIES)
 KINDS = ("hash", "zone")
+
+
+def spending_policy(scenario: str, amount: int) -> dict[str, Any]:
+    """Move the cap around a fixed offer, or change one allowlist at a time."""
+    if scenario == "below-limit":
+        return {"maxAmount": str(amount + 1)}
+    if scenario == "at-limit":
+        return {"maxAmount": str(amount)}
+    if scenario == "over-limit":
+        return {"maxAmount": str(amount - 1)}
+    return {
+        "currencies": ["EUR"] if scenario == "other-currency" else ["EUR", "USD"],
+        "recipients": ["other"]
+        if scenario == "other-recipient"
+        else ["other", "merchant"],
+    }
 
 
 def encode(value: object) -> str:
@@ -132,6 +154,11 @@ def exercise(
                     "body": body,
                     "mode": "payment",
                     "observeCredentialCalls": True,
+                    **(
+                        {"policy": spending_policy(scenario, amount)}
+                        if scenario in POLICIES
+                        else {}
+                    ),
                     "payment": {"payload": payload, "source": None},
                 },
                 timeout=15,
@@ -158,8 +185,14 @@ def check(client: AdapterSession, case: tuple[str, str, str, int]) -> None:
                 in result["error"]["message"].lower().replace(" is ", " ")
             )
         )
+    elif scenario in REFUSALS:
+        valid = (
+            seen == ["none"]
+            and error == "http_error"
+            and REFUSALS[scenario] in result["error"]["message"].lower()
+        )
     else:
-        valid = seen == ["none", "new"] and status == RESPONSES[scenario]
+        valid = seen == ["none", "new"] and status == RESPONSES.get(scenario, 200)
     calls = result.get("credentialCalls")
     if calls is None and error == "unknown_error":
         # The harness may include arbitrary adapter stderr. Only surface known diagnostics.
@@ -182,7 +215,7 @@ def check(client: AdapterSession, case: tuple[str, str, str, int]) -> None:
         raise RuntimeError(
             f"{client.adapter.name}: no credential count; check adapter build and support"
         )
-    expected_calls = 0 if scenario in ATTACHED else 1
+    expected_calls = 0 if scenario in ATTACHED or scenario in REFUSALS else 1
     if not valid or calls != expected_calls:
         raise AssertionError(
             f"{client.adapter.name}: --case '{json.dumps(case)}' "
@@ -196,7 +229,11 @@ def main() -> None:
     parser.add_argument("--adapters", default="typescript,python,go,rust")
     parser.add_argument("--seed", type=int, default=secrets.randbits(32))
     parser.add_argument("--max-examples", type=int, default=25)
-    parser.add_argument("--case", type=json.loads)
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument("--case", type=json.loads)
+    selection.add_argument(
+        "--policy-only", action="store_true", help="Run spending policy cases only"
+    )
     args = parser.parse_args()
     configs = discover_adapters()
     print(f"charge lifecycle seed={args.seed}", flush=True)
@@ -229,15 +266,20 @@ def main() -> None:
             return
 
         # Keep the finite matrix exhaustive even with a small fuzz budget.
-        for verb, scenario, kind in product(VERBS, SCENARIOS, KINDS):
+        scenarios = POLICIES if args.policy_only else SCENARIOS
+        for verb, scenario, kind in product(VERBS, scenarios, KINDS):
             replay((verb, scenario, kind, 1))
+
+        # Adjacent integers here collapse if a runner converts them to binary64.
+        for scenario in ("below-limit", "at-limit", "over-limit"):
+            replay(("GET", scenario, "hash", 2**53 + 1))
 
         @seed(args.seed)
         @settings(max_examples=args.max_examples, deadline=None, database=None)
         @given(
             st.tuples(
                 st.sampled_from(VERBS),
-                st.sampled_from(SCENARIOS),
+                st.sampled_from(scenarios),
                 st.sampled_from(KINDS),
                 st.integers(1, 2**64 - 1),
             )

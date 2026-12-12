@@ -92,3 +92,52 @@ class ChargeLifecycleTest(unittest.TestCase):
                     RuntimeError, "unknown_error: " + reason.split()[0]
                 ):
                     lifecycle.check(client, ("GET", "success", "hash", 1))
+
+    def test_cap_boundaries_are_exact(self):
+        amount = 2**53 + 1
+        for scenario, cap in [
+            ("below-limit", amount + 1),
+            ("at-limit", amount),
+            ("over-limit", amount - 1),
+        ]:
+            self.assertEqual(
+                lifecycle.spending_policy(scenario, amount), {"maxAmount": str(cap)}
+            )
+
+    def test_refusal_requires_the_expected_reason_and_no_credential(self):
+        client = SimpleNamespace(adapter=SimpleNamespace(name="test"))
+        for seen, calls, reason in [
+            (["none"], 0, "timeout"),
+            (["none"], 0, "currency not allowed"),
+            (["none"], 1, "amount over the limit"),
+            (["none", "new"], 0, "amount over the limit"),
+        ]:
+            result = {
+                "ok": False,
+                "error": {"type": "http_error", "message": reason},
+                "credentialCalls": calls,
+            }
+            with (
+                self.subTest(seen=seen, calls=calls, reason=reason),
+                patch.object(lifecycle, "exercise", return_value=(seen, result)),
+            ):
+                with self.assertRaises(AssertionError):
+                    lifecycle.check(client, ("GET", "over-limit", "hash", 2))
+
+    def test_accepts_correct_policy_outcomes(self):
+        client = SimpleNamespace(adapter=SimpleNamespace(name="test"))
+        allowed = {"ok": True, "value": {"status": 200}, "credentialCalls": 1}
+        refused = {
+            "ok": False,
+            "error": {"type": "http_error", "message": "amount over the limit"},
+            "credentialCalls": 0,
+        }
+        for scenario, seen, result in [
+            ("at-limit", ["none", "new"], allowed),
+            ("over-limit", ["none"], refused),
+        ]:
+            with (
+                self.subTest(scenario=scenario),
+                patch.object(lifecycle, "exercise", return_value=(seen, result)),
+            ):
+                lifecycle.check(client, ("GET", scenario, "hash", 2))
