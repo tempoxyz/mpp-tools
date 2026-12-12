@@ -1,8 +1,11 @@
 """Controls for the shared charge binding oracle."""
 
+import io
 import unittest
+from unittest.mock import patch
 
-from charge_binding import check, scenario
+from charge_binding import check, main, scenario
+from pair_runner import ScenarioSkipped, StepFailed
 
 
 class BindingTest(unittest.TestCase):
@@ -37,3 +40,32 @@ class BindingTest(unittest.TestCase):
             rows[index] = {**rows[index], **change}
             with self.subTest(change=change), self.assertRaises(AssertionError):
                 check("test", case, rows)
+
+    def test_reports_each_server_before_failing(self):
+        case = scenario(0, 0)
+        rows = [
+            {"name": step["name"], "status": 402, "handled": 0, "settled": 0}
+            for step in case["steps"]
+        ]
+        rows[-1].update(status=200, handled=1, settled=1)
+        with self.assertRaisesRegex(AssertionError, "unexpected step other"):
+            check("test", case, [{**rows[0], "name": "other"}, *rows[1:]])
+        with (
+            patch("sys.argv", ["charge_binding", "--seed", "0"]),
+            patch("sys.stdout", new_callable=io.StringIO) as output,
+            patch("charge_binding.run_scenario", side_effect=[
+                [{**rows[0], "exposed": ["credential"]}, *rows[1:]],
+                StepFailed("offer", [], ValueError("raw data")),
+                ScenarioSkipped("raw data"),
+                rows,
+            ]),
+            self.assertRaises(SystemExit) as exit_code,
+        ):
+            main()
+        self.assertEqual(exit_code.exception.code, 1)
+        self.assertEqual(output.getvalue().splitlines()[1:], [
+            "typescript offer: exposed credential",
+            "python: StepFailed at offer",
+            "go: ScenarioSkipped",
+            f"rust: {len(rows)} steps passed",
+        ])

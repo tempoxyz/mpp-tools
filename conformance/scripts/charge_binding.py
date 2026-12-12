@@ -6,7 +6,7 @@ import secrets
 from typing import Any
 
 from harness import AdapterClient, discover_adapters
-from pair_runner import run_scenario
+from pair_runner import ScenarioSkipped, StepFailed, run_scenario
 
 
 def scenario(seed: int, examples: int) -> dict[str, Any]:
@@ -62,11 +62,17 @@ def scenario(seed: int, examples: int) -> dict[str, Any]:
 
 def check(server: str, case: dict[str, Any], results: list[dict[str, Any]]) -> None:
     """Check observed side effects independently of the server's response code."""
+    if len(results) != len(case["steps"]):
+        raise AssertionError(f"{server}: expected {len(case['steps'])} steps, observed {len(results)}")
     for step, row in zip(case["steps"], results, strict=True):
         name = step["name"]
         expected = (200, 1, 1) if name == "control" else (402, 0, 0)
         actual = (row["status"], row["settled"], row["handled"])
-        if row["name"] != name or actual != expected or row.get("exposed"):
+        if row["name"] != name:
+            raise AssertionError(f"{server} {name}: unexpected step {row['name']}")
+        if row.get("exposed"):
+            raise AssertionError(f"{server} {name}: exposed {', '.join(row['exposed'])}")
+        if actual != expected:
             raise AssertionError(
                 f"{server} {name}: expected status/settled/handled {expected}, observed {actual}"
             )
@@ -88,11 +94,27 @@ def main() -> None:
     adapters = discover_adapters()
     # One codec keeps the emitted credentials comparable across servers.
     codec = AdapterClient(adapters["go"])
+    failed = False
     for name in args.adapters.split(","):
         if name not in adapters or "http.server" not in adapters[name].capabilities:
             parser.error(f"unsupported server: {name}")
-        check(name, case, run_scenario(codec, AdapterClient(adapters[name]), case, 0))
+        try:
+            rows = run_scenario(codec, AdapterClient(adapters[name]), case, 0)
+        except (StepFailed, ScenarioSkipped) as exc:
+            # Adapter errors may contain raw request data.
+            step = f" at {exc.step}" if isinstance(exc, StepFailed) else ""
+            print(f"{name}: {type(exc).__name__}{step}", flush=True)
+            failed = True
+            continue
+        try:
+            check(name, case, rows)
+        except AssertionError as exc:
+            print(str(exc), flush=True)
+            failed = True
+            continue
         print(f"{name}: {len(case['steps'])} steps passed", flush=True)
+    if failed:
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":
