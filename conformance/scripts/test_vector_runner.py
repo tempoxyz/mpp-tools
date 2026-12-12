@@ -152,6 +152,17 @@ class VectorRunnerHelperTest(unittest.TestCase):
             ["python"],
         )
 
+    def test_generate_requires_expected_before_calling_adapter(self) -> None:
+        vector = {
+            "commands": {"generate": "challenge.id"},
+            "scenarios": [{"name": "missing", "input": {}, "tests": {"generate": True}}],
+        }
+        with mock.patch("vector_runner.load_vector", return_value=vector), \
+                mock.patch.object(self.runner, "run_operation_timed") as call:
+            with self.assertRaisesRegex(KeyError, "expected"):
+                self.runner.run_vector_file(self.adapter, Path(__file__))
+            call.assert_not_called()
+
     def test_codec_sessions_close_before_timed_checks_and_keep_order(self) -> None:
         runner = VectorRunner(jobs=1)
         self.adapter.serve_command = ["serve"]

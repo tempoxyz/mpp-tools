@@ -677,7 +677,7 @@ class VectorRunner:
 
         if generate_cmd:
             test = tests.get("generate", True)
-            value = scenario.get("expected")
+            value = None if expects_failure(test) else scenario["expected"]
             if generate_cmd == "challenge.id":
                 value = {"id": value}
             check(TestType.GENERATE, generate_cmd, scenario["input"], test, value)
