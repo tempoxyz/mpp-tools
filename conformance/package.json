@@ -18,7 +18,7 @@
   },
   "dependencies": {
     "mppx": "0.22.9",
-    "ox": "0.14.65",
+    "ox": "1.9.1",
     "viem": "2.58.4"
   },
   "devDependencies": {
