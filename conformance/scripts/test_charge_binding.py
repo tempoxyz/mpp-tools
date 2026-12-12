@@ -69,3 +69,23 @@ class BindingTest(unittest.TestCase):
             "go: ScenarioSkipped",
             f"rust: {len(rows)} steps passed",
         ])
+
+    def test_startup_errors_do_not_stop_later_servers_or_print_stderr(self):
+        case = scenario(0, 0)
+        rows = [
+            {"name": step["name"], "status": 402, "handled": 0, "settled": 0}
+            for step in case["steps"]
+        ]
+        rows[-1].update(status=200, handled=1, settled=1)
+        with (
+            patch("sys.argv", ["charge_binding", "--seed", "0", "--adapters", "python,go"]),
+            patch("sys.stdout", new_callable=io.StringIO) as output,
+            patch("charge_binding.run_scenario", side_effect=[RuntimeError("raw stderr"), rows]),
+            self.assertRaises(SystemExit) as exit_code,
+        ):
+            main()
+        self.assertEqual(exit_code.exception.code, 1)
+        self.assertEqual(output.getvalue().splitlines()[1:], [
+            "python: RuntimeError",
+            f"go: {len(rows)} steps passed",
+        ])

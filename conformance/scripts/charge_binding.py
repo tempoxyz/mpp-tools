@@ -100,8 +100,8 @@ def main() -> None:
             parser.error(f"unsupported server: {name}")
         try:
             rows = run_scenario(codec, AdapterClient(adapters[name]), case, 0)
-        except (StepFailed, ScenarioSkipped) as exc:
-            # Adapter errors may contain raw request data.
+        except Exception as exc:  # noqa: BLE001 - report each server, then fail
+            # Adapter errors, including startup stderr, may contain raw request data.
             step = f" at {exc.step}" if isinstance(exc, StepFailed) else ""
             print(f"{name}: {type(exc).__name__}{step}", flush=True)
             failed = True
