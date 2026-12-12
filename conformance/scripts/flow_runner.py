@@ -8,8 +8,10 @@ import base64
 import binascii
 import json
 import os
+import re
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.request
@@ -91,16 +93,43 @@ def start_server(
     env: dict[str, str],
     verbose: bool,
     output_format: str,
+    base_url: str,
 ) -> subprocess.Popen[str]:
     output = sys.stderr if output_format == "json" else None
-    return subprocess.Popen(
-        cmd,
-        stdout=output if verbose else subprocess.DEVNULL,
-        stderr=output if verbose else subprocess.DEVNULL,
-        text=True,
-        cwd=CONFORMANCE_DIR,
-        env=env,
-    )
+    # Use a file rather than a pipe so a noisy child cannot block before it listens.
+    with tempfile.TemporaryFile() as startup:
+        server = subprocess.Popen(
+            cmd,
+            stdout=output if verbose else subprocess.DEVNULL,
+            stderr=output if verbose else startup,
+            text=True,
+            cwd=CONFORMANCE_DIR,
+            env=env,
+        )
+        try:
+            wait_for_server(base_url, process=server)
+        except BaseException as exc:
+            stop_server(server)
+            # The monitor copies failures into public issues. Never include raw stderr.
+            startup.seek(0)
+            diagnostic = re.search(
+                rb"\b(EADDRINUSE|EACCES|ENOENT|ERR_MODULE_NOT_FOUND|MODULE_NOT_FOUND|"
+                rb"ERR_PACKAGE_PATH_NOT_EXPORTED|SyntaxError|TypeError|RangeError|ReferenceError)\b",
+                startup.read(16384),
+            )
+            if diagnostic:
+                exc.add_note(f"Flow server startup: {diagnostic[0].decode()}")
+            raise
+        return server
+
+
+def stop_server(server: subprocess.Popen[str]) -> None:
+    server.terminate()
+    try:
+        server.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        server.kill()
+        server.wait()
 
 
 def wait_for_server(
@@ -108,7 +137,7 @@ def wait_for_server(
     timeout: int = 60,
     process: subprocess.Popen[str] | None = None,
 ) -> None:
-    # npx tsx starts the compliance server cold; on a busy runner (the Java
+    # Node starts the compliance server cold; on a busy runner (the Java
     # job builds with Gradle first) that has taken longer than 15 seconds.
     deadline = time.time() + timeout
     while time.time() < deadline:
@@ -823,15 +852,15 @@ def main() -> int:
     env["MPP_FLOW_PORT"] = str(args.port)
     env["MPP_FLOW_CASES"] = str(FLOW_CASES)
 
+    log("Waiting for flow server...", args.output)
     server = start_server(
-        ["npx", "tsx", str(FLOW_DIR / "compliance-server.ts")],
+        ["node", "--import", "tsx", str(FLOW_DIR / "compliance-server.ts")],
         env,
         args.verbose,
         args.output,
+        base_url,
     )
     try:
-        log("Waiting for flow server...", args.output)
-        wait_for_server(base_url, process=server)
         if args.update_golden:
             log("Updating TypeScript flow golden...", args.output)
             update_golden_results(adapters, base_url, args.verbose)
@@ -889,12 +918,7 @@ def main() -> int:
         print(f"PASSED: {passed} passed, {total} total")
         return 0
     finally:
-        server.terminate()
-        try:
-            server.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            server.kill()
-            server.wait()
+        stop_server(server)
 
 
 if __name__ == "__main__":
