@@ -152,12 +152,42 @@ class VectorRunnerHelperTest(unittest.TestCase):
             ["python"],
         )
 
+    def test_codec_sessions_close_before_timed_checks_and_keep_order(self) -> None:
+        runner = VectorRunner(jobs=1)
+        self.adapter.serve_command = ["serve"]
+        vector = {
+            "commands": {"parse": "challenge.parse"},
+            "scenarios": [
+                {"name": name, "wire": name, "object": {}, "tests": {"parse": True}, **extra}
+                for name, extra in [("first", {}), ("timed", {"maxDurationMs": 5000}), ("last", {})]
+            ],
+        }
+        response = {"ok": True, "value": {}}
+        with mock.patch("vector_runner.load_vector", return_value=vector), \
+                mock.patch("vector_runner.AdapterSession") as session, \
+                mock.patch("vector_runner.AdapterClient") as client:
+            worker = session.return_value.__enter__.return_value
+            worker.call.return_value = response
+
+            def timed(op, value, **kwargs):
+                session.return_value.__exit__.assert_called_once()
+                self.assertEqual(value, {"header": "timed"})
+                return response
+
+            client.return_value.call.side_effect = timed
+            runner.run_vector_file(self.adapter, Path(__file__))
+            session.assert_called_once_with(self.adapter)
+            self.assertEqual([c.args[1]["header"] for c in worker.call.call_args_list], ["first", "last"])
+            client.return_value.call.assert_called_once()
+        self.assertEqual([r.test_name for r in runner.results], ["first", "timed", "last"])
+        self.assertTrue(all(r.passed for r in runner.results))
+
     def test_run_vector_file_skips_nonmatching_sdk_version(self) -> None:
         vector = {
             "version": "2.0.0",
             "description": "SDK version filtering fixture",
             "spec_ref": "test",
-            "commands": {"parse": "parse-www-authenticate"},
+            "commands": {"parse": "challenge.parse"},
             "scenarios": [
                 {
                     "name": "future_rule",
@@ -238,20 +268,20 @@ class VectorRunnerHelperTest(unittest.TestCase):
         self.assertEqual(self.runner.scenario_wire(scenario), "abcbcbcd")
 
     def test_exact_format_comparison_rejects_semantically_equivalent_wire(self) -> None:
-        expected = {"success": True, "result": 'description="\\u2014"'}
-        actual = {"success": True, "result": 'description="—"'}
+        expected = {"ok": True, "value": 'description="\\u2014"'}
+        actual = {"ok": True, "value": 'description="—"'}
 
         passed, error = self.runner.compare_format_results(
             self.adapter,
             expected,
             actual,
-            "format-www-authenticate",
-            "parse-www-authenticate",
+            "challenge.format",
+            "challenge.parse",
             exact=True,
         )
 
         self.assertFalse(passed)
-        self.assertIn("result mismatch", error or "")
+        self.assertIn("value mismatch", error or "")
 
 
 class VectorRunnerCapabilitySkipTest(unittest.TestCase):
@@ -439,7 +469,7 @@ class VectorRunnerJsonArtifactTest(unittest.TestCase):
             "version": "2.0.0",
             "description": "SDK version filtering fixture",
             "spec_ref": "test",
-            "commands": {"parse": "parse-www-authenticate"},
+            "commands": {"parse": "challenge.parse"},
             "scenarios": [
                 {
                     "name": "future_rule",

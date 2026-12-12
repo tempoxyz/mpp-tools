@@ -23,7 +23,7 @@ import gap_report
 from gap_report import (
     KRAMDOWN_RFC_VERSION,
     KramdownRfc,
-    legacy_input_error,
+    vector_input_error,
     charge_request_fits,
     first_challenge_case,
     Claim,
@@ -600,25 +600,25 @@ class ReportTests(unittest.TestCase):
                 self.assertIn("cannot compare", claims[0].runner_error or "")
 
     def test_legacy_requests_the_schema_rejects_cover_nothing(self) -> None:
-        commands = {"parse": "parse-www-authenticate", "format": "format-www-authenticate"}
+        commands = {"parse": "challenge.parse", "format": "challenge.format"}
         # A format test whose object is not a JSON object cannot form a valid request.
         bad_object = {"name": "o", "object": "not an object", "tests": {"format": True}}
         self.assertIn(
-            "format-www-authenticate request", legacy_input_error(commands, bad_object) or ""
+            "challenge.format request", vector_input_error(commands, bad_object) or ""
         )
         # The same input expecting failure skips validation and reaches the SDK.
         negative = {**bad_object, "tests": {"format": {"success": False}}}
-        self.assertIsNone(legacy_input_error(commands, negative))
+        self.assertIsNone(vector_input_error(commands, negative))
         # No wire value: the parse test is skipped, so nothing is checked.
-        self.assertIsNone(legacy_input_error(commands, {"name": "b", "tests": {"parse": True}}))
+        self.assertIsNone(vector_input_error(commands, {"name": "b", "tests": {"parse": True}}))
         good = {"name": "g", "wire": 'Payment id="a"', "tests": {"parse": True}}
-        self.assertIsNone(legacy_input_error(commands, good))
+        self.assertIsNone(vector_input_error(commands, good))
         # A roundtrip test's format call is checked too.
         roundtrip = {**bad_object, "tests": {"roundtrip": True}}
-        self.assertIn("format-www-authenticate request", legacy_input_error(commands, roundtrip) or "")
+        self.assertIn("challenge.format request", vector_input_error(commands, roundtrip) or "")
         # An unknown command fails request_input_for_command for every SDK.
         self.assertIn(
-            "parse-nothing request", legacy_input_error({"parse": "parse-nothing"}, good) or ""
+            "parse-nothing request", vector_input_error({"parse": "parse-nothing"}, good) or ""
         )
 
     def test_charge_request_needs_valid_challenge_options(self) -> None:
@@ -947,7 +947,7 @@ class ReportTests(unittest.TestCase):
                 draft_paths(root / "checkout")
 
     def test_parse_format_scenarios_need_each_tested_command(self) -> None:
-        vector = {"commands": {"parse": "parse-www-authenticate", "format": "format-www-authenticate"}}
+        vector = {"commands": {"parse": "challenge.parse", "format": "challenge.format"}}
         # A format test expecting success compares semantically, parsing both wire values.
         self.assertEqual(
             scenario_operations(vector, {"object": {}, "tests": {"format": True}}),
@@ -1320,7 +1320,7 @@ class FixtureTests(unittest.TestCase):
                 "version": "1.0.0",
                 "description": "d",
                 "spec_ref": "s",
-                "commands": {"generate": "generate-challenge-id"},
+                "commands": {"generate": "challenge.id"},
                 "scenarios": [
                     {
                         "name": "one",

@@ -30,20 +30,6 @@ FLOW_RESULTS_PATH = CONFORMANCE_DIR / "flows" / "golden-results.json"
 DEFAULT_BUILD_TIMEOUT = 600.0
 BUILD_TIMEOUT_ENV = "CONFORMANCE_BUILD_TIMEOUT"
 
-COMMAND_TO_OPERATION = {
-    "parse-www-authenticate": "challenge.parse",
-    "format-www-authenticate": "challenge.format",
-    "parse-authorization": "credential.parse",
-    "format-authorization": "credential.format",
-    "parse-receipt": "receipt.parse",
-    "format-receipt": "receipt.format",
-    "base64url-encode": "base64url.encode",
-    "base64url-decode": "base64url.decode",
-    "generate-challenge-id": "challenge.id",
-    "verify-stripe-external-id-binding": "stripe.external_id_binding",
-    "tempo-proof-typed-data": "tempo.proof.typed_data",
-}
-
 
 def load_json(path: Path) -> Any:
     with path.open("r", encoding="utf-8") as handle:
@@ -64,8 +50,8 @@ def validate_vector_scenarios(vector: dict[str, Any], label: str) -> None:
     generate_command = commands.get("generate")
     operation = commands.get("operation")
     is_base64url = bool(
-        (parse_command and parse_command.startswith("base64url-"))
-        or (format_command and format_command.startswith("base64url-"))
+        (parse_command and parse_command.startswith("base64url."))
+        or (format_command and format_command.startswith("base64url."))
     )
     input_field = "decoded" if is_base64url else "object"
     wire_field = "encoded" if is_base64url else "wire"
@@ -231,7 +217,7 @@ def build_timeout() -> float:
 
 
 def build_adapter(adapter: AdapterConfig) -> str | None:
-    if adapter.build_command is None:
+    if adapter.build_command is None or adapter.name == os.environ.get("CONFORMANCE_PREBUILT"):
         return None
     try:
         env = os.environ.copy()
@@ -252,43 +238,13 @@ def build_adapter(adapter: AdapterConfig) -> str | None:
         return str(exc)
 
 
-def request_input_for_command(command: str, input_data: str) -> tuple[str, Any]:
-    op = COMMAND_TO_OPERATION[command]
-    if op in {"challenge.parse", "credential.parse", "receipt.parse"}:
-        return op, {"header": input_data}
-    if op in {
-        "challenge.format",
-        "credential.format",
-        "receipt.format",
-        "challenge.id",
-        "stripe.external_id_binding",
-        "tempo.proof.typed_data",
-    }:
-        return op, json.loads(input_data)
-    if op in {"base64url.encode", "base64url.decode"}:
-        return op, {"text": input_data}
-    raise ValueError(f"Unsupported command: {command}")
-
-
-def legacy_response_for_operation(op: str, response: dict[str, Any]) -> dict[str, Any]:
-    if response.get("ok") is False:
-        error = response.get("error") or {}
-        return {
-            "success": False,
-            "error": error.get("message", ""),
-            "error_type": error.get("type", "unknown_error"),
-        }
-
-    value = response.get("value")
-    result = value
-    if op in {"challenge.format", "credential.format", "receipt.format"} and isinstance(value, dict):
-        result = value.get("header")
-    elif op in {"base64url.encode", "base64url.decode"} and isinstance(value, dict):
-        result = value.get("text")
-    elif op == "challenge.id" and isinstance(value, dict):
-        result = value.get("id")
-
-    return {"success": True, "result": result}
+def vector_input(operation: str, value: Any) -> Any:
+    """Wrap the compact wire or text field in the operation's input schema."""
+    if operation.startswith("base64url."):
+        return {"text": value}
+    if operation.endswith(".parse"):
+        return {"header": value}
+    return value
 
 
 class AdapterClient:
@@ -449,22 +405,6 @@ class AdapterClient:
             message = result.stderr.strip() or result.stdout.strip() or f"Command failed with exit code {result.returncode}"
             return {"ok": False, "error": {"type": "unknown_error", "message": message}}
         return result.stdout
-
-    def run_legacy_command(
-        self,
-        command: str,
-        input_data: str,
-        timeout: float = 30,
-        validate_input: bool = True,
-    ) -> dict[str, Any]:
-        op, input_value = request_input_for_command(command, input_data)
-        response = self.call(
-            op,
-            input_value,
-            timeout=timeout,
-            validate_input=validate_input,
-        )
-        return legacy_response_for_operation(op, response)
 
 
 def _kill_process_group(process: subprocess.Popen[str], timeout: float) -> None:

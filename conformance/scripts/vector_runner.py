@@ -32,7 +32,7 @@ from typing import Any, Callable
 from deepdiff import DeepDiff
 
 from conformance_checks import make_check
-from harness import AdapterClient, AdapterConfig, build_adapter, discover_adapters, load_vector
+from harness import AdapterClient, AdapterConfig, AdapterSession, build_adapter, discover_adapters, load_vector, vector_input
 from sdk_version import installed_version
 from tempo_node import NODE_OPERATIONS, NodeError, SharedNode, node_requested, normalize_credential
 from version_constraints import matches_constraint
@@ -220,47 +220,6 @@ class VectorRunner:
         if self.output_format == "text":
             print(msg, end=end, flush=flush)
 
-    def _error_result(self, message: str) -> dict[str, Any]:
-        return {"success": False, "error": message, "error_type": "unknown_error"}
-
-    def run_adapter(
-        self,
-        adapter: AdapterConfig,
-        command: str,
-        input_data: str,
-        timeout: float = 30,
-        validate_input: bool = True,
-    ) -> dict[str, Any]:
-        """Run an adapter operation through the schema-backed JSON ABI."""
-        try:
-            return AdapterClient(adapter).run_legacy_command(
-                command,
-                input_data,
-                timeout=timeout,
-                validate_input=validate_input,
-            )
-        except Exception as exc:
-            return self._error_result(str(exc))
-
-    def run_adapter_timed(
-        self,
-        adapter: AdapterConfig,
-        command: str,
-        input_data: str,
-        timeout: float = 30,
-        validate_input: bool = True,
-    ) -> tuple[dict[str, Any], float]:
-        start = time.perf_counter()
-        result = self.run_adapter(
-            adapter,
-            command,
-            input_data,
-            timeout=timeout,
-            validate_input=validate_input,
-        )
-        elapsed_ms = (time.perf_counter() - start) * 1000
-        return result, elapsed_ms
-
     def run_operation_timed(
         self,
         adapter: AdapterConfig,
@@ -272,7 +231,8 @@ class VectorRunner:
     ) -> tuple[dict[str, Any], float]:
         start = time.perf_counter()
         try:
-            result = AdapterClient(adapter).call(
+            client = getattr(self._local, "client", None) or AdapterClient(adapter)
+            result = client.call(
                 operation,
                 input_value,
                 context=context,
@@ -362,29 +322,6 @@ class VectorRunner:
         suffix = wire.get("suffix", "")
         return f"{prefix}{repeat * count}{suffix}"
 
-    def _compare_success_and_error_type(
-        self, expected: dict[str, Any], actual: dict[str, Any]
-    ) -> tuple[bool, str | None, bool]:
-        expected_success = expected.get("success")
-        actual_success = actual.get("success")
-        if expected_success != actual_success:
-            return (
-                False,
-                f"success mismatch: expected {expected_success}, got {actual_success}",
-                False,
-            )
-        if not expected_success:
-            expected_type = expected.get("error_type")
-            actual_type = actual.get("error_type")
-            if expected_type != actual_type:
-                return (
-                    False,
-                    f"error_type mismatch: expected {expected_type}, got {actual_type}",
-                    False,
-                )
-            return True, None, False
-        return True, None, True
-
     def _record_result(
         self,
         *,
@@ -420,21 +357,6 @@ class VectorRunner:
             self.log(f"    {status} {test_name}")
             if not passed and error:
                 self.log(f"      {error}")
-
-    def compare_results(
-        self, expected: dict[str, Any], actual: dict[str, Any]
-    ) -> tuple[bool, str | None]:
-        """Compare expected and actual results."""
-        ok, error, success = self._compare_success_and_error_type(expected, actual)
-        if not ok or not success:
-            return ok, error
-
-        expected_result = expected.get("result")
-        actual_result = actual.get("result")
-        if expected_result != actual_result:
-            return False, format_mismatch_error(expected_result, actual_result)
-
-        return True, None
 
     def compare_adapter_response(
         self, expected: dict[str, Any], actual: dict[str, Any]
@@ -490,58 +412,13 @@ class VectorRunner:
         return result
 
     def compare_parse_results_semantic(
-        self, expected: dict[str, Any], actual: dict[str, Any], command: str
+        self, expected: dict[str, Any], actual: dict[str, Any], operation: str
     ) -> tuple[bool, str | None]:
-        """Compare parse test results with semantic normalization for credentials."""
-        ok, error, success = self._compare_success_and_error_type(expected, actual)
-        if not ok or not success:
-            return ok, error
-
-        expected_result = expected.get("result")
-        actual_result = actual.get("result")
-
-        normalizer = {
-            "parse-authorization": self.normalize_credential_result,
-        }.get(command)
-        if normalizer:
-            expected_result = normalizer(expected_result)
-            actual_result = normalizer(actual_result)
-
-        if expected_result != actual_result:
-            return False, format_mismatch_error(expected_result, actual_result)
-
-        return True, None
-
-    def compare_format_results_semantic(
-        self,
-        adapter: AdapterConfig,
-        expected: dict[str, Any],
-        actual: dict[str, Any],
-        format_command: str,
-        parse_command: str | None,
-    ) -> tuple[bool, str | None]:
-        """Compare formatted wire values through the adapter parser."""
-        ok, error, success = self._compare_success_and_error_type(expected, actual)
-        if not ok or not success:
-            return ok, error
-
-        expected_result = expected.get("result")
-        actual_result = actual.get("result")
-
-        if not parse_command or format_command == "base64url-encode":
-            if expected_result != actual_result:
-                return False, f"result mismatch:\n  expected: {expected_result}\n  actual:   {actual_result}"
-            return True, None
-
-        expected_parsed = self.run_adapter(adapter, parse_command, expected_result)
-        actual_parsed = self.run_adapter(adapter, parse_command, actual_result)
-
-        if not expected_parsed.get("success"):
-            return False, f"semantic expected parse failed: {expected_parsed.get('error')}"
-        if not actual_parsed.get("success"):
-            return False, f"semantic actual parse failed: {actual_parsed.get('error')}"
-
-        return self.compare_parse_results_semantic(expected_parsed, actual_parsed, parse_command)
+        """Credential requests may be encoded or decoded by different SDKs."""
+        if operation == "credential.parse" and expected.get("ok") and actual.get("ok"):
+            expected = {"ok": True, "value": self.normalize_credential_result(expected["value"])}
+            actual = {"ok": True, "value": self.normalize_credential_result(actual["value"])}
+        return self.compare_adapter_response(expected, actual)
 
     def compare_format_results(
         self,
@@ -553,12 +430,16 @@ class VectorRunner:
         *,
         exact: bool,
     ) -> tuple[bool, str | None]:
-        """Compare formatted wire values exactly or by parsed semantics."""
-        if exact:
-            return self.compare_results(expected, actual)
-        return self.compare_format_results_semantic(
-            adapter, expected, actual, format_command, parse_command
-        )
+        """Compare exact bytes or parse both headers with the same SDK."""
+        if exact or not parse_command or format_command == "base64url.encode" or not actual.get("ok"):
+            return self.compare_adapter_response(expected, actual)
+        left, _ = self.run_operation_timed(adapter, parse_command, expected["value"])
+        right, _ = self.run_operation_timed(adapter, parse_command, actual["value"])
+        if not left.get("ok"):
+            return False, f"semantic expected parse failed: {left.get('error')}"
+        if not right.get("ok"):
+            return False, f"semantic actual parse failed: {right.get('error')}"
+        return self.compare_parse_results_semantic(left, right, parse_command)
 
     def run_vector_file(self, adapter: AdapterConfig, vector_path: Path, tag_filter: str | None = None) -> None:
         """Run all tests from a single vector file (v2 scenario format)."""
@@ -583,8 +464,7 @@ class VectorRunner:
         if self.verbose:
             self.log(f"  {vector_name}.json")
 
-        is_base64url = parse_cmd and parse_cmd.startswith("base64url-")
-        is_challenge_id = generate_cmd is not None
+        is_base64url = parse_cmd and parse_cmd.startswith("base64url.")
 
         runnable: list[dict[str, Any]] = []
         for scenario in vectors.get("scenarios", []):
@@ -644,7 +524,6 @@ class VectorRunner:
             generate_cmd=generate_cmd,
             operation=operation,
             is_base64url=is_base64url,
-            is_challenge_id=is_challenge_id,
         )
         self._run_scenarios(adapter, runnable, context)
 
@@ -656,16 +535,23 @@ class VectorRunner:
     ) -> None:
         """Run scenarios concurrently and record results in scenario order.
 
-        Every check spawns an adapter process, so the suite is dominated by
-        process startup and parallelizes well. Scenarios with a duration limit
-        run one at a time afterwards so contention cannot skew their timing.
+        Reuse one process per worker for stateless codecs only. Timing checks
+        include startup and run alone after the workers have closed.
         """
+        def run_batch(indices: list[int]) -> None:
+            with AdapterSession(adapter) as session:
+                self._local.client = session
+                try:
+                    for i in indices:
+                        run_one(i)
+                finally:
+                    del self._local.client
 
-        def run_one(scenario: dict[str, Any]) -> list[TestResult]:
+        def run_one(i: int) -> None:
             self._local.results = []
             try:
-                self._run_scenario(adapter, scenario, **context)
-                return self._local.results
+                self._run_scenario(adapter, scenarios[i], **context)
+                results[i] = self._local.results
             finally:
                 del self._local.results
 
@@ -675,16 +561,21 @@ class VectorRunner:
         timed = [sequential or self.duration_limit_ms(s, adapter) is not None for s in scenarios]
         results: list[list[TestResult] | None] = [None] * len(scenarios)
         parallel = [i for i, is_timed in enumerate(timed) if not is_timed]
-        if self.jobs > 1 and len(parallel) > 1:
-            with ThreadPoolExecutor(max_workers=self.jobs) as pool:
-                for i, scenario_results in zip(parallel, pool.map(run_one, [scenarios[i] for i in parallel])):
-                    results[i] = scenario_results
-        else:
-            for i in parallel:
-                results[i] = run_one(scenarios[i])
+        operations = {context[key] for key in ("parse_cmd", "format_cmd", "generate_cmd", "operation")}
+        reuse = adapter.serve_command and operations <= {
+            None, "challenge.parse", "challenge.format", "challenge.id", "credential.parse",
+            "credential.format", "receipt.parse", "receipt.format", "base64url.encode", "base64url.decode",
+        }
+        if parallel:
+            workers = min(self.jobs, len(parallel))
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                if reuse:
+                    list(pool.map(run_batch, [parallel[i::workers] for i in range(workers)]))
+                else:
+                    list(pool.map(run_one, parallel))
         for i, is_timed in enumerate(timed):
             if is_timed:
-                results[i] = run_one(scenarios[i])
+                run_one(i)
         for scenario_results in results:
             self.results.extend(scenario_results or [])
 
@@ -700,7 +591,6 @@ class VectorRunner:
         generate_cmd: str | None,
         operation: str | None,
         is_base64url: bool,
-        is_challenge_id: bool,
     ) -> None:
         """Run one scenario's checks and record their results."""
         name = scenario["name"]
@@ -762,180 +652,59 @@ class VectorRunner:
             )
             return
 
-        if is_challenge_id:
-            input_data = json.dumps(scenario["input"])
-            generate_test = tests.get("generate")
-            if generate_test is not None and generate_test is not True:
-                expected = generate_test
-            else:
-                expected = {"success": True, "result": scenario["expected"]}
-            result, elapsed_ms = self.run_adapter_timed(
-                adapter,
-                generate_cmd,
-                input_data,
-                timeout=command_timeout,
-                validate_input=not expects_failure(expected),
+        def check(kind: TestType, op: str, value: Any, test: Any, output: Any) -> None:
+            negative = expects_failure(test)
+            expected = ({"ok": False, "error": {"type": test["error_type"]}}
+                        if negative else {"ok": True, "value": output})
+            result, elapsed_ms = self.run_operation_timed(
+                adapter, op, vector_input(op, value), timeout=command_timeout, validate_input=not negative,
             )
-            passed, error = self.compare_results(expected, result)
+            if negative or kind == TestType.GENERATE:
+                passed, error = self.compare_adapter_response(expected, result)
+            elif kind == TestType.PARSE:
+                passed, error = self.compare_parse_results_semantic(expected, result, op)
+            else:
+                passed, error = self.compare_format_results(
+                    adapter, expected, result, op, parse_cmd, exact=test == "exact",
+                )
             if passed:
                 passed, error = self.compare_duration(duration_limit_ms, elapsed_ms)
             self._record_result(
-                vector_file=vector_name,
-                test_type=TestType.GENERATE,
-                test_name=name,
-                adapter=adapter.name,
-                passed=passed,
-                description=description,
-                tags=tags,
-                spec_ref=spec_ref,
-                expected=expected,
-                actual=result,
-                error=error,
+                vector_file=vector_name, test_type=kind, test_name=name, adapter=adapter.name,
+                passed=passed, description=description, tags=tags, spec_ref=spec_ref,
+                expected=expected, actual=result, error=error,
             )
+
+        if generate_cmd:
+            test = tests.get("generate", True)
+            value = scenario.get("expected")
+            if generate_cmd == "challenge.id":
+                value = {"id": value}
+            check(TestType.GENERATE, generate_cmd, scenario["input"], test, value)
             return
 
-        if is_base64url:
-            obj = scenario.get("decoded")
-            wire = scenario.get("encoded")
-        else:
-            obj = scenario.get("object")
-            wire = self.scenario_wire(scenario)
+        obj = scenario.get("decoded" if is_base64url else "object")
+        wire = scenario.get("encoded") if is_base64url else self.scenario_wire(scenario)
 
-        # Parse test
         parse_test = tests.get("parse")
         if parse_test is not None and parse_cmd and wire is not None:
-            if parse_test is True:
-                expected = {"success": True, "result": obj}
-            else:
-                expected = parse_test
-            result, elapsed_ms = self.run_adapter_timed(
-                adapter,
-                parse_cmd,
-                wire,
-                timeout=command_timeout,
-                validate_input=not expects_failure(expected),
-            )
-            if parse_test is True:
-                passed, error = self.compare_parse_results_semantic(expected, result, parse_cmd)
-            else:
-                passed, error = self.compare_results(parse_test, result)
-            if passed:
-                passed, error = self.compare_duration(duration_limit_ms, elapsed_ms)
-            self._record_result(
-                vector_file=vector_name,
-                test_type=TestType.PARSE,
-                test_name=name,
-                adapter=adapter.name,
-                passed=passed,
-                description=description,
-                tags=tags,
-                spec_ref=spec_ref,
-                expected=expected,
-                actual=result,
-                error=error,
-            )
+            check(TestType.PARSE, parse_cmd, wire, parse_test, {"text": obj} if is_base64url else obj)
 
-        # Format test
         format_test = tests.get("format")
         if format_test is not None and format_cmd and obj is not None:
-            if is_base64url:
-                format_input = obj
-            else:
-                format_input = json.dumps(obj)
-            if format_test is True or format_test == "exact":
-                expected_format = {"success": True, "result": wire}
-            else:
-                expected_format = format_test
-            result, elapsed_ms = self.run_adapter_timed(
-                adapter,
-                format_cmd,
-                format_input,
-                timeout=command_timeout,
-                validate_input=not expects_failure(expected_format),
-            )
-            if format_test is True or format_test == "exact":
-                passed, error = self.compare_format_results(
-                    adapter,
-                    expected_format,
-                    result,
-                    format_cmd,
-                    parse_cmd,
-                    exact=format_test == "exact",
-                )
-            else:
-                passed, error = self.compare_results(expected_format, result)
-            if passed:
-                passed, error = self.compare_duration(duration_limit_ms, elapsed_ms)
-            self._record_result(
-                vector_file=vector_name,
-                test_type=TestType.FORMAT,
-                test_name=name,
-                adapter=adapter.name,
-                passed=passed,
-                description=description,
-                tags=tags,
-                spec_ref=spec_ref,
-                expected=expected_format,
-                actual=result,
-                error=error,
-            )
+            check(TestType.FORMAT, format_cmd, obj, format_test, {"text" if is_base64url else "header": wire})
 
         # Roundtrip test
         if tests.get("roundtrip") is True and parse_cmd and format_cmd and obj is not None:
-            if is_base64url:
-                format_input = obj
+            result, _ = self.run_operation_timed(
+                adapter, format_cmd, vector_input(format_cmd, obj), timeout=command_timeout,
+            )
+            expected = {"ok": True, "value": {"text": obj} if is_base64url else obj}
+            if result.get("ok"):
+                result, _ = self.run_operation_timed(adapter, parse_cmd, result["value"], timeout=command_timeout)
+                passed, error = self.compare_parse_results_semantic(expected, result, parse_cmd)
             else:
-                format_input = json.dumps(obj)
-            format_result = self.run_adapter(adapter, format_cmd, format_input, timeout=command_timeout)
-
-            if not format_result.get("success"):
-                self._record_result(
-                    vector_file=vector_name,
-                    test_type=TestType.ROUNDTRIP,
-                    test_name=name,
-                    adapter=adapter.name,
-                    passed=False,
-                    description=description,
-                    tags=tags,
-                    spec_ref=spec_ref,
-                    expected=obj,
-                    actual=format_result,
-                    error=f"format failed: {format_result.get('error')}",
-                )
-                return
-
-            formatted = format_result["result"]
-            parse_result = self.run_adapter(adapter, parse_cmd, formatted, timeout=command_timeout)
-
-            if not parse_result.get("success"):
-                self._record_result(
-                    vector_file=vector_name,
-                    test_type=TestType.ROUNDTRIP,
-                    test_name=name,
-                    adapter=adapter.name,
-                    passed=False,
-                    description=description,
-                    tags=tags,
-                    spec_ref=spec_ref,
-                    expected=obj,
-                    actual=parse_result,
-                    error=f"parse failed: {parse_result.get('error')}",
-                )
-                return
-
-            parsed = parse_result["result"]
-            if parse_cmd == "parse-authorization":
-                parsed = self.normalize_credential_result(parsed)
-                obj_normalized = self.normalize_credential_result(obj)
-            else:
-                obj_normalized = obj
-
-            if parsed == obj_normalized:
-                passed = True
-                error = None
-            else:
-                passed = False
-                error = format_mismatch_error(obj_normalized, parsed, "roundtrip")
+                passed, error = False, f"format failed: {result.get('error')}"
             self._record_result(
                 vector_file=vector_name,
                 test_type=TestType.ROUNDTRIP,
@@ -945,8 +714,8 @@ class VectorRunner:
                 description=description,
                 tags=tags,
                 spec_ref=spec_ref,
-                expected=obj_normalized,
-                actual=parsed,
+                expected=expected,
+                actual=result,
                 error=error,
             )
 
@@ -990,26 +759,7 @@ class VectorRunner:
             adapter = adapters[adapter_name]
             self.log(f"\n{adapter.name}", flush=True)
 
-            # Build if needed
             if adapter.build_command:
-                self.log(f"  building...", end="", flush=True)
-                build_error = build_adapter(adapter)
-                if build_error:
-                    self.log(f" FAILED")
-                    self._record_result(
-                        vector_file="adapter",
-                        test_type=TestType.BUILD,
-                        test_name="build",
-                        adapter=adapter.name,
-                        passed=False,
-                        description="Adapter builds successfully before running conformance vectors",
-                        expected="adapter builds successfully",
-                        actual=None,
-                        error=build_error,
-                    )
-                    continue
-                self.log(f" ok")
-            else:
                 build_error = build_adapter(adapter)
                 if build_error:
                     self.log(f"  build FAILED")

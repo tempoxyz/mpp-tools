@@ -45,7 +45,6 @@ import sys
 import tempfile
 from collections import Counter
 from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -66,7 +65,7 @@ from abnf.parser import (
 )
 from diff_fuzz import (
     ALLOWLIST_PATH,
-    CALL_TIMEOUT,
+    FuzzAdapters,
     REFERENCE,
     AllowlistEntry,
     Divergence,
@@ -76,7 +75,7 @@ from diff_fuzz import (
     load_allowlist,
     outcome,
 )
-from harness import AdapterClient, AdapterConfig, AdapterSession, discover_adapters
+from harness import AdapterClient, AdapterConfig, discover_adapters
 
 SPECS_REPOSITORY = "https://github.com/tempoxyz/mpp-specs"
 CORE_DRAFT = "specs/core/draft-httpauth-payment-01.md"
@@ -1078,38 +1077,11 @@ class Comparison:
 # ---------------------------------------------------------------------------
 
 
-class Runner:
-    """Send each case to every adapter that supports its operation, in parallel."""
-
-    def __init__(self, adapters: dict[str, AdapterConfig]):
-        self.sessions = {name: AdapterSession(config) for name, config in adapters.items()}
-        self.pool = ThreadPoolExecutor(max_workers=max(1, len(self.sessions)))
-
-    def close(self) -> None:
-        self.pool.shutdown(wait=True)
-        for session in self.sessions.values():
-            session.close()
-
-    def _call(self, name: str, operation: str, input_value: Any) -> dict[str, Any]:
-        response: dict[str, Any] = {}
-        for attempt in range(2):
-            try:
-                response = self.sessions[name].call(operation, input_value, timeout=CALL_TIMEOUT, validate_input=False)
-            except Exception as exc:  # noqa: BLE001 - a response that fails the operation schema.
-                return {"ok": False, "error": {"type": "unknown_error", "message": str(exc)}}
-            message = error_message(response)
-            # One retry on a fresh process, so a loaded machine does not read as a crash.
-            if attempt == 0 and (message == "Timeout" or message.startswith("Adapter process")):
-                continue
-            return response
-        return response
+class Runner(FuzzAdapters):
+    """Send each generated case to adapters that support its operation."""
 
     def run(self, case: Case) -> dict[str, dict[str, Any]]:
-        if case.operation is None:
-            return {}
-        names = [name for name, session in self.sessions.items() if case.operation in session.adapter.capabilities]
-        futures = {name: self.pool.submit(self._call, name, case.operation, case.input) for name in names}
-        return {name: future.result() for name, future in futures.items()}
+        return self.responses(case.operation, case.input) if case.operation else {}
 
 
 def clone_specs(destination: Path, ref: str) -> Path:

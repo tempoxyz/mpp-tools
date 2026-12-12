@@ -3,8 +3,8 @@
   "spec_ref": "draft-ietf-httpauth-payment §5.1",
   "description": "WWW-Authenticate header (Challenge) parsing and formatting",
   "commands": {
-    "parse": "parse-www-authenticate",
-    "format": "format-www-authenticate"
+    "parse": "challenge.parse",
+    "format": "challenge.format"
   },
   "scenarios": [
     {

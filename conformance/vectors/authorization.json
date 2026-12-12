@@ -3,8 +3,8 @@
   "spec_ref": "draft-ietf-httpauth-payment §5.2",
   "description": "Authorization header (Credential) parsing and formatting",
   "commands": {
-    "parse": "parse-authorization",
-    "format": "format-authorization"
+    "parse": "credential.parse",
+    "format": "credential.format"
   },
   "scenarios": [
     {

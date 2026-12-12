@@ -184,7 +184,7 @@ jobs:
 
       # Build compiled adapters here, without the harness's build timeout: a
       # cold release build of the Rust adapter against the SDK checkout takes
-      # several minutes. The runners' own build is then a no-op.
+      # several minutes. Reuse the result in each runner.
       - name: Build adapter
         if: steps.resolve.outputs.adapter == 'go' || steps.resolve.outputs.adapter == 'rust'
         run: |
@@ -208,12 +208,14 @@ jobs:
         run: uv run --locked python scripts/vector_runner.py --adapter "$ADAPTER" --tempo-node
         env:
           ADAPTER: ${{ steps.resolve.outputs.adapter }}
+          CONFORMANCE_PREBUILT: ${{ steps.resolve.outputs.adapter }}
 
       - name: Run flow conformance
         if: inputs.run-flows
         run: uv run --locked python scripts/flow_runner.py --adapter "$ADAPTER"
         env:
           ADAPTER: ${{ steps.resolve.outputs.adapter }}
+          CONFORMANCE_PREBUILT: ${{ steps.resolve.outputs.adapter }}
 
       # Pairs the SDK's client and server with themselves and the TypeScript
       # reference; adapters without the capabilities are skipped. An SDK change
@@ -224,6 +226,7 @@ jobs:
         run: uv run --locked python scripts/pair_runner.py --adapter "$ADAPTER" --allow-xpass
         env:
           ADAPTER: ${{ steps.resolve.outputs.adapter }}
+          CONFORMANCE_PREBUILT: ${{ steps.resolve.outputs.adapter }}
 
       # Server verification runs for every adapter whose manifest declares
       # server.verify; adapters without it are skipped rather than failed.
@@ -255,6 +258,7 @@ jobs:
         run: uv run --locked python scripts/server_verify_runner.py --adapter "$ADAPTER"
         env:
           ADAPTER: ${{ steps.resolve.outputs.adapter }}
+          CONFORMANCE_PREBUILT: ${{ steps.resolve.outputs.adapter }}
 
       - name: Write summary
         if: always()

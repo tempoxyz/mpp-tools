@@ -55,7 +55,7 @@ from typing import Any, Callable, Sequence
 
 from harness import (
     ADAPTERS_DIR,
-    COMMAND_TO_OPERATION,
+    OPERATIONS,
     CONFORMANCE_DIR,
     FLOW_CASES_PATH,
     VECTORS_DIR,
@@ -63,7 +63,7 @@ from harness import (
     load_flow_results,
     load_json,
     load_vector,
-    request_input_for_command,
+    vector_input,
     validate_value,
 )
 from pair_runner import (
@@ -1033,14 +1033,14 @@ class Claim:
 
 
 def scenario_commands(vector: dict[str, Any], scenario: dict[str, Any]) -> tuple[str, ...]:
-    """Return the legacy commands a scenario's tests call, as _run_scenario dispatches them.
+    """Return the operations a scenario's tests call, as _run_scenario dispatches them.
 
-    commands.operation calls no legacy command; a generate command is the only one called
+    commands.operation is handled separately; a generate command is the only one called
     when present. A test whose input is null (no wire value to parse, no object to
     format) is skipped by the runner and calls nothing. Otherwise a parse test calls the parse command, a format test the format
     command, and a roundtrip (which runs only when both exist) calls both. A format test
     expecting success (true, not "exact") compares the formatted value semantically, by
-    parsing both wire values with the parse command (except for base64url-encode), so it
+    parsing both wire values with the parse command (except for base64url.encode), so it
     calls the parse command as well.
     """
     commands = vector["commands"]
@@ -1053,14 +1053,14 @@ def scenario_commands(vector: dict[str, Any], scenario: dict[str, Any]) -> tuple
     # The runner reads its inputs as _run_scenario does: a base64url vector's decoded and
     # encoded values, otherwise object and wire. It skips a parse test with no wire value
     # and a format or roundtrip test with no object, so such a test checks nothing.
-    if parse and parse.startswith("base64url-"):
+    if parse and parse.startswith("base64url."):
         obj, wire = scenario.get("decoded"), scenario.get("encoded")
     else:
         obj, wire = scenario.get("object"), scenario.get("wire")
     runs_parse = tests.get("parse") is not None and bool(parse) and wire is not None
     runs_format = tests.get("format") is not None and bool(format_) and obj is not None
     roundtrip = tests.get("roundtrip") is True and bool(parse) and bool(format_) and obj is not None
-    semantic_format = runs_format and tests.get("format") is True and bool(parse) and format_ != "base64url-encode"
+    semantic_format = runs_format and tests.get("format") is True and bool(parse) and format_ != "base64url.encode"
     needed = []
     if parse and (runs_parse or roundtrip or semantic_format):
         needed.append(parse)
@@ -1070,19 +1070,10 @@ def scenario_commands(vector: dict[str, Any], scenario: dict[str, Any]) -> tuple
 
 
 def scenario_operations(vector: dict[str, Any], scenario: dict[str, Any]) -> tuple[str, ...]:
-    """Return the adapter operations a scenario's tests call; the adapter needs each one.
-
-    An explicit commands.operation is the only one. Legacy commands are mapped through
-    COMMAND_TO_OPERATION; an unmapped one is left out here and caught by load_claims.
-    """
-    commands = vector["commands"]
-    if "operation" in commands:
-        return (commands["operation"],)
-    return tuple(
-        COMMAND_TO_OPERATION[command]
-        for command in scenario_commands(vector, scenario)
-        if command in COMMAND_TO_OPERATION
-    )
+    """Return the registered operations exercised by this scenario."""
+    if "operation" in vector["commands"]:
+        return (vector["commands"]["operation"],)
+    return tuple(op for op in scenario_commands(vector, scenario) if op in OPERATIONS)
 
 
 def check_scenario(runner: VectorRunner, scenario: dict[str, Any]) -> None:
@@ -1108,8 +1099,8 @@ def operation_input_error(
     raises there, the runner records a failure, and no SDK process runs, so the claim checks
     nothing. A negative scenario skips that validation and reaches the SDK.
 
-    Legacy parse, format and generate tests go through run_legacy_command, which builds the
-    request with request_input_for_command and validates it the same way unless that test
+    Parse, format and generate tests build the request with vector_input
+    and validate it the same way unless that test
     expects success: false. A request it cannot build or the schema rejects becomes an error
     result, so that test fails for every SDK, and the claim counts for nothing. Only the
     first call of each test is checked here; the semantic and roundtrip follow-up parses take
@@ -1118,7 +1109,7 @@ def operation_input_error(
     commands = vector.get("commands", {})
     operation = commands.get("operation")
     if not operation:
-        return legacy_input_error(commands, scenario)
+        return vector_input_error(commands, scenario)
     if expects_failure(scenario.get("expected"), "ok"):
         return None
     input_value = scenario.get("input")
@@ -1138,8 +1129,8 @@ def operation_input_error(
     return None
 
 
-def legacy_input_error(commands: dict[str, Any], scenario: dict[str, Any]) -> str | None:
-    """Why run_legacy_command fails a legacy test's first call for every SDK, if it does.
+def vector_input_error(commands: dict[str, Any], scenario: dict[str, Any]) -> str | None:
+    """Why the runner fails a vector test's first call for every SDK, if it does.
 
     Mirrors vector_runner._run_scenario: a generate command alone when present, else a parse
     test on the wire value, a format test on the object and a roundtrip test's format call,
@@ -1151,9 +1142,9 @@ def legacy_input_error(commands: dict[str, Any], scenario: dict[str, Any]) -> st
     if generate is not None:
         test = tests.get("generate")
         expected = test if test is not None and test is not True else {"success": True}
-        calls.append((generate, json.dumps(scenario.get("input")), expected))
+        calls.append((generate, scenario.get("input"), expected))
     else:
-        base64url = bool(parse) and str(parse).startswith("base64url-")
+        base64url = bool(parse) and str(parse).startswith("base64url.")
         obj = scenario.get("decoded") if base64url else scenario.get("object")
         wire = scenario.get("encoded") if base64url else VectorRunner().scenario_wire(scenario)
         parse_test = tests.get("parse")
@@ -1162,16 +1153,16 @@ def legacy_input_error(commands: dict[str, Any], scenario: dict[str, Any]) -> st
         format_test = tests.get("format")
         if format_test is not None and format_ and obj is not None:
             expected = {"success": True} if format_test in (True, "exact") else format_test
-            calls.append((format_, obj if base64url else json.dumps(obj), expected))
+            calls.append((format_, obj, expected))
         # A roundtrip test starts with a format call on the object, validated like any other.
         if tests.get("roundtrip") is True and parse and format_ and obj is not None:
-            calls.append((format_, obj if base64url else json.dumps(obj), {"success": True}))
+            calls.append((format_, obj, {"success": True}))
     for command, input_data, expected in calls:
         if expects_failure(expected):
             continue
         try:
-            op, input_value = request_input_for_command(command, input_data)
-            request = {"schema": 1, "op": op, "input": input_value}
+            input_value = vector_input(command, input_data)
+            request = {"schema": 1, "op": command, "input": input_value}
             validate_value(request, "adapter-request.schema.json", "request")
         except Exception as error:  # noqa: BLE001 - run_adapter turns any of them into a failure
             return (
@@ -1286,7 +1277,7 @@ def load_claims(
             unmapped = [
                 command
                 for command in scenario_commands(vector, scenario)
-                if command not in COMMAND_TO_OPERATION
+                if command not in OPERATIONS
             ]
             error = file_error
             if not error and unmapped:
