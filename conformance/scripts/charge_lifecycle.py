@@ -13,6 +13,7 @@ import threading
 from contextlib import ExitStack
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from itertools import product
+from typing import Any
 
 from hypothesis import given, seed, settings, strategies as st
 
@@ -25,15 +26,20 @@ SCENARIOS = (*RESPONSES, *ATTACHED)
 KINDS = ("hash", "zone")
 
 
-def encode(value):
+def encode(value: object) -> str:
+    """Encode synthetic wire values without base64 padding."""
     return base64.urlsafe_b64encode(json.dumps(value).encode()).decode().rstrip("=")
 
 
-def request(amount):
+def request(amount: int) -> str:
+    """Keep all offer terms fixed except the generated amount."""
     return encode({"amount": str(amount), "currency": "USD", "recipient": "merchant"})
 
 
-def presentation(auth, attached, amount, payload):
+def presentation(
+    auth: str | None, attached: str, amount: int, payload: dict[str, str]
+) -> str:
+    """Classify a presentation without putting credentials into failure reports."""
     if not auth:
         return "none"
     if auth == attached:
@@ -57,8 +63,11 @@ def presentation(auth, attached, amount, payload):
     return "unexpected"
 
 
-def exercise(client, verb, scenario, kind, amount):
-    seen = []
+def exercise(
+    client: AdapterSession, verb: str, scenario: str, kind: str, amount: int
+) -> tuple[list[str], dict[str, Any]]:
+    """Capture HTTP presentations independently of the adapter's provider count."""
+    seen: list[str] = []
     body = '{"item":"coffee"}' if verb == "POST" else None
     payload = {
         "type": kind,
@@ -133,7 +142,8 @@ def exercise(client, verb, scenario, kind, amount):
     return seen, result
 
 
-def check(client, case):
+def check(client: AdapterSession, case: tuple[str, str, str, int]) -> None:
+    """Check both provider calls and transmitted credentials for one exchange."""
     verb, scenario, kind, amount = case
     seen, result = exercise(client, verb, scenario, kind, amount)
     status = result.get("value", {}).get("status")
@@ -151,6 +161,23 @@ def check(client, case):
     else:
         valid = seen == ["none", "new"] and status == RESPONSES[scenario]
     calls = result.get("credentialCalls")
+    if calls is None and error == "unknown_error":
+        # The harness may include arbitrary adapter stderr. Only surface known diagnostics.
+        message = result["error"].get("message", "")
+        reason = "adapter failed or returned an undeclared error"
+        for prefix in (
+            "Timeout",
+            "Adapter process exited",
+            "Adapter process failed",
+            "Invalid JSON output",
+            "Command failed",
+        ):
+            if message.startswith(prefix):
+                reason = prefix
+                break
+        raise RuntimeError(
+            f"{client.adapter.name}: {error}: {reason}; --case '{json.dumps(case)}'"
+        )
     if calls is None:
         raise RuntimeError(
             f"{client.adapter.name}: no credential count; check adapter build and support"
@@ -163,7 +190,8 @@ def check(client, case):
         )
 
 
-def main():
+def main() -> None:
+    """Replay a single case or run the fixed matrix before generated cases."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--adapters", default="typescript,python,go,rust")
     parser.add_argument("--seed", type=int, default=secrets.randbits(32))

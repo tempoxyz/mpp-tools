@@ -75,3 +75,20 @@ class ChargeLifecycleTest(unittest.TestCase):
         with patch.object(lifecycle, "exercise", return_value=(["attached"], result)):
             with self.assertRaisesRegex(RuntimeError, "no credential count"):
                 lifecycle.check(client, ("GET", "attached", "hash", 1))
+
+    def test_harness_failure_is_not_a_missing_counter(self):
+        client = SimpleNamespace(adapter=SimpleNamespace(name="test"))
+        for reason in (
+            "Timeout",
+            "Adapter process exited with code 1",
+            "Invalid JSON output",
+        ):
+            result = {
+                "ok": False,
+                "error": {"type": "unknown_error", "message": reason},
+            }
+            with patch.object(lifecycle, "exercise", return_value=([], result)):
+                with self.assertRaisesRegex(
+                    RuntimeError, "unknown_error: " + reason.split()[0]
+                ):
+                    lifecycle.check(client, ("GET", "success", "hash", 1))

@@ -1078,7 +1078,7 @@ async function runHttpPaymentRequest(input: HttpPaymentRequest): Promise<Adapter
 			}))
 		}
 		if (input.mode !== 'payment' && input.mode !== 'invalid_payload') {
-			return adapterError(`Unsupported http.payment_request mode: ${input.mode}`, 'unsupported_operation')
+			return observe(adapterError(`Unsupported http.payment_request mode: ${input.mode}`, 'unsupported_operation'))
 		}
 		currentHttpPayment = {
 			calls: 0,
