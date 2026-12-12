@@ -15,6 +15,7 @@ from flow_runner import (
     main,
     perform_request,
     run_client_http_flow_case,
+    start_server,
     wait_for_server,
 )
 
@@ -189,6 +190,12 @@ class FlowRunnerOutputTests(unittest.TestCase):
 
 
 class WaitForServerTests(unittest.TestCase):
+    def test_startup_failure_reports_only_the_error_code(self) -> None:
+        cmd = [sys.executable, "-c", "import sys; sys.exit('listen EADDRINUSE private detail')"]
+        with self.assertRaisesRegex(RuntimeError, "exited with status 1") as caught:
+            start_server(cmd, {}, False, "json", "http://127.0.0.1:1")
+        self.assertEqual(caught.exception.__notes__, ["Flow server startup: EADDRINUSE"])
+
     def test_fails_fast_when_the_server_exits(self) -> None:
         process = MagicMock()
         process.poll.return_value = 1
