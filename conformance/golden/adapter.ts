@@ -251,7 +251,7 @@ async function verifyStripeExternalIdBinding(input: {
 			},
 		}
 	} catch (err) {
-		if (err instanceof Error && err.name === 'InvalidChallengeError')
+		if (err instanceof Errors.InvalidChallengeError)
 			return { ok: false, errorType: 'invalid_challenge' }
 		return { ok: false, errorType: 'verification_failed' }
 	}

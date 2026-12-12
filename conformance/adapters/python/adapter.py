@@ -778,7 +778,7 @@ async def verify_stripe_external_id_binding(input_value: dict):
         # outcome, even a rejection, says nothing about the SDK.
         if fault := stub_fault():
             return fault
-        if isinstance(exc, InvalidChallengeError):
+        if isinstance(exc, PaymentError) and exc.type == InvalidChallengeError.type:
             return success({"ok": False, "errorType": "invalid_challenge"})
         if isinstance(exc, PaymentError):
             return success({"ok": False, "errorType": "verification_failed"})
