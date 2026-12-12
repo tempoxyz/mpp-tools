@@ -19,14 +19,22 @@ ADAPTERS = ("typescript", "python", "rust", "go")
 
 def skips(adapter, version, vectors):
     """Apply the runner's adapter filter before its version filter."""
-    return {
-        f"{vector}::{case['name']}": rule
-        for vector, scenarios in vectors.items()
-        for case in scenarios
-        if not case.get("adapters") or adapter in case["adapters"]
-        if (rule := case.get("sdkVersions", {}).get(adapter))
-        and not matches_constraint(version, rule)
-    }
+    found = {}
+    for vector, scenarios in vectors.items():
+        for case in scenarios:
+            if case.get("adapters") and adapter not in case["adapters"]:
+                continue
+            rule = case.get("sdkVersions", {}).get(adapter)
+            if not rule or matches_constraint(version, rule):
+                continue
+            # Scenario names need not be unique, and the runner counts each one.
+            key = base = f"{vector}::{case['name']}"
+            count = 1
+            while key in found:
+                count += 1
+                key = f"{base} #{count}"
+            found[key] = rule
+    return found
 
 
 def command(root, *args):
@@ -80,7 +88,7 @@ def check_latest(root, adapter, row, vectors):
     row.update(passed=report["passed"], capability_skips=report["capability_skipped"],
                node_skips=report["node_skipped"], failures=[])
     for failure in report["errors"]:
-        if failure["vector"] in ("adapter", "runner") or "Tempo node unavailable" in (failure["error"] or ""):
+        if failure.get("infrastructure", True):
             row["error"] = "build, runner or local node"
             return
         row["failures"].append(f"{failure['vector']}::{failure['test_name']} ({failure['test_type']})")
@@ -113,8 +121,11 @@ def inspect(adapter, vectors, latest):
         diff = command(CONFORMANCE_DIR, "git", "diff", "--quiet", "HEAD", "--", *manifests[adapter])
         if diff.returncode:
             return dict(sdk=adapter, error="expected clean SDK manifests and locks; check local overrides")
-    version = pinned_version(adapter)
-    row = dict(sdk=adapter, pin=version, pin_skips=skips(adapter, version, vectors))
+    try:
+        version = pinned_version(adapter)
+        row = dict(sdk=adapter, pin=version, pin_skips=skips(adapter, version, vectors))
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError) as exc:
+        return dict(sdk=adapter, error=f"pinned version or version gates ({type(exc).__name__})")
     if latest:
         row["error"] = "copy checkout"
         try:

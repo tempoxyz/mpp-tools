@@ -37,7 +37,8 @@ class DeltaTest(unittest.TestCase):
     def test_reports_vector_names_not_values(self):
         row = self.live(dict(num_checks=3, passed=2, failed=1, skipped=0, capability_skipped=4,
                              node_skipped=0, errors=[dict(vector="charge", test_name="memo",
-                                                         test_type="operation", error="mismatch", actual="private")]))
+                                                         test_type="operation", error="mismatch", actual="private",
+                                                         infrastructure=False)]))
         self.assertNotIn("error", row)
         self.assertIn("FAIL    charge::memo (operation)", report.render(row))
         self.assertNotIn("private", json.dumps(row))
@@ -48,6 +49,30 @@ class DeltaTest(unittest.TestCase):
                              node_skipped=0, errors=[dict(vector="adapter")]))
         self.assertIn("NOT VERIFIED", report.render(row))
         self.assertNotIn("FAIL ", report.render(row))
+
+    def test_runner_flag_decides_infrastructure_not_names_or_text(self):
+        failures = [dict(vector="runner", test_name="a", test_type="operation", infrastructure=False,
+                         error="Tempo node unavailable: echoed by the SDK"),
+                    dict(vector="charge", test_name="b", test_type="operation", infrastructure=False, error="x")]
+        row = self.live(dict(num_checks=2, passed=0, failed=2, skipped=0, capability_skipped=0,
+                             node_skipped=0, errors=failures))
+        self.assertNotIn("error", row)
+        self.assertEqual(row["failures"], ["runner::a (operation)", "charge::b (operation)"])
+        row = self.live(dict(num_checks=1, passed=0, failed=1, skipped=0, capability_skipped=0,
+                             node_skipped=0, errors=[dict(vector="charge", infrastructure=True)]))
+        self.assertIn("NOT VERIFIED", report.render(row))
+
+    def test_counts_same_named_scenarios(self):
+        cases = {"charge": [{"name": "dup", "sdkVersions": {"go": ">=1.0.0"}},
+                            {"name": "dup", "sdkVersions": {"go": ">=2.0.0"}}]}
+        found = report.skips("go", "v0.13.0", cases)
+        self.assertEqual(found, {"charge::dup": ">=1.0.0", "charge::dup #2": ">=2.0.0"})
+
+    def test_malformed_gate_is_incomplete_not_a_crash(self):
+        with patch.object(report, "pinned_version", return_value="v0.13.0"):
+            row = report.inspect("go", {"charge": [{"name": "a", "sdkVersions": {"go": " "}}]}, False)
+        self.assertIn("NOT VERIFIED", report.render(row))
+        self.assertIn("ValueError", row["error"])
 
     def test_distinguishes_shared_and_changed_skips(self):
         text = report.render(dict(sdk="go", pin="v0.13.0", latest="v0.13.1",
