@@ -182,6 +182,13 @@ class Grammar:
             raise ValueError("no ABNF rules found")
         self.rules = rules
         text = "\n".join(f"{name} = {expand_lists(definition)}" for name, definition in rules.values()) + "\n"
+        # RFC 9110 §§5.6.1.2 and 11.3: recipients ignore reasonable numbers of empty
+        # #auth-param elements. Keep the draft grammar strict for generation and formatting.
+        if "payment-challenge" in rules and "auth-params" in rules:
+            received = rules["payment-challenge"][1].replace("auth-params", "received-params")
+            text += f"received-challenge = {received}\n"
+            text += 'received-params = [ auth-param ] *( OWS list-comma OWS [ auth-param ] )\n'
+            text += 'list-comma = ","\n'
         imports = [(name, rfc9110.Rule(name)) for name in RFC9110_RULES if name.lower() not in rules]
         rule_class = type("SpecRule", (AbnfRule,), {"grammar": text, "__doc__": "Rules from the MPP draft."})
         self.rule_class: type[AbnfRule] = load_grammar_rulelist(imports)(rule_class)
@@ -401,6 +408,12 @@ def challenge_params_verdict(grammar: Grammar, params: list[tuple[str, str]]) ->
 
 def challenge_verdict(grammar: Grammar, header: str) -> Verdict:
     tree = grammar.parse("payment-challenge", header)
+    if tree is None and "," in header and "auth-params" in grammar.rules:
+        tree = grammar.parse("received-challenge", header)
+        if tree is not None:
+            empty = 1 + len(find_nodes(tree, "list-comma")) - len(find_nodes(tree, "auth-param"))
+            if empty > 16:
+                return Verdict(False, "too many empty auth-param elements")
     if tree is None:
         return Verdict(False, "grammar rejects payment-challenge")
     return challenge_params_verdict(grammar, auth_params(tree))
