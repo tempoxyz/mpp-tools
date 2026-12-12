@@ -344,6 +344,10 @@ Run `make charge-lifecycle LIFECYCLE_ARGS='--seed 0'` after building the TypeScr
 
 Use `make charge-lifecycle LIFECYCLE_ARGS='--policy-only --seed 0'` to isolate client spending policies. The suite tests prices below, at and above the cap, plus matching and nonmatching currency and recipient lists. A refusal must name the expected reason, call no credential provider and send no paid request. An allowed offer must produce one credential and one paid request.
 
+Run `uv run --locked python scripts/charge_binding.py --seed 0` from conformance to check server behavior. The Go adapter encodes credentials for all four servers. Each case changes one request term, first keeping the issued ID, then computing a matching ID for the changed terms. Neither variant may settle or serve the resource. The unchanged credential must then succeed exactly once. Pass `--examples 50` to generate more terms. This exercises the adapters' synthetic methods, not a chain.
+
+Differential Fuzzing reports both checks without blocking the existing job. Pull requests run fixed cases (`--fixed-only` for the lifecycle runner). Scheduled and manual runs generate more cases. Supply the printed seed to replay a run.
+
 For these cases, `http.payment_request` accepts `observeCredentialCalls: true`. Supporting adapters include `credentialCalls` on the response envelope, including errors. Count calls to the synthetic credential provider during this request, not HTTP sends, signatures or settlements. Omit the field when not requested. The lifecycle runner requires an observed count; missing does not mean zero.
 
 Optional for server verification conformance:

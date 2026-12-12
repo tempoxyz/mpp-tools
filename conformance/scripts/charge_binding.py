@@ -1,0 +1,121 @@
+"""Check charge terms against real server adapters using the pair runner."""
+
+import argparse
+import random
+import secrets
+from typing import Any
+
+from harness import AdapterClient, discover_adapters
+from pair_runner import ScenarioSkipped, StepFailed, run_scenario
+
+
+def scenario(seed: int, examples: int) -> dict[str, Any]:
+    """Change one term at a time, with the original ID and a newly computed ID."""
+    terms = {"amount": "100", "currency": "USD", "recipient": "merchant"}
+    offer = {
+        "method": "tempo",
+        "intent": "charge",
+        "request": terms,
+        "expires": "2099-01-01T00:00:00Z",
+    }
+    route = {"path": "/paid", "offers": [offer]}
+    request = {"kind": "request", "path": route["path"]}
+    steps: list[dict[str, Any]] = [{**request, "name": "offer"}]
+    changes = [
+        ("amount", "99"),
+        ("amount", "101"),
+        ("currency", "EUR"),
+        ("recipient", "other"),
+    ]
+    rng = random.Random(seed)
+    for _ in range(examples):
+        key = rng.choice(list(terms))
+        if key == "amount":
+            value = str(rng.randint(101, 2**64 - 1))
+        elif key == "currency":
+            value = "X" + "".join(rng.choices("ABCDEFGHIJKLMNOPQRSTUVWXYZ", k=2))
+        else:
+            value = f"merchant-{rng.getrandbits(64):016x}"
+        changes.append((key, value))
+
+    for i, (key, value) in enumerate(changes):
+        for rebind in (False, True):
+            steps.append(
+                {
+                    **request,
+                    "name": f"{i}_{key}_{'rebound' if rebind else 'original'}",
+                    "credential": {
+                        "from": "offer",
+                        "mutate": {"request": {key: value}},
+                        "rebind": rebind,
+                    },
+                }
+            )
+    # Only consume the original offer after checking every refusal.
+    steps.append({**request, "name": "control", "credential": {"from": "offer"}})
+    return {
+        "name": "charge_binding",
+        "server": {"realm": "pairs.conformance", "routes": [route], "counters": True},
+        "steps": steps,
+    }
+
+
+def check(server: str, case: dict[str, Any], results: list[dict[str, Any]]) -> None:
+    """Check observed side effects independently of the server's response code."""
+    if len(results) != len(case["steps"]):
+        raise AssertionError(f"{server}: expected {len(case['steps'])} steps, observed {len(results)}")
+    for step, row in zip(case["steps"], results, strict=True):
+        name = step["name"]
+        expected = (200, 1, 1) if name == "control" else (402, 0, 0)
+        actual = (row["status"], row["settled"], row["handled"])
+        if row["name"] != name:
+            raise AssertionError(f"{server} {name}: unexpected step {row['name']}")
+        if row.get("exposed"):
+            raise AssertionError(f"{server} {name}: exposed {', '.join(row['exposed'])}")
+        if actual != expected:
+            raise AssertionError(
+                f"{server} {name}: expected status/settled/handled {expected}, observed {actual}"
+            )
+        if name != "control" and "receipt" in row:
+            raise AssertionError(f"{server} {name}: unexpected receipt")
+
+
+def main() -> None:
+    """Run the same reproducible mutations on each selected server."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--adapters", default="typescript,python,go,rust")
+    parser.add_argument("--seed", type=int, default=secrets.randbits(32))
+    parser.add_argument("--examples", type=int, default=0)
+    args = parser.parse_args()
+    if not 0 <= args.examples <= 100:
+        parser.error("--examples must be between 0 and 100")
+    print(f"charge binding --seed {args.seed} --examples {args.examples}", flush=True)
+    case = scenario(args.seed, args.examples)
+    adapters = discover_adapters()
+    # One codec keeps the emitted credentials comparable across servers.
+    codec = AdapterClient(adapters["go"])
+    failed = False
+    for name in args.adapters.split(","):
+        if name not in adapters or "http.server" not in adapters[name].capabilities:
+            parser.error(f"unsupported server: {name}")
+        try:
+            rows = run_scenario(codec, AdapterClient(adapters[name]), case, 0)
+        except (StepFailed, ScenarioSkipped) as exc:
+            # Adapter errors may contain raw request data.
+            step = f" at {exc.step}" if isinstance(exc, StepFailed) else ""
+            print(f"{name}: {type(exc).__name__}{step}", flush=True)
+            failed = True
+            continue
+        try:
+            check(name, case, rows)
+        except AssertionError as exc:
+            print(str(exc), flush=True)
+            failed = True
+            continue
+        print(f"{name}: {len(case['steps'])} steps passed", flush=True)
+    if failed:
+        raise SystemExit(1)
+
+
+if __name__ == "__main__":
+    main()
