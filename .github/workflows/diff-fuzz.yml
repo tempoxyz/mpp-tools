@@ -69,6 +69,45 @@ jobs:
       - name: Install adapters
         run: make install-runner install-python install-go install-rust
 
+      - name: Check server charge binding
+        id: binding
+        continue-on-error: true
+        timeout-minutes: 5
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          SEED: ${{ inputs.seed }}
+        run: |
+          if [ "$EVENT_NAME" = pull_request ]; then
+            set -- --seed 0
+          else
+            set -- --examples 50
+            if [ -n "$SEED" ]; then set -- "$@" --seed "$SEED"; fi
+          fi
+          uv run --locked python scripts/charge_binding.py "$@"
+
+      - name: Check client charge lifecycle
+        id: lifecycle
+        continue-on-error: true
+        timeout-minutes: 5
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          SEED: ${{ inputs.seed }}
+        run: |
+          if [ "$EVENT_NAME" = pull_request ]; then
+            set -- --seed 0 --fixed-only
+          else
+            set -- --max-examples 150
+            if [ -n "$SEED" ]; then set -- "$@" --seed "$SEED"; fi
+          fi
+          uv run --locked python scripts/charge_lifecycle.py "$@"
+
+      - name: Report charge checks
+        env:
+          BINDING: ${{ steps.binding.outcome }}
+          LIFECYCLE: ${{ steps.lifecycle.outcome }}
+        run: |
+          echo "Charge checks (advisory): server binding $BINDING, client lifecycle $LIFECYCLE." >> "$GITHUB_STEP_SUMMARY"
+
       - name: Run differential fuzzing
         env:
           EVENT_NAME: ${{ github.event_name }}

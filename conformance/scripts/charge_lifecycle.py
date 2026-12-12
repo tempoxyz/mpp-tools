@@ -229,6 +229,9 @@ def main() -> None:
     parser.add_argument("--adapters", default="typescript,python,go,rust")
     parser.add_argument("--seed", type=int, default=secrets.randbits(32))
     parser.add_argument("--max-examples", type=int, default=25)
+    parser.add_argument(
+        "--fixed-only", action="store_true", help="Skip generated examples"
+    )
     selection = parser.add_mutually_exclusive_group()
     selection.add_argument("--case", type=json.loads)
     selection.add_argument(
@@ -287,7 +290,8 @@ def main() -> None:
         def generated(case):
             replay(case)
 
-        generated()
+        if not args.fixed_only:
+            generated()
         print(f"Passed: {args.adapters}")
 
 
