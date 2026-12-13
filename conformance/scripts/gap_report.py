@@ -80,10 +80,8 @@ from models import (
     JsonObject,
     Operation,
     PairExpectedFailure,
-    PairScenario,
     PairSnapshotStep,
     RequirementClaim,
-    ServerVerificationCase,
     VectorCommands,
     VectorFile,
     VectorScenario,
@@ -97,7 +95,7 @@ from pair_runner import (
     load_snapshots,
 )
 from pair_runner import SCENARIOS_PATH as PAIR_SCENARIOS_PATH
-from pydantic import JsonValue, TypeAdapter
+from pydantic import JsonValue
 from sdk_version import pinned_version
 from server_verify_runner import CASE_FILE as SERVER_VERIFICATION_PATH
 from server_verify_runner import load_cases
@@ -1057,14 +1055,6 @@ def scenario_operations(vector: VectorFile, scenario: VectorScenario) -> tuple[s
     return tuple(op for op in scenario_commands(vector, scenario) if op in OPERATION_REGISTRY.operations)
 
 
-def scenario_wire(scenario: VectorScenario) -> str | None:
-    """The wire value vector_runner parses for a scenario: an expanded wire is spelled out."""
-    wire = scenario.wire
-    if isinstance(wire, ExpandedWire):
-        return f"{wire.prefix}{wire.repeat * wire.count}{wire.suffix or ''}"
-    return wire
-
-
 # Scenario fields that name adapters. A file whose only schema errors are in them is
 # well formed otherwise, so its claims can be read and reported as refused.
 ADAPTER_FIELDS = ("adapters", "maxDurationMsByAdapter", "sdkVersions")
@@ -1156,7 +1146,7 @@ def vector_input_error(commands: VectorCommands, scenario: VectorScenario) -> st
     else:
         base64url = parse is not None and parse.startswith("base64url.")
         obj = scenario.decoded if base64url else scenario.object
-        wire = scenario.encoded if base64url else scenario_wire(scenario)
+        wire = scenario.encoded if base64url else VectorRunner().scenario_wire(scenario)
         parse_test = tests.parse
         if parse_test is not None and parse and wire is not None:
             calls.append((parse, wire, isinstance(parse_test, ExpectedError)))
@@ -1395,13 +1385,6 @@ def fields_overlap(claimed: list[str] | None, covered: list[str] | None) -> bool
     return any(reach(a.split("."), b.split(".")) for a in claimed for b in covered)
 
 
-# pair_runner's and server_verify_runner's loaders make every check their runner makes;
-# these give what the loaders return the fixture models' types.
-_PAIR_SCENARIOS = TypeAdapter(list[PairScenario])
-_PAIR_SNAPSHOTS = TypeAdapter(dict[str, list[PairSnapshotStep]])
-_SERVER_CASES = TypeAdapter(list[ServerVerificationCase])
-
-
 def load_pair_claims(scenarios_path: Path = PAIR_SCENARIOS_PATH, snapshots_path: Path | None = None) -> list[Claim]:
     """Read the client and server requirement claims of each pair scenario.
 
@@ -1416,7 +1399,7 @@ def load_pair_claims(scenarios_path: Path = PAIR_SCENARIOS_PATH, snapshots_path:
     of them apply.
     """
     try:
-        scenarios = _PAIR_SCENARIOS.validate_python(load_scenarios(scenarios_path))
+        scenarios = load_scenarios(scenarios_path)
     except (OSError, ValueError) as error:
         return refused_pair_claims(scenarios_path, f"pair_runner refuses its file ({error})")
     if snapshots_path is None:
@@ -1424,7 +1407,7 @@ def load_pair_claims(scenarios_path: Path = PAIR_SCENARIOS_PATH, snapshots_path:
     file_error = None
     snapshots: dict[str, list[PairSnapshotStep]] = {}
     try:
-        snapshots = _PAIR_SNAPSHOTS.validate_python(load_snapshots(snapshots_path))
+        snapshots = load_snapshots(snapshots_path)
     except (OSError, ValueError, RuntimeError) as error:
         file_error = f"pair_runner cannot read {snapshots_path.name} ({error})"
     claims: list[Claim] = []
@@ -1502,7 +1485,7 @@ def load_server_verification_claims(path: Path = SERVER_VERIFICATION_PATH) -> li
     when the runner refuses the file (load_cases).
     """
     try:
-        cases = _SERVER_CASES.validate_python(load_cases(path))
+        cases = load_cases(path)
     except (OSError, ValueError) as exc:
         error = f"server_verify_runner refuses its file ({exc})"
         return [

@@ -21,10 +21,10 @@ from harness import (
     AdapterConfig,
     AdapterSession,
     build_adapter,
-    load_flow_cases,
-    load_flow_results,
+    load_flow_case_file,
+    load_flow_result_file,
     load_json,
-    load_vector,
+    load_vector_file,
     validate_value,
     validate_vector_scenarios,
     write_flow_results,
@@ -138,11 +138,11 @@ class RepositoryDataSchemaTests(unittest.TestCase):
                 Draft202012Validator.check_schema(schema)
 
     def test_repository_documents_validate(self) -> None:
-        vectors = [load_vector(path) for path in sorted(VECTORS_DIR.glob("*.json")) if path.name != "package.json"]
+        vectors = [load_vector_file(path) for path in sorted(VECTORS_DIR.glob("*.json")) if path.name != "package.json"]
 
         self.assertGreater(len(vectors), 0)
-        self.assertGreater(len(load_flow_cases()), 0)
-        self.assertGreater(len(load_flow_results()), 0)
+        self.assertGreater(len(load_flow_case_file().cases), 0)
+        self.assertGreater(len(load_flow_result_file().results), 0)
 
     def test_load_json_rejects_duplicate_keys(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -276,7 +276,7 @@ class RepositoryDataSchemaTests(unittest.TestCase):
             path.write_text(json.dumps(document), encoding="utf-8")
 
             with self.assertRaisesRegex(ValueError, "contains duplicate flow case path"):
-                load_flow_cases(path)
+                load_flow_case_file(path)
 
     def test_write_flow_results_validates_before_writing(self) -> None:
         invalid_results = [{"name": "missing_outcome"}]

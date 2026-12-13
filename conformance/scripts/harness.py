@@ -74,13 +74,6 @@ def load_model[M: BaseModel](path: Path, schema: str, model: type[M]) -> M:
     return model.model_validate(document)
 
 
-def load_vector(path: Path) -> dict[str, Any]:
-    vector = load_json(path)
-    validate_value(vector, "vector.schema.json", str(path))
-    validate_vector_scenarios(vector, str(path))
-    return vector
-
-
 def load_vector_file(path: Path) -> VectorFile:
     """Load and validate a vector file, with the scenario rules the schema cannot express."""
     vector = load_json(path)
@@ -148,19 +141,6 @@ def validate_vector_scenarios(vector: dict[str, Any], label: str) -> None:
             raise ValueError(f"{scenario_label} roundtrip test requires {input_field}")
 
 
-def load_flow_cases(path: Path = FLOW_CASES_PATH) -> list[dict[str, Any]]:
-    document = load_json(path)
-    validate_value(document, "flow-cases.schema.json", str(path))
-    cases = document["cases"]
-    seen_paths: set[str] = set()
-    for flow_case in cases:
-        case_path = flow_case["path"]
-        if case_path in seen_paths:
-            raise ValueError(f"{path} contains duplicate flow case path: {case_path}")
-        seen_paths.add(case_path)
-    return cases
-
-
 def load_flow_case_file(path: Path = FLOW_CASES_PATH) -> FlowCaseFile:
     """Load and validate the flow cases, rejecting two cases with one path."""
     cases = load_model(path, "flow-cases.schema.json", FlowCaseFile)
@@ -170,12 +150,6 @@ def load_flow_case_file(path: Path = FLOW_CASES_PATH) -> FlowCaseFile:
             raise ValueError(f"{path} contains duplicate flow case path: {flow_case.path}")
         seen_paths.add(flow_case.path)
     return cases
-
-
-def load_flow_results(path: Path = FLOW_RESULTS_PATH) -> list[dict[str, Any]]:
-    document = load_json(path)
-    validate_value(document, "flow-results.schema.json", str(path))
-    return document["results"]
 
 
 def load_flow_result_file(path: Path = FLOW_RESULTS_PATH) -> FlowResultFile:
@@ -229,15 +203,6 @@ def validate_value(value: object, schema: Mapping[str, JsonInput] | str, label: 
     errors = schema_errors(value, schema)
     if errors:
         raise ValueError(schema_error_message(errors[0], label))
-
-
-def load_operations() -> dict[str, Any]:
-    operations = load_json(OPERATIONS_PATH)
-    validate_value(operations, "operation-registry.schema.json", "operations.json")
-    return operations["operations"]
-
-
-OPERATIONS = load_operations()
 
 
 def load_operation_registry(path: Path = OPERATIONS_PATH) -> OperationRegistry:
