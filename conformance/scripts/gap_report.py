@@ -1363,7 +1363,7 @@ def raw_cases(path: Path, key: str) -> list[dict[str, Any]]:
     load_json refuses for a duplicate key still lists its entries here.
     """
     try:
-        document = json.loads(path.read_text())
+        document = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return []
     entries = document.get(key) if isinstance(document, dict) else None
