@@ -1,9 +1,10 @@
 from __future__ import annotations
 
+import copy
 import re
-from dataclasses import asdict, dataclass
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
-from typing import Any
+from typing import Literal, TypedDict
 
 
 def _slug(value: str) -> str:
@@ -11,37 +12,46 @@ def _slug(value: str) -> str:
     return slug or "unnamed"
 
 
-@dataclass
-class ConformanceCheck:
+class SpecReference(TypedDict):
+    """A specification a check covers."""
+
+    id: str
+
+
+class ConformanceCheck(TypedDict):
+    """One check of a runner's JSON report, in the shared conformance check format."""
+
     id: str
     name: str
     description: str
-    status: str
+    status: Literal["SUCCESS", "FAILURE"]
     timestamp: str
-    specReferences: list[dict[str, str]]
-    details: dict[str, Any]
-    errorMessage: str | None = None
+    specReferences: list[SpecReference]
+    details: dict[str, object]
+    errorMessage: str | None
 
 
 def make_check(
     *,
-    id_parts: list[str],
+    id_parts: Sequence[str],
     name: str,
     description: str,
     passed: bool,
     spec_ref: str | None = None,
-    details: dict[str, Any] | None = None,
+    details: Mapping[str, object] | None = None,
     error: str | None = None,
-) -> dict[str, Any]:
-    return asdict(
-        ConformanceCheck(
-            id="mpp-" + "-".join(_slug(part) for part in id_parts),
-            name=name,
-            description=description,
-            status="SUCCESS" if passed else "FAILURE",
-            timestamp=datetime.now(UTC).isoformat().replace("+00:00", "Z"),
-            specReferences=[{"id": spec_ref}] if spec_ref else [],
-            details=details or {},
-            errorMessage=error,
-        )
-    )
+) -> ConformanceCheck:
+    """Build a check with a stable id from id_parts and the current time.
+
+    details holds JSON-serializable values; the check keeps its own copy.
+    """
+    return {
+        "id": "mpp-" + "-".join(_slug(part) for part in id_parts),
+        "name": name,
+        "description": description,
+        "status": "SUCCESS" if passed else "FAILURE",
+        "timestamp": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
+        "specReferences": [{"id": spec_ref}] if spec_ref else [],
+        "details": copy.deepcopy(dict(details or {})),
+        "errorMessage": error,
+    }

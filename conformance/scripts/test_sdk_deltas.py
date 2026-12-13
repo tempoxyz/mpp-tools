@@ -8,23 +8,31 @@ from subprocess import CompletedProcess
 from unittest.mock import patch
 
 import sdk_deltas as report
+from models import JsonObject, VectorScenario
+from pydantic import JsonValue
+
+
+def scenarios(*cases: JsonObject) -> list[VectorScenario]:
+    """Vector scenarios from their distinguishing fields, with a placeholder description and tags."""
+    return [VectorScenario.model_validate({"description": "d", "tags": [], **case}) for case in cases]
 
 
 class DeltaTest(unittest.TestCase):
     def test_versions_and_adapter_scope(self):
         cases = {
-            "charge": [
+            "charge": scenarios(
                 {"name": "old", "sdkVersions": {"go": "<0.13.1"}},
                 {"name": "new", "sdkVersions": {"go": ">=0.13.1"}},
                 {"name": "other", "adapters": ["rust"], "sdkVersions": {"go": ">1.0.0"}},
                 {"name": "always"},
-            ]
+            )
         }
         self.assertEqual(report.skips("go", "v0.13.0", cases), {"charge::new": ">=0.13.1"})
         self.assertEqual(report.skips("go", "v0.13.1", cases), {"charge::old": "<0.13.1"})
 
-    def live(self, result, installed="0.31.2"):
-        row = dict(sdk="python", pin="0.31.0", pin_skips={})
+    def live(self, result: JsonObject, installed: str = "0.31.2") -> report.SdkRow:
+        """Run check_latest on a vector runner report (result) of a partial shape."""
+        row: report.SdkRow = {"sdk": "python", "pin": "0.31.0", "pin_skips": {}}
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "changes.json").write_text('[{"to":"0.31.2","changed":true}]')
@@ -82,7 +90,7 @@ class DeltaTest(unittest.TestCase):
         self.assertNotIn("FAIL ", report.render(row))
 
     def test_runner_flag_decides_infrastructure_not_names_or_text(self):
-        failures = [
+        failures: list[JsonValue] = [
             dict(
                 vector="runner",
                 test_name="a",
@@ -112,25 +120,25 @@ class DeltaTest(unittest.TestCase):
 
     def test_counts_same_named_scenarios(self):
         cases = {
-            "charge": [
+            "charge": scenarios(
                 {"name": "dup", "sdkVersions": {"go": ">=1.0.0"}},
                 {"name": "dup", "sdkVersions": {"go": ">=2.0.0"}},
-            ]
+            )
         }
         found = report.skips("go", "v0.13.0", cases)
         self.assertEqual(found, {"charge::dup": ">=1.0.0", "charge::dup #2": ">=2.0.0"})
         cases = {
-            "charge": [
+            "charge": scenarios(
                 {"name": "dup", "sdkVersions": {"go": "<1.0.0"}},
                 {"name": "dup", "sdkVersions": {"go": ">=1.0.0"}},
-            ]
+            )
         }
         self.assertEqual(report.skips("go", "v0.9.0", cases), {"charge::dup #2": ">=1.0.0"})
         self.assertEqual(report.skips("go", "v1.0.0", cases), {"charge::dup": "<1.0.0"})
 
     def test_malformed_gate_is_incomplete_not_a_crash(self):
         with patch.object(report, "pinned_version", return_value="v0.13.0"):
-            row = report.inspect("go", {"charge": [{"name": "a", "sdkVersions": {"go": " "}}]}, False)
+            row = report.inspect("go", {"charge": scenarios({"name": "a", "sdkVersions": {"go": " "}})}, False)
         self.assertIn("NOT VERIFIED", report.render(row))
         self.assertIn("ValueError", row["error"])
         with patch.object(report, "pinned_version", side_effect=RuntimeError("two pins")):
@@ -179,7 +187,7 @@ class DeltaTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "changes.json").write_text('[{"to":"v0.13.1","changed":true}]')
-            row = {}
+            row: report.SdkRow = {"sdk": "go"}
             with patch.object(
                 report,
                 "command",

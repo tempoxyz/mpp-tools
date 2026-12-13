@@ -6,6 +6,16 @@ from __future__ import annotations
 import argparse
 import json
 from pathlib import Path
+from typing import Literal, TypedDict
+
+
+class FlowArtifact(TypedDict):
+    """One adapter's flow result artifact; merge_flow_results reads it."""
+
+    adapter: str
+    status: Literal["pass", "fail"]
+    errors: str
+    sdk_summary: str
 
 
 def parse_args() -> argparse.Namespace:
@@ -21,7 +31,7 @@ def parse_args() -> argparse.Namespace:
 def main() -> int:
     args = parse_args()
     lines = args.log.read_text(encoding="utf-8", errors="replace").splitlines() if args.log.exists() else []
-    result = {
+    result: FlowArtifact = {
         "adapter": args.adapter,
         "status": "pass" if args.status_code == 0 else "fail",
         "errors": "\n".join(lines[:60]) if args.status_code else "",

@@ -17,6 +17,7 @@ SCRIPT = Path(__file__).with_name("merge_vector_results.py")
 
 
 class MergeVectorResultsTest(unittest.TestCase):
+    # Any: the merged artifact as json.loads returns it; tests index into it freely.
     def merge(self, adapters: str, artifacts: dict[str, object]) -> dict[str, Any]:
         with tempfile.TemporaryDirectory() as tmp:
             result_dir = Path(tmp) / "vector-results"

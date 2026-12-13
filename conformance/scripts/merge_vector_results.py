@@ -7,8 +7,34 @@ import argparse
 import json
 import os
 import secrets
+from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import Any
+from typing import Literal, TypedDict
+
+
+class RunnerFailure(TypedDict):
+    """An error entry for an artifact that is missing, unreadable or vacuous."""
+
+    adapter: str
+    vector: str
+    test_type: str
+    test_name: str
+    error: str
+
+
+class MergedVectorResults(TypedDict):
+    """The merged vector results; skips and errors are the artifacts' entries as they are."""
+
+    status: Literal["pass", "fail"]
+    num_checks: int
+    passed: int
+    failed: int
+    skipped: int
+    capability_skipped: int
+    capability_skips: list[object]
+    node_skipped: int
+    node_skips: list[object]
+    errors: list[Mapping[str, object]]
 
 
 def output(values: dict[str, str]) -> None:
@@ -29,7 +55,7 @@ def adapters(value: str) -> list[str]:
     return [item.strip() for item in value.split(",") if item.strip()]
 
 
-def format_errors(errors: list[dict[str, object]]) -> str:
+def format_errors(errors: Sequence[Mapping[str, object]]) -> str:
     lines: list[str] = []
     for error in errors[:20]:
         lines.append(
@@ -56,7 +82,7 @@ def parse_args() -> argparse.Namespace:
 
 def main() -> int:
     args = parse_args()
-    merged: dict[str, Any] = {
+    merged: MergedVectorResults = {
         "status": "pass",
         "num_checks": 0,
         "passed": 0,
@@ -69,27 +95,25 @@ def main() -> int:
         "errors": [],
     }
     errors = merged["errors"]
-    assert isinstance(errors, list)
 
     def record_runner_failure(adapter: str, message: str) -> None:
-        merged["failed"] = int(merged["failed"]) + 1
-        merged["num_checks"] = int(merged["num_checks"]) + 1
-        errors.append(
-            {
-                "adapter": adapter,
-                "vector": "runner",
-                "test_type": "build",
-                "test_name": "runner",
-                "error": message,
-            }
-        )
+        merged["failed"] += 1
+        merged["num_checks"] += 1
+        failure: RunnerFailure = {
+            "adapter": adapter,
+            "vector": "runner",
+            "test_type": "build",
+            "test_name": "runner",
+            "error": message,
+        }
+        errors.append(failure)
 
     adapter_names = adapters(args.adapters)
     for adapter in adapter_names:
         result_path = args.result_dir / f"results-{adapter}.json"
         stderr_path = args.result_dir / f"stderr-{adapter}.log"
         try:
-            result = json.loads(result_path.read_text(encoding="utf-8"))
+            result: object = json.loads(result_path.read_text(encoding="utf-8"))
             if not isinstance(result, dict):
                 raise ValueError("results payload is not a JSON object")
             # Read here so a malformed count is a runner failure, not a crash below.
@@ -102,18 +126,14 @@ def main() -> int:
             record_runner_failure(adapter, stderr or f"Could not read {result_path}: {exc}")
             continue
 
-        merged["passed"] = int(merged["passed"]) + int(result.get("passed", 0))
-        merged["failed"] = int(merged["failed"]) + int(result.get("failed", 0))
-        merged["skipped"] = int(merged["skipped"]) + int(result.get("skipped", 0))
-        merged["capability_skipped"] = int(merged["capability_skipped"]) + int(result.get("capability_skipped", 0))
-        capability_skips = merged["capability_skips"]
-        assert isinstance(capability_skips, list)
-        capability_skips.extend(result.get("capability_skips", []))
-        merged["node_skipped"] = int(merged["node_skipped"]) + int(result.get("node_skipped", 0))
-        node_skips = merged["node_skips"]
-        assert isinstance(node_skips, list)
-        node_skips.extend(result.get("node_skips", []))
-        merged["num_checks"] = int(merged["num_checks"]) + int(result.get("num_checks", 0))
+        merged["passed"] += int(result.get("passed", 0))
+        merged["failed"] += int(result.get("failed", 0))
+        merged["skipped"] += int(result.get("skipped", 0))
+        merged["capability_skipped"] += int(result.get("capability_skipped", 0))
+        merged["capability_skips"].extend(result.get("capability_skips", []))
+        merged["node_skipped"] += int(result.get("node_skipped", 0))
+        merged["node_skips"].extend(result.get("node_skips", []))
+        merged["num_checks"] += int(result.get("num_checks", 0))
         errors.extend(result.get("errors", []))
 
         # A readable artifact can still be vacuous or self-inconsistent; do not
@@ -129,7 +149,7 @@ def main() -> int:
     if not adapter_names:
         record_runner_failure("runner", "No adapters were provided to merge")
 
-    if int(merged["failed"]):
+    if merged["failed"]:
         merged["status"] = "fail"
 
     args.output.write_text(json.dumps(merged, indent=2), encoding="utf-8")

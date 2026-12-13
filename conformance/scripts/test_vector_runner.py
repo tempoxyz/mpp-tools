@@ -10,11 +10,30 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
-from typing import Any
 from unittest import mock
 
 from harness import AdapterConfig
-from vector_runner import VectorRunner, expects_failure
+from models import AdapterSuccess, ExpectedError, JsonObject, VectorFile, VectorScenario
+from pydantic import JsonValue
+from vector_runner import ExpectedSuccess, VectorRunner, expects_failure
+
+
+def scenario(**fields: JsonValue) -> VectorScenario:
+    """A vector scenario with placeholder name, description and tags."""
+    return VectorScenario.model_validate({"name": "s", "description": "d", "tags": [], **fields})
+
+
+def vector_file(commands: JsonObject, scenarios: list[JsonObject]) -> VectorFile:
+    """A vector file of scenarios, each with a placeholder description and tags."""
+    return VectorFile.model_validate(
+        {
+            "version": "1.0.0",
+            "description": "fixture",
+            "spec_ref": "test",
+            "commands": commands,
+            "scenarios": [{"description": "d", "tags": [], **fields} for fields in scenarios],
+        }
+    )
 
 
 class VectorRunnerHelperTest(unittest.TestCase):
@@ -29,21 +48,18 @@ class VectorRunnerHelperTest(unittest.TestCase):
         self.adapter = AdapterConfig(name="python", command=["python"], capabilities=[])
 
     def test_duration_limit_prefers_adapter_specific_value(self) -> None:
-        scenario = {
-            "maxDurationMs": 10000,
-            "maxDurationMsByAdapter": {
-                "python": 5000,
-            },
-        }
+        limited = scenario(maxDurationMs=10000, maxDurationMsByAdapter={"python": 5000})
 
-        self.assertEqual(self.runner.duration_limit_ms(scenario, self.adapter), 5000)
+        self.assertEqual(self.runner.duration_limit_ms(limited, self.adapter), 5000)
 
     def test_expected_failure_detection(self) -> None:
-        cases = [
+        cases: list[tuple[JsonValue | ExpectedError, str, bool]] = [
             ({"success": False}, "success", True),
             ({"success": True}, "success", False),
             ({"ok": False}, "ok", True),
             (True, "success", False),
+            (ExpectedError.model_validate({"success": False, "error_type": "parse_error"}), "success", True),
+            (ExpectedError.model_validate({"success": False, "error_type": "parse_error"}), "ok", False),
         ]
 
         for expectation, result_key, expected in cases:
@@ -65,56 +81,55 @@ class VectorRunnerHelperTest(unittest.TestCase):
         self.assertEqual(error, "duration exceeded: expected <= 5000 ms, got 5000.1 ms")
 
     def test_scenario_version_constraint_applies_when_matching(self) -> None:
-        scenario = {"sdkVersions": {"python": ">0.9.0 <1.0.0"}}
+        gated = scenario(sdkVersions={"python": ">0.9.0 <1.0.0"})
 
-        applies, reason = self.runner.scenario_version_applies(scenario, self.adapter)
+        applies, reason = self.runner.scenario_version_applies(gated, self.adapter)
 
         self.assertTrue(applies)
         self.assertIsNone(reason)
         self.assertEqual(self.resolved_adapters, ["python"])
 
     def test_scenario_version_constraint_skips_when_not_matching(self) -> None:
-        scenario = {"sdkVersions": {"python": ">0.9.1"}}
+        gated = scenario(sdkVersions={"python": ">0.9.1"})
 
-        applies, reason = self.runner.scenario_version_applies(scenario, self.adapter)
+        applies, reason = self.runner.scenario_version_applies(gated, self.adapter)
 
         self.assertFalse(applies)
         self.assertEqual(reason, "python@0.9.1 does not satisfy >0.9.1")
 
     def test_scenario_version_constraint_excludes_last_unsupported_release(self) -> None:
-        scenario = {"sdkVersions": {"rust": ">0.12.0"}}
+        gated = scenario(sdkVersions={"rust": ">0.12.0"})
         adapter = AdapterConfig(name="rust", command=["adapter"], capabilities=[])
 
         for version, expected in (("0.12.0", False), ("0.12.1", True)):
             with self.subTest(version=version):
                 runner = VectorRunner(output_format="json", sdk_version_resolver=lambda _, version=version: version)
-                applies, _ = runner.scenario_version_applies(scenario, adapter)
+                applies, _ = runner.scenario_version_applies(gated, adapter)
                 self.assertEqual(applies, expected)
 
     def test_scenario_version_constraint_ignores_unspecified_adapter(self) -> None:
-        scenario = {"sdkVersions": {"rust": ">=0.12.0"}}
+        gated = scenario(sdkVersions={"rust": ">=0.12.0"})
 
-        applies, reason = self.runner.scenario_version_applies(scenario, self.adapter)
+        applies, reason = self.runner.scenario_version_applies(gated, self.adapter)
 
         self.assertTrue(applies)
         self.assertIsNone(reason)
         self.assertEqual(self.resolved_adapters, [])
 
     def test_scenario_version_resolver_is_cached_per_adapter(self) -> None:
-        scenario = {"sdkVersions": {"python": ">=0.9.0"}}
+        gated = scenario(sdkVersions={"python": ">=0.9.0"})
 
-        self.runner.scenario_version_applies(scenario, self.adapter)
-        self.runner.scenario_version_applies(scenario, self.adapter)
+        self.runner.scenario_version_applies(gated, self.adapter)
+        self.runner.scenario_version_applies(gated, self.adapter)
 
         self.assertEqual(self.resolved_adapters, ["python"])
 
     def test_generate_requires_expected_before_calling_adapter(self) -> None:
-        vector = {
-            "commands": {"generate": "challenge.id"},
-            "scenarios": [{"name": "missing", "input": {}, "tests": {"generate": True}}],
-        }
+        vector = vector_file(
+            {"generate": "challenge.id"}, [{"name": "missing", "input": {}, "tests": {"generate": True}}]
+        )
         with (
-            mock.patch("vector_runner.load_vector", return_value=vector),
+            mock.patch("vector_runner.load_vector_file", return_value=vector),
             mock.patch.object(self.runner, "run_operation_timed") as call,
         ):
             with self.assertRaisesRegex(KeyError, "expected"):
@@ -124,16 +139,14 @@ class VectorRunnerHelperTest(unittest.TestCase):
     def test_codec_sessions_close_before_timed_checks_and_keep_order(self) -> None:
         runner = VectorRunner(jobs=1)
         self.adapter = dataclasses.replace(self.adapter, serve_command=["serve"])
-        vector = {
-            "commands": {"parse": "challenge.parse"},
-            "scenarios": [
-                {"name": name, "wire": name, "object": {}, "tests": {"parse": True}, **extra}
-                for name, extra in [("first", {}), ("timed", {"maxDurationMs": 5000}), ("last", {})]
-            ],
-        }
+        extras: list[tuple[str, JsonObject]] = [("first", {}), ("timed", {"maxDurationMs": 5000}), ("last", {})]
+        vector = vector_file(
+            {"parse": "challenge.parse"},
+            [{"name": name, "wire": name, "object": {}, "tests": {"parse": True}, **extra} for name, extra in extras],
+        )
         response = {"ok": True, "value": {}}
         with (
-            mock.patch("vector_runner.load_vector", return_value=vector),
+            mock.patch("vector_runner.load_vector_file", return_value=vector),
             mock.patch("vector_runner.AdapterSession") as session,
             mock.patch("vector_runner.AdapterClient") as client,
         ):
@@ -227,20 +240,16 @@ class VectorRunnerHelperTest(unittest.TestCase):
         )
 
     def test_scenario_wire_expands_repeat_shorthand(self) -> None:
-        scenario = {
-            "wire": {
-                "prefix": "a",
-                "repeat": "bc",
-                "count": 3,
-                "suffix": "d",
-            },
-        }
+        repeated = scenario(wire={"prefix": "a", "repeat": "bc", "count": 3, "suffix": "d"})
 
-        self.assertEqual(self.runner.scenario_wire(scenario), "abcbcbcd")
+        self.assertEqual(self.runner.scenario_wire(repeated), "abcbcbcd")
+        self.assertEqual(self.runner.scenario_wire(scenario(wire={"prefix": "a", "repeat": "b", "count": 2})), "abb")
+        self.assertEqual(self.runner.scenario_wire(scenario(wire="plain")), "plain")
+        self.assertIsNone(self.runner.scenario_wire(scenario()))
 
     def test_exact_format_comparison_rejects_semantically_equivalent_wire(self) -> None:
-        expected = {"ok": True, "value": 'description="\\u2014"'}
-        actual = {"ok": True, "value": 'description="—"'}
+        expected: ExpectedSuccess = {"ok": True, "value": {"header": 'description="\\u2014"'}}
+        actual: AdapterSuccess = {"ok": True, "value": {"header": 'description="—"'}}
 
         passed, error = self.runner.compare_format_results(
             self.adapter,
@@ -256,7 +265,7 @@ class VectorRunnerHelperTest(unittest.TestCase):
 
 
 class VectorRunnerCapabilitySkipTest(unittest.TestCase):
-    VECTOR: dict[str, Any] = {
+    VECTOR: JsonObject = {
         "version": "2.0.0",
         "description": "Operation fixture",
         "spec_ref": "test",
@@ -274,7 +283,7 @@ class VectorRunnerCapabilitySkipTest(unittest.TestCase):
             vector_path = Path(tmp) / "cosign.json"
             vector_path.write_text(json.dumps(self.VECTOR), encoding="utf-8")
             stdout = io.StringIO()
-            with mock.patch("vector_runner.load_vector", return_value=self.VECTOR), contextlib.redirect_stdout(stdout):
+            with contextlib.redirect_stdout(stdout):
                 runner.run_vector_file(adapter, vector_path, tag_filter=tag_filter)
         return runner, stdout.getvalue()
 
@@ -295,20 +304,15 @@ class VectorRunnerCapabilitySkipTest(unittest.TestCase):
         self.assertEqual(runner.capability_skipped, 1)
 
     def test_version_excluded_scenarios_are_not_capability_skips(self) -> None:
-        vector = dict(self.VECTOR)
-        vector["scenarios"] = [
-            dict(self.VECTOR["scenarios"][0], sdkVersions={"python": ">1.0.0"}),
-            self.VECTOR["scenarios"][1],
-        ]
+        scenarios = self.VECTOR["scenarios"]
+        assert isinstance(scenarios, list) and isinstance(scenarios[0], dict)
+        vector = {**self.VECTOR, "scenarios": [{**scenarios[0], "sdkVersions": {"python": ">1.0.0"}}, scenarios[1]]}
         runner = VectorRunner(output_format="json", sdk_version_resolver=lambda _: "0.9.1")
         adapter = AdapterConfig(name="python", command=["python"], capabilities=[])
         with tempfile.TemporaryDirectory() as tmp:
             vector_path = Path(tmp) / "cosign.json"
             vector_path.write_text(json.dumps(vector), encoding="utf-8")
-            with (
-                mock.patch("vector_runner.load_vector", return_value=vector),
-                contextlib.redirect_stdout(io.StringIO()),
-            ):
+            with contextlib.redirect_stdout(io.StringIO()):
                 runner.run_vector_file(adapter, vector_path)
         self.assertEqual(runner.capability_skipped, 1)
         self.assertEqual(runner.version_skips, 1)
@@ -345,10 +349,7 @@ class VectorRunnerTempoNodeTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             vector_path = Path(tmp) / "tempo-charge-client.json"
             vector_path.write_text(json.dumps(self.VECTOR), encoding="utf-8")
-            with (
-                mock.patch("vector_runner.load_vector", return_value=self.VECTOR),
-                contextlib.redirect_stdout(io.StringIO()),
-            ):
+            with contextlib.redirect_stdout(io.StringIO()):
                 runner.run_vector_file(self.ADAPTER, vector_path)
 
     def test_node_vectors_skip_without_a_node(self) -> None:
