@@ -18,15 +18,18 @@ import tempfile
 import time
 import unittest
 import unittest.mock
+from collections.abc import Mapping
 from pathlib import Path
-from typing import Any
 
 import gap_report
 from gap_report import (
     KRAMDOWN_RFC_VERSION,
+    AdapterProfile,
     Claim,
     KramdownRfc,
+    Report,
     Requirement,
+    UncoveredRule,
     answers_challenge,
     build_report,
     charge_request_fits,
@@ -56,6 +59,7 @@ from gap_report import (
     version_checker,
 )
 from harness import VECTORS_DIR, validate_value
+from models import FlowCase, FlowResult, PairScenario, VectorCommands, VectorFile, VectorScenario
 
 # Every test reads drafts the way the report does, from kramdown-rfc's XML. CI has no
 # kramdown-rfc, so the XML each test's Markdown renders to is stored, keyed by the
@@ -65,6 +69,43 @@ from harness import VECTORS_DIR, validate_value
 # own. To add renders for new or changed tests, run them with GAP_REPORT_REGENERATE=1.
 RENDERS_PATH = Path(__file__).resolve().parent / "testdata" / "gap_report_renders.json"
 REGENERATE = os.environ.get("GAP_REPORT_REGENERATE") == "1"
+
+
+def flow_case(fields: Mapping[str, object]) -> FlowCase:
+    """A flow case from its JSON fields; its name and path default to "case" and "/"."""
+    return FlowCase.model_validate({"name": "case", "path": "/", **fields})
+
+
+def flow_cases(cases: Mapping[str, Mapping[str, object]]) -> dict[str, FlowCase]:
+    """Each flow case from its JSON fields, under the path it is given."""
+    return {path: flow_case(fields) for path, fields in cases.items()}
+
+
+def mode_of(case: Mapping[str, object], cases: Mapping[str, Mapping[str, object]] | None = None) -> str:
+    """flow_mode of a flow case and the cases by path, given as JSON fields."""
+    return flow_mode(flow_case(case), None if cases is None else flow_cases(cases))
+
+
+def answers(case: Mapping[str, object], cases: Mapping[str, Mapping[str, object]]) -> bool:
+    """answers_challenge for a flow case and the cases by path, given as JSON fields."""
+    return answers_challenge(flow_case(case), flow_cases(cases))
+
+
+def golden(fields: Mapping[str, object]) -> FlowResult:
+    """A golden flow result from its JSON fields; its name and outcome default to a 200."""
+    return FlowResult.model_validate({"name": "case", "outcome": {"ok": True, "status": 200}, **fields})
+
+
+def scenario(fields: Mapping[str, object]) -> VectorScenario:
+    """A vector scenario from its JSON fields; its name, description and tags have defaults."""
+    return VectorScenario.model_validate({"name": "s", "description": "d", "tags": [], **fields})
+
+
+def vector_file(commands: Mapping[str, object]) -> VectorFile:
+    """A vector file with these commands and no scenarios."""
+    return VectorFile.model_validate(
+        {"version": "1.0.0", "description": "d", "spec_ref": "s", "commands": commands, "scenarios": []}
+    )
 
 
 def comparable_render(document: str) -> str:
@@ -408,10 +449,7 @@ class ReportTests(unittest.TestCase):
             ),
         ]
         profiles = {
-            "python": {
-                "profile": ["tempo-charge", "lightning-charge"],
-                "capabilities": ["challenge.parse"],
-            },
+            "python": AdapterProfile(profile=["tempo-charge", "lightning-charge"], capabilities=["challenge.parse"]),
         }
 
         report = build_report(
@@ -557,9 +595,9 @@ class ReportTests(unittest.TestCase):
             case = {"name": "r", "path": "/charge/r", "redirect_to": target}
             cases = {"/charge/r": case, "/charge/landing": landing, "/charge/landing/x": landing}
             with self.subTest(target=target):
-                self.assertFalse(answers_challenge(case, cases))
+                self.assertFalse(answers(case, cases))
         ok = {"name": "r", "path": "/charge/r", "redirect_to": "landing"}
-        self.assertTrue(answers_challenge(ok, {"/charge/r": ok, "/charge/landing": landing}))
+        self.assertTrue(answers(ok, {"/charge/r": ok, "/charge/landing": landing}))
 
     def test_operation_expected_the_runner_cannot_compare_voids_the_file(self) -> None:
         for bad in (
@@ -604,22 +642,23 @@ class ReportTests(unittest.TestCase):
                 self.assertIn("cannot compare", claims[0].runner_error or "")
 
     def test_legacy_requests_the_schema_rejects_cover_nothing(self) -> None:
-        commands = {"parse": "challenge.parse", "format": "challenge.format"}
+        commands = VectorCommands.model_validate({"parse": "challenge.parse", "format": "challenge.format"})
         # A format test whose object is not a JSON object cannot form a valid request.
         bad_object = {"name": "o", "object": "not an object", "tests": {"format": True}}
-        self.assertIn("challenge.format request", vector_input_error(commands, bad_object) or "")
+        self.assertIn("challenge.format request", vector_input_error(commands, scenario(bad_object)) or "")
         # The same input expecting failure skips validation and reaches the SDK.
-        negative = {**bad_object, "tests": {"format": {"success": False}}}
-        self.assertIsNone(vector_input_error(commands, negative))
+        negative = {**bad_object, "tests": {"format": {"success": False, "error_type": "format_error"}}}
+        self.assertIsNone(vector_input_error(commands, scenario(negative)))
         # No wire value: the parse test is skipped, so nothing is checked.
-        self.assertIsNone(vector_input_error(commands, {"name": "b", "tests": {"parse": True}}))
-        good = {"name": "g", "wire": 'Payment id="a"', "tests": {"parse": True}}
+        self.assertIsNone(vector_input_error(commands, scenario({"name": "b", "tests": {"parse": True}})))
+        good = scenario({"name": "g", "wire": 'Payment id="a"', "tests": {"parse": True}})
         self.assertIsNone(vector_input_error(commands, good))
         # A roundtrip test's format call is checked too.
         roundtrip = {**bad_object, "tests": {"roundtrip": True}}
-        self.assertIn("challenge.format request", vector_input_error(commands, roundtrip) or "")
+        self.assertIn("challenge.format request", vector_input_error(commands, scenario(roundtrip)) or "")
         # An unknown command fails request_input_for_command for every SDK.
-        self.assertIn("parse-nothing request", vector_input_error({"parse": "parse-nothing"}, good) or "")
+        unknown = VectorCommands.model_validate({"parse": "parse-nothing"})
+        self.assertIn("parse-nothing request", vector_input_error(unknown, good) or "")
 
     def test_charge_request_needs_valid_challenge_options(self) -> None:
         base = {"amount": "1", "currency": "0x1", "recipient": "0x2", "expires": "2099-01-01T00:00:00Z"}
@@ -648,41 +687,41 @@ class ReportTests(unittest.TestCase):
             "resource": 7,
         }
         case = {"name": "b", "path": "/b", "request": request}
-        self.assertFalse(answers_challenge(case, {"/b": case}))
+        self.assertFalse(answers(case, {"/b": case}))
         bound = {**case, "bind_request_resource": True}
-        self.assertTrue(answers_challenge(bound, {"/b": bound}))
+        self.assertTrue(answers(bound, {"/b": bound}))
 
     def test_unsendable_first_request_headers_never_reach_the_server(self) -> None:
         for key in ("accept_payment", "idempotency_key"):
             for value, sendable in (("tempo/charge", True), ("a\r\nX: y", False), ("a\n", False), ("—", False)):
                 case = {"name": "h", "path": "/h", key: value}
                 with self.subTest(key=key, value=value):
-                    found = first_challenge_case(case, {"/h": case})
+                    found = first_challenge_case(flow_case(case), flow_cases({"/h": case}))
                     self.assertEqual(found is not None, sendable)
 
     def test_unsendable_raw_http_cases_are_unsent(self) -> None:
         bad = {"accept_payment": "a\r\nX: y"}
-        self.assertEqual(flow_mode({"name": "d", "path": "/d", "discovery": True, **bad}), "unsent")
-        self.assertEqual(flow_mode({"name": "p", "path": "/p", "no_payment": True, **bad}), "unsent")
-        self.assertEqual(flow_mode({"name": "p", "path": "/p", "no_payment": True}), "raw_http")
+        self.assertEqual(mode_of({"name": "d", "path": "/d", "discovery": True, **bad}), "unsent")
+        self.assertEqual(mode_of({"name": "p", "path": "/p", "no_payment": True, **bad}), "unsent")
+        self.assertEqual(mode_of({"name": "p", "path": "/p", "no_payment": True}), "raw_http")
         # urllib never sends a URL with a space, control or non-ASCII character.
         for path, query in (("/a b", None), ("/a", "?x=1 2"), ("/a", "?x=\u00e9"), ("/a\x01", "")):
             case = {"name": "u", "path": path, "initial_query": query, "discovery": True}
-            self.assertEqual(flow_mode(case), "unsent", (path, query))
-        self.assertEqual(flow_mode({"name": "q", "path": "/q", "initial_query": "?x=1", "discovery": True}), "raw_http")
+            self.assertEqual(mode_of(case), "unsent", (path, query))
+        self.assertEqual(mode_of({"name": "q", "path": "/q", "initial_query": "?x=1", "discovery": True}), "raw_http")
         # A no_payment case sends the challenge_path case's request.
         target = {"name": "t", "path": "/t", **bad}
         via = {"name": "v", "path": "/v", "no_payment": True, "challenge_path": "/t"}
-        self.assertEqual(flow_mode(via, {"/t": target, "/v": via}), "unsent")
+        self.assertEqual(mode_of(via, {"/t": target, "/v": via}), "unsent")
         # A JSON-RPC case posts a fixed payload, so its own fields never block it.
-        self.assertEqual(flow_mode({"name": "j", "path": "/j", "json_rpc": True, **bad}), "raw_http")
+        self.assertEqual(mode_of({"name": "j", "path": "/j", "json_rpc": True, **bad}), "raw_http")
         # flow_runner dispatches discovery first, so a case with both flags follows
         # the discovery rule, which checks its headers too.
         both = {"name": "b", "path": "/b", "json_rpc": True, "discovery": True, **bad}
-        self.assertEqual(flow_mode(both), "unsent")
+        self.assertEqual(mode_of(both), "unsent")
         # Its path is still sent as written, so one urllib refuses is never sent.
         for path in ("/j k", "/j\x01", "/j\u00e9"):
-            self.assertEqual(flow_mode({"name": "j", "path": path, "json_rpc": True}), "unsent", path)
+            self.assertEqual(mode_of({"name": "j", "path": path, "json_rpc": True}), "unsent", path)
         warnings: list[str] = []
         requirement = Requirement(
             draft="draft-x-00",
@@ -700,15 +739,13 @@ class ReportTests(unittest.TestCase):
 
     def test_unencodable_first_request_body_never_reaches_the_server(self) -> None:
         good = {"name": "g", "path": "/g", "http_method": "POST", "body": "{}"}
-        self.assertEqual(first_challenge_case(good, {"/g": good}), good)
-        for body in ("\ud800", {"a": 1}):
-            case = {"name": "b", "path": "/b", "http_method": "POST", "body": body}
-            with self.subTest(body=body):
-                self.assertIsNone(first_challenge_case(case, {"/b": case}))
-                self.assertEqual(flow_mode(case, {"/b": case}), "unsent")
+        self.assertEqual(first_challenge_case(flow_case(good), flow_cases({"/g": good})), flow_case(good))
+        case = {"name": "b", "path": "/b", "http_method": "POST", "body": "\ud800"}
+        self.assertIsNone(first_challenge_case(flow_case(case), flow_cases({"/b": case})))
+        self.assertEqual(mode_of(case, {"/b": case}), "unsent")
         # A GET sends no body, so its body is never encoded.
         get = {"name": "q", "path": "/q", "body": "\ud800"}
-        self.assertEqual(first_challenge_case(get, {"/q": get}), get)
+        self.assertEqual(first_challenge_case(flow_case(get), flow_cases({"/q": get})), flow_case(get))
 
     def test_flow_modes_from_cases(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -962,17 +999,17 @@ class ReportTests(unittest.TestCase):
                 draft_paths(root / "checkout")
 
     def test_parse_format_scenarios_need_each_tested_command(self) -> None:
-        vector = {"commands": {"parse": "challenge.parse", "format": "challenge.format"}}
+        vector = vector_file({"parse": "challenge.parse", "format": "challenge.format"})
         # A format test expecting success compares semantically, parsing both wire values.
         self.assertEqual(
-            scenario_operations(vector, {"object": {}, "tests": {"format": True}}),
+            scenario_operations(vector, scenario({"object": {}, "tests": {"format": True}})),
             ("challenge.parse", "challenge.format"),
         )
         self.assertEqual(
-            scenario_operations(vector, {"object": {}, "tests": {"format": "exact"}}), ("challenge.format",)
+            scenario_operations(vector, scenario({"object": {}, "tests": {"format": "exact"}})), ("challenge.format",)
         )
         self.assertEqual(
-            scenario_operations(vector, {"object": {}, "tests": {"roundtrip": True}}),
+            scenario_operations(vector, scenario({"object": {}, "tests": {"roundtrip": True}})),
             ("challenge.parse", "challenge.format"),
         )
         claim = Claim(
@@ -1018,7 +1055,7 @@ class ReportTests(unittest.TestCase):
                 sdk_versions={"go": ">=9.0.0"},
             )
         ]
-        profiles = {"go": {"profile": ["tempo-charge"], "capabilities": []}}
+        profiles = {"go": AdapterProfile(profile=["tempo-charge"], capabilities=[])}
         report = build_report(
             requirements,
             claims,
@@ -1159,8 +1196,10 @@ class SpecsPathTests(unittest.TestCase):
 
 
 class ExclusionTests(unittest.TestCase):
-    def report(self) -> dict:
-        rule = {"line": 1, "section": "s", "keywords": ["MAY"], "excerpt": "x"}
+    def report(self) -> Report:
+        def rule(key: str) -> UncoveredRule:
+            return {"key": key, "line": 1, "section": "s", "keywords": ["MAY"], "excerpt": "x"}
+
         return {
             "specs": {"source": "s", "commit": None},
             "totals": {"rules": 4, "tagged": 4, "covered": 1, "table_rows": 0},
@@ -1173,9 +1212,9 @@ class ExclusionTests(unittest.TestCase):
                     "covered": 1,
                     "table_rows": 0,
                     "uncovered": [
-                        {**rule, "key": "req-core-002"},
-                        {**rule, "key": "req-core-003"},
-                        {**rule, "key": "req-core-004", "id_problem": "duplicate"},
+                        rule("req-core-002"),
+                        rule("req-core-003"),
+                        {**rule("req-core-004"), "id_problem": "duplicate"},
                     ],
                 }
             ],
@@ -1294,7 +1333,7 @@ class FixtureTests(unittest.TestCase):
     def test_checked_in_fixtures_load(self) -> None:
         self.assertIsInstance(load_claims(), list)
         profiles = load_profiles()
-        self.assertIn("core", profiles["go"]["profile"])
+        self.assertIn("core", profiles["go"].profile)
 
     def test_claims_from_vectors_and_flows(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -1648,14 +1687,14 @@ class CoverageCorrectnessTests(unittest.TestCase):
             )
             requirements, warnings, table_rows, files = extract_all(specs, RENDER)
         claims = [Claim("vectors/a.json#x", ["req-tempo-charge-001", "req-core-001", "req-tempo-charge-002"])]
-        profiles = {"go": {"profile": ["tempo-charge"], "capabilities": []}}
+        profiles = {"go": AdapterProfile(profile=["tempo-charge"], capabilities=[])}
         report = build_report(requirements, claims, profiles, warnings, {}, table_rows, draft_files=files)
         (draft,) = report["drafts"]
         # Only W's ID is its own: one claim on a shared or foreign ID covers nothing.
         self.assertEqual((draft["rules"], draft["tagged"], draft["covered"]), (4, 4, 1))
         self.assertEqual(report["profiles"]["go"]["drafts"]["tempo-charge"]["covered"], 1)
         self.assertEqual(
-            sorted(rule.get("id_problem") for rule in draft["uncovered"]),
+            sorted(rule.get("id_problem", "") for rule in draft["uncovered"]),
             ["duplicate", "duplicate", "foreign"],
         )
         self.assertIn("[duplicate ID, not credited]", render_markdown(report))
@@ -1672,7 +1711,7 @@ class CoverageCorrectnessTests(unittest.TestCase):
                 },
             )
             requirements, warnings, table_rows, files = extract_all(specs, RENDER)
-        profiles = {"go": {"profile": ["tempo-charge"], "capabilities": []}}
+        profiles = {"go": AdapterProfile(profile=["tempo-charge"], capabilities=[])}
         report = build_report(requirements, [], profiles, warnings, {}, table_rows, draft_files=files)
         entries = {entry["draft"]: entry for entry in report["drafts"]}
         self.assertEqual((entries["tempo-charge"]["rules"], entries["tempo-charge"]["table_rows"]), (0, 1))
@@ -1715,7 +1754,7 @@ class CoverageCorrectnessTests(unittest.TestCase):
             keywords=["MUST"],
         )
         warnings: list[str] = []
-        profiles = {"go": {"profile": ["core"], "capabilities": ["challenge.parse"]}}
+        profiles = {"go": AdapterProfile(profile=["core"], capabilities=["challenge.parse"])}
         report = build_report([requirement], [claim], profiles, warnings, {})
         self.assertEqual(report["totals"]["covered"], 0)
         self.assertEqual(report["profiles"]["go"]["drafts"]["core"]["covered"], 0)
@@ -1906,24 +1945,26 @@ class CyclopsFindingTests(unittest.TestCase):
 
 class FlowOperationsTest(unittest.TestCase):
     def test_operations_follow_what_flow_runner_calls(self) -> None:
-        receipt = {"receipt": {"status": "success"}}
+        receipt = golden({"receipt": {"status": "success"}})
         # An invalid_www_authenticate case ends at challenge.parse's rejection.
-        self.assertEqual(flow_operations({"invalid_www_authenticate": True}, receipt), ("challenge.parse",))
+        self.assertEqual(flow_operations(flow_case({"invalid_www_authenticate": True}), receipt), ("challenge.parse",))
         # A successful retry with a Receipt also calls receipt.parse.
         self.assertEqual(
-            flow_operations({}, receipt),
+            flow_operations(flow_case({}), receipt),
             ("challenge.parse", "credential.format", "receipt.parse"),
         )
-        self.assertEqual(flow_operations({}, {"receipt": None}), ("challenge.parse", "credential.format"))
-        self.assertEqual(flow_operations({}, None), ("challenge.parse", "credential.format"))
+        self.assertEqual(
+            flow_operations(flow_case({}), golden({"receipt": None})), ("challenge.parse", "credential.format")
+        )
+        self.assertEqual(flow_operations(flow_case({}), None), ("challenge.parse", "credential.format"))
 
     def test_the_answering_case_decides_invalid_www_authenticate(self) -> None:
-        receipt = {"receipt": {"status": "success"}}
-        flagged = {"name": "f", "path": "/f", "invalid_www_authenticate": True}
-        valid = {"name": "v", "path": "/v"}
+        receipt = golden({"receipt": {"status": "success"}})
+        flagged = flow_case({"name": "f", "path": "/f", "invalid_www_authenticate": True})
+        valid = flow_case({"name": "v", "path": "/v"})
         # The flag on the claiming case is moot when the challenge comes from a valid case:
         # the parse succeeds and flow_runner goes on to credential.format.
-        via_valid = {**flagged, "challenge_path": "/v"}
+        via_valid = flagged.model_copy(update={"challenge_path": "/v"})
         cases = {"/f": flagged, "/v": valid}
         self.assertEqual(
             flow_operations(via_valid, receipt, first_challenge_case(via_valid, cases)),
@@ -1931,13 +1972,13 @@ class FlowOperationsTest(unittest.TestCase):
         )
         # A claiming case without the flag whose challenge comes from a flagged case
         # ends at the parse's rejection.
-        via_flagged = {"name": "c", "path": "/c", "challenge_path": "/f"}
+        via_flagged = flow_case({"name": "c", "path": "/c", "challenge_path": "/f"})
         self.assertEqual(
             flow_operations(via_flagged, receipt, first_challenge_case(via_flagged, cases)),
             ("challenge.parse",),
         )
         # A redirect lands on the case that answers.
-        redirect = {"name": "r", "path": "/r", "redirect_to": "/f"}
+        redirect = flow_case({"name": "r", "path": "/r", "redirect_to": "/f"})
         self.assertEqual(first_challenge_case(redirect, {**cases, "/r": redirect}), flagged)
 
     def test_profile_credit_needs_every_operation_the_case_calls(self) -> None:
@@ -1966,29 +2007,29 @@ class FlowOperationsTest(unittest.TestCase):
 
         # urllib follows 10 redirects; the 11th 302 is the response flow_runner sees.
         ten = chain(10)
-        self.assertTrue(answers_challenge(ten["/c0"], ten))
+        self.assertTrue(answers(ten["/c0"], ten))
         eleven = chain(11)
-        self.assertFalse(answers_challenge(eleven["/c0"], eleven))
+        self.assertFalse(answers(eleven["/c0"], eleven))
         # A chain longer than the recursion limit ends without RecursionError.
         long = chain(3000)
-        self.assertFalse(answers_challenge(long["/c0"], long))
+        self.assertFalse(answers(long["/c0"], long))
         ten["/c1"]["redirect_to"] = "/c0"
-        self.assertFalse(answers_challenge(ten["/c0"], ten))
+        self.assertFalse(answers(ten["/c0"], ten))
 
 
 class OperationInputErrorTest(unittest.TestCase):
     def test_positive_scenario_with_schema_invalid_input_runs_no_sdk(self) -> None:
         # The runner validates a positive operation scenario's request before starting
         # the adapter, so an input the schema rejects never reaches an SDK.
-        vector = {"commands": {"operation": "challenge.parse"}}
+        vector = vector_file({"operation": "challenge.parse"})
         bad = {"name": "bad", "input": {"header": 1}, "expected": {"ok": True}}
-        self.assertIn("adapter request schema", operation_input_error(vector, bad, "v") or "")
+        self.assertIn("adapter request schema", operation_input_error(vector, scenario(bad), "v") or "")
         # A negative scenario skips validation and reaches the SDK.
-        self.assertIsNone(operation_input_error(vector, {**bad, "expected": {"ok": False}}, "v"))
-        good = {"name": "good", "input": {"header": "Payment x"}, "expected": {"ok": True}}
+        self.assertIsNone(operation_input_error(vector, scenario({**bad, "expected": {"ok": False}}), "v"))
+        good = scenario({"name": "good", "input": {"header": "Payment x"}, "expected": {"ok": True}})
         self.assertIsNone(operation_input_error(vector, good, "v"))
         # Legacy command vectors are not checked.
-        self.assertIsNone(operation_input_error({"commands": {"parse": "p"}}, bad, "v"))
+        self.assertIsNone(operation_input_error(vector_file({"parse": "p"}), scenario(bad), "v"))
 
 
 class LookupPathEncodingTest(unittest.TestCase):
@@ -2021,7 +2062,7 @@ class ManifestAndFlowEdgeCasesTest(unittest.TestCase):
 
     def test_unparsable_redirect_target_is_not_followed(self) -> None:
         cases = {"/a": {"path": "/a", "redirect_to": "http://["}}
-        self.assertFalse(answers_challenge(cases["/a"], cases))
+        self.assertFalse(answers(cases["/a"], cases))
         self.assertIsNone(lookup_path("//[", ""))
 
     def test_later_manifest_without_profile_drops_earlier_profile(self) -> None:
@@ -2049,7 +2090,7 @@ class MarkdownEscapingTest(unittest.TestCase):
         # and pipes must not add a table row or heading, and a backtick in a key must
         # not close its code span.
         hostile = "evil\n| fake | 1 | 1 | 1 | 1 |\n# Heading"
-        report = {
+        report: Report = {
             "specs": {"source": "s", "commit": "c"},
             "totals": {"rules": 1, "tagged": 0, "covered": 0, "table_rows": 0},
             "drafts": [
@@ -2060,9 +2101,12 @@ class MarkdownEscapingTest(unittest.TestCase):
                     "tagged": 0,
                     "covered": 0,
                     "table_rows": 0,
-                    "uncovered": [{"key": "a\x60b", "line": 3, "excerpt": "MUST <b>x</b> [l](u)"}],
+                    "uncovered": [
+                        {"key": "a\x60b", "line": 3, "section": "", "keywords": [], "excerpt": "MUST <b>x</b> [l](u)"}
+                    ],
                 }
             ],
+            "coverage": {},
             "profiles": {},
             "unknown_references": [],
             "unknown_reference_sources": {},
@@ -2085,108 +2129,105 @@ class MarkdownEscapingTest(unittest.TestCase):
 class FlowModeForcedStatusTest(unittest.TestCase):
     def test_forced_non_402_status_is_server_only_coverage(self) -> None:
         # flow_runner stops at the first non-402 response, before any adapter call.
-        self.assertEqual(flow_mode({"name": "e", "path": "/e", "force_status": 500}), "raw_http")
+        self.assertEqual(mode_of({"name": "e", "path": "/e", "force_status": 500}), "raw_http")
         # A forced 402 carries no WWW-Authenticate either, so the adapter is never called.
-        self.assertEqual(flow_mode({"name": "p", "path": "/p", "force_status": 402}), "raw_http")
+        self.assertEqual(mode_of({"name": "p", "path": "/p", "force_status": 402}), "raw_http")
         # The first request goes to challenge_path's case, so its forced status decides.
         forced = {"name": "f", "path": "/f", "force_status": 500}
         via = {"name": "v", "path": "/v", "challenge_path": "/f"}
-        self.assertEqual(flow_mode(via, {"/f": forced, "/v": via}), "raw_http")
-        self.assertEqual(flow_mode({"name": "o", "path": "/o", "challenge_path": "/v"}, {"/v": via}), "ordinary")
+        self.assertEqual(mode_of(via, {"/f": forced, "/v": via}), "raw_http")
+        self.assertEqual(mode_of({"name": "o", "path": "/o", "challenge_path": "/v"}, {"/v": via}), "ordinary")
         # Nor does a no_payment, discovery or JSON-RPC case answer with a challenge.
         for flag in ("no_payment", "discovery", "json_rpc"):
             target = {"name": "t", "path": "/t", flag: True}
             via_flag = {"name": "w", "path": "/w", "challenge_path": "/t"}
-            self.assertEqual(flow_mode(via_flag, {"/t": target, "/w": via_flag}), "raw_http")
+            self.assertEqual(mode_of(via_flag, {"/t": target, "/w": via_flag}), "raw_http")
         self.assertEqual(
-            flow_mode({"name": "c", "path": "/c", "force_status": 500, "client_flow": True}),
+            mode_of({"name": "c", "path": "/c", "force_status": 500, "client_flow": True}),
             "client_flow",
         )
 
     def test_cases_the_server_never_answers_with_a_challenge(self) -> None:
         # The server looks cases up by pathname, so a query or fragment in path is a 404.
-        self.assertEqual(flow_mode({"name": "q", "path": "/q?x=1"}), "raw_http")
-        self.assertEqual(flow_mode({"name": "h", "path": "/h#f"}), "raw_http")
+        self.assertEqual(mode_of({"name": "q", "path": "/q?x=1"}), "raw_http")
+        self.assertEqual(mode_of({"name": "h", "path": "/h#f"}), "raw_http")
         # A missing challenge_path case fails in flow_runner before any adapter call.
-        self.assertEqual(flow_mode({"name": "m", "path": "/m", "challenge_path": "/none"}, {}), "raw_http")
+        self.assertEqual(mode_of({"name": "m", "path": "/m", "challenge_path": "/none"}, {}), "raw_http")
 
     def test_request_mpp_charge_rejects_never_reaches_the_adapter(self) -> None:
         # compliance-server.ts validates request with zod before it answers 402.
         full = {"amount": "1", "currency": "USD", "recipient": "m", "expires": "2099-01-01T00:00:00Z"}
-        self.assertEqual(flow_mode({"name": "d", "path": "/d"}), "ordinary")
-        self.assertEqual(flow_mode({"name": "f", "path": "/f", "request": full}), "ordinary")
-        self.assertEqual(flow_mode({"name": "r", "path": "/r", "request": {**full, "resource": "/r"}}), "ordinary")
+        self.assertEqual(mode_of({"name": "d", "path": "/d"}), "ordinary")
+        self.assertEqual(mode_of({"name": "f", "path": "/f", "request": full}), "ordinary")
+        self.assertEqual(mode_of({"name": "r", "path": "/r", "request": {**full, "resource": "/r"}}), "ordinary")
         missing = {k: v for k, v in full.items() if k != "expires"}
-        self.assertEqual(flow_mode({"name": "m", "path": "/m", "request": missing}), "raw_http")
-        self.assertEqual(flow_mode({"name": "n", "path": "/n", "request": {**full, "amount": 1}}), "raw_http")
-        self.assertEqual(flow_mode({"name": "x", "path": "/x", "request": {**full, "resource": 2}}), "raw_http")
+        self.assertEqual(mode_of({"name": "m", "path": "/m", "request": missing}), "raw_http")
+        self.assertEqual(mode_of({"name": "n", "path": "/n", "request": {**full, "amount": 1}}), "raw_http")
+        self.assertEqual(mode_of({"name": "x", "path": "/x", "request": {**full, "resource": 2}}), "raw_http")
 
     def test_redirect_reaches_the_adapter_only_through_a_challenge_case(self) -> None:
         paid = {"name": "t", "path": "/t"}
         free = {"name": "n", "path": "/n", "no_payment": True}
         cases = {"/t": paid, "/n": free}
-        self.assertEqual(flow_mode({"name": "r", "path": "/r", "redirect_to": "/t"}, cases), "ordinary")
-        self.assertEqual(flow_mode({"name": "r", "path": "/r", "redirect_to": "/n"}, cases), "raw_http")
-        self.assertEqual(flow_mode({"name": "r", "path": "/r", "redirect_to": "/gone"}, cases), "raw_http")
+        self.assertEqual(mode_of({"name": "r", "path": "/r", "redirect_to": "/t"}, cases), "ordinary")
+        self.assertEqual(mode_of({"name": "r", "path": "/r", "redirect_to": "/n"}, cases), "raw_http")
+        self.assertEqual(mode_of({"name": "r", "path": "/r", "redirect_to": "/gone"}, cases), "raw_http")
         # The server's second listener on port + 1 serves the same cases; no other offset listens.
         self.assertEqual(
-            flow_mode({"name": "r", "path": "/r", "redirect_to": "/t", "redirect_to_port_offset": 1}, cases),
+            mode_of({"name": "r", "path": "/r", "redirect_to": "/t", "redirect_to_port_offset": 1}, cases),
             "ordinary",
         )
         self.assertEqual(
-            flow_mode({"name": "r", "path": "/r", "redirect_to": "/n", "redirect_to_port_offset": 1}, cases),
+            mode_of({"name": "r", "path": "/r", "redirect_to": "/n", "redirect_to_port_offset": 1}, cases),
             "raw_http",
         )
         self.assertEqual(
-            flow_mode({"name": "r", "path": "/r", "redirect_to": "/t", "redirect_to_port_offset": 2}, cases),
+            mode_of({"name": "r", "path": "/r", "redirect_to": "/t", "redirect_to_port_offset": 2}, cases),
             "raw_http",
         )
-        self.assertEqual(
-            flow_mode({"name": "r", "path": "/r", "redirect_to": "/t", "redirect_to_port_offset": True}, cases),
-            "raw_http",
-        )
-        self.assertEqual(flow_mode({"name": "r", "path": "/r", "redirect_to": "http://x/t"}, cases), "raw_http")
+        self.assertEqual(mode_of({"name": "r", "path": "/r", "redirect_to": "http://x/t"}, cases), "raw_http")
         # The server redirects before it looks at no_payment.
         via = {"name": "v", "path": "/v", "challenge_path": "/np"}
         both = {"/np": {"name": "np", "path": "/np", "no_payment": True, "redirect_to": "/t"}, **cases}
-        self.assertEqual(flow_mode(via, both), "ordinary")
+        self.assertEqual(mode_of(via, both), "ordinary")
         loop = {
             "/a": {"name": "a", "path": "/a", "redirect_to": "/b"},
             "/b": {"name": "b", "path": "/b", "redirect_to": "/a"},
         }
-        self.assertEqual(flow_mode(loop["/a"], loop), "raw_http")
+        self.assertEqual(mode_of(loop["/a"], loop), "raw_http")
         # The first request uses the challenge_path case's own method, not the claiming case's.
         put_redirect = {"/pr": {"name": "pr", "path": "/pr", "redirect_to": "/t", "http_method": "PUT"}, **cases}
-        self.assertEqual(flow_mode({"name": "c", "path": "/c", "challenge_path": "/pr"}, put_redirect), "raw_http")
+        self.assertEqual(mode_of({"name": "c", "path": "/c", "challenge_path": "/pr"}, put_redirect), "raw_http")
         get_redirect = {"/gr": {"name": "gr", "path": "/gr", "redirect_to": "/t"}, **cases}
         self.assertEqual(
-            flow_mode({"name": "c", "path": "/c", "challenge_path": "/gr", "http_method": "PUT"}, get_redirect),
+            mode_of({"name": "c", "path": "/c", "challenge_path": "/gr", "http_method": "PUT"}, get_redirect),
             "ordinary",
         )
         # urllib follows a 302 only for GET, HEAD and POST.
         for method, mode in [("POST", "ordinary"), ("HEAD", "ordinary"), ("PUT", "raw_http"), ("DELETE", "raw_http")]:
             case = {"name": "r", "path": "/r", "redirect_to": "/t", "http_method": method}
-            self.assertEqual(flow_mode(case, cases), mode, method)
+            self.assertEqual(mode_of(case, cases), mode, method)
 
     def test_flow_case_must_be_found_and_answer_402(self) -> None:
         cases = {"/t": {"name": "t", "path": "/t"}}
         # flow_runner appends initial_query; a query keeps the pathname, a path does not.
-        self.assertEqual(flow_mode({"name": "q", "path": "/q", "initial_query": "?a=1"}, cases), "ordinary")
-        self.assertEqual(flow_mode({"name": "q", "path": "/q", "initial_query": "/missing"}, cases), "raw_http")
+        self.assertEqual(mode_of({"name": "q", "path": "/q", "initial_query": "?a=1"}, cases), "ordinary")
+        self.assertEqual(mode_of({"name": "q", "path": "/q", "initial_query": "/missing"}, cases), "raw_http")
         via = {"name": "v", "path": "/v", "challenge_path": "/c"}
         bad = {"/c": {"name": "c", "path": "/c", "initial_query": "/x"}, **cases}
-        self.assertEqual(flow_mode(via, bad), "raw_http")
+        self.assertEqual(mode_of(via, bad), "raw_http")
         # The server keys cases by the normalized pathname: these never match.
         for path in ["/a/../b", "/a/./b", "/a/%2e%2e/b", "/a\\b"]:
-            self.assertEqual(flow_mode({"name": "u", "path": path}, cases), "raw_http", path)
+            self.assertEqual(mode_of({"name": "u", "path": path}, cases), "raw_http", path)
         # urllib never sends these at all.
         for path in ["/a b", "/caf\u00e9"]:
-            self.assertEqual(flow_mode({"name": "u", "path": path}, cases), "unsent", path)
-        self.assertEqual(flow_mode({"name": "p", "path": "/a%20b"}, cases), "ordinary")
+            self.assertEqual(mode_of({"name": "u", "path": path}, cases), "unsent", path)
+        self.assertEqual(mode_of({"name": "p", "path": "/a%20b"}, cases), "ordinary")
         # A problem-details case answers with its own status; only 402 has a challenge.
         for status, mode in [(402, "ordinary"), (400, "raw_http"), (500, "raw_http")]:
-            case = {"name": "pd", "path": "/pd", "expect_problem_details": {"status": status}}
-            self.assertEqual(flow_mode(case, cases), mode, status)
+            problem = {"type": "about:blank", "title": "t", "status": status}
+            case = {"name": "pd", "path": "/pd", "expect_problem_details": problem}
+            self.assertEqual(mode_of(case, cases), mode, status)
 
     def test_flow_case_without_golden_result_is_not_coverage(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -2207,13 +2248,11 @@ class FlowModeForcedStatusTest(unittest.TestCase):
     def test_empty_redirect_to_is_no_redirect(self) -> None:
         # compliance-server.ts checks if (flowCase.redirect_to), so "" never redirects.
         cases = {"/t": {"name": "t", "path": "/t"}}
-        self.assertEqual(flow_mode({"name": "e", "path": "/e", "redirect_to": ""}, cases), "ordinary")
+        self.assertEqual(mode_of({"name": "e", "path": "/e", "redirect_to": ""}, cases), "ordinary")
         self.assertEqual(
-            flow_mode({"name": "e", "path": "/e", "redirect_to": "", "redirect_to_port_offset": 1}, cases), "ordinary"
+            mode_of({"name": "e", "path": "/e", "redirect_to": "", "redirect_to_port_offset": 1}, cases), "ordinary"
         )
-        self.assertEqual(
-            flow_mode({"name": "e", "path": "/e", "redirect_to": "", "no_payment": True}, cases), "raw_http"
-        )
+        self.assertEqual(mode_of({"name": "e", "path": "/e", "redirect_to": "", "no_payment": True}, cases), "raw_http")
 
 
 class GenerateCommitStabilityTest(unittest.TestCase):
@@ -2290,7 +2329,7 @@ class ReviewFindingTests(unittest.TestCase):
             )
             requirements, warnings, table_rows, files = extract_all(specs, RENDER)
         claims = [Claim("vectors/a.json#x", ["req-tempo-charge-01", "req-tempo-charge-002"])]
-        profiles = {"go": {"profile": ["tempo-charge"], "capabilities": []}}
+        profiles = {"go": AdapterProfile(profile=["tempo-charge"], capabilities=[])}
         report = build_report(requirements, claims, profiles, warnings, {}, table_rows, draft_files=files)
         (draft,) = report["drafts"]
         self.assertEqual((draft["rules"], draft["tagged"], draft["covered"]), (2, 1, 1))
@@ -2317,7 +2356,9 @@ class ReviewFindingTests(unittest.TestCase):
             self.assertTrue(label and label.endswith("-dirty"))
             extract = gap_report.extract_all
 
-            def extract_then_edit(path: Path, render, drafts=None):  # type: ignore[no-untyped-def]
+            def extract_then_edit(
+                path: Path, render: gap_report.Renderer, drafts: frozenset[str] | None = None
+            ) -> tuple[list[Requirement], list[str], dict[str, int], dict[str, str]]:
                 result = extract(path, render, drafts)
                 draft.write_text("# A\n\nZ SHOULD hold.\n", encoding="utf-8")
                 return result
@@ -2349,11 +2390,11 @@ class LeadingListItemIdTest(unittest.TestCase):
 class SkippedTestTest(unittest.TestCase):
     def test_tests_with_null_inputs_call_nothing(self) -> None:
         # vector_runner skips a format test with no object and a parse test with no wire.
-        vector = {"commands": {"parse": "parse-challenge", "format": "format-challenge"}}
-        self.assertEqual(scenario_commands(vector, {"object": None, "tests": {"format": True}}), ())
-        self.assertEqual(scenario_commands(vector, {"wire": None, "tests": {"parse": True}}), ())
+        vector = vector_file({"parse": "parse-challenge", "format": "format-challenge"})
+        self.assertEqual(scenario_commands(vector, scenario({"object": None, "tests": {"format": True}})), ())
+        self.assertEqual(scenario_commands(vector, scenario({"wire": None, "tests": {"parse": True}})), ())
         self.assertEqual(
-            scenario_commands(vector, {"object": {}, "tests": {"format": True}}),
+            scenario_commands(vector, scenario({"object": {}, "tests": {"format": True}})),
             ("parse-challenge", "format-challenge"),
         )
 
@@ -2868,10 +2909,10 @@ def pair_scenario(**extra: object) -> dict[str, object]:
     return scenario
 
 
-def pair_claims(scenarios: list[dict[str, Any]], snapshots: dict[str, object] | None = None) -> list[Claim]:
+def pair_claims(scenarios: list[dict[str, object]], snapshots: dict[str, object] | None = None) -> list[Claim]:
     """The pair claims of scenarios, with a snapshot for each unless snapshots says otherwise."""
     if snapshots is None:
-        snapshots = {scenario["name"]: snapshot_of(scenario) for scenario in scenarios}
+        snapshots = {PairScenario.model_validate(scenario).name: snapshot_of(scenario) for scenario in scenarios}
     with tempfile.TemporaryDirectory() as directory:
         path = Path(directory) / "scenarios.json"
         path.write_text(json.dumps({"scenarios": scenarios}), encoding="utf-8")
@@ -2879,8 +2920,8 @@ def pair_claims(scenarios: list[dict[str, Any]], snapshots: dict[str, object] | 
         return load_pair_claims(path)
 
 
-def snapshot_of(scenario: dict[str, Any]) -> list[dict[str, object]]:
-    return [{"name": step["name"], "status": 402} for step in scenario["steps"]]
+def snapshot_of(scenario: Mapping[str, object]) -> list[dict[str, object]]:
+    return [{"name": step.name, "status": 402} for step in PairScenario.model_validate(scenario).steps]
 
 
 class PairClaimTests(unittest.TestCase):
@@ -3095,7 +3136,7 @@ class PairClaimTests(unittest.TestCase):
         report = build_report(
             requirements,
             claims,
-            {"go": {"profile": ["x"], "capabilities": PAIR_SERVER}},
+            {"go": AdapterProfile(profile=["x"], capabilities=PAIR_SERVER)},
             warnings,
             {},
             adapters={"go": PAIR_SERVER, "typescript": PAIR_SERVER},

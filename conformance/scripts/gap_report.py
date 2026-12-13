@@ -48,26 +48,46 @@ import urllib.request
 import xml.etree.ElementTree as ET
 import xml.parsers.expat
 from bisect import bisect_left
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from fractions import Fraction
 from pathlib import Path
-from typing import Any
+from typing import Literal, NotRequired, TypedDict, cast
 
 from harness import (
     ADAPTERS_DIR,
     CONFORMANCE_DIR,
     FLOW_CASES_PATH,
-    OPERATIONS,
+    OPERATION_REGISTRY,
     VECTORS_DIR,
-    load_flow_cases,
-    load_flow_results,
+    load_adapter_manifest,
+    load_flow_case_file,
+    load_flow_result_file,
     load_json,
     schema_error_message,
     schema_errors,
     validate_value,
     validate_vector_scenarios,
     vector_input,
+)
+from models import (
+    AdapterRequest,
+    ExpandedWire,
+    ExpectedError,
+    FlowCase,
+    FlowResult,
+    JsonInput,
+    JsonObject,
+    Operation,
+    PairExpectedFailure,
+    PairScenario,
+    PairSnapshotStep,
+    RequirementClaim,
+    ServerVerificationCase,
+    VectorCommands,
+    VectorFile,
+    VectorScenario,
+    VectorTests,
 )
 from pair_runner import (
     CLIENT_CAPABILITIES,
@@ -77,6 +97,7 @@ from pair_runner import (
     load_snapshots,
 )
 from pair_runner import SCENARIOS_PATH as PAIR_SCENARIOS_PATH
+from pydantic import JsonValue, TypeAdapter
 from sdk_version import pinned_version
 from server_verify_runner import CASE_FILE as SERVER_VERIFICATION_PATH
 from server_verify_runner import load_cases
@@ -939,17 +960,26 @@ def extract_all(
     return requirements, warnings, table_rows, first_path
 
 
-@dataclass
+FlowMode = Literal["server_only", "unsent", "raw_http", "client_flow", "ordinary"]
+"""How flow_runner runs a flow case (flow_mode)."""
+
+PairSide = Literal["client", "server"]
+"""The side of a pair whose SDK decides the rules a pair claim names."""
+
+PAIR_SIDES: tuple[PairSide, ...] = ("client", "server")
+
+
+@dataclass(frozen=True, slots=True)
 class Claim:
     """A vector scenario or flow case and the requirement IDs it covers."""
 
     source: str
     requirements: list[str]
     operation: str | None = None
-    adapters: list[str] | None = None
-    sdk_versions: dict[str, str] | None = None
+    adapters: Sequence[str] | None = None
+    sdk_versions: Mapping[str, str] | None = None
     # Flow cases only: server_only, unsent, raw_http, client_flow or ordinary, as flow_runner runs them.
-    flow_mode: str | None = None
+    flow_mode: FlowMode | None = None
     # Why no SDK can pass this claim for real, if none can: the vector runner refuses the
     # claim's whole file, or the scenario calls a legacy command that maps to no adapter
     # operation (the runner fails it before starting any SDK, so it could only "pass" by
@@ -963,7 +993,7 @@ class Claim:
     # claim's file that selects the adapter (this scenario included), in file order. As the
     # runner walks the file for an adapter it resolves the adapter's SDK version and parses
     # each such expression; if either raises, the whole file is aborted for that adapter.
-    file_constraints: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    file_constraints: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
     # Vector claims only: adapters for which the runner crashes on this claim's file (an
     # adapter-restricted generate scenario with no expected value), so it covers nothing
     # for them while the other adapters run the file normally.
@@ -973,14 +1003,14 @@ class Claim:
     # both ways, so a server rule counts for an adapter that serves (http.server) to the
     # reference client, and a client rule for one that has the pair client operations
     # and pays the reference server.
-    pair_side: str | None = None
+    pair_side: PairSide | None = None
     # Pair claims only: the scenario's expectedFailures entries that cover a claimed
     # step, or one of the claimed fields of it. The claim counts for no adapter whose
     # pair with the reference adapter (on the claim's side) such an entry applies to.
-    pair_expected_failures: tuple[dict[str, Any], ...] = ()
+    pair_expected_failures: tuple[PairExpectedFailure, ...] = ()
 
 
-def scenario_commands(vector: dict[str, Any], scenario: dict[str, Any]) -> tuple[str, ...]:
+def scenario_commands(vector: VectorFile, scenario: VectorScenario) -> tuple[str, ...]:
     """Return the operations a scenario's tests call, as _run_scenario dispatches them.
 
     commands.operation is handled separately; a generate command is the only one called
@@ -991,25 +1021,27 @@ def scenario_commands(vector: dict[str, Any], scenario: dict[str, Any]) -> tuple
     parsing both wire values with the parse command (except for base64url.encode), so it
     calls the parse command as well.
     """
-    commands = vector["commands"]
-    if "operation" in commands:
+    commands = vector.commands
+    if commands.operation is not None:
         return ()
-    if "generate" in commands:
-        return (commands["generate"],)
-    tests = scenario.get("tests") or {}
-    parse, format_ = commands.get("parse"), commands.get("format")
+    if commands.generate is not None:
+        return (commands.generate,)
+    tests = scenario.tests or VectorTests()
+    parse, format_ = commands.parse, commands.format
     # The runner reads its inputs as _run_scenario does: a base64url vector's decoded and
     # encoded values, otherwise object and wire. It skips a parse test with no wire value
     # and a format or roundtrip test with no object, so such a test checks nothing.
+    obj: JsonValue
+    wire: str | ExpandedWire | None
     if parse and parse.startswith("base64url."):
-        obj, wire = scenario.get("decoded"), scenario.get("encoded")
+        obj, wire = scenario.decoded, scenario.encoded
     else:
-        obj, wire = scenario.get("object"), scenario.get("wire")
-    runs_parse = tests.get("parse") is not None and bool(parse) and wire is not None
-    runs_format = tests.get("format") is not None and bool(format_) and obj is not None
-    roundtrip = tests.get("roundtrip") is True and bool(parse) and bool(format_) and obj is not None
-    semantic_format = runs_format and tests.get("format") is True and bool(parse) and format_ != "base64url.encode"
-    needed = []
+        obj, wire = scenario.object, scenario.wire
+    runs_parse = tests.parse is not None and bool(parse) and wire is not None
+    runs_format = tests.format is not None and bool(format_) and obj is not None
+    roundtrip = tests.roundtrip is True and bool(parse) and bool(format_) and obj is not None
+    semantic_format = runs_format and tests.format is True and bool(parse) and format_ != "base64url.encode"
+    needed: list[str] = []
     if parse and (runs_parse or roundtrip or semantic_format):
         needed.append(parse)
     if format_ and (runs_format or roundtrip):
@@ -1017,11 +1049,20 @@ def scenario_commands(vector: dict[str, Any], scenario: dict[str, Any]) -> tuple
     return tuple(needed)
 
 
-def scenario_operations(vector: dict[str, Any], scenario: dict[str, Any]) -> tuple[str, ...]:
+def scenario_operations(vector: VectorFile, scenario: VectorScenario) -> tuple[str, ...]:
     """Return the registered operations exercised by this scenario."""
-    if "operation" in vector["commands"]:
-        return (vector["commands"]["operation"],)
-    return tuple(op for op in scenario_commands(vector, scenario) if op in OPERATIONS)
+    operation = vector.commands.operation
+    if operation is not None:
+        return (operation,)
+    return tuple(op for op in scenario_commands(vector, scenario) if op in OPERATION_REGISTRY.operations)
+
+
+def scenario_wire(scenario: VectorScenario) -> str | None:
+    """The wire value vector_runner parses for a scenario: an expanded wire is spelled out."""
+    wire = scenario.wire
+    if isinstance(wire, ExpandedWire):
+        return f"{wire.prefix}{wire.repeat * wire.count}{wire.suffix or ''}"
+    return wire
 
 
 # Scenario fields that name adapters. A file whose only schema errors are in them is
@@ -1029,7 +1070,7 @@ def scenario_operations(vector: dict[str, Any], scenario: dict[str, Any]) -> tup
 ADAPTER_FIELDS = ("adapters", "maxDurationMsByAdapter", "sdkVersions")
 
 
-def load_vector_claims(path: Path) -> tuple[dict[str, Any], str | None]:
+def load_vector_claims(path: Path) -> tuple[VectorFile, str | None]:
     """A vector file, and why the vector runner refuses all of it, if it does.
 
     The runner validates each file against vector.schema.json before running any of
@@ -1038,7 +1079,9 @@ def load_vector_claims(path: Path) -> tuple[dict[str, Any], str | None]:
     constraint that is not a string. Those claims are reported and count for nothing. A
     malformed constraint expression only aborts the file for the adapter it is keyed by,
     when the runner reaches it for that adapter; version_checker models that. Any other
-    schema error raises, as load_vector does.
+    schema error raises, as load_vector does. A refused file's scenarios come without
+    their adapters, sdkVersions and maxDurationMsByAdapter: its claims count for nothing,
+    so nothing reads them.
     """
     vector = load_json(path)
     errors = schema_errors(vector, "vector.schema.json")
@@ -1049,11 +1092,17 @@ def load_vector_claims(path: Path) -> tuple[dict[str, Any], str | None]:
         raise ValueError(schema_error_message(errors[0], str(path)))
     validate_vector_scenarios(vector, str(path))
     if not errors:
-        return vector, None
-    return vector, f"the runner refuses its file ({schema_error_message(errors[0], f'vectors/{path.name}')})"
+        return VectorFile.model_validate(vector), None
+    scenarios = [
+        {key: value for key, value in scenario.items() if key not in ADAPTER_FIELDS} for scenario in vector["scenarios"]
+    ]
+    return (
+        VectorFile.model_validate({**vector, "scenarios": scenarios}),
+        f"the runner refuses its file ({schema_error_message(errors[0], f'vectors/{path.name}')})",
+    )
 
 
-def operation_input_error(vector: dict[str, Any], scenario: dict[str, Any], vector_name: str) -> str | None:
+def operation_input_error(vector: VectorFile, scenario: VectorScenario, vector_name: str) -> str | None:
     """Why the runner fails an operation scenario for every SDK before calling one, if it does.
 
     For an operation vector whose scenario does not expect ok: false, vector_runner sends
@@ -1069,21 +1118,20 @@ def operation_input_error(vector: dict[str, Any], scenario: dict[str, Any], vect
     first call of each test is checked here; the semantic and roundtrip follow-up parses take
     adapter output, which is not known in advance.
     """
-    commands = vector.get("commands", {})
-    operation = commands.get("operation")
+    operation = vector.commands.operation
     if not operation:
-        return vector_input_error(commands, scenario)
-    if expects_failure(scenario.get("expected"), "ok"):
+        return vector_input_error(vector.commands, scenario)
+    if expects_failure(scenario.expected, "ok"):
         return None
-    input_value = scenario.get("input")
+    input_value = scenario.input
     # The runner adds the node's URL to node scenarios before it calls the adapter.
     if operation in NODE_OPERATIONS and isinstance(input_value, dict):
         input_value = {**input_value, "rpcUrl": "http://127.0.0.1:8545"}
-    request = {
+    request: AdapterRequest = {
         "schema": 1,
         "op": operation,
         "input": input_value,
-        "context": {"caseName": scenario["name"], "vectorName": vector_name},
+        "context": {"caseName": scenario.name, "vectorName": vector_name},
     }
     try:
         validate_value(request, "adapter-request.schema.json", "request")
@@ -1092,36 +1140,34 @@ def operation_input_error(vector: dict[str, Any], scenario: dict[str, Any], vect
     return None
 
 
-def vector_input_error(commands: dict[str, Any], scenario: dict[str, Any]) -> str | None:
+def vector_input_error(commands: VectorCommands, scenario: VectorScenario) -> str | None:
     """Why the runner fails a vector test's first call for every SDK, if it does.
 
     Mirrors vector_runner._run_scenario: a generate command alone when present, else a parse
     test on the wire value, a format test on the object and a roundtrip test's format call,
     each with the input and the expectation the runner gives it.
     """
-    tests = scenario.get("tests") or {}
-    parse, format_, generate = commands.get("parse"), commands.get("format"), commands.get("generate")
-    calls: list[tuple[str, Any, Any]] = []
+    tests = scenario.tests or VectorTests()
+    parse, format_, generate = commands.parse, commands.format, commands.generate
+    # Each call's command, its input, and whether its test expects an error, which skips validation.
+    calls: list[tuple[str, JsonValue, bool]] = []
     if generate is not None:
-        test = tests.get("generate")
-        expected = test if test is not None and test is not True else {"success": True}
-        calls.append((generate, scenario.get("input"), expected))
+        calls.append((generate, scenario.input, isinstance(tests.generate, ExpectedError)))
     else:
-        base64url = bool(parse) and str(parse).startswith("base64url.")
-        obj = scenario.get("decoded") if base64url else scenario.get("object")
-        wire = scenario.get("encoded") if base64url else VectorRunner().scenario_wire(scenario)
-        parse_test = tests.get("parse")
+        base64url = parse is not None and parse.startswith("base64url.")
+        obj = scenario.decoded if base64url else scenario.object
+        wire = scenario.encoded if base64url else scenario_wire(scenario)
+        parse_test = tests.parse
         if parse_test is not None and parse and wire is not None:
-            calls.append((parse, wire, {"success": True} if parse_test is True else parse_test))
-        format_test = tests.get("format")
+            calls.append((parse, wire, isinstance(parse_test, ExpectedError)))
+        format_test = tests.format
         if format_test is not None and format_ and obj is not None:
-            expected = {"success": True} if format_test in (True, "exact") else format_test
-            calls.append((format_, obj, expected))
+            calls.append((format_, obj, isinstance(format_test, ExpectedError)))
         # A roundtrip test starts with a format call on the object, validated like any other.
-        if tests.get("roundtrip") is True and parse and format_ and obj is not None:
-            calls.append((format_, obj, {"success": True}))
-    for command, input_data, expected in calls:
-        if expects_failure(expected):
+        if tests.roundtrip is True and parse and format_ and obj is not None:
+            calls.append((format_, obj, False))
+    for command, input_data, expects_error in calls:
+        if expects_error:
             continue
         try:
             input_value = vector_input(command, input_data)
@@ -1156,8 +1202,8 @@ def load_claims(
         vector, file_error = load_vector_claims(path)
         # Adapters for which the runner crashes on this file, when only some of them do.
         crashed: set[str] = set()
-        commands = vector.get("commands", {})
-        for scenario in [] if file_error else vector["scenarios"]:
+        commands = vector.commands
+        for scenario in [] if file_error else vector.scenarios:
             # A generate scenario whose tests.generate is missing or true is compared with
             # scenario["expected"]; without one the runner raises KeyError, which aborts
             # the whole file (_run_scenarios lets it escape), so nothing in it runs. The
@@ -1171,9 +1217,9 @@ def load_claims(
             # messageContains that isn't a string raises TypeError in its "in" test once the
             # adapter returns the expected error type, which is the case the vector is for.
             # Treated like the generate crash below: for the listed adapters, or for all.
-            expected = scenario.get("expected")
+            expected = scenario.expected
             error = expected.get("error") if isinstance(expected, dict) else None
-            if commands.get("operation") and (
+            if commands.operation and (
                 not isinstance(expected, dict)
                 or (
                     expected.get("ok") is False
@@ -1184,47 +1230,51 @@ def load_claims(
                     )
                 )
             ):
-                selected = scenario.get("adapters")
+                selected = scenario.adapters
                 if selected:
                     crashed.update(selected)
                     continue
                 file_error = (
-                    f"the runner crashes on its file (vectors/{path.name}#{scenario['name']} "
+                    f"the runner crashes on its file (vectors/{path.name}#{scenario.name} "
                     "has an expected value or error it cannot compare)"
                 )
                 break
-            generate = scenario.get("tests", {}).get("generate")
+            generate = scenario.tests.generate if scenario.tests is not None else None
             if (
-                commands.get("generate")
-                and not commands.get("operation")
-                and "expected" not in scenario
+                commands.generate
+                and not commands.operation
+                and "expected" not in scenario.model_fields_set
                 and generate in (None, True)
             ):
-                selected = scenario.get("adapters")
+                selected = scenario.adapters
                 if selected:
                     crashed.update(selected)
                     continue
                 file_error = (
-                    f"the runner crashes on its file (vectors/{path.name}#{scenario['name']} "
+                    f"the runner crashes on its file (vectors/{path.name}#{scenario.name} "
                     "has no expected value for its generate test)"
                 )
                 break
         file_constraints: dict[str, tuple[str, ...]] = {}
         if not file_error:
-            for scenario in vector["scenarios"]:
-                selected = scenario.get("adapters")
-                for adapter, expression in (scenario.get("sdkVersions") or {}).items():
+            for scenario in vector.scenarios:
+                selected = scenario.adapters
+                for adapter, expression in (scenario.sdk_versions or {}).items():
                     # The runner skips a scenario whose adapters list leaves the adapter
                     # out before it looks at the scenario's versions (an empty list, which
                     # the schema forbids anyway, selects every adapter, as in the runner).
                     if not selected or adapter in selected:
                         file_constraints[adapter] = (*file_constraints.get(adapter, ()), expression)
-        for scenario in vector["scenarios"]:
-            if not scenario.get("requirements"):
+        for scenario in vector.scenarios:
+            if not scenario.requirements:
                 continue
-            source = f"vectors/{path.name}#{scenario['name']}"
+            source = f"vectors/{path.name}#{scenario.name}"
             operations = scenario_operations(vector, scenario)
-            unmapped = [command for command in scenario_commands(vector, scenario) if command not in OPERATIONS]
+            unmapped = [
+                command
+                for command in scenario_commands(vector, scenario)
+                if command not in OPERATION_REGISTRY.operations
+            ]
             error = file_error
             if not error and unmapped:
                 error = (
@@ -1237,54 +1287,55 @@ def load_claims(
             claims.append(
                 Claim(
                     source=source,
-                    requirements=scenario["requirements"],
+                    requirements=scenario.requirements,
                     operation=operations[0] if operations else None,
                     operations=operations[1:],
-                    adapters=scenario.get("adapters"),
-                    sdk_versions=scenario.get("sdkVersions"),
+                    adapters=scenario.adapters,
+                    # A copy keyed by str, the key type of claims built without a scenario.
+                    sdk_versions=None if scenario.sdk_versions is None else dict(scenario.sdk_versions.items()),
                     runner_error=error,
                     file_constraints=file_constraints,
                     crashed_adapters=tuple(sorted(crashed)),
                 )
             )
-    flow_cases = load_flow_cases(flow_cases_path)
+    flow_cases = load_flow_case_file(flow_cases_path).cases
     # flow_runner looks a challenge_path up among every case's path, server_only ones
     # included, and fails the case before sending anything when none has it.
     # Last case wins for a shared path, as in flow_runner's cases_by_path.
-    cases_by_path = {str(flow_case.get("path", "/")): flow_case for flow_case in flow_cases}
+    cases_by_path = {flow_case.path: flow_case for flow_case in flow_cases}
     flow_paths = set(cases_by_path)
     # flow_runner fails a case with no entry in golden-results.json for every adapter
     # ("missing golden case"). Without the file (a test fixture) nothing is checked.
     golden_path = flow_cases_path.parent / "golden-results.json"
     golden = (
-        {str(entry.get("name")): entry for entry in load_flow_results(golden_path)} if golden_path.exists() else None
+        {entry.name: entry for entry in load_flow_result_file(golden_path).results} if golden_path.exists() else None
     )
-    names = [str(flow_case.get("name")) for flow_case in flow_cases]
+    names = [flow_case.name for flow_case in flow_cases]
     for flow_case in flow_cases:
-        if flow_case.get("requirements"):
-            challenge_path = flow_case.get("challenge_path")
+        if flow_case.requirements:
+            challenge_path = flow_case.challenge_path
             flow_error = None
-            if challenge_path and str(challenge_path) not in flow_paths:
+            if challenge_path and challenge_path not in flow_paths:
                 flow_error = (
                     f"challenge_path {challenge_path} names no flow case's path, "
                     "so flow_runner fails it before any request"
                 )
-            elif names.count(str(flow_case["name"])) > 1:
+            elif names.count(flow_case.name) > 1:
                 flow_error = (
                     "another flow case has its name, and flow_runner checks every case "
                     "against the one golden result recorded under that name"
                 )
-            elif golden is not None and str(flow_case["name"]) not in golden:
+            elif golden is not None and flow_case.name not in golden:
                 flow_error = "it has no golden result, so flow_runner fails it for every adapter"
             claims.append(
                 Claim(
-                    source=f"flows/{flow_cases_path.name}#{flow_case['name']}",
-                    requirements=flow_case["requirements"],
+                    source=f"flows/{flow_cases_path.name}#{flow_case.name}",
+                    requirements=flow_case.requirements,
                     flow_mode=flow_mode(flow_case, cases_by_path),
                     runner_error=flow_error,
                     operations=flow_operations(
                         flow_case,
-                        (golden or {}).get(str(flow_case["name"])),
+                        (golden or {}).get(flow_case.name),
                         first_challenge_case(flow_case, cases_by_path),
                     ),
                 )
@@ -1296,21 +1347,21 @@ def load_claims(
     return claims
 
 
-def raw_cases(path: Path, key: str) -> list[dict[str, Any]]:
+def raw_cases(path: Path, key: str) -> list[JsonObject]:
     """The entries under key of a fixture file a runner refused, read without trusting it.
 
     Their claims cover nothing, but their IDs are still cited, so a typo still shows up
     under unknown_references.
     """
     try:
-        document = load_json(path)
+        document: JsonValue = load_json(path)
     except (OSError, ValueError):
         return []
     entries = document.get(key) if isinstance(document, dict) else None
     return [entry for entry in entries if isinstance(entry, dict)] if isinstance(entries, list) else []
 
 
-def claim_ids(value: Any) -> list[str]:
+def claim_ids(value: JsonValue) -> list[str]:
     """The requirement IDs of a claim in a fixture file a runner refused, if it has any."""
     if isinstance(value, list):
         return [req_id for req_id in value if isinstance(req_id, str)]
@@ -1344,6 +1395,13 @@ def fields_overlap(claimed: list[str] | None, covered: list[str] | None) -> bool
     return any(reach(a.split("."), b.split(".")) for a in claimed for b in covered)
 
 
+# pair_runner's and server_verify_runner's loaders make every check their runner makes;
+# these give what the loaders return the fixture models' types.
+_PAIR_SCENARIOS = TypeAdapter(list[PairScenario])
+_PAIR_SNAPSHOTS = TypeAdapter(dict[str, list[PairSnapshotStep]])
+_SERVER_CASES = TypeAdapter(list[ServerVerificationCase])
+
+
 def load_pair_claims(scenarios_path: Path = PAIR_SCENARIOS_PATH, snapshots_path: Path | None = None) -> list[Claim]:
     """Read the client and server requirement claims of each pair scenario.
 
@@ -1357,56 +1415,80 @@ def load_pair_claims(scenarios_path: Path = PAIR_SCENARIOS_PATH, snapshots_path:
     claimed step or field go with the claim; claim_applies decides per adapter which
     of them apply.
     """
-    file_error = None
     try:
-        scenarios = load_scenarios(scenarios_path)
+        scenarios = _PAIR_SCENARIOS.validate_python(load_scenarios(scenarios_path))
     except (OSError, ValueError) as error:
-        file_error = f"pair_runner refuses its file ({error})"
-        scenarios = raw_cases(scenarios_path, "scenarios")
+        return refused_pair_claims(scenarios_path, f"pair_runner refuses its file ({error})")
     if snapshots_path is None:
         snapshots_path = scenarios_path.parent / "snapshots.json"
-    snapshots: dict[str, list[dict[str, Any]]] = {}
-    if not file_error:
-        try:
-            snapshots = load_snapshots(snapshots_path)
-        except (OSError, ValueError, RuntimeError) as error:
-            file_error = f"pair_runner cannot read {snapshots_path.name} ({error})"
+    file_error = None
+    snapshots: dict[str, list[PairSnapshotStep]] = {}
+    try:
+        snapshots = _PAIR_SNAPSHOTS.validate_python(load_snapshots(snapshots_path))
+    except (OSError, ValueError, RuntimeError) as error:
+        file_error = f"pair_runner cannot read {snapshots_path.name} ({error})"
     claims: list[Claim] = []
     for scenario in scenarios:
-        claimed = scenario.get("requirements")
-        if not isinstance(claimed, dict):
+        claimed = scenario.requirements
+        if claimed is None:
             continue
-        name = str(scenario.get("name"))
+        name = scenario.name
         scenario_error = file_error
         if not scenario_error:
             stored = snapshots.get(name)
             if stored is None:
                 scenario_error = "it has no snapshot, so pair_runner fails it for every pair"
-            elif [step["name"] for step in stored] != [step["name"] for step in scenario["steps"]]:
+            elif [step.name for step in stored] != [step.name for step in scenario.steps]:
                 scenario_error = "its snapshot's steps differ from its steps, so pair_runner fails it for every pair"
-        for side in ("client", "server"):
+        sides: tuple[tuple[PairSide, list[RequirementClaim] | None], ...] = (
+            ("client", claimed.client),
+            ("server", claimed.server),
+        )
+        for side, entries in sides:
+            for entry in entries or []:
+                covering: tuple[PairExpectedFailure, ...] = ()
+                if not scenario_error:
+                    covering = tuple(
+                        failure
+                        for failure in scenario.expected_failures or []
+                        if set(failure.steps) & set(entry.steps) and fields_overlap(entry.fields, failure.fields)
+                    )
+                claims.append(
+                    Claim(
+                        source=f"pairs/{scenarios_path.name}#{name}.{side}[{','.join(entry.steps)}]",
+                        requirements=list(entry.ids),
+                        pair_side=side,
+                        pair_expected_failures=covering,
+                        runner_error=scenario_error,
+                    )
+                )
+    return claims
+
+
+def refused_pair_claims(scenarios_path: Path, error: str) -> list[Claim]:
+    """The claims of a pair scenarios file pair_runner refuses, read as raw_cases reads it; each covers nothing."""
+    claims: list[Claim] = []
+    for scenario in raw_cases(scenarios_path, "scenarios"):
+        claimed = scenario.get("requirements")
+        if not isinstance(claimed, dict):
+            continue
+        name = str(scenario.get("name"))
+        for side in PAIR_SIDES:
             entries = claimed.get(side)
             if not isinstance(entries, list):
                 continue
             for entry in entries:
                 if not isinstance(entry, dict):
                     continue
-                steps = [step for step in entry.get("steps") or [] if isinstance(step, str)]
-                fields = entry.get("fields")
-                covering: tuple[dict[str, Any], ...] = ()
-                if not scenario_error:
-                    covering = tuple(
-                        failure
-                        for failure in scenario.get("expectedFailures", [])
-                        if set(failure["steps"]) & set(steps) and fields_overlap(fields, failure.get("fields"))
-                    )
+                # Iterated as written: a string gives its characters and a number raises.
+                listed = cast(Iterable[JsonValue], entry.get("steps") or [])
+                steps = [step for step in listed if isinstance(step, str)]
                 claims.append(
                     Claim(
                         source=f"pairs/{scenarios_path.name}#{name}.{side}[{','.join(steps)}]",
                         requirements=claim_ids(entry.get("ids")),
                         pair_side=side,
-                        pair_expected_failures=covering,
-                        runner_error=scenario_error,
+                        runner_error=error,
                     )
                 )
     return claims
@@ -1419,25 +1501,32 @@ def load_server_verification_claims(path: Path = SERVER_VERIFICATION_PATH) -> li
     that declares the operation, so a claim counts for those adapters, and for none
     when the runner refuses the file (load_cases).
     """
-    error = None
     try:
-        cases = load_cases(path)
+        cases = _SERVER_CASES.validate_python(load_cases(path))
     except (OSError, ValueError) as exc:
         error = f"server_verify_runner refuses its file ({exc})"
-        cases = raw_cases(path, "cases")
+        return [
+            Claim(
+                source=f"server-verification/{path.name}#{case.get('name')}",
+                requirements=claim_ids(case.get("requirements")),
+                operation="server.verify",
+                runner_error=error,
+            )
+            for case in raw_cases(path, "cases")
+            if case.get("requirements")
+        ]
     return [
         Claim(
-            source=f"server-verification/{path.name}#{case.get('name')}",
-            requirements=claim_ids(case.get("requirements")),
+            source=f"server-verification/{path.name}#{case.name}",
+            requirements=list(case.requirements),
             operation="server.verify",
-            runner_error=error,
         )
         for case in cases
-        if case.get("requirements")
+        if case.requirements
     ]
 
 
-def pair_failures(claim: Claim, adapter: str) -> list[dict[str, Any]]:
+def pair_failures(claim: Claim, adapter: str) -> list[PairExpectedFailure]:
     """The claim's expected failures for the pair that decides it for the adapter.
 
     That is the adapter as the server with the reference client for a server claim,
@@ -1449,14 +1538,14 @@ def pair_failures(claim: Claim, adapter: str) -> list[dict[str, Any]]:
     return [
         entry
         for entry in claim.pair_expected_failures
-        if entry["client"] in {"*", client} and entry["server"] in {"*", server}
+        if entry.client in {"*", client} and entry.server in {"*", server}
     ]
 
 
 def flow_operations(
-    flow_case: dict[str, Any],
-    golden_entry: dict[str, Any] | None,
-    challenge_case: dict[str, Any] | None = None,
+    flow_case: FlowCase,
+    golden_entry: FlowResult | None,
+    challenge_case: FlowCase | None = None,
 ) -> tuple[str, ...]:
     """The adapter operations an ordinary flow case calls, as flow_runner runs it.
 
@@ -1475,10 +1564,10 @@ def flow_operations(
     """
     # The flag of the case the server answered with decides, not the claiming case's.
     answered = challenge_case if challenge_case is not None else flow_case
-    if answered.get("invalid_www_authenticate"):
+    if answered.invalid_www_authenticate:
         return ("challenge.parse",)
     operations: tuple[str, ...] = ("challenge.parse", "credential.format")
-    if golden_entry is not None and golden_entry.get("receipt") is not None:
+    if golden_entry is not None and golden_entry.receipt is not None:
         operations += ("receipt.parse",)
     return operations
 
@@ -1488,37 +1577,37 @@ def flow_operations(
 NO_CHALLENGE_FLAGS = ("force_status", "no_payment", "discovery", "json_rpc")
 
 
-def flow_mode(flow_case: dict[str, Any], cases_by_path: dict[str, dict[str, Any]] | None = None) -> str:
+def flow_mode(flow_case: FlowCase, cases_by_path: Mapping[str, FlowCase] | None = None) -> FlowMode:
     """Classify a flow case the way flow_runner dispatches it.
 
     cases_by_path maps each flow case's path to its case, so a challenge_path resolves
     to the case whose response the runner actually reads first.
     """
-    if flow_case.get("server_only"):
+    if flow_case.server_only:
         return "server_only"
     # Same order as flow_runner's dispatch (discovery before JSON-RPC): both send raw
     # HTTP without the adapter; client_flow wins over no_payment; a remaining
     # no_payment case also never calls the adapter.
     # A discovery case sends its own request through perform_request.
-    if flow_case.get("discovery"):
+    if flow_case.discovery:
         return "raw_http" if request_sendable(flow_case) else "unsent"
     # A JSON-RPC case posts a JSON payload (perform_json_request) to base_url + path:
     # the payload always encodes, but urllib refuses a path with a control character,
     # space or non-ASCII text, so such a case is never sent.
-    if flow_case.get("json_rpc"):
-        path = str(flow_case.get("path", "/"))
+    if flow_case.json_rpc:
+        path = flow_case.path
         return "raw_http" if all(0x20 < ord(char) < 0x7F for char in path) else "unsent"
-    if flow_case.get("client_flow"):
+    if flow_case.client_flow:
         return "client_flow"
     # Every other case first sends the challenge_path case's request (its own when none
     # is named). When perform_request cannot send it, the case raises before the server
     # sees anything, so it checks nothing: "unsent", never coverage.
     first = flow_case
-    if flow_case.get("challenge_path") and cases_by_path is not None:
-        first = cases_by_path.get(str(flow_case["challenge_path"])) or flow_case
+    if flow_case.challenge_path and cases_by_path is not None:
+        first = cases_by_path.get(flow_case.challenge_path) or flow_case
     if not request_sendable(first):
         return "unsent"
-    if flow_case.get("no_payment"):
+    if flow_case.no_payment:
         return "raw_http"
     # The first request goes to challenge_path's case when one is named. The compliance
     # server answers that case without a challenge when it is a force_status (any status,
@@ -1529,56 +1618,51 @@ def flow_mode(flow_case: dict[str, Any], cases_by_path: dict[str, dict[str, Any]
     return "ordinary" if first_challenge_case(flow_case, cases_by_path) is not None else "raw_http"
 
 
-def first_challenge_case(
-    flow_case: dict[str, Any], cases_by_path: dict[str, dict[str, Any]] | None
-) -> dict[str, Any] | None:
+def first_challenge_case(flow_case: FlowCase, cases_by_path: Mapping[str, FlowCase] | None) -> FlowCase | None:
     """The case whose 402 challenge answers flow_runner's first request, or None.
 
     That is the challenge_path case when one is named, else flow_case, followed through
     any redirects to the case that finally answers (see answering_case). None means no
     challenge reaches the adapter.
     """
-    first: dict[str, Any] | None = flow_case
-    if flow_case.get("challenge_path") and cases_by_path is not None:
+    first: FlowCase | None = flow_case
+    if flow_case.challenge_path and cases_by_path is not None:
         # flow_runner fails with missing_challenge_case, before any adapter call.
-        first = cases_by_path.get(str(flow_case["challenge_path"]))
+        first = cases_by_path.get(flow_case.challenge_path)
     # flow_runner sends that first request with the method of the case it goes to
     # (perform_request(url, challenge_case)), the challenge_path case's when one is named.
-    method = str((first or flow_case).get("http_method", "GET")).upper()
+    method = ((first or flow_case).http_method or "GET").upper()
     if first is not None and not request_sendable(first):
         return None
     # flow_runner appends that case's initial_query to its path (flow_case_url).
-    query = str((first or {}).get("initial_query") or "")
+    query = (first.initial_query if first is not None else None) or ""
     return answering_case(first, cases_by_path, method=method, query=query)
 
 
-def request_sendable(case: dict[str, Any]) -> bool:
+def request_sendable(case: FlowCase) -> bool:
     """Whether flow_runner's perform_request can send this case's request at all.
 
-    perform_request encodes the case's body as UTF-8 for a POST, PUT or PATCH (its
-    http_method as written) before it sends anything; a body that is not a string, or
-    holds a lone surrogate, raises there. It also adds the case's Accept-Payment and
+    perform_request encodes the case's body (a string) as UTF-8 for a POST, PUT or
+    PATCH (its http_method as written) before it sends anything; a body that holds a
+    lone surrogate raises there. It also adds the case's Accept-Payment and
     Idempotency-Key headers (str() of each truthy value), which http.client refuses
     when they hold CR or LF or fall outside Latin-1, and refuses a URL with a control
     character, space or non-ASCII text. Either way no request reaches the server.
     """
-    if case.get("http_method", "GET") in {"POST", "PUT", "PATCH"}:
-        body = case.get("body")
+    if (case.http_method or "GET") in {"POST", "PUT", "PATCH"}:
+        body = case.body
         if body is not None:
-            if not isinstance(body, str):
-                return False
             try:
                 body.encode("utf-8")
             except UnicodeEncodeError:
                 return False
-    for key in ("accept_payment", "idempotency_key"):
-        value = case.get(key)
-        if value and not header_value_sendable(str(value)):
+    for value in (case.accept_payment, case.idempotency_key):
+        if value and not header_value_sendable(value):
             return False
     # flow_case_url appends initial_query to path; http.client refuses a request target
     # with a control character or space, and cannot encode one outside ASCII.
-    query = case.get("initial_query")
-    target = f"{case.get('path', '/')}{'' if query is None else query}"
+    query = case.initial_query
+    target = f"{case.path}{'' if query is None else query}"
     return all(0x20 < ord(char) < 0x7F for char in target)
 
 
@@ -1631,7 +1715,7 @@ MPPX_DATETIME = re.compile(
 )
 
 
-def charge_request_fits(request: Any) -> bool:
+def charge_request_fits(request: JsonInput) -> bool:
     """Whether the compliance server's mpp.charge accepts a flow case's request object.
 
     Mirrors the zod schema of baseMethod's request in compliance-server.ts: amount,
@@ -1647,16 +1731,18 @@ def charge_request_fits(request: Any) -> bool:
         return False
     # mpp.charge lifts expires into the Challenge, whose schema (mppx zod.datetime)
     # rejects anything but this ISO 8601 form, so the server throws before any 402.
-    if not MPPX_DATETIME.fullmatch(request["expires"]):
+    expires = request["expires"]
+    if not isinstance(expires, str) or not MPPX_DATETIME.fullmatch(expires):
         return False
     # The server spreads the whole request into mpp.charge, which also reads description,
     # meta and scope as Challenge options (Challenge schema: description a string, meta a
     # record of strings, scope merged into meta) and throws on a mistyped one or on a scope
     # that conflicts with meta._mppx_scope. Only the plainly valid forms count.
-    if "description" in request and not isinstance(request["description"], str):
+    description = request.get("description")
+    if "description" in request and not isinstance(description, str):
         return False
     # Challenge.serialize throws on a CR or LF in a quoted-string value, so no 402 is sent.
-    if re.search(r"[\r\n]", request.get("description") or ""):
+    if isinstance(description, str) and re.search(r"[\r\n]", description):
         return False
     meta = request.get("meta")
     if "meta" in request and not (isinstance(meta, dict) and all(isinstance(value, str) for value in meta.values())):
@@ -1671,8 +1757,8 @@ def charge_request_fits(request: Any) -> bool:
 
 
 def answers_challenge(
-    flow_case: dict[str, Any] | None,
-    cases_by_path: dict[str, dict[str, Any]] | None,
+    flow_case: FlowCase | None,
+    cases_by_path: Mapping[str, FlowCase] | None,
     hops: int = 0,
     method: str = "GET",
     query: str = "",
@@ -1685,12 +1771,12 @@ def answers_challenge(
 
 
 def answering_case(
-    flow_case: dict[str, Any] | None,
-    cases_by_path: dict[str, dict[str, Any]] | None,
+    flow_case: FlowCase | None,
+    cases_by_path: Mapping[str, FlowCase] | None,
     hops: int = 0,
     method: str = "GET",
     query: str = "",
-) -> dict[str, Any] | None:
+) -> FlowCase | None:
     """The case whose 402 challenge answers flow_runner's first request, or None if none does.
 
     Only then does flow_runner call the adapter. The server finds a case by the request's
@@ -1711,7 +1797,7 @@ def answering_case(
     while True:
         if flow_case is None or hops > len(cases_by_path or {}):
             return None
-        path = str(flow_case.get("path", "/"))
+        path = flow_case.path
         # The request must reach this case: its path plus any initial_query has to normalize
         # back to the path itself (a query or fragment in path, or an initial_query that adds
         # path segments, sends it to another pathname, usually a 404).
@@ -1719,18 +1805,18 @@ def answering_case(
             return None
         # The server's order (compliance-server.ts): discovery, json_rpc and force_status answer
         # first, then redirect_to, and only then no_payment, so a redirect wins over no_payment.
-        if any(flow_case.get(flag) for flag in ("discovery", "json_rpc", "force_status")):
+        if any((flow_case.discovery, flow_case.json_rpc, flow_case.force_status)):
             return None
         # compliance-server.ts redirects only when redirect_to is truthy, so an empty string (or
         # a port offset with no target) is no redirect and the case answers as if unset.
-        target = flow_case.get("redirect_to")
+        target = flow_case.redirect_to
         if not target:
-            if flow_case.get("no_payment"):
+            if flow_case.no_payment:
                 return None
             # A case with expect_problem_details answers the first request with that
             # problem's status; only a 402 carries the challenge flow_runner parses.
-            problem = flow_case.get("expect_problem_details")
-            if problem and problem.get("status") != 402:
+            problem = flow_case.expect_problem_details
+            if problem is not None and problem.status != 402:
                 return None
             # mpp.charge validates the case's request (compliance-server.ts baseMethod: string
             # amount, currency, recipient and expires, optional string resource) and throws
@@ -1738,21 +1824,21 @@ def answering_case(
             # A case without request gets the server's default one, which fits.
             # requestForFlowCase replaces resource with the request path when
             # bind_request_resource is set, so the case's own resource never reaches mppx.
-            request = flow_case.get("request")
-            if flow_case.get("bind_request_resource") and isinstance(request, dict):
+            request = flow_case.request
+            if flow_case.bind_request_resource and request is not None:
                 request = {**request, "resource": "/"}
             return flow_case if charge_request_fits(request) else None
         if method not in {"GET", "HEAD", "POST"}:
             return None
         try:
-            split = urllib.parse.urlsplit(str(target))
+            split = urllib.parse.urlsplit(target)
         except ValueError:
             # A target urllib cannot parse (such as "http://[") is never followed.
             return None
         # compliance-server.ts listens on port and port + 1 with the same handler; only offset 1
-        # (a JSON integer, not a bool) reaches a listener. Other offsets get connection refused.
-        offset = flow_case.get("redirect_to_port_offset")
-        if offset and not (type(offset) is int and offset == 1):
+        # reaches a listener. Other offsets get connection refused.
+        offset = flow_case.redirect_to_port_offset
+        if offset and offset != 1:
             return None
         if cases_by_path is None or split.scheme or split.netloc:
             return None
@@ -1762,7 +1848,7 @@ def answering_case(
         # are removed, and tabs, newlines and edge spaces are stripped. Follow only targets
         # both resolve alike: printable ASCII without those forms; others count as no
         # challenge, which can only under-count.
-        raw_target = str(target)
+        raw_target = target
         if (
             raw_target.startswith("//")
             or "//" in split.path
@@ -1781,36 +1867,39 @@ def answering_case(
         flow_case, hops, method, query = cases_by_path.get(target_path), hops + 1, next_method, ""
 
 
-def load_profiles(adapters_dir: Path = ADAPTERS_DIR) -> dict[str, dict[str, Any]]:
+@dataclass(frozen=True, slots=True)
+class AdapterProfile:
+    """An adapter manifest's profile, the drafts its SDK claims, and its capabilities."""
+
+    profile: Sequence[str]
+    capabilities: Sequence[str]
+
+
+def load_profiles(adapters_dir: Path = ADAPTERS_DIR) -> dict[str, AdapterProfile]:
     """Read each adapter manifest's name, capabilities and optional profile."""
-    profiles: dict[str, dict[str, Any]] = {}
+    profiles: dict[str, AdapterProfile] = {}
     for manifest_path in sorted(adapters_dir.glob("*/adapter.json")):
-        manifest = load_json(manifest_path)
-        validate_value(manifest, "adapter-manifest.schema.json", str(manifest_path))
-        if manifest.get("profile"):
-            profiles[manifest["name"]] = {
-                "profile": manifest["profile"],
-                "capabilities": manifest["capabilities"],
-            }
+        manifest = load_adapter_manifest(manifest_path)
+        if manifest.profile:
+            profiles[manifest.name] = AdapterProfile(profile=manifest.profile, capabilities=manifest.capabilities)
         else:
             # The last manifest with a name wins, as in harness's discover_adapters and
             # load_capabilities, so a later one without a profile drops an earlier one's.
-            profiles.pop(manifest["name"], None)
+            profiles.pop(manifest.name, None)
     return profiles
 
 
-def load_capabilities(adapters_dir: Path = ADAPTERS_DIR) -> dict[str, list[str]]:
+def load_capabilities(adapters_dir: Path = ADAPTERS_DIR) -> dict[str, list[Operation]]:
     """Read every adapter manifest's name and capabilities, profile or not.
 
     These are the adapters the vector runner discovers and can run (harness's
     discover_adapters reads the same manifests), so they decide whether any SDK runs a
     vector claim at all.
     """
-    capabilities: dict[str, list[str]] = {}
+    capabilities: dict[str, list[Operation]] = {}
     for manifest_path in sorted(adapters_dir.glob("*/adapter.json")):
-        manifest = load_json(manifest_path)
-        validate_value(manifest, "adapter-manifest.schema.json", str(manifest_path))
-        capabilities[manifest["name"]] = manifest["capabilities"]
+        manifest = load_adapter_manifest(manifest_path)
+        capabilities[manifest.name] = manifest.capabilities
     return capabilities
 
 
@@ -1820,7 +1909,7 @@ VersionCheck = Callable[[Claim, str], bool]
 def claim_applies(
     claim: Claim,
     adapter: str,
-    capabilities: list[str],
+    capabilities: Sequence[str],
     version_applies: VersionCheck | None = None,
 ) -> bool:
     """Whether the runners would run this claim against the adapter.
@@ -1842,7 +1931,7 @@ def claim_applies(
         if any(operation not in capabilities for operation in needed):
             return False
         failures = pair_failures(claim, adapter)
-        if any(not failure.get("sdkVersions") for failure in failures):
+        if any(not failure.sdk_versions for failure in failures):
             return False
         if version_applies is None:
             return not failures
@@ -1968,7 +2057,7 @@ def version_checker(
 
     def pair_applies(claim: Claim, adapter: str) -> bool:
         for failure in pair_failures(claim, adapter):
-            constraints = failure.get("sdkVersions") or {}
+            constraints = failure.sdk_versions or {}
             if not constraints:
                 return False
             for name, expression in constraints.items():
@@ -2010,18 +2099,94 @@ def skipped_draft(req_id: str, only_drafts: frozenset[str] | None) -> bool:
     return match is not None and match.group(1) not in only_drafts
 
 
+class SpecsSource(TypedDict, total=False):
+    """Where the report read the drafts: a checkout path or repository, and its commit."""
+
+    source: str
+    commit: str | None
+
+
+class UncoveredRule(TypedDict):
+    """A rule no claim covers, as the report lists it."""
+
+    key: str
+    line: int
+    section: str
+    keywords: list[str]
+    excerpt: str
+    id_problem: NotRequired[str]
+
+
+class ExcludedRule(UncoveredRule):
+    """An uncovered rule an exclusions file lists as not testable, with its reason."""
+
+    reason: str
+
+
+class DraftEntry(TypedDict):
+    """One draft's counts and uncovered rules; excluded only in a report made with --exclude."""
+
+    draft: str
+    file: str
+    rules: int
+    tagged: int
+    covered: int
+    table_rows: int
+    uncovered: list[UncoveredRule]
+    excluded: NotRequired[list[ExcludedRule]]
+
+
+class Totals(TypedDict):
+    """The counts over every draft; excluded only in a report made with --exclude."""
+
+    rules: int
+    tagged: int
+    covered: int
+    table_rows: int
+    excluded: NotRequired[int]
+
+
+class DraftCounts(TypedDict):
+    """How many of a draft's rules an adapter's claims cover."""
+
+    rules: int
+    covered: int
+
+
+class ProfileReport(TypedDict):
+    """An adapter's coverage of the drafts its profile claims."""
+
+    profile: list[str]
+    drafts: dict[str, DraftCounts]
+    unknown_drafts: list[str]
+
+
+class Report(TypedDict):
+    """The JSON report; generate adds unresolved_adapters."""
+
+    specs: SpecsSource
+    totals: Totals
+    drafts: list[DraftEntry]
+    coverage: dict[str, list[str]]
+    unknown_references: list[str]
+    unknown_reference_sources: dict[str, list[str]]
+    profiles: dict[str, ProfileReport]
+    warnings: list[str]
+    unresolved_adapters: NotRequired[list[str]]
+
+
 def build_report(
     requirements: list[Requirement],
     claims: list[Claim],
-    profiles: dict[str, dict[str, Any]],
+    profiles: Mapping[str, AdapterProfile],
     warnings: list[str],
-    specs: dict[str, str | None],
-    table_rows: dict[str, int] | None = None,
+    specs: SpecsSource,
+    table_rows: Mapping[str, int] | None = None,
     version_applies: VersionCheck | None = None,
-    draft_files: dict[str, str] | None = None,
-    adapters: dict[str, list[str]] | None = None,
+    draft_files: Mapping[str, str] | None = None,
+    adapters: Mapping[str, Sequence[str]] | None = None,
     only_drafts: frozenset[str] | None = None,
-) -> dict[str, Any]:
+) -> Report:
     """Assemble the JSON report: per-draft counts, uncovered rules and profile coverage.
 
     draft_files lists every draft read (short name to file), so a draft without prose
@@ -2086,9 +2251,9 @@ def build_report(
     }
     unknown = sorted(req_id for req_id in cited if req_id not in known and not skipped_draft(req_id, only_drafts))
 
-    drafts: dict[str, dict[str, Any]] = {}
+    drafts: dict[str, DraftEntry] = {}
 
-    def draft_entry(draft: str, file: str) -> dict[str, Any]:
+    def draft_entry(draft: str, file: str) -> DraftEntry:
         return drafts.setdefault(
             draft,
             {
@@ -2112,7 +2277,7 @@ def build_report(
         if requirement.req_id in coverage and not requirement.id_problem:
             entry["covered"] += 1
         else:
-            uncovered = {
+            uncovered: UncoveredRule = {
                 "key": requirement.key,
                 "line": requirement.line,
                 "section": requirement.section,
@@ -2123,16 +2288,16 @@ def build_report(
                 uncovered["id_problem"] = requirement.id_problem
             entry["uncovered"].append(uncovered)
 
-    profile_report: dict[str, Any] = {}
+    profile_report: dict[str, ProfileReport] = {}
     for adapter, manifest in sorted(profiles.items()):
         applicable = {
             req_id
             for claim in claims
-            if claim_applies(claim, adapter, manifest["capabilities"], version_applies)
+            if claim_applies(claim, adapter, manifest.capabilities, version_applies)
             for req_id in claim.requirements
         }
-        per_draft: dict[str, dict[str, int]] = {}
-        for draft in manifest["profile"]:
+        per_draft: dict[str, DraftCounts] = {}
+        for draft in manifest.profile:
             rules = [requirement for requirement in requirements if requirement.draft == draft]
             per_draft[draft] = {
                 "rules": len(rules),
@@ -2141,11 +2306,11 @@ def build_report(
                 ),
             }
         profile_report[adapter] = {
-            "profile": manifest["profile"],
+            "profile": list(manifest.profile),
             "drafts": per_draft,
             "unknown_drafts": sorted(
                 draft
-                for draft in manifest["profile"]
+                for draft in manifest.profile
                 if draft not in drafts and (only_drafts is None or draft in only_drafts)
             ),
         }
@@ -2153,7 +2318,7 @@ def build_report(
     countable = {
         requirement.req_id for requirement in requirements if requirement.req_id and not requirement.id_problem
     }
-    totals = {
+    totals: Totals = {
         "rules": len(requirements),
         "tagged": sum(entry["tagged"] for entry in drafts.values()),
         "covered": sum(entry["covered"] for entry in drafts.values()),
@@ -2183,7 +2348,7 @@ def load_exclusions(path: Path) -> dict[str, str]:
     unexplained exclusion fails the run instead of quietly lowering the bar.
     """
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        data: JsonValue = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError, RecursionError) as error:
         raise ValueError(f"cannot read exclusions {path}: {error}") from None
     entries = data.get("exclusions") if isinstance(data, dict) else None
@@ -2210,8 +2375,8 @@ def load_exclusions(path: Path) -> dict[str, str]:
 
 
 def apply_exclusions(
-    report: dict[str, Any],
-    exclusions: dict[str, str],
+    report: Report,
+    exclusions: Mapping[str, str],
     only_drafts: frozenset[str] | None = None,
 ) -> None:
     """Move excluded uncovered rules out of each draft's uncovered list, in place.
@@ -2223,8 +2388,8 @@ def apply_exclusions(
     """
     found: set[str] = set()
     for entry in report["drafts"]:
-        kept: list[dict[str, Any]] = []
-        excluded: list[dict[str, Any]] = []
+        kept: list[UncoveredRule] = []
+        excluded: list[ExcludedRule] = []
         for rule in entry["uncovered"]:
             reason = exclusions.get(rule["key"])
             if reason is None or rule.get("id_problem"):
@@ -2279,9 +2444,7 @@ def show_number(value: Fraction) -> str:
         return str(value)
 
 
-def check_fail_under(
-    report: dict[str, Any], thresholds: Sequence[tuple[str, Fraction, bool]]
-) -> tuple[list[str], list[str]]:
+def check_fail_under(report: Report, thresholds: Sequence[tuple[str, Fraction, bool]]) -> tuple[list[str], list[str]]:
     """Check each draft's coverage against its threshold.
 
     A draft's testable rules are its rules less the excluded ones. Returns one status
@@ -2348,7 +2511,7 @@ def md_code(value: object) -> str:
     return f"{fence}{pad}{text}{pad}{fence}"
 
 
-def render_markdown(report: dict[str, Any]) -> str:
+def render_markdown(report: Report) -> str:
     """Render the report as a Markdown summary with the uncovered rules per draft."""
     specs = report["specs"]
     totals = report["totals"]
@@ -2525,7 +2688,7 @@ def generate(
     source: str,
     render: Renderer | None = None,
     drafts: frozenset[str] | None = None,
-) -> dict[str, Any]:
+) -> Report:
     """Build the report for one mpp-specs checkout against this suite's fixtures.
 
     render defaults to kramdown-rfc on PATH, checked against the checkout's pinned
@@ -2555,7 +2718,7 @@ def generate(
     )
     profiles = load_profiles()
     adapters = load_capabilities()
-    specs: dict[str, str | None] = {"source": source, "commit": commit}
+    specs: SpecsSource = {"source": source, "commit": commit}
     # Versions come from the adapters' lockfiles, which the conformance jobs install
     # with --locked, so the report needs no SDK toolchain and counts the same claims.
     unresolved: set[str] = set()
