@@ -51,8 +51,12 @@ def scenario(seed: int, examples: int) -> dict[str, Any]:
                     },
                 }
             )
-    # Only consume the original offer after checking every refusal.
-    steps.append({**request, "name": "control", "credential": {"from": "offer"}})
+    # Only consume the original offer after checking every refusal. The control
+    # recomputes the ID from unchanged terms, so it fails unless rebinding derives
+    # the same ID as the server: otherwise every rebound refusal would be vacuous.
+    steps.append(
+        {**request, "name": "control", "credential": {"from": "offer", "rebind": True}}
+    )
     return {
         "name": "charge_binding",
         "server": {"realm": "pairs.conformance", "routes": [route], "counters": True},
@@ -80,6 +84,16 @@ def check(server: str, case: dict[str, Any], results: list[dict[str, Any]]) -> N
             raise AssertionError(f"{server} {name}: unexpected receipt")
 
 
+def summary(row: dict[str, Any]) -> str:
+    """Describe a step by its observed side effects, never its request data."""
+    fields = [f"{key}={row.get(key)}" for key in ("status", "settled", "handled")]
+    if row.get("exposed"):
+        fields.append(f"exposed={','.join(row['exposed'])}")
+    if "receipt" in row:
+        fields.append("receipt")
+    return " ".join([str(row.get("name")), *fields])
+
+
 def main() -> None:
     """Run the same reproducible mutations on each selected server."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -104,6 +118,10 @@ def main() -> None:
             # Adapter errors, including startup stderr, may contain raw request data.
             step = f" at {exc.step}" if isinstance(exc, StepFailed) else ""
             print(f"{name}: {type(exc).__name__}{step}", flush=True)
+            if isinstance(exc, StepFailed):
+                # Side effects of the steps that ran show whether a refusal leaked first.
+                for row in exc.completed:
+                    print(f"  {summary(row)}", flush=True)
             failed = True
             continue
         try:
