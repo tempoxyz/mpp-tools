@@ -1359,10 +1359,11 @@ def raw_cases(path: Path, key: str) -> list[dict[str, Any]]:
     """The entries under key of a fixture file a runner refused, read without trusting it.
 
     Their claims cover nothing, but their IDs are still cited, so a typo still shows up
-    under unknown_references.
+    under unknown_references. Plain json.loads keeps the last of repeated keys, so a file
+    load_json refuses for a duplicate key still lists its entries here.
     """
     try:
-        document = load_json(path)
+        document = json.loads(path.read_text())
     except (OSError, ValueError):
         return []
     entries = document.get(key) if isinstance(document, dict) else None
