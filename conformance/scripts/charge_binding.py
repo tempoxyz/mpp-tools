@@ -19,6 +19,9 @@ def scenario(seed: int, examples: int) -> dict[str, Any]:
         "expires": "2099-01-01T00:00:00Z",
     }
     route = {"path": "/paid", "offers": [offer]}
+    # The same terms with another expiry, so its Challenge gets its own ID: a
+    # server may settle each ID once.
+    echo = {"path": "/paid-echo", "offers": [{**offer, "expires": "2099-01-02T00:00:00Z"}]}
     request = {"kind": "request", "path": route["path"]}
     steps: list[dict[str, Any]] = [{**request, "name": "offer"}]
     changes = [
@@ -51,15 +54,25 @@ def scenario(seed: int, examples: int) -> dict[str, Any]:
                     },
                 }
             )
-    # Only consume the original offer after checking every refusal. The control
+    # Only consume the original offer after checking every refusal. Two
+    # controls keep the refusals honest: "control_original" echoes a fresh
+    # Challenge with its server-issued ID, so an echo path that changes what the
+    # server binds cannot pass the original refusals vacuously; "control"
     # recomputes the ID from unchanged terms, so it fails unless rebinding derives
-    # the same ID as the server: otherwise every rebound refusal would be vacuous.
-    steps.append(
-        {**request, "name": "control", "credential": {"from": "offer", "rebind": True}}
-    )
+    # the same ID as the server and the rebound refusals are not vacuous either.
+    steps += [
+        {"kind": "request", "path": echo["path"], "name": "offer_echo"},
+        {
+            "kind": "request",
+            "path": echo["path"],
+            "name": "control_original",
+            "credential": {"from": "offer_echo"},
+        },
+        {**request, "name": "control", "credential": {"from": "offer", "rebind": True}},
+    ]
     return {
         "name": "charge_binding",
-        "server": {"realm": "pairs.conformance", "routes": [route], "counters": True},
+        "server": {"realm": "pairs.conformance", "routes": [route, echo], "counters": True},
         "steps": steps,
     }
 
@@ -70,7 +83,8 @@ def check(server: str, case: dict[str, Any], results: list[dict[str, Any]]) -> N
         raise AssertionError(f"{server}: expected {len(case['steps'])} steps, observed {len(results)}")
     for step, row in zip(case["steps"], results, strict=True):
         name = step["name"]
-        expected = (200, 1, 1) if name == "control" else (402, 0, 0)
+        paid = name.startswith("control")
+        expected = (200, 1, 1) if paid else (402, 0, 0)
         actual = (row["status"], row["settled"], row["handled"])
         if row["name"] != name:
             raise AssertionError(f"{server} {name}: unexpected step {row['name']}")
@@ -80,7 +94,7 @@ def check(server: str, case: dict[str, Any], results: list[dict[str, Any]]) -> N
             raise AssertionError(
                 f"{server} {name}: expected status/settled/handled {expected}, observed {actual}"
             )
-        if name != "control" and "receipt" in row:
+        if not paid and "receipt" in row:
             raise AssertionError(f"{server} {name}: unexpected receipt")
 
 
