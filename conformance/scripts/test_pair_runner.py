@@ -16,6 +16,7 @@ import time
 import unittest
 import urllib.error
 from collections.abc import Mapping, Sequence
+from email.message import Message
 from pathlib import Path
 from typing import Any
 from unittest import mock
@@ -23,7 +24,8 @@ from unittest import mock
 import pair_origins
 import pair_runner
 from harness import AdapterClient, AdapterConfig, stop_adapter_process
-from models import AdapterResponse, JsonInput, Operation
+from models import AdapterResponse, JsonInput, JsonObject, Operation, PairScenario
+from pair_runner import StepSnapshot, WireSnapshot
 
 
 def b64(value: object) -> str:
@@ -34,10 +36,17 @@ def adapter(name: str, capabilities: Sequence[Operation], command: list[str] | N
     return AdapterConfig(name=name, command=command or ["true"], capabilities=capabilities)
 
 
+def pair_scenario(**fields: object) -> PairScenario:
+    """A scenario named s with no routes and no steps, with fields (JSON keys) over them."""
+    return PairScenario.model_validate(
+        {"name": "s", "description": "", "server": {"realm": "r", "routes": []}, "steps": [], **fields}
+    )
+
+
 class ParallelScenariosTest(unittest.TestCase):
     def test_same_pair_runs_independent_scenarios_concurrently(self) -> None:
         barrier = threading.Barrier(2)
-        scenarios = [{"name": "one"}, {"name": "two"}]
+        scenarios = [pair_scenario(name="one"), pair_scenario(name="two")]
         ports = []
 
         def run(client, server, scenario, port):
@@ -48,7 +57,7 @@ class ParallelScenariosTest(unittest.TestCase):
         with (
             mock.patch("sys.argv", ["pairs", "--adapter", "typescript", "--jobs", "2", "--base-port", "8000"]),
             mock.patch.object(pair_runner, "load_scenarios", return_value=scenarios),
-            mock.patch.object(pair_runner, "load_snapshots", return_value={"one": [], "two": []}),
+            mock.patch.object(pair_runner, "read_snapshots", return_value={"one": [], "two": []}),
             mock.patch.object(pair_runner, "run_scenario", side_effect=run),
             mock.patch("builtins.print"),
         ):
@@ -60,7 +69,7 @@ class LoadScenariosTest(unittest.TestCase):
     def setUp(self) -> None:
         self.document = json.loads(pair_runner.SCENARIOS_PATH.read_text(encoding="utf-8"))
 
-    def load(self, document: object) -> list[dict[str, object]]:
+    def load(self, document: object) -> list[PairScenario]:
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "scenarios.json"
             path.write_text(json.dumps(document), encoding="utf-8")
@@ -69,13 +78,20 @@ class LoadScenariosTest(unittest.TestCase):
     def test_checked_in_scenarios_have_snapshots(self) -> None:
         scenarios = pair_runner.load_scenarios()
         snapshots = pair_runner.load_snapshots()
-        self.assertEqual({scenario["name"] for scenario in scenarios}, set(snapshots))
+        self.assertEqual({scenario.name for scenario in scenarios}, set(snapshots))
         for scenario in scenarios:
-            with self.subTest(scenario=scenario["name"]):
+            with self.subTest(scenario=scenario.name):
                 self.assertEqual(
-                    [step["name"] for step in scenario["steps"]],
-                    [step["name"] for step in snapshots[scenario["name"]]],
+                    [step.name for step in scenario.steps],
+                    [step.name for step in snapshots[scenario.name]],
                 )
+
+    def test_snapshot_models_dump_as_stored(self) -> None:
+        # --update rewrites stored steps as read_snapshots reads them; the models agree.
+        stored = pair_runner.read_snapshots()
+        for name, steps in pair_runner.load_snapshots().items():
+            dumped = [step.model_dump(mode="json", exclude_unset=True) for step in steps]
+            self.assertEqual(json.dumps(dumped), json.dumps(stored[name]))
 
     def test_duplicate_scenario_names_are_rejected(self) -> None:
         document = copy.deepcopy(self.document)
@@ -201,15 +217,14 @@ class CountersTest(unittest.TestCase):
         self.server.server_close()
 
     def test_records_counter_changes(self) -> None:
-        scenario = {
-            "name": "s",
-            "server": {"realm": "r", "counters": True, "routes": []},
-            "steps": [
+        scenario = pair_scenario(
+            server={"realm": "r", "counters": True, "routes": []},
+            steps=[
                 {"name": "unpaid", "kind": "request", "path": "/paid"},
                 {"name": "paid", "kind": "request", "path": "/paid", "authorization": "Payment x"},
                 {"name": "replayed", "kind": "request", "path": "/paid", "authorization": "Payment x"},
             ],
-        }
+        )
         run = pair_runner.ScenarioRun(
             AdapterClient(adapter("fake", [])), self.url, scenario, counters_url=self.url + "/.counters"
         )
@@ -220,11 +235,10 @@ class CountersTest(unittest.TestCase):
         )
 
     def test_records_only_the_counters_a_scenario_lists(self) -> None:
-        scenario = {
-            "name": "s",
-            "server": {"realm": "r", "counters": ["settled"], "routes": []},
-            "steps": [{"name": "paid", "kind": "request", "path": "/paid", "authorization": "Payment x"}],
-        }
+        scenario = pair_scenario(
+            server={"realm": "r", "counters": ["settled"], "routes": []},
+            steps=[{"name": "paid", "kind": "request", "path": "/paid", "authorization": "Payment x"}],
+        )
         run = pair_runner.ScenarioRun(
             AdapterClient(adapter("fake", [])), self.url, scenario, counters_url=self.url + "/.counters"
         )
@@ -233,7 +247,7 @@ class CountersTest(unittest.TestCase):
 
     def test_counters_must_be_integers(self) -> None:
         run = pair_runner.ScenarioRun(
-            AdapterClient(adapter("fake", [])), self.url, {"steps": []}, counters_url=self.url + "/.counters"
+            AdapterClient(adapter("fake", [])), self.url, pair_scenario(), counters_url=self.url + "/.counters"
         )
         self.assertEqual(run.read_counters(), {"handled": 0, "settled": 0})
         for bad in (True, "1", 1.0, None):
@@ -255,7 +269,7 @@ class ScenarioRunTest(unittest.TestCase):
     def test_pay_step_passes_its_policy(self) -> None:
         client = self.Client()
         policy = {"maxAmount": "1000", "currencies": ["USD"]}
-        scenario = {"name": "s", "steps": [{"name": "pay", "kind": "pay", "path": "/paid", "policy": policy}]}
+        scenario = pair_scenario(steps=[{"name": "pay", "kind": "pay", "path": "/paid", "policy": policy}])
         self.assertEqual(
             pair_runner.ScenarioRun(client, "http://x", scenario).run(), [{"name": "pay", "error": "http_error"}]
         )
@@ -271,7 +285,7 @@ class ScenarioRunTest(unittest.TestCase):
             return "http://restarted"
 
         run = pair_runner.ScenarioRun(
-            self.Client(), "http://x", {"name": "s", "steps": [{"name": "restart", "kind": "restart"}]}, restart
+            self.Client(), "http://x", pair_scenario(steps=[{"name": "restart", "kind": "restart"}]), restart
         )
         self.assertEqual(run.run(), [{"name": "restart"}])
         self.assertEqual(
@@ -280,7 +294,7 @@ class ScenarioRunTest(unittest.TestCase):
 
     def test_restart_step_without_a_restart_fails(self) -> None:
         run = pair_runner.ScenarioRun(
-            self.Client(), "http://x", {"name": "s", "steps": [{"name": "restart", "kind": "restart"}]}
+            self.Client(), "http://x", pair_scenario(steps=[{"name": "restart", "kind": "restart"}])
         )
         with self.assertRaises(pair_runner.StepFailed):
             run.run()
@@ -373,17 +387,20 @@ class ExposedSecretsTest(unittest.TestCase):
 
 
 class CompareTest(unittest.TestCase):
-    scenario = {
-        "name": "s",
-        "expectedFailures": [
+    scenario = pair_scenario(
+        expectedFailures=[
             {"client": "*", "server": "python", "steps": ["b"], "reason": "known"},
             {"client": "go", "server": "python", "steps": ["c"], "reason": "go"},
         ],
-    }
-    expected = [{"name": "a", "status": 200}, {"name": "b", "status": 402}, {"name": "c", "status": 402}]
+    )
+    expected: list[StepSnapshot] = [
+        {"name": "a", "status": 200},
+        {"name": "b", "status": 402},
+        {"name": "c", "status": 402},
+    ]
 
-    def run_with(self, **statuses: int) -> list[dict[str, object]]:
-        return [{**step, "status": statuses.get(str(step["name"]), step["status"])} for step in self.expected]
+    def run_with(self, **statuses: int) -> list[StepSnapshot]:
+        return [{**step, "status": statuses.get(step["name"], step["status"])} for step in self.expected]
 
     def test_statuses(self) -> None:
         same, other = self.run_with(), self.run_with(b=403, c=403)
@@ -396,15 +413,14 @@ class CompareTest(unittest.TestCase):
         self.assertTrue(xpass.failed)
 
     def test_expected_failure_applies_only_to_matching_sdk_versions(self) -> None:
-        scenario = {
-            "name": "s",
-            "expectedFailures": [
+        scenario = pair_scenario(
+            expectedFailures=[
                 {"client": "go", "server": "*", "steps": ["b"], "sdkVersions": {"go": "<0.8.0"}, "reason": "old go"},
             ],
-        }
+        )
         old = pair_runner.expected_failures(scenario, "go", "typescript", version=lambda _: "0.6.0")
         new = pair_runner.expected_failures(scenario, "go", "typescript", version=lambda _: "0.9.1")
-        self.assertEqual([entry["reason"] for entry in old], ["old go"])
+        self.assertEqual([entry.reason for entry in old], ["old go"])
         self.assertEqual(new, [])
 
     def test_expected_failure_covers_only_its_steps(self) -> None:
@@ -425,14 +441,13 @@ class CompareTest(unittest.TestCase):
         failed = pair_runner.compare(self.scenario, self.expected, error, "go", "typescript")
         self.assertEqual((failed.status, failed.detail), ("fail", "step b: RuntimeError: adapter crashed"))
 
-    fields_scenario = {
-        "name": "s",
-        "expectedFailures": [
+    fields_scenario = pair_scenario(
+        expectedFailures=[
             {"client": "*", "server": "go", "steps": ["unpaid"], "fields": ["body", "contentType"], "reason": "bare"},
             {"client": "*", "server": "go", "steps": ["pay"], "fields": ["receipt.timestamp"], "reason": "ms"},
         ],
-    }
-    fields_expected = [
+    )
+    fields_expected: list[StepSnapshot] = [
         {
             "name": "unpaid",
             "status": 402,
@@ -442,11 +457,9 @@ class CompareTest(unittest.TestCase):
         {"name": "pay", "status": 200, "receipt": {"status": "success", "timestamp": "2026-01-01T00:00:00Z"}},
     ]
 
-    def fields_run(
-        self, unpaid: dict[str, object] | None = None, receipt: dict[str, object] | None = None
-    ) -> list[dict[str, object]]:
-        bare = {"name": "unpaid", "status": 402, **(unpaid or {})}
-        pay = {
+    def fields_run(self, unpaid: WireSnapshot | None = None, receipt: JsonObject | None = None) -> list[StepSnapshot]:
+        bare: StepSnapshot = {"name": "unpaid", "status": 402, **(unpaid or {})}
+        pay: StepSnapshot = {
             "name": "pay",
             "status": 200,
             "receipt": {"status": "success", "timestamp": "2026-01-01T00:00:00.000Z", **(receipt or {})},
@@ -469,7 +482,10 @@ class CompareTest(unittest.TestCase):
         self.assertIn("step pay:", str(receipt.detail))
 
     def test_fields_index_lists(self) -> None:
-        snapshot = {"challenges": [{"status": 200, "receipt": {"timestamp": "a"}}, {"status": 402}]}
+        snapshot: StepSnapshot = {
+            "name": "s",
+            "challenges": [{"status": 200, "receipt": {"timestamp": "a"}}, {"status": 402}],
+        }
         self.assertEqual(pair_runner.field_value(snapshot, "challenges.0.receipt.timestamp"), "a")
         self.assertIs(pair_runner.field_value(snapshot, "challenges.2.status"), pair_runner.MISSING)
         # One spelling per index, so the gap report's literal match agrees; no other digits.
@@ -483,7 +499,7 @@ class CompareTest(unittest.TestCase):
                 self.assertIs(pair_runner.field_value(snapshot, field), pair_runner.MISSING)
         self.assertEqual(
             pair_runner.without_fields(snapshot, ["challenges.0.receipt.timestamp"]),
-            {"challenges": [{"status": 200, "receipt": {}}, {"status": 402}]},
+            {"name": "s", "challenges": [{"status": 200, "receipt": {}}, {"status": 402}]},
         )
 
     def test_expected_failure_whose_fields_match_is_stale(self) -> None:
@@ -492,9 +508,8 @@ class CompareTest(unittest.TestCase):
         self.assertEqual((result.status, result.detail), ("xpass", "expected failure no longer fails: ms"))
 
     def test_expected_failure_fields_reach_into_lists(self) -> None:
-        scenario = {
-            "name": "s",
-            "expectedFailures": [
+        scenario = pair_scenario(
+            expectedFailures=[
                 {
                     "client": "*",
                     "server": "go",
@@ -503,10 +518,12 @@ class CompareTest(unittest.TestCase):
                     "reason": "digest",
                 },
             ],
-        }
-        expected = [{"name": "unpaid", "status": 402, "challenges": [{"method": "tempo", "digestMatchesBody": True}]}]
+        )
+        expected: list[StepSnapshot] = [
+            {"name": "unpaid", "status": 402, "challenges": [{"method": "tempo", "digestMatchesBody": True}]}
+        ]
 
-        def run(challenge: dict[str, object]) -> list[dict[str, object]]:
+        def run(challenge: JsonObject) -> list[StepSnapshot]:
             return [{"name": "unpaid", "status": 402, "challenges": [challenge]}]
 
         xfail = pair_runner.compare(
@@ -538,17 +555,24 @@ class CompareTest(unittest.TestCase):
 
 
 class KeepExpectedStepsTest(unittest.TestCase):
-    scenario = {
-        "name": "s",
-        "expectedFailures": [
+    scenario = pair_scenario(
+        expectedFailures=[
             {"client": "*", "server": "typescript", "steps": ["b"], "reason": "reference lags the spec"},
             {"client": "*", "server": "python", "steps": ["c"], "reason": "python only"},
         ],
-    }
-    stored = [{"name": "a", "status": 200}, {"name": "b", "status": 400}, {"name": "c", "status": 402}]
+    )
+    stored: list[StepSnapshot] = [
+        {"name": "a", "status": 200},
+        {"name": "b", "status": 400},
+        {"name": "c", "status": 402},
+    ]
 
     def test_keeps_steps_a_reference_expected_failure_covers(self) -> None:
-        recorded = [{"name": "a", "status": 201}, {"name": "b", "status": 200}, {"name": "c", "status": 403}]
+        recorded: list[StepSnapshot] = [
+            {"name": "a", "status": 201},
+            {"name": "b", "status": 200},
+            {"name": "c", "status": 403},
+        ]
         kept = pair_runner.keep_expected_steps(self.scenario, recorded, self.stored)
         self.assertEqual(
             kept, [{"name": "a", "status": 201}, {"name": "b", "status": 400}, {"name": "c", "status": 403}]
@@ -569,7 +593,7 @@ class KeepExpectedStepsTest(unittest.TestCase):
                 )
 
     def test_records_everything_without_a_stored_snapshot(self) -> None:
-        recorded = [{"name": "a", "status": 201}, {"name": "b", "status": 200}]
+        recorded: list[StepSnapshot] = [{"name": "a", "status": 201}, {"name": "b", "status": 200}]
         self.assertEqual(pair_runner.keep_expected_steps(self.scenario, recorded, None), recorded)
 
     def test_checked_in_reference_steps_survive_an_update(self) -> None:
@@ -582,15 +606,15 @@ class KeepExpectedStepsTest(unittest.TestCase):
             self.check_checked_in_reference_steps()
 
     def check_checked_in_reference_steps(self) -> None:
-        snapshots = pair_runner.load_snapshots()
+        snapshots = pair_runner.read_snapshots()
         for scenario in pair_runner.load_scenarios():
-            stored = snapshots[scenario["name"]]
-            recorded = [{"name": step["name"]} for step in stored]
+            stored = snapshots[scenario.name]
+            recorded: list[StepSnapshot] = [{"name": step["name"]} for step in stored]
             kept = pair_runner.keep_expected_steps(scenario, recorded, stored)
             covered = {
                 step
                 for entry in pair_runner.expected_failures(scenario, "typescript", "typescript")
-                for step in entry["steps"]
+                for step in entry.steps
             }
             for before, after in zip(stored, kept, strict=False):
                 if before["name"] in covered:
@@ -709,10 +733,10 @@ class StartAdapterProcessTest(unittest.TestCase):
 
 class HttpsOnlyEnvTest(unittest.TestCase):
     def test_every_side_gets_the_switch(self) -> None:
-        scenario = {"httpsOnly": {"client": True}}
+        scenario = pair_scenario(httpsOnly={"client": True})
         self.assertEqual(pair_runner.scenario_env(scenario, "client"), {"MPP_REQUIRE_HTTPS": "1"})
         self.assertEqual(pair_runner.scenario_env(scenario, "server"), {"MPP_REQUIRE_HTTPS": "0"})
-        self.assertEqual(pair_runner.scenario_env({}, "client"), {"MPP_REQUIRE_HTTPS": "0"})
+        self.assertEqual(pair_runner.scenario_env(pair_scenario(), "client"), {"MPP_REQUIRE_HTTPS": "0"})
 
 
 class ProxyOriginTest(unittest.TestCase):
@@ -742,7 +766,7 @@ class ProxyOriginTest(unittest.TestCase):
 
     def fetch(
         self, origin: pair_origins.ProxyOrigin, context: ssl.SSLContext | None = None
-    ) -> tuple[int, object, dict[str, str]]:
+    ) -> tuple[int, Message, dict[str, str]]:
         self.addCleanup(origin.close)
         status, headers, body = pair_runner.http_request(
             origin.url + "/paid", {"X-Forwarded-Proto": "https", "Forwarded": "proto=https"}, context=context

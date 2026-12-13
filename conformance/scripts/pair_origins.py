@@ -71,7 +71,7 @@ def non_loopback_address() -> str:
     raise OriginUnavailable("no non-loopback IPv4 address to serve a plain HTTP or TLS origin on")
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class TestCa:
     """A test CA and a server certificate it signed for one address, as PEM files."""
 
