@@ -2397,14 +2397,6 @@
       "expectedFailures": [
         {
           "client": "*",
-          "server": "rust",
-          "steps": [
-            "pay"
-          ],
-          "reason": "mpp-rs issues the same challenge (same id) on every 402 of a route, with no per-issuance nonce, so a second payment after one settled reuses a settled challenge and is answered as a replay (403 verification-failed); mppx binds a random _mpp_nonce in opaque, so each 402 has a fresh challenge."
-        },
-        {
-          "client": "*",
           "server": "python",
           "steps": [
             "denied_token",
@@ -2719,14 +2711,6 @@
             "go": "<0.12.0"
           },
           "reason": "mpp-go formats receipt timestamps with milliseconds (2026-01-01T00:00:00.000Z); mppx keeps the method's timestamp as given (2026-01-01T00:00:00Z)."
-        },
-        {
-          "client": "*",
-          "server": "rust",
-          "steps": [
-            "pay_again"
-          ],
-          "reason": "mpp-rs issues the same challenge (same id) on every 402 of a route, with no per-issuance nonce, so a second payment after one settled reuses a settled challenge and is answered as a replay (403 verification-failed); mppx binds a random _mpp_nonce in opaque, so each 402 has a fresh challenge."
         }
       ],
       "requirements": {

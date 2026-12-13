@@ -355,6 +355,13 @@ impl RouteChallenger {
             .iter()
             .map(|offer| {
                 let payment = &offer.payment;
+                // The adapter builds each challenge itself, so it adds the
+                // per-issuance nonce Mpp's issuance would (on by default).
+                let opaque = if payment.nonce() {
+                    with_issuance_nonce(offer.opaque.clone())
+                } else {
+                    offer.opaque.clone()
+                };
                 PaymentChallenge::with_secret_key_full(
                     &self.secret_key,
                     payment.realm(),
@@ -364,13 +371,45 @@ impl RouteChallenger {
                     offer.expires.as_deref(),
                     digest,
                     offer.description.as_deref(),
-                    offer.opaque.clone(),
+                    opaque,
                     payment.requires_auth().then(|| payment.credential_header()),
                 )
             })
             .collect();
         compose(challenges, self.accept_payment.as_deref())
     }
+}
+
+/// Add a random `_mpp_nonce` (16 bytes, base64url) to a route's opaque, as
+/// mpp-rs's challenge issuance does, so no two issued challenges share an id.
+/// An opaque that is not a JSON object is issued as configured, as there.
+fn with_issuance_nonce(opaque: Option<Base64UrlJson>) -> Option<Base64UrlJson> {
+    let mut members = match opaque.as_ref().map(Base64UrlJson::decode_value) {
+        None => serde_json::Map::new(),
+        Some(Ok(Value::Object(members))) => members,
+        Some(_) => return opaque,
+    };
+    members.insert("_mpp_nonce".to_string(), Value::String(issuance_nonce()));
+    Base64UrlJson::from_value(&Value::Object(members))
+        .ok()
+        .or(opaque)
+}
+
+/// 16 bytes, base64url without padding, unique per call. The adapter has no
+/// random-number dependency; std's randomly keyed hasher over a counter is
+/// enough for unique test challenges.
+fn issuance_nonce() -> String {
+    use std::hash::{BuildHasher, Hasher};
+    static ISSUED: AtomicU64 = AtomicU64::new(0);
+    let issued = ISSUED.fetch_add(1, Ordering::Relaxed);
+    let mut bytes = [0u8; 16];
+    for (half, chunk) in bytes.chunks_mut(8).enumerate() {
+        let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
+        hasher.write_u64(issued);
+        hasher.write_usize(half);
+        chunk.copy_from_slice(&hasher.finish().to_le_bytes());
+    }
+    mpp::protocol::core::base64url_encode(&bytes)
 }
 
 /// The offer whose method, intent and request the credential echoes, else
