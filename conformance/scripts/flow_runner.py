@@ -386,6 +386,18 @@ def has_issuance_nonce(challenge: Mapping[str, JsonValue]) -> bool:
     return isinstance(meta, dict) and not ISSUANCE_NONCE_KEYS.isdisjoint(meta)
 
 
+def mask_nonce_bound_detail(
+    problem: ProblemDetailsRecord | None, challenge_id: JsonValue
+) -> ProblemDetailsRecord | None:
+    """Replace a nonce-bound challenge id quoted in a problem detail, which differs on every run."""
+    if not problem or not isinstance(challenge_id, str) or not challenge_id:
+        return problem
+    detail = problem.get("detail")
+    if not isinstance(detail, str):
+        return problem
+    return {**problem, "detail": detail.replace(challenge_id, NONCE_BOUND_ID)}
+
+
 def challenge_result(challenge: Mapping[str, JsonValue], *, nonce_bound: bool = False) -> ChallengeRecord:
     return {
         "id": NONCE_BOUND_ID if nonce_bound else challenge.get("id"),
@@ -729,6 +741,8 @@ def run_flow_case(
 
     if retry_status == 402:
         retry_problem, retry_content_type = parse_problem_details(retry_headers, retry_body)
+        if challenge_payload["id"] == NONCE_BOUND_ID:
+            retry_problem = mask_nonce_bound_detail(retry_problem, challenge.get("id"))
         outcome: FlowOutcomeRecord = {"ok": False, "status": retry_status, "error_type": "payment_required"}
         if retry_content_type:
             outcome["content_type"] = retry_content_type

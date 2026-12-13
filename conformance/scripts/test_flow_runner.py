@@ -13,9 +13,11 @@ from flow_runner import (
     NONCE_BOUND_ID,
     FlowResultRecord,
     GoldenResult,
+    ProblemDetailsRecord,
     compare_results,
     has_issuance_nonce,
     main,
+    mask_nonce_bound_detail,
     perform_request,
     run_client_http_flow_case,
     run_json_rpc_flow_case,
@@ -276,6 +278,26 @@ class WaitForServerTests(unittest.TestCase):
 
         with patch("flow_runner.urllib.request.urlopen", return_value=response):
             wait_for_server("http://127.0.0.1:1", timeout=5, process=process)
+
+
+class MaskNonceBoundDetailTests(unittest.TestCase):
+    def test_masks_the_quoted_id(self) -> None:
+        problem: ProblemDetailsRecord = {
+            "type": "t",
+            "title": None,
+            "status": 402,
+            "detail": 'Challenge "abc" is invalid: challenge was not issued by this server.',
+        }
+        self.assertEqual(
+            mask_nonce_bound_detail(problem, "abc"),
+            {**problem, "detail": 'Challenge "<nonce-bound>" is invalid: challenge was not issued by this server.'},
+        )
+
+    def test_leaves_other_details_alone(self) -> None:
+        problem: ProblemDetailsRecord = {"type": "t", "title": None, "status": 402, "detail": "Payment is required."}
+        self.assertEqual(mask_nonce_bound_detail(problem, "abc"), problem)
+        self.assertIsNone(mask_nonce_bound_detail(None, "abc"))
+        self.assertIs(mask_nonce_bound_detail(problem, None), problem)
 
 
 if __name__ == "__main__":

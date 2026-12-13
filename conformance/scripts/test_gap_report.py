@@ -3231,5 +3231,13 @@ class StoredRenderTest(unittest.TestCase):
                 self.assertEqual((xml or None, error), (entry.get("xml"), entry.get("error")))
 
 
+class RawCasesTest(unittest.TestCase):
+    def test_raw_cases_lists_entries_of_a_file_with_a_duplicate_key(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "scenarios.json"
+            path.write_text('{"scenarios": [{"name": "a", "name": "b — c"}]}', encoding="utf-8")
+            self.assertEqual(gap_report.raw_cases(path, "scenarios"), [{"name": "b — c"}])
+
+
 if __name__ == "__main__":
     unittest.main()
