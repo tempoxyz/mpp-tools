@@ -23,6 +23,7 @@ from diff_fuzz import (
     normalize_value,
     outcome,
     parse_allowlist,
+    render_finding,
     vector_scenario,
 )
 from harness import validate_value, validate_vector_scenarios
@@ -135,6 +136,18 @@ class NormalizeTests(unittest.TestCase):
             self.assertEqual(credential["payload"], json.loads(raw))
             response: AdapterResponse = {"ok": True, "value": {**challenge, "request": json.loads(raw)}}
             self.assertEqual(outcome("challenge.parse", response), {"class": "ok", "value": normalized})
+
+    def test_findings_on_deeply_nested_values_render(self) -> None:
+        # Indented JSON recurses per level; a finding on a huge_json request must still print.
+        raw = '{"a":' * 2000 + "1" + "}" * 2000
+        challenge: JsonObject = {"id": "a", "realm": "r", "method": "m", "intent": "i", "request": b64url(raw)}
+        reference: AdapterResponse = {"ok": True, "value": {**challenge, "request": json.loads(raw)}}
+        actual: AdapterResponse = {"ok": False, "error": {"type": "parse_error", "message": "too deep"}}
+        header = 'Payment id="a", realm="r", method="m", intent="i", request="' + b64url(raw) + '"'
+        divergence = Divergence("challenge.parse", "rust", "rejects", (), {"header": header}, reference, actual)
+        rendered = render_finding(divergence)
+        self.assertIn("vector scenario for vectors/", rendered)
+        self.assertIn('"a":{"a":', rendered.replace(" ", ""))
 
     def test_large_integers_deep_inside_values_compare_as_doubles(self) -> None:
         value: JsonValue = 2**60
