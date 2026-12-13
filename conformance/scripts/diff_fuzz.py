@@ -342,6 +342,19 @@ def _compact(value: JsonValue) -> str:
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
 
 
+def pretty_json(value: object) -> str:
+    """Indented JSON, or compact JSON when the value nests too deep to indent.
+
+    json.dumps with indent runs the pure-Python encoder, which recurses once
+    per level and fails on a huge_json request thousands of levels deep; the
+    compact C encoder does not, so the finding still prints.
+    """
+    try:
+        return json.dumps(value, indent=2, ensure_ascii=False)
+    except RecursionError:
+        return json.dumps(value, ensure_ascii=False)
+
+
 @dataclass(frozen=True, slots=True)
 class Divergence:
     """One input on which an adapter diverges from the reference."""
@@ -1158,7 +1171,7 @@ def render_finding(divergence: Divergence) -> str:
             f"  no vector scenario: {REFERENCE} crashed, so there is no result to expect. {REFERENCE_CRASH_NOTE}"
         )
     else:
-        lines.extend("    " + line for line in json.dumps(scenario, indent=2, ensure_ascii=False).splitlines())
+        lines.extend("    " + line for line in pretty_json(scenario).splitlines())
     return "\n".join(lines)
 
 
@@ -1291,7 +1304,7 @@ def main(argv: list[str] | None = None) -> int:
             "allowlisted": dict(fuzzer.allowlisted),
             "divergences": [divergence_report(d) for d in fuzzer.findings],
         }
-        args.report.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        args.report.write_text(pretty_json(report) + "\n", encoding="utf-8")
     return 1 if fuzzer.findings or build_errors else 0
 
 
