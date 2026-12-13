@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import unittest
 
-from tempo_node import decode_call, decode_transaction, normalize_memo, rlp_decode
+from tempo_node import RlpItem, decode_call, decode_transaction, normalize_memo, rlp_decode
 
 TOKEN = bytes.fromhex("20c0000000000000000000000000000000000000")
 RECIPIENT = bytes.fromhex("742d35cc6634c0532925a3b844bc9e7595f8fe00")
@@ -12,7 +12,7 @@ SENDER = bytes.fromhex("f39fd6e51aad88f6f4ce6ab8827279cfffb92266")
 MEMO = bytes.fromhex("ef1ed712011ece072f76bd8b82350e3a180fb9d0177aa2f3711128fb265e760d")
 
 
-def rlp(item) -> bytes:
+def rlp(item: RlpItem) -> bytes:
     if isinstance(item, list):
         body = b"".join(rlp(i) for i in item)
         return (
@@ -33,8 +33,8 @@ def transfer_with_memo(amount: int) -> bytes:
     return bytes.fromhex("95777d59") + RECIPIENT.rjust(32, b"\0") + amount.to_bytes(32, "big") + MEMO
 
 
-def tx(fee_token: bytes, fee_payer, prefix: int = 0x76, valid_before: int = 1_700_000_000) -> str:
-    fields = [
+def tx(fee_token: bytes, fee_payer: RlpItem, prefix: int = 0x76, valid_before: int = 1_700_000_000) -> str:
+    fields: list[RlpItem] = [
         _be(1337),
         b"",
         _be(100),

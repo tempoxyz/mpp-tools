@@ -183,7 +183,8 @@ def load_flow_result_file(path: Path = FLOW_RESULTS_PATH) -> FlowResultFile:
     return load_model(path, "flow-results.schema.json", FlowResultFile)
 
 
-def write_flow_results(results: list[dict[str, Any]], path: Path = FLOW_RESULTS_PATH) -> None:
+def write_flow_results(results: Sequence[Mapping[str, object]], path: Path = FLOW_RESULTS_PATH) -> None:
+    """Validate the flow results and write them as the golden file, keeping each result's key order."""
     document = {"results": results}
     validate_value(document, "flow-results.schema.json", str(path))
     path.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")

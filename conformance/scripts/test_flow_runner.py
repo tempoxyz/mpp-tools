@@ -10,6 +10,8 @@ from unittest.mock import MagicMock, patch
 
 from flow_runner import (
     NONCE_BOUND_ID,
+    FlowResultRecord,
+    GoldenResult,
     compare_results,
     has_issuance_nonce,
     main,
@@ -18,6 +20,11 @@ from flow_runner import (
     start_server,
     wait_for_server,
 )
+from models import FlowCase, FlowResult, JsonObject
+
+
+def golden_results(*documents: JsonObject) -> list[GoldenResult]:
+    return [GoldenResult(FlowResult.model_validate(document), document) for document in documents]
 
 
 class PerformRequestTests(unittest.TestCase):
@@ -32,7 +39,9 @@ class PerformRequestTests(unittest.TestCase):
                 with patch("flow_runner.urllib.request.urlopen", return_value=response) as urlopen:
                     perform_request(
                         "https://example.com/paid",
-                        {"http_method": method, "body": '{"amount":"1"}'},
+                        FlowCase.model_validate(
+                            {"name": "paid", "path": "/paid", "http_method": method, "body": '{"amount":"1"}'}
+                        ),
                     )
 
                 request = urlopen.call_args.args[0]
@@ -43,13 +52,15 @@ class PerformRequestTests(unittest.TestCase):
 class ClientHttpFlowTests(unittest.TestCase):
     def test_paid_post_requires_the_adapter_to_preserve_the_body(self) -> None:
         body = '{"prompt":"expensive question"}'
-        flow_case = {
-            "name": "same_origin_post_payment_request",
-            "path": "/charge/same-origin-post-payment-request",
-            "http_method": "POST",
-            "body": body,
-            "verify_body_preserved": True,
-        }
+        flow_case = FlowCase.model_validate(
+            {
+                "name": "same_origin_post_payment_request",
+                "path": "/charge/same-origin-post-payment-request",
+                "http_method": "POST",
+                "body": body,
+                "verify_body_preserved": True,
+            }
+        )
         client = MagicMock()
         client.adapter.capabilities = ["http.payment_request"]
         client.call.return_value = {
@@ -85,13 +96,13 @@ class ClientHttpFlowTests(unittest.TestCase):
 
 class CompareResultsCapabilitySkipTests(unittest.TestCase):
     def test_missing_http_payment_request_is_temporarily_non_blocking(self) -> None:
-        golden = [
+        golden = golden_results(
             {
                 "name": "plain_payment_request",
                 "outcome": {"ok": True, "status": 200},
             }
-        ]
-        actual = [
+        )
+        actual: list[FlowResultRecord] = [
             {
                 "name": "plain_payment_request",
                 "outcome": {
@@ -109,8 +120,8 @@ class CompareResultsCapabilitySkipTests(unittest.TestCase):
         self.assertTrue(results[0].passed)
 
     def test_skipping_another_required_capability_still_fails(self) -> None:
-        golden = [{"name": "required_case", "outcome": {"ok": True, "status": 200}}]
-        actual = [
+        golden = golden_results({"name": "required_case", "outcome": {"ok": True, "status": 200}})
+        actual: list[FlowResultRecord] = [
             {
                 "name": "required_case",
                 "outcome": {
@@ -129,9 +140,18 @@ class CompareResultsCapabilitySkipTests(unittest.TestCase):
         self.assertIn("another.required_capability", results[0].error or "")
 
     def test_both_golden_and_actual_skipped_is_unaffected(self) -> None:
-        outcome = {"ok": True, "status": 0, "skipped": True, "requires": "http.payment_request"}
-        golden = [{"name": "plain_payment_request", "outcome": outcome}]
-        actual = [{"name": "plain_payment_request", "outcome": dict(outcome)}]
+        golden = golden_results(
+            {
+                "name": "plain_payment_request",
+                "outcome": {"ok": True, "status": 0, "skipped": True, "requires": "http.payment_request"},
+            }
+        )
+        actual: list[FlowResultRecord] = [
+            {
+                "name": "plain_payment_request",
+                "outcome": {"ok": True, "status": 0, "skipped": True, "requires": "http.payment_request"},
+            }
+        ]
 
         results = compare_results(golden, actual, "adapter")
 
@@ -141,6 +161,22 @@ class CompareResultsCapabilitySkipTests(unittest.TestCase):
 
 def opaque(meta: dict[str, str]) -> str:
     return base64.urlsafe_b64encode(json.dumps(meta).encode()).decode().rstrip("=")
+
+
+def golden_charge(challenge_id: str, method: str) -> JsonObject:
+    return {
+        "name": "success_charge",
+        "outcome": {"ok": True, "status": 200},
+        "challenge": {"id": challenge_id, "method": method, "intent": "charge", "realm": "conformance", "request": {}},
+    }
+
+
+def actual_charge(challenge_id: str, method: str) -> FlowResultRecord:
+    return {
+        "name": "success_charge",
+        "outcome": {"ok": True, "status": 200},
+        "challenge": {"id": challenge_id, "method": method, "intent": "charge", "realm": "conformance", "request": {}},
+    }
 
 
 class IssuanceNonceTests(unittest.TestCase):
@@ -154,16 +190,16 @@ class IssuanceNonceTests(unittest.TestCase):
         self.assertFalse(has_issuance_nonce({}))
 
     def test_nonce_bound_id_is_not_compared(self) -> None:
-        golden = [{"name": "success_charge", "challenge": {"id": "golden-id", "method": "tempo"}}]
-        actual = [{"name": "success_charge", "challenge": {"id": NONCE_BOUND_ID, "method": "tempo"}}]
+        golden = golden_results(golden_charge("golden-id", "tempo"))
+        actual = [actual_charge(NONCE_BOUND_ID, "tempo")]
 
         results = compare_results(golden, actual, "typescript")
 
         self.assertTrue(results[0].passed)
 
     def test_rest_of_a_nonce_bound_challenge_is_still_compared(self) -> None:
-        golden = [{"name": "success_charge", "challenge": {"id": "golden-id", "method": "tempo"}}]
-        actual = [{"name": "success_charge", "challenge": {"id": NONCE_BOUND_ID, "method": "stripe"}}]
+        golden = golden_results(golden_charge("golden-id", "tempo"))
+        actual = [actual_charge(NONCE_BOUND_ID, "stripe")]
 
         results = compare_results(golden, actual, "typescript")
 
