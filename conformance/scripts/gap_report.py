@@ -63,8 +63,10 @@ from harness import (
     load_flow_cases,
     load_flow_results,
     load_json,
-    load_vector,
+    schema_error_message,
+    schema_errors,
     validate_value,
+    validate_vector_scenarios,
     vector_input,
 )
 from pair_runner import (
@@ -1022,16 +1024,33 @@ def scenario_operations(vector: dict[str, Any], scenario: dict[str, Any]) -> tup
     return tuple(op for op in scenario_commands(vector, scenario) if op in OPERATIONS)
 
 
-def check_scenario(runner: VectorRunner, scenario: dict[str, Any]) -> None:
-    """Raise ValueError if the vector runner refuses this scenario for every adapter.
+# Scenario fields that name adapters. A file whose only schema errors are in them is
+# well formed otherwise, so its claims can be read and reported as refused.
+ADAPTER_FIELDS = ("adapters", "maxDurationMsByAdapter", "sdkVersions")
 
-    That is its structure: sdkVersions keys and value types, and adapters names, which
-    the runner checks for every scenario in a file before running any of them. A
+
+def load_vector_claims(path: Path) -> tuple[dict[str, Any], str | None]:
+    """A vector file, and why the vector runner refuses all of it, if it does.
+
+    The runner validates each file against vector.schema.json before running any of
+    it, and fails the file for every adapter when a scenario names an adapter that does
+    not exist (in adapters, sdkVersions or maxDurationMsByAdapter) or gives a version
+    constraint that is not a string. Those claims are reported and count for nothing. A
     malformed constraint expression only aborts the file for the adapter it is keyed by,
-    when the runner reaches it for that adapter; version_checker models that.
+    when the runner reaches it for that adapter; version_checker models that. Any other
+    schema error raises, as load_vector does.
     """
-    runner.scenario_version_constraints(scenario)
-    runner.scenario_adapters(scenario)
+    vector = load_json(path)
+    errors = schema_errors(vector, "vector.schema.json")
+    refused = all(
+        len(error.path) >= 3 and error.path[0] == "scenarios" and error.path[2] in ADAPTER_FIELDS for error in errors
+    )
+    if errors and not refused:
+        raise ValueError(schema_error_message(errors[0], str(path)))
+    validate_vector_scenarios(vector, str(path))
+    if not errors:
+        return vector, None
+    return vector, f"the runner refuses its file ({schema_error_message(errors[0], f'vectors/{path.name}')})"
 
 
 def operation_input_error(vector: dict[str, Any], scenario: dict[str, Any], vector_name: str) -> str | None:
@@ -1129,24 +1148,16 @@ def load_claims(
     verification case (load_server_verification_claims). generate passes both.
     """
     claims: list[Claim] = []
-    runner = VectorRunner()
     for path in sorted(vectors_dir.glob("*.json")):
         if path.name == "package.json":
             continue
-        vector = load_vector(path)
-        # The vector runner validates every scenario's sdkVersions and adapters as it loops
-        # over a file, and one invalid scenario aborts the whole file for every adapter. So
-        # one bad scenario, tagged or not, makes every claim in the file coverage for nothing.
-        file_error = None
+        # One scenario the schema refuses aborts the whole file for every adapter, so it
+        # makes every claim in the file, tagged or not, coverage for nothing.
+        vector, file_error = load_vector_claims(path)
         # Adapters for which the runner crashes on this file, when only some of them do.
         crashed: set[str] = set()
         commands = vector.get("commands", {})
-        for scenario in vector["scenarios"]:
-            try:
-                check_scenario(runner, scenario)
-            except ValueError as error:
-                file_error = f"the runner refuses its file (vectors/{path.name}#{scenario['name']}: {error})"
-                break
+        for scenario in [] if file_error else vector["scenarios"]:
             # A generate scenario whose tests.generate is missing or true is compared with
             # scenario["expected"]; without one the runner raises KeyError, which aborts
             # the whole file (_run_scenarios lets it escape), so nothing in it runs. The
@@ -1865,9 +1876,9 @@ def rejected_by_runner(claim: Claim, warnings: list[str]) -> bool:
     """Whether no SDK can pass this claim, so it is coverage for none of them.
 
     That is when the runner refuses the claim's scenario outright, for every adapter:
-    its sdkVersions has unknown adapter keys or non-string values, or its adapters list
-    names an unknown adapter; or when it refuses the whole file because another scenario
-    in it is invalid, or the scenario calls an unmapped command, or a flow case's
+    vector.schema.json rejects its sdkVersions or adapters (an unknown adapter name, a
+    constraint that is not a string); or when it refuses the whole file because another
+    scenario in it is invalid, or the scenario calls an unmapped command, or a flow case's
     challenge_path matches no flow case (runner_error). Such a
     claim counts for no SDK and for no suite-wide total. Warns once per claim.
     """
@@ -1876,20 +1887,15 @@ def rejected_by_runner(claim: Claim, warnings: list[str]) -> bool:
         if message not in warnings:
             warnings.append(message)
         return True
-    if not claim.sdk_versions and claim.adapters is None:
-        return False
-    scenario: dict[str, Any] = {}
-    if claim.sdk_versions:
-        scenario["sdkVersions"] = claim.sdk_versions
-    if claim.adapters is not None:
-        scenario["adapters"] = claim.adapters
-    try:
-        check_scenario(VectorRunner(), scenario)
-    except ValueError as error:
-        message = f"{claim.source}: {error}; not counted as coverage"
-        if message not in warnings:
-            warnings.append(message)
-        return True
+    for name, value in (("sdkVersions", claim.sdk_versions or None), ("adapters", claim.adapters)):
+        if value is None:
+            continue
+        errors = schema_errors(value, {"$ref": f"vector.schema.json#/$defs/Scenario/properties/{name}"})
+        if errors:
+            message = f"{claim.source}: {schema_error_message(errors[0], name)}; not counted as coverage"
+            if message not in warnings:
+                warnings.append(message)
+            return True
     return False
 
 

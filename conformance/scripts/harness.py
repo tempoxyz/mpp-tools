@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
 
-from jsonschema import Draft202012Validator, FormatChecker, RefResolver
+from jsonschema import Draft202012Validator, FormatChecker, RefResolver, ValidationError
 
 SCRIPT_DIR = Path(__file__).parent
 CONFORMANCE_DIR = SCRIPT_DIR.parent
@@ -156,7 +156,8 @@ def _schema_store() -> dict[str, Any]:
 SCHEMA_STORE = _schema_store()
 
 
-def validate_value(value: Any, schema: dict[str, Any] | str, label: str) -> None:
+def schema_errors(value: Any, schema: dict[str, Any] | str) -> list[ValidationError]:
+    """Every way value breaks schema (a schema, or a file name in schemas/), ordered by path."""
     schema_obj = SCHEMA_STORE[schema] if isinstance(schema, str) else schema
     resolver = RefResolver.from_schema(schema_obj, store=SCHEMA_STORE)
     validator = Draft202012Validator(
@@ -164,12 +165,21 @@ def validate_value(value: Any, schema: dict[str, Any] | str, label: str) -> None
         resolver=resolver,
         format_checker=FormatChecker(),
     )
-    errors = sorted(validator.iter_errors(value), key=lambda error: list(error.path))
+    return sorted(validator.iter_errors(value), key=lambda error: list(error.path))
+
+
+def schema_error_message(error: ValidationError, label: str) -> str:
+    """The message validate_value raises for error, naming the value label."""
+    path = ".".join(str(part) for part in error.path)
+    suffix = f" at {path}" if path else ""
+    return f"{label} failed schema validation{suffix}: {error.message}"
+
+
+def validate_value(value: Any, schema: dict[str, Any] | str, label: str) -> None:
+    """Raise ValueError naming the first schema error in value, if it has any."""
+    errors = schema_errors(value, schema)
     if errors:
-        error = errors[0]
-        path = ".".join(str(part) for part in error.path)
-        suffix = f" at {path}" if path else ""
-        raise ValueError(f"{label} failed schema validation{suffix}: {error.message}")
+        raise ValueError(schema_error_message(errors[0], label))
 
 
 def load_operations() -> dict[str, Any]:

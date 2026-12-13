@@ -107,36 +107,6 @@ class VectorRunnerHelperTest(unittest.TestCase):
 
         self.assertEqual(self.resolved_adapters, ["python"])
 
-    def test_scenario_version_constraints_require_an_object(self) -> None:
-        with self.assertRaisesRegex(ValueError, "sdkVersions must be an object keyed by adapter name"):
-            self.runner.scenario_version_applies({"sdkVersions": ">=0.9.0"}, self.adapter)
-
-    def test_scenario_version_constraints_reject_unknown_adapter(self) -> None:
-        with self.assertRaisesRegex(ValueError, "sdkVersions contains unknown adapter keys: pyhton"):
-            self.runner.scenario_version_applies({"sdkVersions": {"pyhton": ">=0.9.0"}}, self.adapter)
-
-    def test_scenario_version_constraint_requires_a_string(self) -> None:
-        with self.assertRaisesRegex(ValueError, "sdkVersions.python must be a string"):
-            self.runner.scenario_version_applies({"sdkVersions": {"python": 0.9}}, self.adapter)
-
-    def test_scenario_version_constraints_validate_every_adapter_value(self) -> None:
-        with self.assertRaisesRegex(ValueError, "sdkVersions.rust must be a string"):
-            self.runner.scenario_version_applies({"sdkVersions": {"rust": 0.12}}, self.adapter)
-
-    def test_scenario_adapters_reject_unknown_name(self) -> None:
-        self.runner.known_adapter_names = {"python", "rust"}
-
-        with self.assertRaisesRegex(ValueError, "adapters contains unknown names: pyhton"):
-            self.runner.scenario_adapters({"adapters": ["pyhton"]})
-
-    def test_scenario_adapters_accept_registered_names(self) -> None:
-        self.runner.known_adapter_names = {"python", "rust"}
-
-        self.assertEqual(
-            self.runner.scenario_adapters({"adapters": ["python"]}),
-            ["python"],
-        )
-
     def test_generate_requires_expected_before_calling_adapter(self) -> None:
         vector = {
             "commands": {"generate": "challenge.id"},
@@ -478,7 +448,7 @@ class VectorRunnerJsonArtifactTest(unittest.TestCase):
     def test_all_version_skipped_selection_fails(self) -> None:
         import vector_runner as vector_runner_module
 
-        fake_adapter = AdapterConfig(name="fake", command=["true"], capabilities=[])
+        fake_adapter = AdapterConfig(name="python", command=["true"], capabilities=[])
         vector = {
             "version": "2.0.0",
             "description": "SDK version filtering fixture",
@@ -492,7 +462,7 @@ class VectorRunnerJsonArtifactTest(unittest.TestCase):
                     "object": {},
                     "wire": "unused",
                     "tests": {"parse": True},
-                    "sdkVersions": {"fake": ">0.9.1"},
+                    "sdkVersions": {"python": ">0.9.1"},
                 }
             ],
         }
@@ -503,10 +473,10 @@ class VectorRunnerJsonArtifactTest(unittest.TestCase):
             stdout = io.StringIO()
             with (
                 mock.patch.object(vector_runner_module, "discover_vector_files", return_value={"future": vector_path}),
-                mock.patch.object(vector_runner_module, "discover_adapters", return_value={"fake": fake_adapter}),
+                mock.patch.object(vector_runner_module, "discover_adapters", return_value={"python": fake_adapter}),
                 contextlib.redirect_stdout(stdout),
             ):
-                success = runner.run(adapter_names=["fake"], vector_names=["future"])
+                success = runner.run(adapter_names=["python"], vector_names=["future"])
 
         self.assertFalse(success)
         output = json.loads(stdout.getvalue())

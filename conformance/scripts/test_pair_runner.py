@@ -106,7 +106,7 @@ class LoadScenariosTest(unittest.TestCase):
         document = copy.deepcopy(self.document)
         scenario = next(entry for entry in document["scenarios"] if entry.get("expectedFailures"))
         scenario["expectedFailures"][0]["sdkVersions"] = {"golang": "<1.0.0"}
-        with self.assertRaisesRegex(ValueError, "unknown adapters: golang"):
+        with self.assertRaisesRegex(ValueError, "sdkVersions: .golang. is not one of"):
             self.load(document)
 
     def test_requirement_claim_of_an_unknown_step_is_rejected(self) -> None:

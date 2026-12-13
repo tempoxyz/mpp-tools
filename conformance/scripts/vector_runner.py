@@ -215,7 +215,6 @@ class VectorRunner:
         self.results: list[TestResult] = []
         self.sdk_version_resolver = sdk_version_resolver or installed_version
         self.sdk_versions: dict[str, str] = {}
-        self.known_adapter_names: set[str] | None = None
         self.version_skips = 0
         # Vector files skipped because the adapter does not advertise the
         # vector's operation; reported so they cannot vanish from a green run.
@@ -271,41 +270,9 @@ class VectorRunner:
         value = scenario.get("maxDurationMs")
         return int(value) if value is not None else None
 
-    def scenario_version_constraints(self, scenario: dict[str, Any]) -> dict[str, str]:
-        constraints = scenario.get("sdkVersions")
-        if constraints is None:
-            return {}
-        if not isinstance(constraints, dict):
-            raise ValueError("sdkVersions must be an object keyed by adapter name")
-
-        if self.known_adapter_names is None:
-            self.known_adapter_names = set(discover_adapters())
-        unknown_adapters = set(constraints) - self.known_adapter_names
-        if unknown_adapters:
-            names = ", ".join(sorted(unknown_adapters))
-            raise ValueError(f"sdkVersions contains unknown adapter keys: {names}")
-
-        for adapter_name, expression in constraints.items():
-            if not isinstance(expression, str):
-                raise ValueError(f"sdkVersions.{adapter_name} must be a string")
-        return constraints
-
-    def scenario_adapters(self, scenario: dict[str, Any]) -> list[str] | None:
-        adapter_names = scenario.get("adapters")
-        if adapter_names is None:
-            return None
-        if self.known_adapter_names is None:
-            self.known_adapter_names = set(discover_adapters())
-        unknown_adapters = set(adapter_names) - self.known_adapter_names
-        if unknown_adapters:
-            names = ", ".join(sorted(unknown_adapters))
-            raise ValueError(f"adapters contains unknown names: {names}")
-        return adapter_names
-
     def scenario_version_applies(self, scenario: dict[str, Any], adapter: AdapterConfig) -> tuple[bool, str | None]:
-        constraints = self.scenario_version_constraints(scenario)
-
-        expression = constraints.get(adapter.name)
+        # vector.schema.json keys sdkVersions by adapter name, with string values.
+        expression = scenario.get("sdkVersions", {}).get(adapter.name)
         if expression is None:
             return True, None
 
@@ -485,9 +452,8 @@ class VectorRunner:
 
         runnable: list[dict[str, Any]] = []
         for scenario in vectors.get("scenarios", []):
-            self.scenario_version_constraints(scenario)
             name = scenario["name"]
-            scenario_adapters = self.scenario_adapters(scenario)
+            scenario_adapters = scenario.get("adapters")
             if scenario_adapters and adapter.name not in scenario_adapters:
                 continue
 
@@ -787,7 +753,6 @@ class VectorRunner:
     ) -> bool:
         """Run all conformance tests."""
         adapters = discover_adapters()
-        self.known_adapter_names = set(adapters)
         if adapter_names is None:
             adapter_names = list(adapters.keys())
 
