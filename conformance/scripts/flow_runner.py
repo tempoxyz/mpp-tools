@@ -19,7 +19,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from email.message import Message
 from pathlib import Path
-from typing import Any, Literal, NotRequired, Required, TypedDict, overload
+from typing import Literal, NotRequired, Required, TypedDict, overload
 
 from conformance_checks import make_check
 from deepdiff import DeepDiff
@@ -178,8 +178,7 @@ class RunResult:
     passed: bool
     error: str | None = None
 
-    # make_check builds its check as a plain dict.
-    def to_check(self) -> dict[str, Any]:
+    def to_check(self) -> Mapping[str, object]:
         return make_check(
             id_parts=["flow", self.name, self.adapter],
             name=f"{self.adapter} flow {self.name}",
