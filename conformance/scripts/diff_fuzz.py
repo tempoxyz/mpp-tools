@@ -298,7 +298,10 @@ def decoded_text(operation: str, input_value: JsonValue) -> str | None:
     Each line names its document: "challenge: " and "request: " for a
     credential's challenge echo and its decoded request, "credential: " for
     its other members (payload, source), "request: " for a
-    challenge's request auth-param, and "receipt: " for a receipt. Documents are
+    challenge's request auth-param, and "receipt: " for a receipt. A
+    challenge's opaque auth-param, and the opaque of a credential's challenge
+    echo, add an "opaque: " line decoded strictly, or "opaque: <undecodable>"
+    when it is not base64url UTF-8 JSON. Documents are
     re-serialized compactly ({"expires":null}), so patterns need not allow for
     whitespace. Anchor a pattern to its line with (?m)^challenge: and the like.
     """
@@ -309,12 +312,15 @@ def decoded_text(operation: str, input_value: JsonValue) -> str | None:
         receipt = _decoded_json(header)
         return None if receipt is None else f"receipt: {_compact(receipt)}"
     if operation == "challenge.parse":
-        match = re.search(r'(?i)(?:^|[\s,])request\s*=\s*(?:"((?:[^"\\]|\\.)*)"|([^\s,"]+))', header)
-        if not match:
-            return None
-        raw = match.group(1) if match.group(1) is not None else match.group(2)
-        request = _decoded_json(re.sub(r"\\(.)", r"\1", raw))
-        return None if request is None else f"request: {_compact(request)}"
+        lines = []
+        request_raw = _auth_param(header, "request")
+        request = None if request_raw is None else _decoded_json(request_raw)
+        if request is not None:
+            lines.append(f"request: {_compact(request)}")
+        opaque_raw = _auth_param(header, "opaque")
+        if opaque_raw is not None:
+            lines.append(_opaque_line(opaque_raw))
+        return "\n".join(lines) or None
     if operation == "credential.parse":
         parts = header.split(None, 1)
         credential = _decoded_json(parts[1]) if len(parts) == 2 else None
@@ -326,8 +332,34 @@ def decoded_text(operation: str, input_value: JsonValue) -> str | None:
         if request is not None:
             lines.append(f"request: {_compact(request)}")
         lines.append(f"credential: {_compact({key: value for key, value in credential.items() if key != 'challenge'})}")
+        if isinstance(opaque := challenge.get("opaque"), str):
+            lines.append(_opaque_line(opaque))
         return "\n".join(lines)
     return None
+
+
+def _auth_param(header: str, name: str) -> str | None:
+    """The first value of an auth-param, unquoted, or None if the header has none."""
+    match = re.search(rf'(?i)(?:^|[\s,]){name}\s*=\s*(?:"((?:[^"\\]|\\.)*)"|([^\s,"]+))', header)
+    if not match:
+        return None
+    if match.group(1) is not None:
+        return re.sub(r"\\(.)", r"\1", match.group(1))
+    return match.group(2)
+
+
+def _opaque_line(raw: str) -> str:
+    """The "opaque: " line of decoded_text: the opaque decoded strictly, so an
+    entry can tell a JSON object of strings from anything else."""
+    try:
+        if not re.fullmatch(r"[A-Za-z0-9_-]*={0,2}", raw):
+            raise ValueError(raw)
+        value = json.loads(
+            base64.urlsafe_b64decode(raw.rstrip("=") + "=" * (-len(raw.rstrip("=")) % 4)).decode("utf-8")
+        )
+    except (ValueError, binascii.Error):
+        return "opaque: <undecodable>"
+    return f"opaque: {_compact(value)}"
 
 
 def _decoded_json(token: str) -> JsonValue:
