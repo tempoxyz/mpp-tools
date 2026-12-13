@@ -239,6 +239,27 @@ class VectorRunnerHelperTest(unittest.TestCase):
             "got 'Invalid transaction: gas limit exceeds sponsor policy'",
         )
 
+    def test_malformed_expected_errors_raise_as_dict_reads_did(self) -> None:
+        # gap_report counts these crashes as aborting the vector file.
+        actual = {"ok": False, "error": {"type": "verification_error", "message": "m"}}
+        with self.assertRaisesRegex(AttributeError, "^'str' object has no attribute 'get'$"):
+            self.runner.compare_adapter_response({"ok": False, "error": "x"}, actual)
+        with self.assertRaisesRegex(TypeError, "^'in <string>' requires string as left operand, not int$"):
+            self.runner.compare_adapter_response(
+                {"ok": False, "error": {"type": "verification_error", "messageContains": 5}}, actual
+            )
+
+    def test_semantic_format_comparison_of_an_expected_error_raises_key_error(self) -> None:
+        with self.assertRaisesRegex(KeyError, "value"):
+            self.runner.compare_format_results(
+                self.adapter,
+                {"ok": False, "error": {"type": "format_error"}},
+                {"ok": True, "value": {"header": "x"}},
+                "challenge.format",
+                "challenge.parse",
+                exact=False,
+            )
+
     def test_scenario_wire_expands_repeat_shorthand(self) -> None:
         repeated = scenario(wire={"prefix": "a", "repeat": "bc", "count": 3, "suffix": "d"})
 
@@ -328,7 +349,7 @@ class VectorRunnerCapabilitySkipTest(unittest.TestCase):
 
 
 class VectorRunnerTempoNodeTest(unittest.TestCase):
-    VECTOR = {
+    VECTOR: JsonObject = {
         "version": "1.0.0",
         "description": "Node fixture",
         "spec_ref": "test",
@@ -350,6 +371,33 @@ class VectorRunnerTempoNodeTest(unittest.TestCase):
             vector_path = Path(tmp) / "tempo-charge-client.json"
             vector_path.write_text(json.dumps(self.VECTOR), encoding="utf-8")
             with contextlib.redirect_stdout(io.StringIO()):
+                runner.run_vector_file(self.ADAPTER, vector_path)
+
+    def test_non_object_expected_or_input_crashes_as_before(self) -> None:
+        runner = VectorRunner(output_format="json", tempo_node=True, jobs=1)
+        response = ({"ok": True, "value": {"payload": {"type": "hash", "hash": "0x01"}}}, 1.0)
+        cases: list[tuple[str, JsonObject, type[Exception], str]] = [
+            ("expected", {"input": {}, "expected": [1]}, AttributeError, "^'list' object has no attribute 'get'$"),
+            (
+                "input",
+                {"input": [1], "expected": {"ok": True, "value": {}}},
+                TypeError,
+                "^'list' object is not a mapping$",
+            ),
+        ]
+        for label, fields, error, message in cases:
+            scenarios = self.VECTOR["scenarios"]
+            assert isinstance(scenarios, list) and isinstance(scenarios[0], dict)
+            vector = {**self.VECTOR, "scenarios": [{**scenarios[0], **fields}]}
+            with (
+                self.subTest(label),
+                tempfile.TemporaryDirectory() as tmp,
+                mock.patch.object(runner._shared_node, "get", return_value=mock.Mock(url="http://127.0.0.1:1")),
+                mock.patch.object(runner, "run_operation_timed", return_value=response),
+                self.assertRaisesRegex(error, message),
+            ):
+                vector_path = Path(tmp) / "tempo-charge-client.json"
+                vector_path.write_text(json.dumps(vector), encoding="utf-8")
                 runner.run_vector_file(self.ADAPTER, vector_path)
 
     def test_node_vectors_skip_without_a_node(self) -> None:

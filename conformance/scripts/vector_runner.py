@@ -19,16 +19,17 @@ from __future__ import annotations
 import argparse
 import base64
 import json
+import operator
 import os
 import sys
 import threading
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Container, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
-from typing import Literal, NotRequired, TypedDict
+from typing import Literal, NotRequired, TypedDict, cast
 
 from conformance_checks import ConformanceCheck, make_check
 from deepdiff import DeepDiff
@@ -112,9 +113,26 @@ def by_adapter[V](values: Mapping[AdapterName, V] | None, adapter: str) -> V | N
     return next((value for name, value in (values or {}).items() if name == adapter), None)
 
 
-def _field(value: object, key: str, default: object = None) -> object:
-    """value[key] when value is a JSON object holding key, else default."""
-    return value.get(key, default) if isinstance(value, Mapping) else default
+# Vector files leave expected (and an operation's input when it expects an error)
+# open, so these reads keep the errors the runner raised when it read them as
+# dicts; gap_report models the crashes that abort a vector file.
+def _get(value: object, key: str, default: object = None) -> object:
+    """value.get(key, default), raising AttributeError as dict.get on a non-object value did."""
+    if not isinstance(value, Mapping):
+        raise AttributeError(f"{type(value).__name__!r} object has no attribute 'get'")
+    return value.get(key, default)
+
+
+def _object(value: object) -> Mapping[str, object]:
+    """value as a JSON object, raising AttributeError as reading a non-object value with get did."""
+    if not isinstance(value, Mapping):
+        raise AttributeError(f"{type(value).__name__!r} object has no attribute 'get'")
+    return value
+
+
+def _contains(container: object, item: object) -> bool:
+    """item in container, with the in operator's own TypeError for a value that is no container."""
+    return operator.contains(cast("Container[object]", container), item)
 
 
 def _required(scenario: VectorScenario, field: Literal["expected", "input"]) -> JsonValue:
@@ -492,14 +510,15 @@ class VectorRunner:
         if expected_ok is False:
             expected_error = expected.get("error", {})
             actual_error = actual.get("error", {})
-            expected_type = _field(expected_error, "type")
-            actual_type = _field(actual_error, "type")
+            expected_type = _get(expected_error, "type")
+            actual_type = _get(actual_error, "type")
             if expected_type != actual_type:
                 return False, f"error.type mismatch: expected {expected_type}, got {actual_type}"
-            expected_message = _field(expected_error, "messageContains")
+            expected_message = _get(expected_error, "messageContains")
             if expected_message is not None:
-                actual_message = str(_field(actual_error, "message", ""))
-                if str(expected_message) not in actual_message:
+                actual_message = str(_get(actual_error, "message", ""))
+                # A messageContains that is not a string raises the in operator's TypeError.
+                if not _contains(actual_message, expected_message):
                     return False, (
                         f"error.message mismatch: expected to contain {expected_message!r}, got {actual_message!r}"
                     )
@@ -554,10 +573,12 @@ class VectorRunner:
         exact: bool,
     ) -> tuple[bool, str | None]:
         """Compare exact bytes or parse both headers with the same SDK."""
-        # Format checks that expect an error compare responses directly, so
-        # expected["ok"] only narrows the type here.
-        if exact or not parse_command or format_command == "base64url.encode" or not actual["ok"] or not expected["ok"]:
+        if exact or not parse_command or format_command == "base64url.encode" or not actual["ok"]:
             return self.compare_adapter_response(expected, actual)
+        if not expected["ok"]:
+            # Format checks that expect an error compare responses directly; this
+            # keeps the KeyError reading a failure's value raised.
+            raise KeyError("value")
         left, _ = self.run_operation_timed(adapter, parse_command, expected["value"])
         right, _ = self.run_operation_timed(adapter, parse_command, actual["value"])
         if not left["ok"]:
@@ -764,14 +785,15 @@ class VectorRunner:
             result: Outcome = response
             if node is not None and response["ok"]:
                 try:
-                    expected_tx = _field(_field(expected, "value") or {}, "transaction") or {}
-                    expires = _field(_field(input_value, "challenge") or {}, "expires")
+                    expected_tx = _get(_get(expected, "value") or {}, "transaction") or {}
+                    expires = _get(_get(input_value, "challenge") or {}, "expires")
                     view = normalize_credential(
                         node,
                         response["value"],
-                        expires if isinstance(expires, str) else None,
-                        check_valid_before=isinstance(expected_tx, Mapping)
-                        and "validBeforeWithinExpires" in expected_tx,
+                        # Handed over as the vector has it: normalize_credential fails on a
+                        # non-string expires, and the failure becomes this check's result.
+                        cast("str | None", expires),
+                        check_valid_before=_contains(expected_tx, "validBeforeWithinExpires"),
                     )
                     success: AdapterSuccess = {**response, "value": view}
                     result = success
@@ -781,8 +803,7 @@ class VectorRunner:
                         "error": {"type": "decode_failed", "message": f"{type(exc).__name__}: {exc}"},
                         "raw": response["value"],
                     }
-            # Vector files leave expected open; one that is not an object fails the ok comparison.
-            passed, error = self.compare_adapter_response(expected if isinstance(expected, dict) else {}, result)
+            passed, error = self.compare_adapter_response(_object(expected), result)
             if passed:
                 passed, error = self.compare_duration(duration_limit_ms, elapsed_ms)
             self._record_result(
