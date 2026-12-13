@@ -23,7 +23,7 @@ import os
 import sys
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from enum import StrEnum
@@ -41,6 +41,7 @@ from harness import (
     load_vector,
     vector_input,
 )
+from models import AdapterContext
 from sdk_version import installed_version
 from tempo_node import NODE_OPERATIONS, NodeError, SharedNode, node_requested, normalize_credential
 from version_constraints import matches_constraint
@@ -244,10 +245,10 @@ class VectorRunner:
         adapter: AdapterConfig,
         operation: str,
         input_value: Any,
-        context: dict[str, Any] | None = None,
+        context: AdapterContext | None = None,
         timeout: float = 30,
         validate_input: bool = True,
-    ) -> tuple[dict[str, Any], float]:
+    ) -> tuple[Mapping[str, Any], float]:
         start = time.perf_counter()
         try:
             client = getattr(self._local, "client", None) or AdapterClient(adapter)
@@ -345,7 +346,9 @@ class VectorRunner:
             if not passed and error:
                 self.log(f"      {error}")
 
-    def compare_adapter_response(self, expected: dict[str, Any], actual: dict[str, Any]) -> tuple[bool, str | None]:
+    def compare_adapter_response(
+        self, expected: Mapping[str, Any], actual: Mapping[str, Any]
+    ) -> tuple[bool, str | None]:
         expected_ok = expected.get("ok")
         actual_ok = actual.get("ok")
         if expected_ok != actual_ok:
@@ -396,7 +399,7 @@ class VectorRunner:
         return result
 
     def compare_parse_results_semantic(
-        self, expected: dict[str, Any], actual: dict[str, Any], operation: str
+        self, expected: Mapping[str, Any], actual: Mapping[str, Any], operation: str
     ) -> tuple[bool, str | None]:
         """Credential requests may be encoded or decoded by different SDKs."""
         if operation == "credential.parse" and expected.get("ok") and actual.get("ok"):
@@ -407,8 +410,8 @@ class VectorRunner:
     def compare_format_results(
         self,
         adapter: AdapterConfig,
-        expected: dict[str, Any],
-        actual: dict[str, Any],
+        expected: Mapping[str, Any],
+        actual: Mapping[str, Any],
         format_command: str,
         parse_command: str | None,
         *,

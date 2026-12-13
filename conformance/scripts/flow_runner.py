@@ -15,6 +15,7 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -231,7 +232,7 @@ def perform_json_request(url: str, payload: dict[str, Any]) -> tuple[int, Any, b
         return exc.code, exc.headers, exc.read()
 
 
-def adapter_error_message(response: dict[str, Any], fallback: str) -> str:
+def adapter_error_message(response: Mapping[str, Any], fallback: str) -> str:
     error = response.get("error") or {}
     if isinstance(error, dict):
         return str(error.get("message") or fallback)
@@ -407,7 +408,7 @@ def run_client_http_flow_case(
             },
         }
 
-    value = response.get("value")
+    value: dict[str, Any] | None = response.get("value")
     if not isinstance(value, dict):
         return flow_error(name, 0, "invalid_http_response")
 
@@ -580,7 +581,8 @@ def run_flow_case(
             name, status, f"credential_format: {adapter_error_message(formatted, 'credential format failed')}"
         )
 
-    retry_auth = None if flow_case.get("skip_authorization") else formatted.get("value", {}).get("header")
+    formatted_value: dict[str, Any] = formatted.get("value", {})
+    retry_auth = None if flow_case.get("skip_authorization") else formatted_value.get("header")
     if verbose:
         print(f"[{client.adapter.name}] {name}: retry request", file=sys.stderr)
     # A deliberately replaced id is fixed, so it is still compared.

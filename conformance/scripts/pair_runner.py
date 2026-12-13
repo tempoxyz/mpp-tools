@@ -24,7 +24,7 @@ import sys
 import threading
 import urllib.error
 import urllib.request
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
@@ -362,7 +362,7 @@ def http_request(
         return exc.code, exc.headers, exc.read()
 
 
-def adapter_value(response: dict[str, Any], label: str) -> Any:
+def adapter_value(response: Mapping[str, Any], label: str) -> Any:
     if not response.get("ok"):
         error = response.get("error") or {}
         raise RuntimeError(f"{label} failed: {error.get('type')}: {error.get('message')}")
@@ -452,9 +452,9 @@ class ScenarioRun:
                 context={"caseName": f"{self.scenario['name']}.{step['name']}"},
                 timeout=ADAPTER_TIMEOUT,
             )
-            if not response.get("ok"):
+            if not response["ok"]:
                 return {"error": (response.get("error") or {}).get("type", "unknown_error")}
-            value = response["value"]
+            value: dict[str, Any] = response["value"]
             snapshot = normalize_response(value["status"], value["headers"], value["body"])
             exposed = exposed_secrets(value["status"], value["headers"], value["body"], None)
             return {**snapshot, "exposed": exposed} if exposed else snapshot
@@ -576,17 +576,19 @@ def run_scenario(
         response, process = server.start(
             SERVER_CAPABILITY, config, context={"caseName": scenario["name"]}, timeout=ADAPTER_TIMEOUT
         )
-        if process is None:
+        # start returns a process only with a successful response.
+        if process is None or not response["ok"]:
             error = response.get("error") or {}
             if error.get("type") == "unsupported_operation" and not restarted:
                 raise ScenarioSkipped(str(error.get("message")))
             raise RuntimeError(f"{server.adapter.name} http.server failed: {error.get('type')}: {error.get('message')}")
         processes.append(process)
-        url = response["value"]["url"]
+        info: dict[str, Any] = response["value"]
+        url = info["url"]
         if scenario["server"].get("counters"):
             # The schema requires countersUrl of every http.server, so no server skips
             # a counters scenario and the gap report credits its claims as it runs them.
-            counters_urls.append(response["value"]["countersUrl"])
+            counters_urls.append(info["countersUrl"])
         if origin is not None:
             # A restarted server keeps the proxy in front of it.
             origin.upstream_port = urlsplit(url).port or 80

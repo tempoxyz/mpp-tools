@@ -15,6 +15,7 @@ import threading
 import time
 import unittest
 import urllib.error
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 from unittest import mock
@@ -22,13 +23,14 @@ from unittest import mock
 import pair_origins
 import pair_runner
 from harness import AdapterClient, AdapterConfig, stop_adapter_process
+from models import AdapterResponse, JsonInput, Operation
 
 
 def b64(value: object) -> str:
     return base64.urlsafe_b64encode(json.dumps(value).encode()).decode().rstrip("=")
 
 
-def adapter(name: str, capabilities: list[str], command: list[str] | None = None) -> AdapterConfig:
+def adapter(name: str, capabilities: Sequence[Operation], command: list[str] | None = None) -> AdapterConfig:
     return AdapterConfig(name=name, command=command or ["true"], capabilities=capabilities)
 
 
@@ -244,11 +246,11 @@ class CountersTest(unittest.TestCase):
 class ScenarioRunTest(unittest.TestCase):
     class Client:
         def __init__(self) -> None:
-            self.calls: list[tuple[str, dict[str, object]]] = []
+            self.calls: list[tuple[str, JsonInput]] = []
 
-        def call(self, op: str, input_value: dict[str, object], **_: object) -> dict[str, object]:
+        def call(self, op: str, input_value: JsonInput, **_: object) -> AdapterResponse:
             self.calls.append((op, input_value))
-            return {"ok": False, "error": {"type": "http_error"}}
+            return {"ok": False, "error": {"type": "http_error", "message": "declined"}}
 
     def test_pay_step_passes_its_policy(self) -> None:
         client = self.Client()
@@ -257,7 +259,9 @@ class ScenarioRunTest(unittest.TestCase):
         self.assertEqual(
             pair_runner.ScenarioRun(client, "http://x", scenario).run(), [{"name": "pay", "error": "http_error"}]
         )
-        self.assertEqual(client.calls[0][1]["policy"], policy)
+        payment_request = client.calls[0][1]
+        assert isinstance(payment_request, Mapping)
+        self.assertEqual(payment_request["policy"], policy)
 
     def test_restart_step_moves_to_the_new_server_and_secret(self) -> None:
         restarts: list[int] = []
@@ -665,6 +669,7 @@ class StartAdapterProcessTest(unittest.TestCase):
             "print(json.dumps({'ok': True, 'value': {'url': 'http://127.0.0.1:1', 'countersUrl': 'http://127.0.0.1:1/c'}}), flush=True); time.sleep(60)"
         )
         response, process = self.client(script).start("http.server", self.config)
+        assert response["ok"]
         self.assertEqual(response["value"]["url"], "http://127.0.0.1:1")
         self.assertIsNotNone(process)
         assert process is not None
@@ -682,11 +687,13 @@ class StartAdapterProcessTest(unittest.TestCase):
         if process is not None:
             stop_adapter_process(process)
         self.assertIsNone(process)
+        assert not response["ok"]
         self.assertIn("countersUrl", response["error"]["message"])
 
     def test_silent_exit_is_an_error(self) -> None:
         response, process = self.client("import sys; sys.stderr.write('boom')").start("http.server", self.config)
         self.assertIsNone(process)
+        assert not response["ok"]
         self.assertEqual(response["error"], {"type": "unknown_error", "message": "boom"})
 
     def test_unsupported_operation_is_passed_through(self) -> None:
@@ -696,6 +703,7 @@ class StartAdapterProcessTest(unittest.TestCase):
         )
         response, process = self.client(script).start("http.server", self.config)
         self.assertIsNone(process)
+        assert not response["ok"]
         self.assertEqual(response["error"]["type"], "unsupported_operation")
 
 

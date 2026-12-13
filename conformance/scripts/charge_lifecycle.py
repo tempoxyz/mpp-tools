@@ -10,6 +10,7 @@ import hashlib
 import json
 import secrets
 import threading
+from collections.abc import Mapping
 from contextlib import ExitStack
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from itertools import product
@@ -82,7 +83,7 @@ def presentation(auth: str | None, attached: str, amount: int, payload: dict[str
 
 def exercise(
     client: AdapterSession, verb: str, scenario: str, kind: str, amount: int
-) -> tuple[list[str], dict[str, Any]]:
+) -> tuple[list[str], Mapping[str, Any]]:
     """Capture HTTP presentations independently of the adapter's provider count."""
     seen: list[str] = []
     body = '{"item":"coffee"}' if verb == "POST" else None

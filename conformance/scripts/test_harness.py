@@ -6,7 +6,9 @@ import sys
 import tempfile
 import time
 import unittest
+from collections.abc import Mapping
 from pathlib import Path
+from typing import Any
 from unittest.mock import MagicMock, patch
 
 from harness import (
@@ -69,6 +71,7 @@ class AdapterClientValidationTests(unittest.TestCase):
             validate_input=False,
         )
 
+        assert not result["ok"]
         self.assertEqual(result["error"]["type"], "format_error")
         request = json.loads(run.call_args.kwargs["input"])
         self.assertEqual(request["input"]["id"], "")
@@ -79,7 +82,7 @@ class AdapterClientValidationTests(unittest.TestCase):
             self.client.call(
                 "challenge.format",
                 self.invalid_challenge,
-                context={"unexpected": True},
+                context={"unexpected": True},  # ty: ignore[invalid-argument-type, unknown-typed-dict-constructor-key]  # the schema must reject it
                 validate_input=False,
             )
 
@@ -330,7 +333,7 @@ class AdapterSessionTests(unittest.TestCase):
             capabilities=["challenge.parse"],
         )
 
-    def call(self, session: AdapterSession, header: str, timeout: float = 10) -> dict:
+    def call(self, session: AdapterSession, header: str, timeout: float = 10) -> Mapping[str, Any]:
         return session.call("challenge.parse", {"header": header}, timeout=timeout)
 
     def test_reuses_one_process_across_calls(self) -> None:

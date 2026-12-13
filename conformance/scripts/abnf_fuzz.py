@@ -44,7 +44,7 @@ import subprocess
 import sys
 import tempfile
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -930,7 +930,7 @@ def mismatched_fields(expected: dict[str, Any], actual: Any, prefix: str = "") -
     return fields
 
 
-def grammar_disagreement(grammar: Grammar, case: Case, response: dict[str, Any]) -> tuple[str, list[str]] | None:
+def grammar_disagreement(grammar: Grammar, case: Case, response: Mapping[str, Any]) -> tuple[str, list[str]] | None:
     """How one adapter response disagrees with the grammar's verdict, if it does.
 
     Kinds: accepts-invalid, rejects-valid, value (accepted, but parsed to other
@@ -978,8 +978,8 @@ class Finding:
     fields: tuple[str, ...]
     reason: str
     input: Any
-    response: dict[str, Any]
-    reference: dict[str, Any] | None = None
+    response: Mapping[str, Any]
+    reference: Mapping[str, Any] | None = None
     allowlisted: str | None = None
     count: int = 0
     mutations: Counter[str] = field(default_factory=Counter)
@@ -1023,7 +1023,7 @@ class Comparison:
         self.cases: Counter[str] = Counter()
         self.accepted: Counter[str] = Counter()
 
-    def add(self, case: Case, responses: dict[str, dict[str, Any]]) -> None:
+    def add(self, case: Case, responses: dict[str, Mapping[str, Any]]) -> None:
         label = case.operation or case.kind
         self.cases[label] += 1
         self.accepted[label] += case.verdict.accept
@@ -1084,7 +1084,7 @@ class Comparison:
             )
 
     @staticmethod
-    def _comparable(operation: str, response: dict[str, Any]) -> dict[str, Any]:
+    def _comparable(operation: str, response: Mapping[str, Any]) -> dict[str, Any]:
         result = outcome(operation, response)
         if operation.endswith(".format") and result["class"] == "ok":
             # Formatted headers differ harmlessly (quoting, parameter order);
@@ -1185,7 +1185,7 @@ class Comparison:
 class Runner(FuzzAdapters):
     """Send each generated case to adapters that support its operation."""
 
-    def run(self, case: Case) -> dict[str, dict[str, Any]]:
+    def run(self, case: Case) -> dict[str, Mapping[str, Any]]:
         return self.responses(case.operation, case.input) if case.operation else {}
 
 

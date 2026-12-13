@@ -27,6 +27,7 @@ import string
 import sys
 import time
 from collections import Counter
+from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from datetime import datetime
@@ -173,7 +174,7 @@ def normalize_value(operation: str, value: Any) -> Any:
     return value
 
 
-def outcome(operation: str, response: dict[str, Any]) -> dict[str, Any]:
+def outcome(operation: str, response: Mapping[str, Any]) -> dict[str, Any]:
     """Reduce an adapter response to its class and normalized value.
 
     Declared errors compare by class only; messages differ between SDKs.
@@ -228,7 +229,7 @@ def classify(reference: dict[str, Any], actual: dict[str, Any]) -> tuple[str, tu
     return None
 
 
-def error_message(response: dict[str, Any]) -> str:
+def error_message(response: Mapping[str, Any]) -> str:
     return str((response.get("error") or {}).get("message", ""))
 
 
@@ -320,8 +321,8 @@ class Divergence:
     kind: str
     fields: tuple[str, ...]
     input: Any = field(compare=False)
-    reference: dict[str, Any] = field(compare=False)
-    actual: dict[str, Any] = field(compare=False)
+    reference: Mapping[str, Any] = field(compare=False)
+    actual: Mapping[str, Any] = field(compare=False)
 
     @property
     def message(self) -> str:
@@ -855,7 +856,7 @@ class FuzzAdapters:
         for session in self.sessions.values():
             session.close()
 
-    def _call(self, name: str, operation: str, input_value: Any) -> dict[str, Any]:
+    def _call(self, name: str, operation: str, input_value: Any) -> Mapping[str, Any]:
         for attempt in range(2):
             try:
                 response = self.sessions[name].call(operation, input_value, timeout=CALL_TIMEOUT, validate_input=False)
@@ -870,7 +871,7 @@ class FuzzAdapters:
             return response
         return response
 
-    def responses(self, operation: str, input_value: Any) -> dict[str, dict[str, Any]]:
+    def responses(self, operation: str, input_value: Any) -> dict[str, Mapping[str, Any]]:
         """Collect responses in adapter order, regardless of completion order."""
         names = [name for name, s in self.sessions.items() if operation in s.adapter.capabilities]
         futures = {name: self.pool.submit(self._call, name, operation, input_value) for name in names}
@@ -924,7 +925,7 @@ class Fuzzer(FuzzAdapters):
             divergences += self.check(parse_op, responses[self.reference]["value"])
         return divergences
 
-    def _outcome(self, operation: str, response: dict[str, Any]) -> dict[str, Any]:
+    def _outcome(self, operation: str, response: Mapping[str, Any]) -> dict[str, Any]:
         result = outcome(operation, response)
         parse_op = PARSE_FOR_FORMAT.get(operation)
         if parse_op and result["class"] == "ok":

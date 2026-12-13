@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import io
 import json
 import tempfile
@@ -122,7 +123,7 @@ class VectorRunnerHelperTest(unittest.TestCase):
 
     def test_codec_sessions_close_before_timed_checks_and_keep_order(self) -> None:
         runner = VectorRunner(jobs=1)
-        self.adapter.serve_command = ["serve"]
+        self.adapter = dataclasses.replace(self.adapter, serve_command=["serve"])
         vector = {
             "commands": {"parse": "challenge.parse"},
             "scenarios": [
