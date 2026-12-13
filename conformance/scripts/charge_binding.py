@@ -19,6 +19,9 @@ def scenario(seed: int, examples: int) -> dict[str, Any]:
         "expires": "2099-01-01T00:00:00Z",
     }
     route = {"path": "/paid", "offers": [offer]}
+    # The same terms with another expiry, so its Challenge gets its own ID: a
+    # server may settle each ID once.
+    echo = {"path": "/paid-echo", "offers": [{**offer, "expires": "2099-01-02T00:00:00Z"}]}
     request = {"kind": "request", "path": route["path"]}
     steps: list[dict[str, Any]] = [{**request, "name": "offer"}]
     changes = [
@@ -51,11 +54,25 @@ def scenario(seed: int, examples: int) -> dict[str, Any]:
                     },
                 }
             )
-    # Only consume the original offer after checking every refusal.
-    steps.append({**request, "name": "control", "credential": {"from": "offer"}})
+    # Only consume the original offer after checking every refusal. Two
+    # controls keep the refusals honest: "control_original" echoes a fresh
+    # Challenge with its server-issued ID, so an echo path that changes what the
+    # server binds cannot pass the original refusals vacuously; "control"
+    # recomputes the ID from unchanged terms, so it fails unless rebinding derives
+    # the same ID as the server and the rebound refusals are not vacuous either.
+    steps += [
+        {"kind": "request", "path": echo["path"], "name": "offer_echo"},
+        {
+            "kind": "request",
+            "path": echo["path"],
+            "name": "control_original",
+            "credential": {"from": "offer_echo"},
+        },
+        {**request, "name": "control", "credential": {"from": "offer", "rebind": True}},
+    ]
     return {
         "name": "charge_binding",
-        "server": {"realm": "pairs.conformance", "routes": [route], "counters": True},
+        "server": {"realm": "pairs.conformance", "routes": [route, echo], "counters": True},
         "steps": steps,
     }
 
@@ -66,7 +83,8 @@ def check(server: str, case: dict[str, Any], results: list[dict[str, Any]]) -> N
         raise AssertionError(f"{server}: expected {len(case['steps'])} steps, observed {len(results)}")
     for step, row in zip(case["steps"], results, strict=True):
         name = step["name"]
-        expected = (200, 1, 1) if name == "control" else (402, 0, 0)
+        paid = name.startswith("control")
+        expected = (200, 1, 1) if paid else (402, 0, 0)
         actual = (row["status"], row["settled"], row["handled"])
         if row["name"] != name:
             raise AssertionError(f"{server} {name}: unexpected step {row['name']}")
@@ -76,8 +94,18 @@ def check(server: str, case: dict[str, Any], results: list[dict[str, Any]]) -> N
             raise AssertionError(
                 f"{server} {name}: expected status/settled/handled {expected}, observed {actual}"
             )
-        if name != "control" and "receipt" in row:
+        if not paid and "receipt" in row:
             raise AssertionError(f"{server} {name}: unexpected receipt")
+
+
+def summary(row: dict[str, Any]) -> str:
+    """Describe a step by its observed side effects, never its request data."""
+    fields = [f"{key}={row.get(key)}" for key in ("status", "settled", "handled")]
+    if row.get("exposed"):
+        fields.append(f"exposed={','.join(row['exposed'])}")
+    if "receipt" in row:
+        fields.append("receipt")
+    return " ".join([str(row.get("name")), *fields])
 
 
 def main() -> None:
@@ -104,6 +132,10 @@ def main() -> None:
             # Adapter errors, including startup stderr, may contain raw request data.
             step = f" at {exc.step}" if isinstance(exc, StepFailed) else ""
             print(f"{name}: {type(exc).__name__}{step}", flush=True)
+            if isinstance(exc, StepFailed):
+                # Side effects of the steps that ran show whether a refusal leaked first.
+                for row in exc.completed:
+                    print(f"  {summary(row)}", flush=True)
             failed = True
             continue
         try:
