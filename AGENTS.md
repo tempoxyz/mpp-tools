@@ -9,6 +9,9 @@ cd conformance && make all        # install pinned SDKs, run vectors, then the 4
 cd conformance && make test       # vector conformance against every adapter
 cd conformance && make flow       # end-to-end 402 flow conformance
 cd conformance && uv run --locked python -m unittest discover -s scripts -p "test_*.py"  # script tests
+cd conformance && uv run --locked ruff format --check  # script formatting (ruff format fixes it)
+cd conformance && uv run --locked ruff check           # script lint
+cd conformance && uv run --locked ty check             # script type check
 
 (cd agents && python3 -m unittest -v test_sync)                # AGENTS.md tooling and the sync workflow's renderer
 python3 agents/sync.py check AGENTS.md                          # this file's shape

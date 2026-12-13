@@ -361,11 +361,25 @@
       "additionalProperties": false,
       "properties": {
         "client": {
-          "type": "string",
+          "anyOf": [
+            {
+              "$ref": "protocol.schema.json#/$defs/AdapterName"
+            },
+            {
+              "const": "*"
+            }
+          ],
           "description": "Client adapter name, or * for any."
         },
         "server": {
-          "type": "string",
+          "anyOf": [
+            {
+              "$ref": "protocol.schema.json#/$defs/AdapterName"
+            },
+            {
+              "const": "*"
+            }
+          ],
           "description": "Server adapter name, or * for any."
         },
         "steps": {
@@ -394,7 +408,10 @@
             "type": "string",
             "minLength": 1
           },
-          "description": "SemVer constraints keyed by adapter name (as in vectors); the entry applies only while every named adapter's installed SDK matches its constraint."
+          "description": "SemVer constraints keyed by adapter name (as in vectors); the entry applies only while every named adapter's installed SDK matches its constraint.",
+          "propertyNames": {
+            "$ref": "protocol.schema.json#/$defs/AdapterName"
+          }
         },
         "reason": {
           "type": "string",

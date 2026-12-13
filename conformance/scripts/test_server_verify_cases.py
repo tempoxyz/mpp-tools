@@ -10,13 +10,14 @@ import unittest
 from pathlib import Path
 
 import server_verify_runner
+from models import ServerVerificationCase
 
 
 class LoadCasesTest(unittest.TestCase):
     def setUp(self) -> None:
         self.document = json.loads(server_verify_runner.CASE_FILE.read_text(encoding="utf-8"))
 
-    def load(self, document: object) -> list[dict[str, object]]:
+    def load(self, document: object) -> list[ServerVerificationCase]:
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "cases.json"
             path.write_text(json.dumps(document), encoding="utf-8")

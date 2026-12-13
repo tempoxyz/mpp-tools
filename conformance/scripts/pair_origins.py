@@ -15,6 +15,7 @@ the runner starts at a non-loopback address of this machine instead:
 
 from __future__ import annotations
 
+import contextlib
 import http.client
 import http.server
 import socket
@@ -25,11 +26,19 @@ import threading
 from dataclasses import dataclass
 from pathlib import Path
 
-
 # Headers a proxy must not pass on, and the forwarding headers it sets itself
 # rather than trusting from the client.
 HOP_BY_HOP = frozenset(
-    {"connection", "keep-alive", "proxy-authenticate", "proxy-authorization", "te", "trailer", "transfer-encoding", "upgrade"}
+    {
+        "connection",
+        "keep-alive",
+        "proxy-authenticate",
+        "proxy-authorization",
+        "te",
+        "trailer",
+        "transfer-encoding",
+        "upgrade",
+    }
 )
 FORWARDING = frozenset({"forwarded", "x-forwarded-for", "x-forwarded-host", "x-forwarded-proto", "x-forwarded-port"})
 
@@ -48,10 +57,8 @@ def non_loopback_address() -> str:
             candidates.append(probe.getsockname()[0])
         except OSError:
             pass
-    try:
+    with contextlib.suppress(OSError):
         candidates.extend(str(info[4][0]) for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET))
-    except OSError:
-        pass
     for address in candidates:
         if address.startswith("127.") or address == "0.0.0.0":
             continue
@@ -64,7 +71,7 @@ def non_loopback_address() -> str:
     raise OriginUnavailable("no non-loopback IPv4 address to serve a plain HTTP or TLS origin on")
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class TestCa:
     """A test CA and a server certificate it signed for one address, as PEM files."""
 
@@ -91,12 +98,57 @@ def test_ca(address: str) -> TestCa:
                 encoding="utf-8",
             )
             commands: list[list[str | Path]] = [
-                ["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", ca_key, "-out", ca_file,
-                 "-days", "2", "-subj", "/CN=MPP pair conformance test CA",
-                 "-addext", "basicConstraints=critical,CA:TRUE", "-addext", "keyUsage=critical,keyCertSign,cRLSign"],
-                ["openssl", "req", "-newkey", "rsa:2048", "-nodes", "-keyout", key_file, "-out", csr, "-subj", f"/CN={address}"],
-                ["openssl", "x509", "-req", "-in", csr, "-CA", ca_file, "-CAkey", ca_key, "-CAcreateserial",
-                 "-out", cert_file, "-days", "2", "-extfile", extensions],
+                [
+                    "openssl",
+                    "req",
+                    "-x509",
+                    "-newkey",
+                    "rsa:2048",
+                    "-nodes",
+                    "-keyout",
+                    ca_key,
+                    "-out",
+                    ca_file,
+                    "-days",
+                    "2",
+                    "-subj",
+                    "/CN=MPP pair conformance test CA",
+                    "-addext",
+                    "basicConstraints=critical,CA:TRUE",
+                    "-addext",
+                    "keyUsage=critical,keyCertSign,cRLSign",
+                ],
+                [
+                    "openssl",
+                    "req",
+                    "-newkey",
+                    "rsa:2048",
+                    "-nodes",
+                    "-keyout",
+                    key_file,
+                    "-out",
+                    csr,
+                    "-subj",
+                    f"/CN={address}",
+                ],
+                [
+                    "openssl",
+                    "x509",
+                    "-req",
+                    "-in",
+                    csr,
+                    "-CA",
+                    ca_file,
+                    "-CAkey",
+                    ca_key,
+                    "-CAcreateserial",
+                    "-out",
+                    cert_file,
+                    "-days",
+                    "2",
+                    "-extfile",
+                    extensions,
+                ],
             ]
             for command in commands:
                 result = subprocess.run([str(part) for part in command], capture_output=True, text=True)
@@ -189,7 +241,11 @@ class ProxyOrigin:
         class Server(http.server.ThreadingHTTPServer):
             daemon_threads = True
 
-            def finish_request(self, request: socket.socket, client_address: object) -> None:  # type: ignore[override]
+            def finish_request(
+                self, request: socket.socket | tuple[bytes, socket.socket], client_address: object
+            ) -> None:
+                # A TCP server hands over the accepted socket, never a datagram pair.
+                assert isinstance(request, socket.socket)
                 # Runs in the connection's own thread, so a peer that never
                 # finishes its handshake holds up only itself, never accept().
                 connection = request
@@ -204,7 +260,7 @@ class ProxyOrigin:
                             connection.do_handshake()
                         except (OSError, ValueError):
                             return
-                    super().finish_request(connection, client_address)  # type: ignore[arg-type]
+                    super().finish_request(connection, client_address)
                 finally:
                     origin.untrack(request, connection)
                     if connection is not request:
@@ -231,8 +287,6 @@ class ProxyOrigin:
         with self.lock:
             connections, self.connections = list(self.connections), set()
         for connection in connections:
-            try:
+            with contextlib.suppress(OSError):
                 connection.shutdown(socket.SHUT_RDWR)
-            except OSError:
-                pass
             connection.close()

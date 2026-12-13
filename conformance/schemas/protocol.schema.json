@@ -30,6 +30,11 @@
         "tempo.charge.credential_node"
       ]
     },
+    "AdapterName": {
+      "description": "A conformance adapter: a directory under adapters/ with an adapter.json manifest.",
+      "type": "string",
+      "enum": ["go", "java", "python", "ruby", "rust", "typescript"]
+    },
     "ErrorType": {
       "type": "string",
       "enum": [

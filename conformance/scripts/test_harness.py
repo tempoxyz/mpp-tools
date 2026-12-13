@@ -6,29 +6,30 @@ import sys
 import tempfile
 import time
 import unittest
+from collections.abc import Mapping
 from pathlib import Path
-from unittest.mock import patch
-
-from jsonschema import Draft202012Validator
+from typing import Any
+from unittest.mock import MagicMock, patch
 
 from harness import (
-    AdapterClient,
-    AdapterConfig,
-    AdapterSession,
+    DEFAULT_BUILD_TIMEOUT,
     FLOW_CASES_PATH,
     FLOW_RESULTS_PATH,
     SCHEMA_STORE,
     VECTORS_DIR,
-    DEFAULT_BUILD_TIMEOUT,
+    AdapterClient,
+    AdapterConfig,
+    AdapterSession,
     build_adapter,
-    load_flow_cases,
-    load_flow_results,
+    load_flow_case_file,
+    load_flow_result_file,
     load_json,
-    load_vector,
+    load_vector_file,
     validate_value,
     validate_vector_scenarios,
     write_flow_results,
 )
+from jsonschema import Draft202012Validator
 
 
 class AdapterClientValidationTests(unittest.TestCase):
@@ -70,6 +71,7 @@ class AdapterClientValidationTests(unittest.TestCase):
             validate_input=False,
         )
 
+        assert not result["ok"]
         self.assertEqual(result["error"]["type"], "format_error")
         request = json.loads(run.call_args.kwargs["input"])
         self.assertEqual(request["input"]["id"], "")
@@ -80,7 +82,7 @@ class AdapterClientValidationTests(unittest.TestCase):
             self.client.call(
                 "challenge.format",
                 self.invalid_challenge,
-                context={"unexpected": True},
+                context={"unexpected": True},  # ty: ignore[invalid-argument-type, unknown-typed-dict-constructor-key]  # the schema must reject it
                 validate_input=False,
             )
 
@@ -96,7 +98,7 @@ class BuildAdapterTimeoutTests(unittest.TestCase):
             capabilities=["challenge.parse"],
         )
 
-    def run_build(self, env: dict[str, str]) -> tuple[str | None, object]:
+    def run_build(self, env: dict[str, str]) -> tuple[str | None, MagicMock]:
         with patch.dict(os.environ, env, clear=False), patch("harness.subprocess.run") as run:
             if "CONFORMANCE_BUILD_TIMEOUT" not in env:
                 os.environ.pop("CONFORMANCE_BUILD_TIMEOUT", None)
@@ -136,15 +138,11 @@ class RepositoryDataSchemaTests(unittest.TestCase):
                 Draft202012Validator.check_schema(schema)
 
     def test_repository_documents_validate(self) -> None:
-        vectors = [
-            load_vector(path)
-            for path in sorted(VECTORS_DIR.glob("*.json"))
-            if path.name != "package.json"
-        ]
+        vectors = [load_vector_file(path) for path in sorted(VECTORS_DIR.glob("*.json")) if path.name != "package.json"]
 
         self.assertGreater(len(vectors), 0)
-        self.assertGreater(len(load_flow_cases()), 0)
-        self.assertGreater(len(load_flow_results()), 0)
+        self.assertGreater(len(load_flow_case_file().cases), 0)
+        self.assertGreater(len(load_flow_result_file().results), 0)
 
     def test_load_json_rejects_duplicate_keys(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -278,7 +276,7 @@ class RepositoryDataSchemaTests(unittest.TestCase):
             path.write_text(json.dumps(document), encoding="utf-8")
 
             with self.assertRaisesRegex(ValueError, "contains duplicate flow case path"):
-                load_flow_cases(path)
+                load_flow_case_file(path)
 
     def test_write_flow_results_validates_before_writing(self) -> None:
         invalid_results = [{"name": "missing_outcome"}]
@@ -289,7 +287,6 @@ class RepositoryDataSchemaTests(unittest.TestCase):
                 write_flow_results(invalid_results, path)
 
             self.assertFalse(path.exists())
-
 
 
 SERVE_SCRIPT = """
@@ -336,7 +333,7 @@ class AdapterSessionTests(unittest.TestCase):
             capabilities=["challenge.parse"],
         )
 
-    def call(self, session: AdapterSession, header: str, timeout: float = 10) -> dict:
+    def call(self, session: AdapterSession, header: str, timeout: float = 10) -> Mapping[str, Any]:
         return session.call("challenge.parse", {"header": header}, timeout=timeout)
 
     def test_reuses_one_process_across_calls(self) -> None:

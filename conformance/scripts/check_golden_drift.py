@@ -23,6 +23,7 @@ import argparse
 import json
 import subprocess
 from pathlib import Path
+from typing import TypedDict
 
 REPO_DIR = Path(__file__).resolve().parents[2]
 GOLDENS = ("conformance/flows/golden-results.json", "conformance/pairs/snapshots.json")
@@ -49,13 +50,41 @@ FIXTURES = (
 Pins = dict[str, str | None]
 
 
+class PackageJson(TypedDict, total=False):
+    """The part of package.json this check reads."""
+
+    dependencies: dict[str, str]
+
+
+class LockEntry(TypedDict, total=False):
+    """A package-lock.json packages entry, keyed by its node_modules path."""
+
+    version: str
+
+
+class PackageLock(TypedDict, total=False):
+    """The part of package-lock.json this check reads."""
+
+    packages: dict[str, LockEntry]
+
+
 def git(*args: str, repo: Path = REPO_DIR) -> str:
     return subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True, text=True).stdout
 
 
-def read_json(ref: str, path: str, repo: Path) -> dict:
+def read_package_json(ref: str, repo: Path) -> PackageJson:
+    """package.json at ref, or an empty document when it is missing or not a JSON object."""
     try:
-        value = json.loads(git("show", f"{ref}:{path}", repo=repo))
+        value: PackageJson = json.loads(git("show", f"{ref}:{PACKAGE_JSON}", repo=repo))
+    except (subprocess.CalledProcessError, json.JSONDecodeError):
+        return {}
+    return value if isinstance(value, dict) else {}
+
+
+def read_package_lock(ref: str, repo: Path) -> PackageLock:
+    """package-lock.json at ref, or an empty document when it is missing or not a JSON object."""
+    try:
+        value: PackageLock = json.loads(git("show", f"{ref}:{PACKAGE_LOCK}", repo=repo))
     except (subprocess.CalledProcessError, json.JSONDecodeError):
         return {}
     return value if isinstance(value, dict) else {}
@@ -63,8 +92,8 @@ def read_json(ref: str, path: str, repo: Path) -> dict:
 
 def reference_pins(ref: str, repo: Path = REPO_DIR) -> Pins:
     """The mppx pin and the lockfile's resolved reference package versions at ref."""
-    pins: Pins = {"package.json mppx": read_json(ref, PACKAGE_JSON, repo).get("dependencies", {}).get("mppx")}
-    packages = read_json(ref, PACKAGE_LOCK, repo).get("packages", {})
+    pins: Pins = {"package.json mppx": read_package_json(ref, repo).get("dependencies", {}).get("mppx")}
+    packages = read_package_lock(ref, repo).get("packages", {})
     for key, entry in sorted(packages.items()):
         name = key.rpartition("node_modules/")[2]
         if name in REFERENCE_PACKAGES and isinstance(entry, dict):
@@ -92,7 +121,9 @@ def drift_errors(changed: list[str], old_pins: Pins, new_pins: Pins) -> list[str
 
 
 def main(argv: list[str] | None = None, repo: Path = REPO_DIR) -> int:
-    parser = argparse.ArgumentParser(description="Fail on golden or snapshot changes without a reference package or fixture change.")
+    parser = argparse.ArgumentParser(
+        description="Fail on golden or snapshot changes without a reference package or fixture change."
+    )
     parser.add_argument("--base", required=True, help="Base branch commit of the pull request")
     parser.add_argument("--head", default="HEAD", help="Head commit (default: HEAD)")
     args = parser.parse_args(argv)

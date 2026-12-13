@@ -58,7 +58,6 @@ class SelectAdaptersTests(unittest.TestCase):
                 )
 
 
-
 class PathMatchesTest(unittest.TestCase):
     def test_trailing_slash_pattern_matches_files_below(self) -> None:
         from select_ci_adapters import path_matches

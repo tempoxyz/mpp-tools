@@ -83,9 +83,11 @@ class PinnedVersionTest(unittest.TestCase):
             with self.subTest(lockfile=lockfile), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
                 (root / "package-lock.json").write_text(lockfile, encoding="utf-8")
-                with unittest.mock.patch.object(sdk_version, "ROOT", root):
-                    with self.assertRaisesRegex(RuntimeError, "mppx|packages"):
-                        sdk_version.pinned_version("typescript")
+                with (
+                    unittest.mock.patch.object(sdk_version, "ROOT", root),
+                    self.assertRaisesRegex(RuntimeError, "mppx|packages"),
+                ):
+                    sdk_version.pinned_version("typescript")
 
     def test_toml_rejects_malformed_package_arrays(self) -> None:
         for lockfile in ('package = "mpp"\n', "package = [1]\n", '[[package]]\nname = "mpp"\nversion = 1\n'):
@@ -93,17 +95,15 @@ class PinnedVersionTest(unittest.TestCase):
                 root = Path(directory)
                 (root / "adapters/rust").mkdir(parents=True)
                 (root / "adapters/rust/Cargo.lock").write_text(lockfile, encoding="utf-8")
-                with unittest.mock.patch.object(sdk_version, "ROOT", root):
-                    with self.assertRaises(RuntimeError):
-                        sdk_version.pinned_version("rust")
+                with unittest.mock.patch.object(sdk_version, "ROOT", root), self.assertRaises(RuntimeError):
+                    sdk_version.pinned_version("rust")
 
     def test_rejects_missing_or_ambiguous_pins(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "adapters/rust").mkdir(parents=True)
             (root / "adapters/rust/Cargo.lock").write_text(
-                '[[package]]\nname = "mpp"\nversion = "0.1.0"\n\n'
-                '[[package]]\nname = "mpp"\nversion = "0.2.0"\n',
+                '[[package]]\nname = "mpp"\nversion = "0.1.0"\n\n[[package]]\nname = "mpp"\nversion = "0.2.0"\n',
                 encoding="utf-8",
             )
             with unittest.mock.patch.object(sdk_version, "ROOT", root):

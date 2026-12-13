@@ -4,29 +4,25 @@
 from __future__ import annotations
 
 import unittest
+from unittest import mock
 
 import flow_runner
+from flow_runner import FlowResultRecord
 from harness import AdapterClient, AdapterConfig
+from models import FlowCase
 
 
 class RunFlowCaseSafelyTest(unittest.TestCase):
     def setUp(self) -> None:
         self.client = AdapterClient(AdapterConfig(name="go", command=["true"], capabilities=[]))
-        self.flow_case = {"name": "charge-success", "path": "/charge/success"}
+        self.flow_case = FlowCase.model_validate({"name": "charge-success", "path": "/charge/success"})
 
     def test_exception_becomes_per_case_failure(self) -> None:
-        original = flow_runner.run_flow_case
-
-        def explode(*args: object, **kwargs: object) -> dict[str, object]:
-            raise ValueError("go challenge.parse value failed schema validation")
-
-        flow_runner.run_flow_case = explode
-        try:
+        error = ValueError("go challenge.parse value failed schema validation")
+        with mock.patch.object(flow_runner, "run_flow_case", side_effect=error):
             result = flow_runner.run_flow_case_safely(
                 self.client, "http://127.0.0.1:1", self.flow_case, {}, verbose=False
             )
-        finally:
-            flow_runner.run_flow_case = original
 
         self.assertEqual(result["name"], "charge-success")
         self.assertFalse(result["outcome"]["ok"])
@@ -34,15 +30,11 @@ class RunFlowCaseSafelyTest(unittest.TestCase):
         self.assertIn("schema validation", result["outcome"]["error_type"])
 
     def test_successful_case_passes_through_unchanged(self) -> None:
-        original = flow_runner.run_flow_case
-        expected = {"name": "charge-success", "outcome": {"ok": True, "status": 200}}
-        flow_runner.run_flow_case = lambda *args, **kwargs: expected
-        try:
+        expected: FlowResultRecord = {"name": "charge-success", "outcome": {"ok": True, "status": 200}}
+        with mock.patch.object(flow_runner, "run_flow_case", return_value=expected):
             result = flow_runner.run_flow_case_safely(
                 self.client, "http://127.0.0.1:1", self.flow_case, {}, verbose=False
             )
-        finally:
-            flow_runner.run_flow_case = original
 
         self.assertIs(result, expected)
 

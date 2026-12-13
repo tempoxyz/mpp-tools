@@ -3,16 +3,16 @@
 import argparse
 import random
 import secrets
-from typing import Any
 
 from harness import AdapterClient, discover_adapters
-from pair_runner import ScenarioSkipped, StepFailed, run_scenario
+from models import JsonObject, PairScenario
+from pair_runner import StepFailed, StepSnapshot, run_scenario
 
 
-def scenario(seed: int, examples: int) -> dict[str, Any]:
+def scenario(seed: int, examples: int) -> PairScenario:
     """Change one term at a time, with the original ID and a newly computed ID."""
     terms = {"amount": "100", "currency": "USD", "recipient": "merchant"}
-    offer = {
+    offer: JsonObject = {
         "method": "tempo",
         "intent": "charge",
         "request": terms,
@@ -22,8 +22,8 @@ def scenario(seed: int, examples: int) -> dict[str, Any]:
     # The same terms with another expiry, so its Challenge gets its own ID: a
     # server may settle each ID once.
     echo = {"path": "/paid-echo", "offers": [{**offer, "expires": "2099-01-02T00:00:00Z"}]}
-    request = {"kind": "request", "path": route["path"]}
-    steps: list[dict[str, Any]] = [{**request, "name": "offer"}]
+    request: JsonObject = {"kind": "request", "path": route["path"]}
+    steps: list[JsonObject] = [{**request, "name": "offer"}]
     changes = [
         ("amount", "99"),
         ("amount", "101"),
@@ -70,19 +70,22 @@ def scenario(seed: int, examples: int) -> dict[str, Any]:
         },
         {**request, "name": "control", "credential": {"from": "offer", "rebind": True}},
     ]
-    return {
-        "name": "charge_binding",
-        "server": {"realm": "pairs.conformance", "routes": [route, echo], "counters": True},
-        "steps": steps,
-    }
+    return PairScenario.model_validate(
+        {
+            "name": "charge_binding",
+            "description": "Credentials for changed charge terms, with the original and a recomputed challenge ID.",
+            "server": {"realm": "pairs.conformance", "routes": [route, echo], "counters": True},
+            "steps": steps,
+        }
+    )
 
 
-def check(server: str, case: dict[str, Any], results: list[dict[str, Any]]) -> None:
+def check(server: str, case: PairScenario, results: list[StepSnapshot]) -> None:
     """Check observed side effects independently of the server's response code."""
-    if len(results) != len(case["steps"]):
-        raise AssertionError(f"{server}: expected {len(case['steps'])} steps, observed {len(results)}")
-    for step, row in zip(case["steps"], results, strict=True):
-        name = step["name"]
+    if len(results) != len(case.steps):
+        raise AssertionError(f"{server}: expected {len(case.steps)} steps, observed {len(results)}")
+    for step, row in zip(case.steps, results, strict=True):
+        name = step.name
         paid = name.startswith("control")
         expected = (200, 1, 1) if paid else (402, 0, 0)
         actual = (row["status"], row["settled"], row["handled"])
@@ -91,21 +94,19 @@ def check(server: str, case: dict[str, Any], results: list[dict[str, Any]]) -> N
         if row.get("exposed"):
             raise AssertionError(f"{server} {name}: exposed {', '.join(row['exposed'])}")
         if actual != expected:
-            raise AssertionError(
-                f"{server} {name}: expected status/settled/handled {expected}, observed {actual}"
-            )
+            raise AssertionError(f"{server} {name}: expected status/settled/handled {expected}, observed {actual}")
         if not paid and "receipt" in row:
             raise AssertionError(f"{server} {name}: unexpected receipt")
 
 
-def summary(row: dict[str, Any]) -> str:
+def summary(row: StepSnapshot) -> str:
     """Describe a step by its observed side effects, never its request data."""
     fields = [f"{key}={row.get(key)}" for key in ("status", "settled", "handled")]
     if row.get("exposed"):
         fields.append(f"exposed={','.join(row['exposed'])}")
     if "receipt" in row:
         fields.append("receipt")
-    return " ".join([str(row.get("name")), *fields])
+    return " ".join([row["name"], *fields])
 
 
 def main() -> None:
@@ -128,7 +129,7 @@ def main() -> None:
             parser.error(f"unsupported server: {name}")
         try:
             rows = run_scenario(codec, AdapterClient(adapters[name]), case, 0)
-        except Exception as exc:  # noqa: BLE001 - report each server, then fail
+        except Exception as exc:  # report each server, then fail
             # Adapter errors, including startup stderr, may contain raw request data.
             step = f" at {exc.step}" if isinstance(exc, StepFailed) else ""
             print(f"{name}: {type(exc).__name__}{step}", flush=True)
@@ -144,7 +145,7 @@ def main() -> None:
             print(str(exc), flush=True)
             failed = True
             continue
-        print(f"{name}: {len(case['steps'])} steps passed", flush=True)
+        print(f"{name}: {len(case.steps)} steps passed", flush=True)
     if failed:
         raise SystemExit(1)
 

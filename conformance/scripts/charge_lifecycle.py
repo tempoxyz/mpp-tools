@@ -13,14 +13,25 @@ import threading
 from contextlib import ExitStack
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from itertools import product
-from typing import Any
-
-from hypothesis import given, seed, settings, strategies as st
+from typing import Literal
 
 from harness import AdapterSession, discover_adapters
+from hypothesis import given, seed, settings
+from hypothesis import strategies as st
+from models import AdapterResponse, CredentialHeader
+from pydantic import JsonValue
 
-VERBS = ("GET", "HEAD", "POST")
-ATTACHED = {"attached": "Authorization", "alternate": "Payment-Authorization"}
+Verb = Literal["GET", "HEAD", "POST"]
+"""A request method the exchange uses."""
+
+Kind = Literal["hash", "zone"]
+"""The synthetic credential payload type."""
+
+type Case = tuple[Verb, str, Kind, int]
+"""One exchange: method, scenario, payload type and offered amount."""
+
+VERBS: tuple[Verb, ...] = ("GET", "HEAD", "POST")
+ATTACHED: dict[str, CredentialHeader] = {"attached": "Authorization", "alternate": "Payment-Authorization"}
 RESPONSES = {"success": 200, "unavailable": 503, "terminal": 402}
 REFUSALS = {
     "over-limit": "amount over the limit",
@@ -29,10 +40,10 @@ REFUSALS = {
 }
 POLICIES = ("below-limit", "at-limit", "allowlisted", *REFUSALS)
 SCENARIOS = (*RESPONSES, *ATTACHED, *POLICIES)
-KINDS = ("hash", "zone")
+KINDS: tuple[Kind, ...] = ("hash", "zone")
 
 
-def spending_policy(scenario: str, amount: int) -> dict[str, Any]:
+def spending_policy(scenario: str, amount: int) -> dict[str, str | list[str]]:
     """Move the cap around a fixed offer, or change one allowlist at a time."""
     if scenario == "below-limit":
         return {"maxAmount": str(amount + 1)}
@@ -42,9 +53,7 @@ def spending_policy(scenario: str, amount: int) -> dict[str, Any]:
         return {"maxAmount": str(amount - 1)}
     return {
         "currencies": ["EUR"] if scenario == "other-currency" else ["EUR", "USD"],
-        "recipients": ["other"]
-        if scenario == "other-recipient"
-        else ["other", "merchant"],
+        "recipients": ["other"] if scenario == "other-recipient" else ["other", "merchant"],
     }
 
 
@@ -58,9 +67,7 @@ def request(amount: int) -> str:
     return encode({"amount": str(amount), "currency": "USD", "recipient": "merchant"})
 
 
-def presentation(
-    auth: str | None, attached: str, amount: int, payload: dict[str, str]
-) -> str:
+def presentation(auth: str | None, attached: str, amount: int, payload: dict[str, str]) -> str:
     """Classify a presentation without putting credentials into failure reports."""
     if not auth:
         return "none"
@@ -69,25 +76,30 @@ def presentation(
     scheme, _, token = auth.partition(" ")
     if scheme.lower() == "payment":
         try:
-            value = json.loads(base64.urlsafe_b64decode(token + "==="))
-            echo = value["challenge"]
-            terms = json.loads(base64.urlsafe_b64decode(echo["request"] + "==="))
+            value: JsonValue = json.loads(base64.urlsafe_b64decode(token + "==="))
+            # Any other shape is not the offer's credential: it falls through to unexpected.
             if (
-                echo["id"] == "offer"
-                and terms
-                == {"amount": str(amount), "currency": "USD", "recipient": "merchant"}
-                and value["payload"]["type"] == payload["type"]
-                and value["payload"]["hash"] == payload["hash"]
+                isinstance(value, dict)
+                and isinstance(echo := value.get("challenge"), dict)
+                and isinstance(request_terms := echo.get("request"), str)
+                and isinstance(sent := value.get("payload"), dict)
             ):
-                return "new"
+                terms: JsonValue = json.loads(base64.urlsafe_b64decode(request_terms + "==="))
+                if (
+                    echo.get("id") == "offer"
+                    and terms == {"amount": str(amount), "currency": "USD", "recipient": "merchant"}
+                    and sent.get("type") == payload["type"]
+                    and sent.get("hash") == payload["hash"]
+                ):
+                    return "new"
         except (ValueError, TypeError, KeyError):
             pass
     return "unexpected"
 
 
 def exercise(
-    client: AdapterSession, verb: str, scenario: str, kind: str, amount: int
-) -> tuple[list[str], dict[str, Any]]:
+    client: AdapterSession, verb: Verb, scenario: str, kind: Kind, amount: int
+) -> tuple[list[str], AdapterResponse]:
     """Capture HTTP presentations independently of the adapter's provider count."""
     seen: list[str] = []
     body = '{"item":"coffee"}' if verb == "POST" else None
@@ -103,24 +115,18 @@ def exercise(
     }
 
     class Handler(BaseHTTPRequestHandler):
-        def log_message(self, *args):
+        def log_message(self, format: str, *args: object) -> None:
             pass
 
-        def do_GET(self):
-            headers = self.headers.get_all("Authorization", []) + self.headers.get_all(
-                "Payment-Authorization", []
-            )
+        def do_GET(self) -> None:
+            headers = self.headers.get_all("Authorization", []) + self.headers.get_all("Payment-Authorization", [])
             received = self.rfile.read(int(self.headers.get("Content-Length", "0")))
             if self.command != verb or received != (body or "").encode():
                 seen.append("changed-request")
             elif len(headers) > 1:
                 seen.append("multiple-credentials")
             else:
-                seen.append(
-                    presentation(
-                        headers[0] if headers else None, attached, amount, payload
-                    )
-                )
+                seen.append(presentation(headers[0] if headers else None, attached, amount, payload))
             if len(seen) == 1:
                 self.send_response(402)
                 self.send_header(
@@ -138,9 +144,7 @@ def exercise(
     with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
         original["realm"] = f"127.0.0.1:{server.server_port}"
         attached = "Payment " + encode({"challenge": original, "payload": payload})
-        thread = threading.Thread(
-            target=server.serve_forever, args=(0.01,), daemon=True
-        )
+        thread = threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True)
         thread.start()
         try:
             result = client.call(
@@ -148,17 +152,11 @@ def exercise(
                 {
                     "url": f"http://{original['realm']}/charge",
                     "method": verb,
-                    "headers": {ATTACHED[scenario]: attached}
-                    if scenario in ATTACHED
-                    else {},
+                    "headers": {ATTACHED[scenario]: attached} if scenario in ATTACHED else {},
                     "body": body,
                     "mode": "payment",
                     "observeCredentialCalls": True,
-                    **(
-                        {"policy": spending_policy(scenario, amount)}
-                        if scenario in POLICIES
-                        else {}
-                    ),
+                    **({"policy": spending_policy(scenario, amount)} if scenario in POLICIES else {}),
                     "payment": {"payload": payload, "source": None},
                 },
                 timeout=15,
@@ -169,34 +167,26 @@ def exercise(
     return seen, result
 
 
-def check(client: AdapterSession, case: tuple[str, str, str, int]) -> None:
+def check(client: AdapterSession, case: Case) -> None:
     """Check both provider calls and transmitted credentials for one exchange."""
     verb, scenario, kind, amount = case
     seen, result = exercise(client, verb, scenario, kind, amount)
-    status = result.get("value", {}).get("status")
-    error = result.get("error", {}).get("type")
+    if result["ok"]:
+        status, error, message = result["value"].get("status"), None, ""
+    else:
+        status, error, message = None, result["error"]["type"], result["error"]["message"]
     if scenario in ATTACHED:
         # Some adapters return the terminal 402, others surface an unknown outcome.
         valid = seen == ["attached"] and (
-            status == 402
-            or (
-                error == "http_error"
-                and "outcome unknown"
-                in result["error"]["message"].lower().replace(" is ", " ")
-            )
+            status == 402 or (error == "http_error" and "outcome unknown" in message.lower().replace(" is ", " "))
         )
     elif scenario in REFUSALS:
-        valid = (
-            seen == ["none"]
-            and error == "http_error"
-            and REFUSALS[scenario] in result["error"]["message"].lower()
-        )
+        valid = seen == ["none"] and error == "http_error" and REFUSALS[scenario] in message.lower()
     else:
         valid = seen == ["none", "new"] and status == RESPONSES.get(scenario, 200)
     calls = result.get("credentialCalls")
     if calls is None and error == "unknown_error":
         # The harness may include arbitrary adapter stderr. Only surface known diagnostics.
-        message = result["error"].get("message", "")
         reason = "adapter failed or returned an undeclared error"
         for prefix in (
             "Timeout",
@@ -208,13 +198,9 @@ def check(client: AdapterSession, case: tuple[str, str, str, int]) -> None:
             if message.startswith(prefix):
                 reason = prefix
                 break
-        raise RuntimeError(
-            f"{client.adapter.name}: {error}: {reason}; --case '{json.dumps(case)}'"
-        )
+        raise RuntimeError(f"{client.adapter.name}: {error}: {reason}; --case '{json.dumps(case)}'")
     if calls is None:
-        raise RuntimeError(
-            f"{client.adapter.name}: no credential count; check adapter build and support"
-        )
+        raise RuntimeError(f"{client.adapter.name}: no credential count; check adapter build and support")
     expected_calls = 0 if scenario in ATTACHED or scenario in REFUSALS else 1
     if not valid or calls != expected_calls:
         raise AssertionError(
@@ -229,28 +215,21 @@ def main() -> None:
     parser.add_argument("--adapters", default="typescript,python,go,rust")
     parser.add_argument("--seed", type=int, default=secrets.randbits(32))
     parser.add_argument("--max-examples", type=int, default=25)
-    parser.add_argument(
-        "--fixed-only", action="store_true", help="Skip generated examples"
-    )
+    parser.add_argument("--fixed-only", action="store_true", help="Skip generated examples")
     selection = parser.add_mutually_exclusive_group()
     selection.add_argument("--case", type=json.loads)
-    selection.add_argument(
-        "--policy-only", action="store_true", help="Run spending policy cases only"
-    )
+    selection.add_argument("--policy-only", action="store_true", help="Run spending policy cases only")
     args = parser.parse_args()
     configs = discover_adapters()
     print(f"charge lifecycle seed={args.seed}", flush=True)
     with ExitStack() as stack:
-        clients = []
+        clients: list[AdapterSession] = []
         for name in args.adapters.split(","):
-            if (
-                name not in configs
-                or "http.payment_request" not in configs[name].capabilities
-            ):
+            if name not in configs or "http.payment_request" not in configs[name].capabilities:
                 parser.error(f"unsupported HTTP adapter: {name}")
             clients.append(stack.enter_context(AdapterSession(configs[name])))
 
-        def replay(case):
+        def replay(case: Case) -> None:
             for client in clients:
                 check(client, case)
 
@@ -287,7 +266,7 @@ def main() -> None:
                 st.integers(1, 2**64 - 1),
             )
         )
-        def generated(case):
+        def generated(case: Case) -> None:
             replay(case)
 
         if not args.fixed_only:

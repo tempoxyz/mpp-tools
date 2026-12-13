@@ -10,9 +10,22 @@ import re
 import subprocess
 import tomllib
 from pathlib import Path
-
+from typing import TypedDict
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+class CargoPackage(TypedDict):
+    """A package in cargo metadata's output."""
+
+    name: str
+    version: str
+
+
+class CargoMetadata(TypedDict):
+    """The part of cargo metadata --format-version 1 this script reads."""
+
+    packages: list[CargoPackage]
 
 
 def run(command: list[str], cwd: Path | None = None, env: dict[str, str] | None = None) -> str:
@@ -44,7 +57,7 @@ def rust_version() -> str:
             "1",
         ]
     )
-    data = json.loads(output)
+    data: CargoMetadata = json.loads(output)
     version = next(package["version"] for package in data["packages"] if package["name"] == "mpp")
     return f"mpp@{version}"
 
@@ -124,7 +137,8 @@ def _only(versions: list[object], package: str, path: Path) -> str:
 
 def _typescript_pinned() -> str:
     path = ROOT / "package-lock.json"
-    data = json.loads(path.read_text(encoding="utf-8"))
+    # Any JSON: the checks below reject a lockfile of another shape.
+    data: object = json.loads(path.read_text(encoding="utf-8"))
     packages = data.get("packages") if isinstance(data, dict) else None
     if not isinstance(packages, dict):
         raise RuntimeError(f"Expected a packages object in {path}")
