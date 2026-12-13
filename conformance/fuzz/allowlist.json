@@ -157,6 +157,23 @@
       "reason": "mpp-go and pympp reject WWW-Authenticate and Authorization values above their size limits; mppx has none."
     },
     {
+      "id": "rust-json-nesting-limit",
+      "adapters": [
+        "rust"
+      ],
+      "operations": [
+        "challenge.parse",
+        "credential.parse",
+        "receipt.parse"
+      ],
+      "kinds": [
+        "rejects"
+      ],
+      "messagePattern": "recursion limit exceeded",
+      "category": "harmless",
+      "reason": "mpp-rs decodes request, credential and receipt JSON with serde_json, which rejects documents nested more than 128 levels deep; mppx has no nesting limit of its own. No MPP field nests anywhere near that deep."
+    },
+    {
       "id": "go-realm-delimiter",
       "adapters": [
         "go"
