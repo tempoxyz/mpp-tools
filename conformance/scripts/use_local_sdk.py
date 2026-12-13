@@ -15,10 +15,18 @@ import os
 import re
 import subprocess
 import tomllib
+from collections.abc import Callable
 from pathlib import Path
+from typing import TypedDict
 
 SCRIPT_DIR = Path(__file__).parent
 CONFORMANCE_DIR = SCRIPT_DIR.parent
+
+
+class PackageJson(TypedDict, total=False):
+    """The part of package.json this script edits; other keys pass through in their order."""
+
+    dependencies: dict[str, str]
 
 
 def read_text(path: Path) -> str:
@@ -165,7 +173,7 @@ def configure_go(conformance_dir: Path, sdk_path: Path) -> None:
 
 def configure_typescript(conformance_dir: Path, sdk_path: Path) -> None:
     package_json = conformance_dir / "package.json"
-    data = json.loads(read_text(package_json))
+    data: PackageJson = json.loads(read_text(package_json))
     data.setdefault("dependencies", {})["mppx"] = f"file:{sdk_path}"
     write_text(package_json, json.dumps(data, indent=2) + "\n")
 
@@ -212,7 +220,7 @@ def configure_java(conformance_dir: Path, sdk_path: Path) -> None:
         lockfile.unlink()
 
 
-CONFIGURERS = {
+CONFIGURERS: dict[str, Callable[[Path, Path], None]] = {
     "go": configure_go,
     "java": configure_java,
     "python": configure_python,

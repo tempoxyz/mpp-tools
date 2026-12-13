@@ -192,7 +192,7 @@ class SummaryTests(unittest.TestCase):
         self.assertEqual(cases, {"happy_path": {"steps": []}})
 
     def test_render_summary(self) -> None:
-        changes = [
+        changes: list[pins.PinChange] = [
             {
                 "adapter": "typescript",
                 "package": "mppx",
@@ -217,7 +217,7 @@ class SummaryTests(unittest.TestCase):
                 "error": "bundle is not installed",
             },
         ]
-        diffs = {
+        diffs: dict[str, pins.CaseDiff] = {
             "flows/golden-results.json": {"added": [], "removed": [], "changed": {"success_charge": ["receipt"]}},
             "pairs/snapshots.json": {"added": [], "removed": [], "changed": {}},
         }

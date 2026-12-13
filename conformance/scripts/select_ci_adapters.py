@@ -8,8 +8,13 @@ import json
 import os
 from fnmatch import fnmatchcase
 from pathlib import Path
+from typing import Literal, TypedDict
 
-ADAPTER_TARGETS = {
+# models.AdapterName: CI runs this script with the system python3, which has no
+# pydantic to import models with.
+Adapter = Literal["go", "java", "python", "ruby", "rust", "typescript"]
+
+ADAPTER_TARGETS: dict[Adapter, str] = {
     "typescript": "install-ts",
     "rust": "install-rust",
     "python": "install-python",
@@ -17,9 +22,9 @@ ADAPTER_TARGETS = {
     "ruby": "install-ruby",
     "java": "install-java",
 }
-ADAPTER_ORDER = list(ADAPTER_TARGETS)
+ADAPTER_ORDER: list[Adapter] = list(ADAPTER_TARGETS)
 
-ADAPTER_PATTERNS = {
+ADAPTER_PATTERNS: dict[Adapter, list[str]] = {
     "typescript": [
         "conformance/adapters/typescript/**",
         "conformance/golden/**",
@@ -74,7 +79,11 @@ def read_changed_files(path: Path) -> list[str]:
     return [line.strip() for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
 
 
-def matrix(adapters: list[str]) -> list[dict[str, str]]:
+# One job of the conformance workflow's adapter matrix.
+MatrixEntry = TypedDict("MatrixEntry", {"adapter": Adapter, "install-target": str})
+
+
+def matrix(adapters: list[Adapter]) -> list[MatrixEntry]:
     return [{"adapter": adapter, "install-target": ADAPTER_TARGETS[adapter]} for adapter in adapters]
 
 
@@ -88,7 +97,7 @@ def output(values: dict[str, str]) -> None:
         print(f"{key}={value}")
 
 
-def select_adapters(event_name: str, changed_files: list[str]) -> tuple[list[str], str]:
+def select_adapters(event_name: str, changed_files: list[str]) -> tuple[list[Adapter], str]:
     # The reusable workflow inherits the monitor's trigger. Keep Ruby in PR and push CI.
     if event_name in ("schedule", "workflow_dispatch"):
         return [name for name in ADAPTER_ORDER if name != "ruby"], "SDK monitor excludes Ruby"

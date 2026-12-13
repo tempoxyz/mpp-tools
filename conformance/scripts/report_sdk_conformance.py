@@ -13,13 +13,54 @@ import json
 import os
 import subprocess
 from dataclasses import dataclass
+from typing import Literal, TypedDict
 
 LABEL = "conformance-failure"
 LABEL_COLOR = "B60205"
 LABEL_DESCRIPTION = "Daily conformance run failing"
 
+Action = Literal["fail", "pass", "skip"]
 
-@dataclass(frozen=True)
+
+class Need(TypedDict, total=False):
+    """One monitor job in NEEDS (toJSON(needs)): its result and outputs."""
+
+    outputs: dict[str, str] | None
+    result: str
+
+
+class Issue(TypedDict):
+    """An open issue from gh issue list --json number,title."""
+
+    number: int
+    title: str
+
+
+class JobStep(TypedDict, total=False):
+    """A step of a GitHub Actions job, from the run's jobs API."""
+
+    conclusion: str | None
+    name: str
+
+
+class Job(TypedDict, total=False):
+    """A GitHub Actions job, from the run's jobs API."""
+
+    html_url: str
+    name: str
+    steps: list[JobStep] | None
+
+
+@dataclass(frozen=True, slots=True)
+class FailedStep:
+    """A failed step of one of an SDK's jobs."""
+
+    job: str
+    step: str
+    url: str
+
+
+@dataclass(frozen=True, slots=True)
 class Sdk:
     """An SDK repository the daily run tests, keyed by its monitor job ID."""
 
@@ -45,7 +86,7 @@ def issue_title(sdk: Sdk) -> str:
     return f"Conformance failing: {sdk.repository} ({sdk.adapter})"
 
 
-def action_for(result: str) -> str:
+def action_for(result: str) -> Action:
     """Map a reusable workflow job result to fail, pass, or skip."""
     if result == "success":
         return "pass"
@@ -61,10 +102,10 @@ def commit_ref(repository: str, sha: str) -> str:
     return f"[`{sha[:12]}`](https://github.com/{repository}/commit/{sha})"
 
 
-def failed_step_lines(failed: list[tuple[str, str, str]]) -> str:
+def failed_step_lines(failed: list[FailedStep]) -> str:
     if not failed:
         return "- See the run for the failing step."
-    return "\n".join(f"- [{job}]({url}): {step}" for job, step, url in failed)
+    return "\n".join(f"- [{item.job}]({item.url}): {item.step}" for item in failed)
 
 
 # Commands the reusable workflow runs around use_local_sdk.py for an adapter, so
@@ -86,7 +127,7 @@ def failure_body(
     run_url: str,
     tools_repository: str,
     tools_sha: str,
-    failed: list[tuple[str, str, str]],
+    failed: list[FailedStep],
 ) -> str:
     """Body of a new issue for a failing SDK."""
     return f"""The daily SDK conformance run tested `{sdk.repository}` at {commit_ref(sdk.repository, sha)} against {tools_repository} at {commit_ref(tools_repository, tools_sha)}, and it failed.
@@ -115,7 +156,7 @@ make flow-sdk ADAPTER={sdk.adapter}
 """
 
 
-def failure_comment(sdk: Sdk, sha: str, run_url: str, failed: list[tuple[str, str, str]]) -> str:
+def failure_comment(sdk: Sdk, sha: str, run_url: str, failed: list[FailedStep]) -> str:
     """Comment on an open issue when a newer SDK commit still fails."""
     return f"""Still failing at {commit_ref(sdk.repository, sha)}.
 
@@ -132,8 +173,8 @@ def gh(*args: str, token: str | None = None) -> str:
     return subprocess.run(["gh", *args], check=True, capture_output=True, text=True, env=env).stdout
 
 
-def failed_steps(repository: str, run_id: str, sdk: Sdk) -> list[tuple[str, str, str]]:
-    """Failed steps of the SDK's jobs in this run, as (job, step, job URL)."""
+def failed_steps(repository: str, run_id: str, sdk: Sdk) -> list[FailedStep]:
+    """Failed steps of the SDK's jobs in this run."""
     try:
         output = gh(
             "api",
@@ -145,33 +186,33 @@ def failed_steps(repository: str, run_id: str, sdk: Sdk) -> list[tuple[str, str,
         )
     except subprocess.CalledProcessError:
         return []
-    failed = []
+    failed: list[FailedStep] = []
     prefix = f"{sdk.name} / "
     for line in output.splitlines():
-        job = json.loads(line)
+        job: Job = json.loads(line)
         if not job.get("name", "").startswith(prefix):
             continue
         for step in job.get("steps") or []:
             if step.get("conclusion") == "failure":
-                failed.append((job["name"], step["name"], job["html_url"]))
+                failed.append(FailedStep(job["name"], step["name"], job["html_url"]))
     return failed
 
 
 def main() -> None:
-    needs = json.loads(os.environ["NEEDS"])
+    needs: dict[str, Need | None] = json.loads(os.environ["NEEDS"])
     repository = os.environ["GH_REPO"]
     run_id = os.environ["RUN_ID"]
     tools_sha = os.environ.get("TOOLS_SHA", "")
     run_url = f"https://github.com/{repository}/actions/runs/{run_id}"
 
-    open_issues = json.loads(
+    open_issues: list[Issue] = json.loads(
         gh("issue", "list", "--label", LABEL, "--state", "open", "--limit", "200", "--json", "number,title")
     )
     by_title = {issue["title"]: issue["number"] for issue in open_issues}
     label_ready = False
 
     for job_id, sdk in SDKS.items():
-        need = needs.get(job_id) or {}
+        need: Need = needs.get(job_id) or {}
         sha = (need.get("outputs") or {}).get("sdk_sha", "")
         action = action_for(need.get("result", ""))
         existing = by_title.get(issue_title(sdk))

@@ -28,12 +28,12 @@ import subprocess
 import sys
 import urllib.request
 import xml.etree.ElementTree as ElementTree
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from email.utils import parsedate_to_datetime
 from pathlib import Path
-from typing import Any
+from typing import NotRequired, TypedDict
 
 CONFORMANCE_DIR = Path(__file__).resolve().parent.parent
 ADAPTERS_DIR = CONFORMANCE_DIR / "adapters"
@@ -62,8 +62,68 @@ def fetch(url: str) -> bytes:
         return response.read()
 
 
-def fetch_json(url: str) -> Any:
-    return json.loads(fetch(url))
+class NpmDistTags(TypedDict):
+    """An npm packument's dist-tags."""
+
+    latest: str
+
+
+# The parts of an npm packument (registry.npmjs.org/<package>) this script reads.
+NpmPackument = TypedDict(
+    "NpmPackument",
+    {
+        "dist-tags": NpmDistTags,
+        "time": NotRequired[dict[str, str]],
+        "versions": NotRequired[dict[str, object]],
+    },
+)
+
+
+class NpmVersion(TypedDict, total=False):
+    """The parts of one npm package version's document this script reads."""
+
+    peerDependencies: dict[str, str]
+
+
+class PypiFile(TypedDict):
+    """A file of a PyPI release."""
+
+    upload_time_iso_8601: str
+    yanked: NotRequired[bool]
+
+
+class PypiProject(TypedDict):
+    """The parts of PyPI's project JSON this script reads."""
+
+    releases: dict[str, list[PypiFile]]
+
+
+class CrateVersion(TypedDict):
+    """A version in crates.io's versions list."""
+
+    created_at: str
+    num: str
+    yanked: NotRequired[bool]
+
+
+class CrateVersions(TypedDict):
+    """crates.io's versions list of a crate."""
+
+    versions: list[CrateVersion]
+
+
+class GoVersionInfo(TypedDict):
+    """The Go module proxy's .info document of a version."""
+
+    Time: str
+
+
+class GemVersion(TypedDict):
+    """A version in RubyGems' versions list of a gem."""
+
+    created_at: str
+    number: str
+    prerelease: NotRequired[bool]
 
 
 Release = tuple[str, datetime]
@@ -89,7 +149,7 @@ def pick_release(releases: list[Release], cutoff: datetime) -> tuple[str, str]:
 
 
 def npm_releases(package: str) -> list[Release]:
-    document = fetch_json(f"https://registry.npmjs.org/{package}")
+    document: NpmPackument = json.loads(fetch(f"https://registry.npmjs.org/{package}"))
     latest = _version_tuple(document["dist-tags"]["latest"])
     times = document.get("time", {})
     # Never above the latest dist-tag, which npm install would pick.
@@ -101,7 +161,8 @@ def npm_releases(package: str) -> list[Release]:
 
 
 def pypi_releases(package: str) -> list[Release]:
-    releases = fetch_json(f"https://pypi.org/pypi/{package}/json")["releases"]
+    project: PypiProject = json.loads(fetch(f"https://pypi.org/pypi/{package}/json"))
+    releases = project["releases"]
     return [
         (version, min(_parse_time(item["upload_time_iso_8601"]) for item in files))
         for version, files in releases.items()
@@ -110,19 +171,23 @@ def pypi_releases(package: str) -> list[Release]:
 
 
 def crates_releases(package: str) -> list[Release]:
-    versions = fetch_json(f"https://crates.io/api/v1/crates/{package}/versions")["versions"]
-    return [(item["num"], _parse_time(item["created_at"])) for item in versions if not item.get("yanked")]
+    crate: CrateVersions = json.loads(fetch(f"https://crates.io/api/v1/crates/{package}/versions"))
+    return [(item["num"], _parse_time(item["created_at"])) for item in crate["versions"] if not item.get("yanked")]
 
 
 def go_releases(module: str, newest: int = 5) -> list[Release]:
     base = f"https://proxy.golang.org/{module.lower()}/@v"
     versions = [line for line in fetch(f"{base}/list").decode().split() if _is_stable(line)]
     versions = sorted(versions, key=_version_tuple)[-newest:]
-    return [(version, _parse_time(fetch_json(f"{base}/{version}.info")["Time"])) for version in versions]
+    releases: list[Release] = []
+    for version in versions:
+        info: GoVersionInfo = json.loads(fetch(f"{base}/{version}.info"))
+        releases.append((version, _parse_time(info["Time"])))
+    return releases
 
 
 def rubygems_releases(gem: str) -> list[Release]:
-    versions = fetch_json(f"https://rubygems.org/api/v1/versions/{gem}.json")
+    versions: list[GemVersion] = json.loads(fetch(f"https://rubygems.org/api/v1/versions/{gem}.json"))
     return [(item["number"], _parse_time(item["created_at"])) for item in versions if not item.get("prerelease")]
 
 
@@ -133,7 +198,7 @@ def maven_releases(group: str, artifact: str, newest: int = 5) -> list[Release]:
         (item.text or "" for item in root.iterfind("versioning/versions/version") if _is_stable(item.text or "")),
         key=_version_tuple,
     )[-newest:]
-    releases = []
+    releases: list[Release] = []
     for version in versions:
         request = urllib.request.Request(
             f"{base}/{version}/{artifact}-{version}.pom", method="HEAD", headers={"User-Agent": USER_AGENT}
@@ -196,7 +261,7 @@ def satisfies_minimum(version: str, requirement: str) -> bool:
     return have >= need
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Sdk:
     """One adapter's reference SDK: where its releases come from and how to pin one."""
 
@@ -211,8 +276,20 @@ class Sdk:
     lock: Callable[[str], None]
 
 
+class LockEntry(TypedDict, total=False):
+    """A package-lock.json packages entry."""
+
+    version: str
+
+
+class PackageLock(TypedDict, total=False):
+    """The part of package-lock.json this script reads."""
+
+    packages: dict[str, LockEntry]
+
+
 def _typescript_current() -> str | None:
-    lock = json.loads((CONFORMANCE_DIR / "package-lock.json").read_text(encoding="utf-8"))
+    lock: PackageLock = json.loads((CONFORMANCE_DIR / "package-lock.json").read_text(encoding="utf-8"))
     return lock.get("packages", {}).get("node_modules/mppx", {}).get("version")
 
 
@@ -222,10 +299,13 @@ def _no_manifest_edit(version: str) -> bool:
 
 
 def _typescript_lock(version: str) -> None:
-    dependencies = json.loads((CONFORMANCE_DIR / "package.json").read_text(encoding="utf-8"))["dependencies"]
+    dependencies: dict[str, str] = json.loads((CONFORMANCE_DIR / "package.json").read_text(encoding="utf-8"))[
+        "dependencies"
+    ]
     packages = [f"mppx@{version}"]
     # mppx declares viem as a peer: keep the exact viem pin inside its range.
-    viem_range = fetch_json(f"https://registry.npmjs.org/mppx/{version}").get("peerDependencies", {}).get("viem")
+    mppx: NpmVersion = json.loads(fetch(f"https://registry.npmjs.org/mppx/{version}"))
+    viem_range = mppx.get("peerDependencies", {}).get("viem")
     if viem_range and not satisfies_minimum(dependencies.get("viem", "0"), viem_range):
         packages.append(f"viem@{pick_release(npm_releases('viem'), cutoff)[0]}")
     run(["npm", "install", "--save-exact", "--no-audit", "--no-fund", *packages], CONFORMANCE_DIR)
@@ -345,34 +425,49 @@ SDKS: dict[str, Sdk] = {
 }
 
 
+# One adapter's version change, as bump writes it and summary reads it. "from" is
+# absent when the current pin could not be read, "to" when no release was picked,
+# and "error" names the failure that stopped the bump.
+PinChange = TypedDict(
+    "PinChange",
+    {
+        "adapter": str,
+        "package": str,
+        "registry": str,
+        "from": NotRequired[str | None],
+        "to": NotRequired[str],
+        "newest": NotRequired[str],
+        "changed": NotRequired[bool],
+        "error": NotRequired[str],
+    },
+)
+
+
 def bump(
     adapters: list[str], min_age_days: float = DEFAULT_MIN_AGE_DAYS, now: datetime | None = None
-) -> list[dict[str, Any]]:
+) -> list[PinChange]:
     """Pin each adapter's SDK to its newest release at least min_age_days old; return one record per adapter."""
     global cutoff
     cutoff = (now or datetime.now(UTC)) - timedelta(days=min_age_days)
-    records = []
+    records: list[PinChange] = []
     for name in adapters:
         sdk = SDKS[name]
-        record: dict[str, Any] = {"adapter": name, "package": sdk.package, "registry": sdk.registry}
+        record: PinChange = {"adapter": name, "package": sdk.package, "registry": sdk.registry}
         try:
-            record["from"] = sdk.current()
-            record["to"], newest = pick_release(sdk.releases(), cutoff)
+            record["from"] = current = sdk.current()
+            to, newest = pick_release(sdk.releases(), cutoff)
             # Never move a pin back, as when it already holds a release newer than the cutoff.
-            if (
-                record["from"]
-                and _is_stable(record["from"])
-                and _version_tuple(record["from"]) > _version_tuple(record["to"])
-            ):
-                record["to"] = record["from"]
-            if newest != record["to"]:
+            if current and _is_stable(current) and _version_tuple(current) > _version_tuple(to):
+                to = current
+            record["to"] = to
+            if newest != to:
                 record["newest"] = newest
-            print(f"→ {name}: {sdk.package} {record['from']} -> {record['to']}", file=sys.stderr, flush=True)
-            edited = sdk.pin(record["to"])
+            print(f"→ {name}: {sdk.package} {current} -> {to}", file=sys.stderr, flush=True)
+            edited = sdk.pin(to)
             # Lock whenever the lockfile is behind, so a rerun finishes a failed lock.
-            if edited or sdk.current() != record["to"]:
-                sdk.lock(record["to"])
-            record["changed"] = record["from"] != record["to"] or edited
+            if edited or sdk.current() != to:
+                sdk.lock(to)
+            record["changed"] = current != to or edited
         except Exception as error:  # Report every SDK, then fail.
             record["error"] = str(error)
             print(f"✗ {name}: {error}", file=sys.stderr, flush=True)
@@ -385,12 +480,13 @@ def bump(
 # ---------------------------------------------------------------------------
 
 
-def git_show(ref: str, path: str) -> Any:
+def git_show(ref: str, path: str) -> object:
+    """The JSON document at path in ref, or None when git cannot show it."""
     result = subprocess.run(["git", "show", f"{ref}:./{path}"], cwd=CONFORMANCE_DIR, capture_output=True, text=True)
     return json.loads(result.stdout) if result.returncode == 0 else None
 
 
-def golden_cases(path: str, document: Any) -> dict[str, Any]:
+def golden_cases(path: str, document: object) -> dict[str, object]:
     """Index a golden file by case name."""
     if not isinstance(document, dict):
         return {}
@@ -402,19 +498,27 @@ def golden_cases(path: str, document: Any) -> dict[str, Any]:
 _MISSING = object()
 
 
-def changed_paths(left: Any, right: Any, prefix: str = "", depth: int = 3) -> list[str]:
+def changed_paths(left: object, right: object, prefix: str = "", depth: int = 3) -> list[str]:
     """Dotted paths where two JSON values differ, objects descended up to depth levels."""
     if left == right:
         return []
     if depth == 0 or not isinstance(left, dict) or not isinstance(right, dict):
         return [prefix.rstrip(".")] if prefix else []
-    paths = []
+    paths: list[str] = []
     for key in sorted(set(left) | set(right), key=str):
         paths += changed_paths(left.get(key, _MISSING), right.get(key, _MISSING), f"{prefix}{key}.", depth - 1)
     return paths
 
 
-def diff_cases(before: dict[str, Any], after: dict[str, Any]) -> dict[str, Any]:
+class CaseDiff(TypedDict):
+    """The cases a golden file added, removed and changed, with the changed fields of each."""
+
+    added: list[str]
+    removed: list[str]
+    changed: dict[str, list[str]]
+
+
+def diff_cases(before: Mapping[str, object], after: Mapping[str, object]) -> CaseDiff:
     """Name the added, removed and changed cases, with the fields that changed in each."""
     changed = {
         name: changed_paths(before[name], after[name])
@@ -424,8 +528,8 @@ def diff_cases(before: dict[str, Any], after: dict[str, Any]) -> dict[str, Any]:
     return {"added": sorted(set(after) - set(before)), "removed": sorted(set(before) - set(after)), "changed": changed}
 
 
-def golden_diffs(base: str) -> dict[str, dict[str, Any]]:
-    diffs = {}
+def golden_diffs(base: str) -> dict[str, CaseDiff]:
+    diffs: dict[str, CaseDiff] = {}
     for path in GOLDEN_PATHS:
         current = CONFORMANCE_DIR / path
         after = json.loads(current.read_text(encoding="utf-8")) if current.exists() else None
@@ -447,8 +551,8 @@ def failure_lines(log: Path, limit: int = 40) -> list[str]:
 
 
 def render_summary(
-    changes: list[dict[str, Any]],
-    diffs: dict[str, dict[str, Any]],
+    changes: list[PinChange],
+    diffs: dict[str, CaseDiff],
     suites: list[tuple[str, int | None, Path | None]],
     run_url: str | None = None,
 ) -> str:
@@ -553,7 +657,7 @@ def main(argv: list[str] | None = None) -> int:
         records = bump(adapters, args.min_age_days)
         args.changes.write_text(json.dumps(records, indent=2) + "\n", encoding="utf-8")
         return 1 if any("error" in record for record in records) else 0
-    changes = json.loads(args.changes.read_text(encoding="utf-8"))
+    changes: list[PinChange] = json.loads(args.changes.read_text(encoding="utf-8"))
     run_url = None
     if os.environ.get("GITHUB_RUN_ID"):
         server, repository = (

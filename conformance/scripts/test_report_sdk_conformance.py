@@ -16,7 +16,7 @@ def needs(**results: tuple[str, str]) -> str:
 
 
 class FakeGh:
-    def __init__(self, open_issues: list[dict], seen: str = "") -> None:
+    def __init__(self, open_issues: list[report.Issue], seen: str = "") -> None:
         self.open_issues = open_issues
         self.seen = seen
         self.calls: list[tuple[str, ...]] = []
