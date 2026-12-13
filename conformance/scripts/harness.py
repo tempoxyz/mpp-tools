@@ -31,9 +31,25 @@ DEFAULT_BUILD_TIMEOUT = 600.0
 BUILD_TIMEOUT_ENV = "CONFORMANCE_BUILD_TIMEOUT"
 
 
+def _reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    # json.load keeps the last of two equal keys, so a second sdkVersions in a
+    # scenario would silently replace the first. Fail instead.
+    document: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in document:
+            raise ValueError(f"duplicate JSON key: {key!r}")
+        document[key] = value
+    return document
+
+
 def load_json(path: Path) -> Any:
     with path.open("r", encoding="utf-8") as handle:
-        return json.load(handle)
+        try:
+            return json.load(handle, object_pairs_hook=_reject_duplicate_keys)
+        except ValueError as exc:
+            if isinstance(exc, json.JSONDecodeError):
+                raise
+            raise ValueError(f"{path}: {exc}") from exc
 
 
 def load_vector(path: Path) -> dict[str, Any]:
