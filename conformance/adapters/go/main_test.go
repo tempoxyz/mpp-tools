@@ -172,6 +172,24 @@ func TestWireOpaquePreservesIssuerEncoding(t *testing.T) {
 	}
 }
 
+// ParseChallenge accepts characters above U+00FF that FormatChallenge
+// refuses to write; reading opaque must not fail such a challenge.
+func TestWireOpaqueAcceptsCharactersAboveLatin1(t *testing.T) {
+	opaque := base64.RawURLEncoding.EncodeToString([]byte(`{"k":"v"}`))
+	header := fmt.Sprintf(`Payment id="Ā", realm="r—", method="tempo", intent="chargeĀ", request="e30", opaque="%s"`, opaque)
+	challenge, err := mpp.ParseChallenge(header)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := wireOpaque(challenge)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != opaque {
+		t.Fatalf("wireOpaque = %q, want %q", got, opaque)
+	}
+}
+
 func TestWireOpaqueIgnoresOpaqueTextInsideOtherParams(t *testing.T) {
 	opaque := base64.RawURLEncoding.EncodeToString([]byte(`{"_mppx_scope":"GET /paid"}`))
 	header := fmt.Sprintf(`Payment id="ch", realm="x opaque=", method="tempo", intent="charge", request="e30", description="a, opaque=\"y\"", opaque="%s"`, opaque)

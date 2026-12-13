@@ -255,8 +255,14 @@ func handleParseWWWAuthenticate(input string) {
 
 // wireOpaque returns the challenge's opaque auth-param as mpp-go puts it on
 // the wire: the issuer's encoding while it still decodes to the parsed map.
+// It formats a copy whose other free-text auth-params are placeholders, so a
+// value FormatChallenge refuses to write (an id above U+00FF) does not fail a
+// parse that mpp-go accepted. The copy keeps the issuer's opaque encoding.
 func wireOpaque(challenge *mpp.Challenge) (string, error) {
-	header, err := mpp.FormatChallenge(challenge)
+	only := *challenge
+	only.ID, only.Realm, only.Intent = "x", "", "x"
+	only.Description, only.Digest, only.Expires, only.Header = "", "", "", ""
+	header, err := mpp.FormatChallenge(&only)
 	if err != nil {
 		return "", err
 	}
