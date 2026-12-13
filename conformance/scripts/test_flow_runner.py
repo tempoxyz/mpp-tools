@@ -6,6 +6,7 @@ import io
 import json
 import sys
 import unittest
+from email.message import Message
 from unittest.mock import MagicMock, patch
 
 from flow_runner import (
@@ -17,6 +18,7 @@ from flow_runner import (
     main,
     perform_request,
     run_client_http_flow_case,
+    run_json_rpc_flow_case,
     start_server,
     wait_for_server,
 )
@@ -204,6 +206,27 @@ class IssuanceNonceTests(unittest.TestCase):
         results = compare_results(golden, actual, "typescript")
 
         self.assertFalse(results[0].passed)
+
+
+class JsonRpcFlowTests(unittest.TestCase):
+    flow_case = FlowCase.model_validate({"name": "json_rpc", "path": "/mcp/paid", "json_rpc": True})
+
+    def echoed_challenge(self, challenges: object) -> object:
+        """The challenge the retry echoes when the first response lists challenges."""
+        body = json.dumps({"error": {"data": {"challenges": challenges}}}).encode()
+        with patch("flow_runner.perform_json_request", return_value=(402, Message(), body)) as request:
+            run_json_rpc_flow_case("http://127.0.0.1:1", self.flow_case)
+        return request.call_args_list[1].args[1]["_meta"]["org.paymentauth/credential"]["challenge"]
+
+    def test_malformed_challenges_fail_the_case(self) -> None:
+        with self.assertRaisesRegex(KeyError, "0"):
+            self.echoed_challenge({"id": "x"})
+        with self.assertRaisesRegex(TypeError, "'int' object is not subscriptable"):
+            self.echoed_challenge(5)
+
+    def test_first_challenge_is_echoed(self) -> None:
+        self.assertEqual(self.echoed_challenge([{"id": "x"}, {"id": "y"}]), {"id": "x"})
+        self.assertEqual(self.echoed_challenge("ab"), "a")
 
 
 class FlowRunnerOutputTests(unittest.TestCase):

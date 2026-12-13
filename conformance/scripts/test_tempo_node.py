@@ -3,8 +3,17 @@
 from __future__ import annotations
 
 import unittest
+from unittest.mock import patch
 
-from tempo_node import RlpItem, decode_call, decode_transaction, normalize_memo, rlp_decode
+from tempo_node import (
+    RlpItem,
+    TempoNode,
+    decode_call,
+    decode_transaction,
+    normalize_credential,
+    normalize_memo,
+    rlp_decode,
+)
 
 TOKEN = bytes.fromhex("20c0000000000000000000000000000000000000")
 RECIPIENT = bytes.fromhex("742d35cc6634c0532925a3b844bc9e7595f8fe00")
@@ -108,6 +117,31 @@ class DecodeTest(unittest.TestCase):
         other = "0x" + "11" * 32
         self.assertEqual(normalize_memo(other), other)
         self.assertEqual(rlp_decode(rlp([b"a", [b"bc"]])), [b"a", [b"bc"]])
+
+
+def node_answering(answers: dict[str, object]) -> TempoNode:
+    """A TempoNode that never started, whose RPC calls return canned answers by method."""
+    node = TempoNode.__new__(TempoNode)
+    node.url = "http://127.0.0.1:1"
+    node.container = None
+    patcher = patch.object(node, "rpc", side_effect=lambda method, params: answers[method])
+    patcher.start()
+    return node
+
+
+class MalformedNodeTest(unittest.TestCase):
+    def tearDown(self) -> None:
+        patch.stopall()
+
+    def test_block_that_is_not_an_object_fails_startup(self) -> None:
+        node = node_answering({"eth_blockNumber": "0x1", "eth_getBlockByNumber": ["0x1"]})
+        with self.assertRaisesRegex(TypeError, "list indices must be integers or slices, not str"):
+            node._wait_ready()
+
+    def test_receipt_that_is_not_an_object_fails_the_view(self) -> None:
+        node = node_answering({"eth_getRawTransactionByHash": tx(TOKEN, b""), "eth_getTransactionReceipt": ["0x1"]})
+        with self.assertRaisesRegex(AttributeError, "'list' object has no attribute 'get'"):
+            normalize_credential(node, {"payload": {"type": "hash", "hash": "0x01"}})
 
 
 if __name__ == "__main__":

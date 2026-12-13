@@ -116,8 +116,8 @@ class TempoNode:
         # expiring nonces by wall-clock time: wait until blocks catch up.
         for _ in range(240):
             block = self.rpc("eth_getBlockByNumber", ["latest", False])
-            # JSON-RPC quantities are hex strings.
-            if block and isinstance(block, dict) and int(cast(str, block["timestamp"]), 16) > time.time() - 30:
+            # A block object with a hex timestamp; any other value fails here as indexing it does.
+            if block and int(cast(dict[str, str], block)["timestamp"], 16) > time.time() - 30:
                 break
             time.sleep(0.5)
         else:
@@ -141,8 +141,9 @@ class TempoNode:
         end = time.time() + timeout
         while time.time() < end:
             r = self.rpc("eth_getTransactionReceipt", [tx_hash])
-            if isinstance(r, dict) and r:
-                return r
+            if r:
+                # A receipt object; any other value fails where its status is read.
+                return cast(JsonObject, r)
             time.sleep(0.25)
         return None
 

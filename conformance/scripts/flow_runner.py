@@ -19,7 +19,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from email.message import Message
 from pathlib import Path
-from typing import Literal, NotRequired, Required, TypedDict, overload
+from typing import Literal, NotRequired, Required, TypedDict, cast, overload
 
 from conformance_checks import make_check
 from deepdiff import DeepDiff
@@ -588,7 +588,8 @@ def run_json_rpc_flow_case(base_url: str, flow_case: FlowCase) -> FlowResultReco
     _status, _headers, body_bytes = perform_json_request(url, initial_payload)
     body = parse_json_body(body_bytes) or {}
     challenges = json_member(json_member(json_member(body, "error", {}), "data", {}), "challenges", [])
-    challenge = challenges[0] if isinstance(challenges, list) and challenges else {}
+    # Any truthy value is indexed: a malformed one fails here, and a string passes its first character.
+    challenge: JsonValue = cast(list[JsonValue], challenges)[0] if challenges else {}
     retry_payload: JsonObject = {
         **initial_payload,
         "_meta": {
