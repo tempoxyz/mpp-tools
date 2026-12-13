@@ -146,6 +146,13 @@ class RepositoryDataSchemaTests(unittest.TestCase):
         self.assertGreater(len(load_flow_cases()), 0)
         self.assertGreater(len(load_flow_results()), 0)
 
+    def test_load_json_rejects_duplicate_keys(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "duplicate.json"
+            path.write_text('{"scenarios": [{"sdkVersions": {}, "sdkVersions": {}}]}', encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "duplicate JSON key: 'sdkVersions'"):
+                load_json(path)
+
     def test_vector_rejects_unknown_scenario_field(self) -> None:
         vector = load_json(VECTORS_DIR / "authorization.json")
         vector["scenarios"][0]["typo"] = True
