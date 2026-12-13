@@ -174,6 +174,40 @@
       "reason": "mpp-rs decodes request, credential and receipt JSON with serde_json, which rejects documents nested more than 128 levels deep; mppx has no nesting limit of its own. No MPP field nests anywhere near that deep."
     },
     {
+      "id": "opaque-must-be-json-object",
+      "adapters": [
+        "python",
+        "go",
+        "rust"
+      ],
+      "operations": [
+        "challenge.parse"
+      ],
+      "kinds": [
+        "rejects"
+      ],
+      "messagePattern": "invalid opaque field|Invalid base64 or JSON encoding|Expected JSON object|Invalid opaque",
+      "decodedPattern": "(?m)^opaque: (?!\\{(?:\"(?:[^\"\\\\]|\\\\.)*\":\"(?:[^\"\\\\]|\\\\.)*\",?)*\\}$)",
+      "category": "harmless",
+      "reason": "The core spec requires a server's opaque to be base64url JCS of a JSON object of strings (req-core-027) and says nothing about a client that receives another value. mppx keeps any opaque as an uninterpreted string; mpp-rs requires base64url; mpp-go and pympp decode it and reject anything that is not a JSON object. The entry matches only an opaque that is not a JSON object of strings."
+    },
+    {
+      "id": "credential-opaque-must-be-json-object",
+      "adapters": [
+        "go"
+      ],
+      "operations": [
+        "credential.parse"
+      ],
+      "kinds": [
+        "rejects"
+      ],
+      "messagePattern": "invalid credential opaque field",
+      "decodedPattern": "(?m)^opaque: (?!\\{(?:\"(?:[^\"\\\\]|\\\\.)*\":\"(?:[^\"\\\\]|\\\\.)*\",?)*\\}$)",
+      "category": "harmless",
+      "reason": "mpp-go decodes the opaque of a Credential's challenge echo and rejects one that is not a JSON object; mppx, pympp and mpp-rs accept it as an uninterpreted string. A server only issues an opaque that is a JSON object of strings (req-core-027), so an echo of anything else never matches a challenge it issued. The entry matches only an opaque that is not a JSON object of strings."
+    },
+    {
       "id": "go-realm-delimiter",
       "adapters": [
         "go"

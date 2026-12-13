@@ -137,6 +137,37 @@ class NormalizeTests(unittest.TestCase):
             response: AdapterResponse = {"ok": True, "value": {**challenge, "request": json.loads(raw)}}
             self.assertEqual(outcome("challenge.parse", response), {"class": "ok", "value": normalized})
 
+    def test_opaque_entries_match_only_an_opaque_that_is_not_an_object_of_strings(self) -> None:
+        allowlist = load_allowlist(ALLOWLIST_PATH)
+        failed: AdapterResponse = {
+            "ok": False,
+            "error": {"type": "parse_error", "message": "mpp: invalid opaque field: x"},
+        }
+        accepted: AdapterResponse = {"ok": True, "value": {}}
+        base = 'Payment id="x", realm="r", method="a", intent="a", request="e30", opaque='
+        for opaque, allowed in [
+            (b64url('{"a":"b"}'), False),
+            (b64url("{}"), False),
+            (b64url('{"a":1}'), True),
+            (b64url("[1]"), True),
+            (b64url("nope"), True),
+            ("!!", True),
+        ]:
+            divergence = Divergence(
+                "challenge.parse", "go", "rejects", (), {"header": base + f'"{opaque}"'}, accepted, failed
+            )
+            entry = find_allowlisted(allowlist, divergence)
+            self.assertEqual(entry is not None and entry.id == "opaque-must-be-json-object", allowed, opaque)
+        echo = {"id": "x", "realm": "r", "method": "a", "intent": "a", "request": "e30"}
+        failed_echo: AdapterResponse = {
+            "ok": False,
+            "error": {"type": "parse_error", "message": "mpp: invalid credential opaque field: x"},
+        }
+        for opaque, allowed in [(b64url('{"a":"b"}'), False), (b64url("nope"), True)]:
+            header = "Payment " + b64url(json.dumps({"challenge": {**echo, "opaque": opaque}, "payload": {}}))
+            divergence = Divergence("credential.parse", "go", "rejects", (), {"header": header}, accepted, failed_echo)
+            self.assertEqual(find_allowlisted(allowlist, divergence) is not None, allowed, opaque)
+
     def test_findings_on_deeply_nested_values_render(self) -> None:
         # Indented JSON recurses per level; a finding on a huge_json request must still print.
         raw = '{"a":' * 2000 + "1" + "}" * 2000
