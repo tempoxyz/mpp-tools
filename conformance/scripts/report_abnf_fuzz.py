@@ -26,9 +26,10 @@ import re
 import subprocess
 import sys
 from collections import Counter
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Literal, TypedDict, cast
 
 LABEL = "abnf-fuzz-disagreement"
 LABEL_COLOR = "B60205"
@@ -39,18 +40,32 @@ MARKER = re.compile(r"<!-- abnf-fuzz-findings:(?P<data>[A-Za-z0-9+/=]*) -->")
 MAX_LINES = 200
 REFERENCE = "mppx"
 
+# This script runs on the system Python without the conformance environment,
+# so it declares its own JSON types instead of importing models.
+type JsonValue = dict[str, JsonValue] | list[JsonValue] | str | int | float | bool | None
+"""A JSON value from the report."""
+JsonObject = dict[str, JsonValue]
+"""A JSON object from the report."""
 
-def _text(value: Any, limit: int = 80) -> str:
+
+class OpenIssue(TypedDict):
+    """An issue as gh issue list --json number,body prints it."""
+
+    number: int
+    body: str
+
+
+def _text(value: object, limit: int = 80) -> str:
     """A report value as one short line of Markdown-safe text (the report is untrusted)."""
     text = re.sub(r"[^\w .,:;()/+*=#-]", "?", str(value))
     return text if len(text) <= limit else text[: limit - 1] + "…"
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Finding:
     """One finding group from the report, keyed the way abnf_fuzz.py groups it."""
 
-    source: str
+    source: Literal["grammar", "reference"]
     adapter: str
     operation: str
     kind: str
@@ -67,20 +82,35 @@ class Finding:
         return f"{against}: {self.adapter} {self.operation} {what}{mutation}"
 
 
-def findings(report: dict[str, Any]) -> list[Finding]:
+def _section(report: JsonObject, key: str) -> Iterable[JsonValue]:
+    """A report section to iterate for rows (missing or empty: none).
+
+    Not narrowed to a list: iterating anything else yields no dict rows, or
+    raises TypeError, as it always has.
+    """
+    return cast(Iterable[JsonValue], report.get(key) or [])
+
+
+def findings(report: JsonObject) -> list[Finding]:
     """The report's grammar disagreements and its reference divergences outside the allowlist."""
-    rows = [("grammar", row) for row in report.get("grammarDisagreements") or []]
+    rows: list[tuple[Literal["grammar", "reference"], JsonValue]] = [
+        ("grammar", row) for row in _section(report, "grammarDisagreements")
+    ]
     rows += [
         ("reference", row)
-        for row in report.get("referenceDivergences") or []
+        for row in _section(report, "referenceDivergences")
         if isinstance(row, dict) and not row.get("allowlisted")
     ]
     out: list[Finding] = []
     for source, row in rows:
         if not isinstance(row, dict):
             continue
-        mutations = row.get("mutations") if isinstance(row.get("mutations"), dict) else {}
-        fields = row.get("fields") if isinstance(row.get("fields"), list) else []
+        mutations = row.get("mutations")
+        if not isinstance(mutations, dict):
+            mutations = {}
+        fields = row.get("fields")
+        if not isinstance(fields, list):
+            fields = []
         out.append(
             Finding(
                 source,
@@ -119,7 +149,7 @@ def _bullets(keys: list[str]) -> list[str]:
     return lines
 
 
-def issue_body(report: dict[str, Any], current: list[Finding], run_url: str) -> str:
+def issue_body(report: JsonObject, current: list[Finding], run_url: str) -> str:
     """The issue body: what the latest nightly run found, with its keys in a marker."""
     by_kind: Counter[tuple[str, str]] = Counter()
     for finding in current:
@@ -167,7 +197,7 @@ def change_comment(new: list[str], resolved: list[str], total: int, run_url: str
     return "\n".join(lines) + "\n"
 
 
-@dataclass
+@dataclass(frozen=True, slots=True)
 class Plan:
     """What to do with the issue, and whether the run fails."""
 
@@ -178,7 +208,7 @@ class Plan:
     failed: bool = False
 
 
-def plan(report: dict[str, Any] | None, status: str, existing_body: str | None, run_url: str) -> Plan:
+def plan(report: JsonObject | None, status: str, existing_body: str | None, run_url: str) -> Plan:
     """Decide the issue update from the run's report and the open issue's body (None when none is open)."""
     if report is None or status not in ("0", "1"):
         message = f"ABNF differential fuzzing failed before writing a report (exit status {_text(status or 'unknown')}). Run: {run_url}\n"
@@ -202,7 +232,7 @@ def gh(*args: str) -> str:
     return subprocess.run(["gh", *args], check=True, capture_output=True, text=True).stdout
 
 
-def load_report(path: str) -> dict[str, Any] | None:
+def load_report(path: str) -> JsonObject | None:
     try:
         report = json.loads(Path(path).read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -213,7 +243,7 @@ def load_report(path: str) -> dict[str, Any] | None:
 def main() -> int:
     report = load_report(os.environ.get("REPORT", ""))
     run_url = os.environ["RUN_URL"]
-    open_issues = json.loads(
+    open_issues: list[OpenIssue] = json.loads(
         gh("issue", "list", "--label", LABEL, "--state", "open", "--limit", "1", "--json", "number,body")
     )
     number = str(open_issues[0]["number"]) if open_issues else None

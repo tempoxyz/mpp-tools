@@ -30,6 +30,7 @@ from abnf_fuzz import (
 )
 from diff_fuzz import parse_allowlist
 from harness import CONFORMANCE_DIR
+from models import AdapterFailure, AdapterSuccess, JsonObject
 
 # The "ABNF Collected" appendix of specs/core/draft-httpauth-payment-01.md.
 DRAFT = """
@@ -276,11 +277,11 @@ class GenerationTests(unittest.TestCase):
                 self.assertEqual(case.verdict.accept, case.mutation in accepted or empty_param, case.verdict.reason)
 
 
-def ok(value: object) -> dict:
+def ok(value: JsonObject) -> AdapterSuccess:
     return {"ok": True, "value": value}
 
 
-def parse_error() -> dict:
+def parse_error() -> AdapterFailure:
     return {"ok": False, "error": {"type": "parse_error", "message": "invalid method"}}
 
 
@@ -298,7 +299,7 @@ class ComparisonTests(unittest.TestCase):
         self.invalid = Case(
             "challenge", "challenge.parse", "method-uppercase", {"header": bad}, challenge_verdict(GRAMMAR, bad)
         )
-        self.parsed = {
+        self.parsed: JsonObject = {
             "id": "ch_1",
             "realm": "merchantu2014api",
             "method": "tempo",
@@ -315,11 +316,17 @@ class ComparisonTests(unittest.TestCase):
         )
         self.assertEqual(grammar_disagreement(GRAMMAR, self.invalid, ok(self.parsed)), ("accepts-invalid", []))
         self.assertIsNone(grammar_disagreement(GRAMMAR, self.invalid, parse_error()))
-        crash = {"ok": False, "error": {"type": "unknown_error", "message": "boom"}}
+        crash: AdapterFailure = {"ok": False, "error": {"type": "unknown_error", "message": "boom"}}
         self.assertEqual(grammar_disagreement(GRAMMAR, self.invalid, crash), ("crash", []))
 
     def test_checks_formatted_headers_against_the_grammar(self) -> None:
-        fields = {"id": "ch_1", "realm": "r", "method": "tempo", "intent": "charge", "request": {"amount": "1"}}
+        fields: JsonObject = {
+            "id": "ch_1",
+            "realm": "r",
+            "method": "tempo",
+            "intent": "charge",
+            "request": {"amount": "1"},
+        }
         case = Case("challenge", "challenge.format", "valid", fields, Verdict(True, "accepted", fields))
         good = 'Payment id="ch_1", realm="r", method="tempo", intent="charge", request="' + REQUEST + '"'
         self.assertIsNone(grammar_disagreement(GRAMMAR, case, ok({"header": good})))
@@ -332,8 +339,14 @@ class ComparisonTests(unittest.TestCase):
         )
 
     def test_checks_formatted_credentials_with_the_full_verdict(self) -> None:
-        echo = {"id": "ch_1", "realm": "r", "method": "tempo", "intent": "charge", "request": {"amount": "1"}}
-        expected = {"challenge": echo, "payload": {"signature": "0xab"}}
+        echo: JsonObject = {
+            "id": "ch_1",
+            "realm": "r",
+            "method": "tempo",
+            "intent": "charge",
+            "request": {"amount": "1"},
+        }
+        expected: JsonObject = {"challenge": echo, "payload": {"signature": "0xab"}}
         case = Case("credential", "credential.format", "valid", expected, Verdict(True, "accepted", expected))
 
         def header(**challenge: object) -> str:
@@ -359,8 +372,13 @@ class ComparisonTests(unittest.TestCase):
         )
 
     def test_checks_formatted_receipts_with_the_full_verdict(self) -> None:
-        document = {"status": "success", "method": "tempo", "timestamp": "2026-01-29T12:00:30Z", "reference": "0xab"}
-        expected = {"status": "success", "method": "tempo", "reference": "0xab"}
+        document: JsonObject = {
+            "status": "success",
+            "method": "tempo",
+            "timestamp": "2026-01-29T12:00:30Z",
+            "reference": "0xab",
+        }
+        expected: JsonObject = {"status": "success", "method": "tempo", "reference": "0xab"}
         case = Case("receipt", "receipt.format", "valid", document, Verdict(True, "accepted", expected))
         self.assertIsNone(grammar_disagreement(GRAMMAR, case, ok({"header": receipt_token()})))
         self.assertEqual(

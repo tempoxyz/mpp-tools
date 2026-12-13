@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import json
 import unittest
-from typing import Any
 from unittest import mock
 
 from diff_fuzz import (
@@ -10,7 +9,11 @@ from diff_fuzz import (
     MAX_FIELD_DEPTH,
     VECTOR_FILES,
     Divergence,
+    DivergenceKind,
     Fuzzer,
+    FuzzOperation,
+    Outcome,
+    Scenario,
     _numbers,
     b64url,
     classify,
@@ -23,10 +26,11 @@ from diff_fuzz import (
     vector_scenario,
 )
 from harness import validate_value, validate_vector_scenarios
+from models import AdapterResponse, JsonObject, JsonValue
 
 
-def entry(**overrides):
-    raw = {
+def entry(**overrides: JsonValue) -> JsonObject:
+    raw: JsonObject = {
         "id": "python-scheme-space",
         "adapters": ["python"],
         "operations": ["challenge.parse"],
@@ -38,51 +42,81 @@ def entry(**overrides):
     return raw
 
 
-def divergence(**overrides):
-    values = {
-        "operation": "challenge.parse",
-        "adapter": "python",
-        "kind": "rejects",
-        "fields": (),
-        "input": {"header": 'Payment\tid="a"'},
-        "reference": {"ok": True, "value": {"id": "a"}},
-        "actual": {"ok": False, "error": {"type": "parse_error", "message": "bad"}},
-    }
-    values.update(overrides)
-    return Divergence(**values)
+REFERENCE: AdapterResponse = {"ok": True, "value": {"id": "a"}}
+ACTUAL: AdapterResponse = {"ok": False, "error": {"type": "parse_error", "message": "bad"}}
+
+
+def divergence(
+    *,
+    operation: FuzzOperation = "challenge.parse",
+    adapter: str = "python",
+    kind: DivergenceKind = "rejects",
+    fields: tuple[str, ...] = (),
+    input: JsonValue = None,
+    reference: AdapterResponse = REFERENCE,
+    actual: AdapterResponse = ACTUAL,
+) -> Divergence:
+    """A challenge.parse rejection by python unless overridden; input defaults to a tab after the scheme."""
+    if input is None:
+        input = {"header": 'Payment\tid="a"'}
+    return Divergence(operation, adapter, kind, fields, input, reference, actual)
 
 
 class NormalizeTests(unittest.TestCase):
     def test_null_optional_fields_count_as_absent(self) -> None:
-        value = {"id": "a", "realm": "r", "method": "m", "intent": "i", "request": {}, "expires": None}
+        value: JsonObject = {"id": "a", "realm": "r", "method": "m", "intent": "i", "request": {}, "expires": None}
         self.assertEqual(
             normalize_value("challenge.parse", value),
             {"id": "a", "realm": "r", "method": "m", "intent": "i", "request": {}},
         )
 
     def test_empty_optional_fields_count_as_absent_but_required_ones_stay(self) -> None:
-        value = {"id": "a", "realm": "", "method": "m", "intent": "i", "request": {}, "description": "", "opaque": ""}
+        value: JsonObject = {
+            "id": "a",
+            "realm": "",
+            "method": "m",
+            "intent": "i",
+            "request": {},
+            "description": "",
+            "opaque": "",
+        }
         self.assertEqual(
             normalize_value("challenge.parse", value),
             {"id": "a", "realm": "", "method": "m", "intent": "i", "request": {}},
         )
-        receipt = {"status": "success", "timestamp": "t", "reference": "r", "externalId": "", "extra": {}}
+        receipt: JsonObject = {"status": "success", "timestamp": "t", "reference": "r", "externalId": "", "extra": {}}
         self.assertEqual(
             normalize_value("receipt.parse", receipt), {"status": "success", "timestamp": "t", "reference": "r"}
         )
 
     def test_large_integers_compare_as_doubles(self) -> None:
-        reference = {"status": "success", "timestamp": "t", "reference": "r", "extra": {"amount": 55411802852030330}}
-        actual = {"status": "success", "timestamp": "t", "reference": "r", "extra": {"amount": 5.541180285203033e16}}
+        reference: JsonObject = {
+            "status": "success",
+            "timestamp": "t",
+            "reference": "r",
+            "extra": {"amount": 55411802852030330},
+        }
+        actual: JsonObject = {
+            "status": "success",
+            "timestamp": "t",
+            "reference": "r",
+            "extra": {"amount": 5.541180285203033e16},
+        }
         self.assertEqual(normalize_value("receipt.parse", reference), normalize_value("receipt.parse", actual))
 
     def test_nulls_inside_request_are_kept(self) -> None:
-        value = {"id": "a", "request": {"memo": None}}
-        self.assertEqual(normalize_value("challenge.parse", value)["request"], {"memo": None})
+        value: JsonObject = {"id": "a", "request": {"memo": None}}
+        normalized = normalize_value("challenge.parse", value)
+        assert isinstance(normalized, dict)
+        self.assertEqual(normalized["request"], {"memo": None})
 
     def test_credential_challenge_request_compares_decoded(self) -> None:
-        encoded = {"challenge": {"id": "a", "request": "eyJhIjoxfQ", "digest": None}, "payload": {}, "source": None}
-        decoded = {"challenge": {"id": "a", "request": {"a": 1}}, "payload": {}}
+        encoded: JsonObject = {
+            "challenge": {"id": "a", "request": "eyJhIjoxfQ", "digest": None},
+            "payload": {},
+            "source": None,
+        }
+        decoded: JsonObject = {"challenge": {"id": "a", "request": {"a": 1}}, "payload": {}}
         self.assertEqual(
             normalize_value("credential.parse", encoded),
             normalize_value("credential.parse", decoded),
@@ -92,21 +126,28 @@ class NormalizeTests(unittest.TestCase):
         # The huge_json request strategies decode to 2000 and 5000 levels.
         for raw in ('{"a":' * 2000 + "1" + "}" * 2000, "[" * 5000 + "]" * 5000):
             request = b64url(raw)
-            challenge = {"id": "a", "realm": "r", "method": "m", "intent": "i", "request": request}
+            challenge: JsonObject = {"id": "a", "realm": "r", "method": "m", "intent": "i", "request": request}
             normalized = normalize_value("challenge.parse", challenge)
+            assert isinstance(normalized, dict)
             self.assertEqual(normalized["request"], json.loads(raw))
             credential = normalize_value("credential.parse", {"challenge": challenge, "payload": json.loads(raw)})
+            assert isinstance(credential, dict)
             self.assertEqual(credential["payload"], json.loads(raw))
-            response = {"ok": True, "value": {**challenge, "request": json.loads(raw)}}
+            response: AdapterResponse = {"ok": True, "value": {**challenge, "request": json.loads(raw)}}
             self.assertEqual(outcome("challenge.parse", response), {"class": "ok", "value": normalized})
 
     def test_large_integers_deep_inside_values_compare_as_doubles(self) -> None:
-        value: object = 2**60
+        value: JsonValue = 2**60
         for depth in range(3000):
             value = [value] if depth % 2 else {"k": value}
         normalized = _numbers(value)
         for depth in reversed(range(3000)):
-            normalized = normalized[0] if depth % 2 else normalized["k"]
+            if depth % 2:
+                assert isinstance(normalized, list)
+                normalized = normalized[0]
+            else:
+                assert isinstance(normalized, dict)
+                normalized = normalized["k"]
         self.assertEqual(normalized, float(2**60))
         self.assertIsInstance(normalized, float)
 
@@ -143,12 +184,12 @@ class ErrorCauseTests(unittest.TestCase):
 
 
 class ClassifyTests(unittest.TestCase):
-    ok = {"class": "ok", "value": {"id": "a", "request": {"x": 1}}}
-    error = {"class": "error", "type": "parse_error"}
-    crash = {"class": "crash", "message": "boom"}
+    ok: Outcome = {"class": "ok", "value": {"id": "a", "request": {"x": 1}}}
+    error: Outcome = {"class": "error", "type": "parse_error"}
+    crash: Outcome = {"class": "crash", "message": "boom"}
 
     def test_matching_outcomes_do_not_diverge(self) -> None:
-        self.assertIsNone(classify(self.ok, dict(self.ok)))
+        self.assertIsNone(classify(self.ok, {"class": "ok", "value": {"id": "a", "request": {"x": 1}}}))
         self.assertIsNone(classify(self.error, {"class": "error", "type": "parse_error"}))
         self.assertIsNone(classify(self.crash, self.crash))
 
@@ -159,17 +200,17 @@ class ClassifyTests(unittest.TestCase):
         self.assertEqual(classify(self.crash, self.ok), ("reference_crash", ()))
 
     def test_value_mismatch_names_fields(self) -> None:
-        actual = {"class": "ok", "value": {"id": "b", "request": {"x": 2}, "extra": 1}}
+        actual: Outcome = {"class": "ok", "value": {"id": "b", "request": {"x": 2}, "extra": 1}}
         self.assertEqual(classify(self.ok, actual), ("value", ("extra", "id", "request")))
 
     def test_diff_fields_descends_into_challenge_but_not_opaque_values(self) -> None:
-        expected = {"challenge": {"id": "a", "request": {"a": 1, "b": 2}}, "payload": {"x": 1}}
-        actual = {"challenge": {"id": "b", "request": {"a": 1, "b": 3}}, "payload": {"x": 2}}
+        expected: JsonObject = {"challenge": {"id": "a", "request": {"a": 1, "b": 2}}, "payload": {"x": 1}}
+        actual: JsonObject = {"challenge": {"id": "b", "request": {"a": 1, "b": 3}}, "payload": {"x": 2}}
         self.assertEqual(diff_fields(expected, actual), ("challenge.id", "challenge.request", "payload"))
 
     def test_diff_fields_stops_naming_fields_in_deeply_nested_values(self) -> None:
-        expected: dict = {"a": 1}
-        actual: dict = {"a": 2}
+        expected: JsonObject = {"a": 1}
+        actual: JsonObject = {"a": 2}
         for _ in range(3000):
             expected, actual = {"a": expected}, {"a": actual}
         fields = diff_fields({"id": "x", "extra-field": expected}, {"id": "x", "extra-field": actual})
@@ -290,7 +331,7 @@ class AllowlistTests(unittest.TestCase):
         self.assertIsNone(find_allowlisted(entries, plain))
 
     def test_rejects_invalid_entries(self) -> None:
-        cases = [
+        cases: list[tuple[JsonObject, str]] = [
             ({"entries": [entry(reason="")]}, "reason"),
             ({"entries": [entry(kinds=["different"])]}, "unknown kinds"),
             ({"entries": [entry(operations=["http.payment_request"])]}, "unknown operations"),
@@ -325,7 +366,7 @@ class FuzzAdaptersTest(unittest.TestCase):
             sessions[other].call.assert_not_called()
 
 
-def reproducer(found: Divergence) -> dict[str, Any]:
+def reproducer(found: Divergence) -> Scenario:
     """The vector scenario of a divergence the fuzzer can reproduce."""
     scenario = vector_scenario(found)
     assert scenario is not None
@@ -333,7 +374,7 @@ def reproducer(found: Divergence) -> dict[str, Any]:
 
 
 class VectorScenarioTests(unittest.TestCase):
-    def assert_valid_vector(self, operation: str, scenario: dict) -> None:
+    def assert_valid_vector(self, operation: str, scenario: Scenario) -> None:
         commands = {
             "challenge.parse": {"parse": "challenge.parse", "format": "challenge.format"},
             "challenge.format": {"parse": "challenge.parse", "format": "challenge.format"},
@@ -352,7 +393,7 @@ class VectorScenarioTests(unittest.TestCase):
         validate_vector_scenarios(vector, "fuzz vector")
 
     def test_parse_success_reproducer(self) -> None:
-        value = {"id": "a", "realm": "r", "method": "m", "intent": "i", "request": {}}
+        value: JsonObject = {"id": "a", "realm": "r", "method": "m", "intent": "i", "request": {}}
         scenario = reproducer(divergence(reference={"ok": True, "value": value}))
         self.assertEqual(scenario["wire"], 'Payment\tid="a"')
         self.assertEqual(scenario["object"], value)
@@ -374,7 +415,7 @@ class VectorScenarioTests(unittest.TestCase):
         self.assert_valid_vector("receipt.parse", scenario)
 
     def test_format_and_text_and_generate_reproducers(self) -> None:
-        challenge = {"id": "a", "realm": "r", "method": "m", "intent": "i", "request": {}}
+        challenge: JsonObject = {"id": "a", "realm": "r", "method": "m", "intent": "i", "request": {}}
         scenario = reproducer(
             divergence(
                 operation="challenge.format",
@@ -410,7 +451,7 @@ class VectorScenarioTests(unittest.TestCase):
         self.assertEqual((scenario["encoded"], scenario["decoded"]), ("YQ", "a"))
         self.assert_valid_vector("base64url.decode", scenario)
 
-        params = {"secretKey": "k", "realm": "r", "method": "m", "intent": "i", "request": {}}
+        params: JsonObject = {"secretKey": "k", "realm": "r", "method": "m", "intent": "i", "request": {}}
         scenario = reproducer(
             divergence(
                 operation="challenge.id",
