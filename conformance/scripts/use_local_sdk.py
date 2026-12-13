@@ -104,7 +104,7 @@ def configure_ruby(conformance_dir: Path, sdk_path: Path) -> None:
     replace_one(
         gemfile,
         r"^gem\s+[\"']mpp-rb[\"'].*$",
-        f"gem \"mpp-rb\", path: {json_string(sdk_path)}",
+        f'gem "mpp-rb", path: {json_string(sdk_path)}',
         "Ruby mpp-rb dependency",
     )
 
@@ -192,17 +192,10 @@ def configure_java(conformance_dir: Path, sdk_path: Path) -> None:
         )
 
     jars = [
-        f
-        for f in libs_dir.iterdir()
-        if f.suffix == ".jar"
-        and "-sources" not in f.name
-        and "-javadoc" not in f.name
+        f for f in libs_dir.iterdir() if f.suffix == ".jar" and "-sources" not in f.name and "-javadoc" not in f.name
     ]
     if not jars:
-        raise RuntimeError(
-            f"No SDK jar found in {libs_dir}\n"
-            f"Build the SDK jar first: cd {sdk_path} && ./gradlew jar"
-        )
+        raise RuntimeError(f"No SDK jar found in {libs_dir}\nBuild the SDK jar first: cd {sdk_path} && ./gradlew jar")
 
     sdk_jar = jars[0]
     replace_one(
@@ -252,8 +245,7 @@ def main() -> int:
     if not manifest.exists():
         supported = ", ".join(sorted(CONFIGURERS))
         raise RuntimeError(
-            f"No conformance adapter manifest exists for {adapter!r}. "
-            f"Currently configurable adapters: {supported}."
+            f"No conformance adapter manifest exists for {adapter!r}. Currently configurable adapters: {supported}."
         )
 
     configurer = CONFIGURERS.get(adapter)

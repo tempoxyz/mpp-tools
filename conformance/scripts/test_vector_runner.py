@@ -24,9 +24,7 @@ class VectorRunnerHelperTest(unittest.TestCase):
             self.resolved_adapters.append(adapter)
             return "0.9.1"
 
-        self.runner = VectorRunner(
-            output_format="json", sdk_version_resolver=resolve_version
-        )
+        self.runner = VectorRunner(output_format="json", sdk_version_resolver=resolve_version)
         self.adapter = AdapterConfig(name="python", command=["python"], capabilities=[])
 
     def test_duration_limit_prefers_adapter_specific_value(self) -> None:
@@ -88,9 +86,7 @@ class VectorRunnerHelperTest(unittest.TestCase):
 
         for version, expected in (("0.12.0", False), ("0.12.1", True)):
             with self.subTest(version=version):
-                runner = VectorRunner(
-                    output_format="json", sdk_version_resolver=lambda _, version=version: version
-                )
+                runner = VectorRunner(output_format="json", sdk_version_resolver=lambda _, version=version: version)
                 applies, _ = runner.scenario_version_applies(scenario, adapter)
                 self.assertEqual(applies, expected)
 
@@ -112,32 +108,20 @@ class VectorRunnerHelperTest(unittest.TestCase):
         self.assertEqual(self.resolved_adapters, ["python"])
 
     def test_scenario_version_constraints_require_an_object(self) -> None:
-        with self.assertRaisesRegex(
-            ValueError, "sdkVersions must be an object keyed by adapter name"
-        ):
-            self.runner.scenario_version_applies(
-                {"sdkVersions": ">=0.9.0"}, self.adapter
-            )
+        with self.assertRaisesRegex(ValueError, "sdkVersions must be an object keyed by adapter name"):
+            self.runner.scenario_version_applies({"sdkVersions": ">=0.9.0"}, self.adapter)
 
     def test_scenario_version_constraints_reject_unknown_adapter(self) -> None:
-        with self.assertRaisesRegex(
-            ValueError, "sdkVersions contains unknown adapter keys: pyhton"
-        ):
-            self.runner.scenario_version_applies(
-                {"sdkVersions": {"pyhton": ">=0.9.0"}}, self.adapter
-            )
+        with self.assertRaisesRegex(ValueError, "sdkVersions contains unknown adapter keys: pyhton"):
+            self.runner.scenario_version_applies({"sdkVersions": {"pyhton": ">=0.9.0"}}, self.adapter)
 
     def test_scenario_version_constraint_requires_a_string(self) -> None:
         with self.assertRaisesRegex(ValueError, "sdkVersions.python must be a string"):
-            self.runner.scenario_version_applies(
-                {"sdkVersions": {"python": 0.9}}, self.adapter
-            )
+            self.runner.scenario_version_applies({"sdkVersions": {"python": 0.9}}, self.adapter)
 
     def test_scenario_version_constraints_validate_every_adapter_value(self) -> None:
         with self.assertRaisesRegex(ValueError, "sdkVersions.rust must be a string"):
-            self.runner.scenario_version_applies(
-                {"sdkVersions": {"rust": 0.12}}, self.adapter
-            )
+            self.runner.scenario_version_applies({"sdkVersions": {"rust": 0.12}}, self.adapter)
 
     def test_scenario_adapters_reject_unknown_name(self) -> None:
         self.runner.known_adapter_names = {"python", "rust"}
@@ -158,8 +142,10 @@ class VectorRunnerHelperTest(unittest.TestCase):
             "commands": {"generate": "challenge.id"},
             "scenarios": [{"name": "missing", "input": {}, "tests": {"generate": True}}],
         }
-        with mock.patch("vector_runner.load_vector", return_value=vector), \
-                mock.patch.object(self.runner, "run_operation_timed") as call:
+        with (
+            mock.patch("vector_runner.load_vector", return_value=vector),
+            mock.patch.object(self.runner, "run_operation_timed") as call,
+        ):
             with self.assertRaisesRegex(KeyError, "expected"):
                 self.runner.run_vector_file(self.adapter, Path(__file__))
             call.assert_not_called()
@@ -175,9 +161,11 @@ class VectorRunnerHelperTest(unittest.TestCase):
             ],
         }
         response = {"ok": True, "value": {}}
-        with mock.patch("vector_runner.load_vector", return_value=vector), \
-                mock.patch("vector_runner.AdapterSession") as session, \
-                mock.patch("vector_runner.AdapterClient") as client:
+        with (
+            mock.patch("vector_runner.load_vector", return_value=vector),
+            mock.patch("vector_runner.AdapterSession") as session,
+            mock.patch("vector_runner.AdapterClient") as client,
+        ):
             worker = session.return_value.__enter__.return_value
             worker.call.return_value = response
 
@@ -346,7 +334,10 @@ class VectorRunnerCapabilitySkipTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             vector_path = Path(tmp) / "cosign.json"
             vector_path.write_text(json.dumps(vector), encoding="utf-8")
-            with mock.patch("vector_runner.load_vector", return_value=vector), contextlib.redirect_stdout(io.StringIO()):
+            with (
+                mock.patch("vector_runner.load_vector", return_value=vector),
+                contextlib.redirect_stdout(io.StringIO()),
+            ):
                 runner.run_vector_file(adapter, vector_path)
         self.assertEqual(runner.capability_skipped, 1)
         self.assertEqual(runner.version_skips, 1)
@@ -369,7 +360,9 @@ class VectorRunnerTempoNodeTest(unittest.TestCase):
         "commands": {"operation": "tempo.charge.credential_node"},
         "scenarios": [
             {
-                "name": "one", "description": "d", "tags": ["a"],
+                "name": "one",
+                "description": "d",
+                "tags": ["a"],
                 "input": {"challenge": {"id": "x"}},
                 "expected": {"ok": True, "value": {"type": "hash", "transaction": {"calls": []}, "settled": True}},
             },
@@ -381,17 +374,27 @@ class VectorRunnerTempoNodeTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             vector_path = Path(tmp) / "tempo-charge-client.json"
             vector_path.write_text(json.dumps(self.VECTOR), encoding="utf-8")
-            with mock.patch("vector_runner.load_vector", return_value=self.VECTOR), contextlib.redirect_stdout(io.StringIO()):
+            with (
+                mock.patch("vector_runner.load_vector", return_value=self.VECTOR),
+                contextlib.redirect_stdout(io.StringIO()),
+            ):
                 runner.run_vector_file(self.ADAPTER, vector_path)
 
     def test_node_vectors_skip_without_a_node(self) -> None:
         runner = VectorRunner(output_format="json", tempo_node=False)
         self.run_file(runner)
         self.assertEqual(runner.results, [])
-        self.assertEqual(runner.node_skips, [{
-            "adapter": "python", "vector": "tempo-charge-client",
-            "operation": "tempo.charge.credential_node", "scenarios": 1,
-        }])
+        self.assertEqual(
+            runner.node_skips,
+            [
+                {
+                    "adapter": "python",
+                    "vector": "tempo-charge-client",
+                    "operation": "tempo.charge.credential_node",
+                    "scenarios": 1,
+                }
+            ],
+        )
 
     def test_node_vectors_pass_the_node_url_and_compare_the_decoded_view(self) -> None:
         runner = VectorRunner(output_format="json", tempo_node=True, jobs=1)
@@ -403,9 +406,11 @@ class VectorRunnerTempoNodeTest(unittest.TestCase):
             return {"ok": True, "value": {"payload": {"type": "hash", "hash": "0x01"}}}, 1.0
 
         view = {"type": "hash", "transaction": {"calls": []}, "settled": True}
-        with mock.patch.object(runner._shared_node, "get", return_value=node), \
-                mock.patch.object(runner, "run_operation_timed", side_effect=fake_call), \
-                mock.patch("vector_runner.normalize_credential", return_value=view) as normalize:
+        with (
+            mock.patch.object(runner._shared_node, "get", return_value=node),
+            mock.patch.object(runner, "run_operation_timed", side_effect=fake_call),
+            mock.patch("vector_runner.normalize_credential", return_value=view) as normalize,
+        ):
             self.run_file(runner)
         self.assertEqual(calls, [{"challenge": {"id": "x"}, "rpcUrl": "http://127.0.0.1:1"}])
         normalize.assert_called_once()
@@ -494,18 +499,14 @@ class VectorRunnerJsonArtifactTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             vector_path = Path(tmp) / "future.json"
             vector_path.write_text(json.dumps(vector), encoding="utf-8")
-            runner = VectorRunner(
-                output_format="json", sdk_version_resolver=lambda _: "0.9.1"
-            )
+            runner = VectorRunner(output_format="json", sdk_version_resolver=lambda _: "0.9.1")
             stdout = io.StringIO()
             with (
                 mock.patch.object(vector_runner_module, "discover_vector_files", return_value={"future": vector_path}),
                 mock.patch.object(vector_runner_module, "discover_adapters", return_value={"fake": fake_adapter}),
                 contextlib.redirect_stdout(stdout),
             ):
-                success = runner.run(
-                    adapter_names=["fake"], vector_names=["future"]
-                )
+                success = runner.run(adapter_names=["fake"], vector_names=["future"])
 
         self.assertFalse(success)
         output = json.loads(stdout.getvalue())

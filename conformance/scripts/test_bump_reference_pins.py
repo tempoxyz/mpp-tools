@@ -56,7 +56,9 @@ class PinRewriteTests(unittest.TestCase):
 
 
 class BumpTests(unittest.TestCase):
-    def sdk(self, current: str, latest: str, edited: bool = False, error: Exception | None = None) -> tuple[pins.Sdk, list[str]]:
+    def sdk(
+        self, current: str, latest: str, edited: bool = False, error: Exception | None = None
+    ) -> tuple[pins.Sdk, list[str]]:
         locked: list[str] = []
         state = {"current": current}
 
@@ -68,7 +70,13 @@ class BumpTests(unittest.TestCase):
 
         published = datetime(2026, 11, 1, tzinfo=UTC)
         sdk = pins.Sdk(
-            "typescript", "mppx", "npm", lambda: [(latest, published)], lambda: state["current"], lambda version: edited, lock,
+            "typescript",
+            "mppx",
+            "npm",
+            lambda: [(latest, published)],
+            lambda: state["current"],
+            lambda version: edited,
+            lock,
         )
         return sdk, locked
 
@@ -79,7 +87,14 @@ class BumpTests(unittest.TestCase):
         self.assertEqual(locked, ["0.21.1"])
         self.assertEqual(
             record,
-            {"adapter": "typescript", "package": "mppx", "registry": "npm", "from": "0.11.0", "to": "0.21.1", "changed": True},
+            {
+                "adapter": "typescript",
+                "package": "mppx",
+                "registry": "npm",
+                "from": "0.11.0",
+                "to": "0.21.1",
+                "changed": True,
+            },
         )
 
     def test_current_pin_is_left_alone(self) -> None:
@@ -155,11 +170,17 @@ class SummaryTests(unittest.TestCase):
     def test_diff_cases_names_changed_fields(self) -> None:
         path = "flows/golden-results.json"
         diff = pins.diff_cases(pins.golden_cases(path, self.before), pins.golden_cases(path, self.after))
-        self.assertEqual(diff, {"added": ["new_case"], "removed": ["expired"], "changed": {"success_charge": ["receipt.status"]}})
+        self.assertEqual(
+            diff, {"added": ["new_case"], "removed": ["expired"], "changed": {"success_charge": ["receipt.status"]}}
+        )
 
     def test_changed_paths_name_nested_fields(self) -> None:
         before = {"challenge": {"id": "a", "realm": "r"}, "problem_details": {"type": "x", "status": 402}}
-        after = {"challenge": {"id": "<nonce-bound>", "realm": "r"}, "problem_details": {"type": "y", "status": 500}, "new": 1}
+        after = {
+            "challenge": {"id": "<nonce-bound>", "realm": "r"},
+            "problem_details": {"type": "y", "status": 500},
+            "new": 1,
+        }
         self.assertEqual(
             pins.changed_paths(before, after),
             ["challenge.id", "new", "problem_details.status", "problem_details.type"],
@@ -172,12 +193,29 @@ class SummaryTests(unittest.TestCase):
 
     def test_render_summary(self) -> None:
         changes = [
-            {"adapter": "typescript", "package": "mppx", "registry": "npm", "from": "0.11.0", "to": "0.21.1", "changed": True},
             {
-                "adapter": "java", "package": "com.stripe:mpp-java", "registry": "Maven Central",
-                "from": "0.1.6", "to": "0.1.6", "changed": False,
+                "adapter": "typescript",
+                "package": "mppx",
+                "registry": "npm",
+                "from": "0.11.0",
+                "to": "0.21.1",
+                "changed": True,
             },
-            {"adapter": "ruby", "package": "mpp-rb", "registry": "RubyGems", "from": "0.1.6", "error": "bundle is not installed"},
+            {
+                "adapter": "java",
+                "package": "com.stripe:mpp-java",
+                "registry": "Maven Central",
+                "from": "0.1.6",
+                "to": "0.1.6",
+                "changed": False,
+            },
+            {
+                "adapter": "ruby",
+                "package": "mpp-rb",
+                "registry": "RubyGems",
+                "from": "0.1.6",
+                "error": "bundle is not installed",
+            },
         ]
         diffs = {
             "flows/golden-results.json": {"added": [], "removed": [], "changed": {"success_charge": ["receipt"]}},

@@ -29,9 +29,7 @@ class ChargeLifecycleTest(unittest.TestCase):
                 "payload": sent,
             }
             header = "Payment " + lifecycle.encode(credential)
-            self.assertEqual(
-                lifecycle.presentation(header, "original", 1, payload), expected
-            )
+            self.assertEqual(lifecycle.presentation(header, "original", 1, payload), expected)
 
     def test_trace_controls(self):
         client = fake_client()
@@ -103,8 +101,9 @@ class ChargeLifecycleTest(unittest.TestCase):
                 "ok": False,
                 "error": {"type": "unknown_error", "message": reason},
             }
-            with patch.object(lifecycle, "exercise", return_value=([], result)), self.assertRaisesRegex(
-                RuntimeError, "unknown_error: " + reason.split()[0]
+            with (
+                patch.object(lifecycle, "exercise", return_value=([], result)),
+                self.assertRaisesRegex(RuntimeError, "unknown_error: " + reason.split()[0]),
             ):
                 lifecycle.check(client, ("GET", "success", "hash", 1))
 
@@ -115,9 +114,7 @@ class ChargeLifecycleTest(unittest.TestCase):
             ("at-limit", amount),
             ("over-limit", amount - 1),
         ]:
-            self.assertEqual(
-                lifecycle.spending_policy(scenario, amount), {"maxAmount": str(cap)}
-            )
+            self.assertEqual(lifecycle.spending_policy(scenario, amount), {"maxAmount": str(cap)})
 
     def test_refusal_requires_the_expected_reason_and_no_credential(self):
         client = fake_client()

@@ -135,11 +135,7 @@ class RepositoryDataSchemaTests(unittest.TestCase):
                 Draft202012Validator.check_schema(schema)
 
     def test_repository_documents_validate(self) -> None:
-        vectors = [
-            load_vector(path)
-            for path in sorted(VECTORS_DIR.glob("*.json"))
-            if path.name != "package.json"
-        ]
+        vectors = [load_vector(path) for path in sorted(VECTORS_DIR.glob("*.json")) if path.name != "package.json"]
 
         self.assertGreater(len(vectors), 0)
         self.assertGreater(len(load_flow_cases()), 0)
@@ -288,7 +284,6 @@ class RepositoryDataSchemaTests(unittest.TestCase):
                 write_flow_results(invalid_results, path)
 
             self.assertFalse(path.exists())
-
 
 
 SERVE_SCRIPT = """

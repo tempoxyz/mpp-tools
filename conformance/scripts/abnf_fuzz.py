@@ -89,7 +89,9 @@ REQUIRED_CHALLENGE_PARAMS = ("id", "realm", "method", "intent", "request")
 COMPARED_CHALLENGE_FIELDS = ("id", "realm", "method", "intent", "request", "description", "expires")
 VALID_SHARE = 0.4
 
-ABNF_FENCE = re.compile(r"^(?P<fence>~~~|```)[ \t]*abnf[ \t]*\n(?P<body>.*?)^(?P=fence)[ \t]*$", re.MULTILINE | re.DOTALL)
+ABNF_FENCE = re.compile(
+    r"^(?P<fence>~~~|```)[ \t]*abnf[ \t]*\n(?P<body>.*?)^(?P=fence)[ \t]*$", re.MULTILINE | re.DOTALL
+)
 RULE_START = re.compile(r"^(?P<name>[A-Za-z][A-Za-z0-9-]*)\s*(?P<op>=/|=)(?P<rest>.*)$")
 LIST_RULE = re.compile(r"(?<![%\w\"-])(?P<min>\d*)#(?P<max>\d*)(?P<element>[A-Za-z][A-Za-z0-9-]*)")
 
@@ -187,9 +189,11 @@ class Grammar:
         if "payment-challenge" in rules and "auth-params" in rules:
             received = rules["payment-challenge"][1].replace("auth-params", "received-params")
             text += f"received-challenge = {received}\n"
-            text += 'received-params = [ auth-param ] *( OWS list-comma OWS [ auth-param ] )\n'
+            text += "received-params = [ auth-param ] *( OWS list-comma OWS [ auth-param ] )\n"
             text += 'list-comma = ","\n'
-        imports: list[tuple[str, AbnfRule]] = [(name, rfc9110.Rule(name)) for name in RFC9110_RULES if name.lower() not in rules]
+        imports: list[tuple[str, AbnfRule]] = [
+            (name, rfc9110.Rule(name)) for name in RFC9110_RULES if name.lower() not in rules
+        ]
         rule_class = type("SpecRule", (AbnfRule,), {"grammar": text, "__doc__": "Rules from the MPP draft."})
         self.rule_class: type[AbnfRule] = load_grammar_rulelist(imports)(rule_class)
 
@@ -518,22 +522,57 @@ class Case:
 REALMS = ("api.example.com", "merchant.example", "Example API", "pay.example.com:8443", "a")
 DESCRIPTIONS = ("Premium API access", "One-time charge, 10 credits", "price: $0.01 / call", "x")
 CHALLENGE_MUTATIONS = (
-    "scheme-case-and-spaces", "token-values", "mixed-whitespace",
-    "method-uppercase", "method-digit", "method-colon", "method-hyphen-underscore", "method-empty",
-    "quoted-pair-unicode-escape", "quoted-pair-any-char", "unterminated-quote", "unescaped-dquote",
-    "trailing-backslash", "ctl-in-quoted-string", "request-padding", "request-standard-alphabet",
-    "request-invalid-char", "scheme-tab", "scheme-no-space", "bws-around-equals", "ows-around-comma",
-    "missing-comma", "trailing-comma", "empty-list-element", "duplicate-param", "duplicate-param-case",
-    "missing-required", "empty-id",
+    "scheme-case-and-spaces",
+    "token-values",
+    "mixed-whitespace",
+    "method-uppercase",
+    "method-digit",
+    "method-colon",
+    "method-hyphen-underscore",
+    "method-empty",
+    "quoted-pair-unicode-escape",
+    "quoted-pair-any-char",
+    "unterminated-quote",
+    "unescaped-dquote",
+    "trailing-backslash",
+    "ctl-in-quoted-string",
+    "request-padding",
+    "request-standard-alphabet",
+    "request-invalid-char",
+    "scheme-tab",
+    "scheme-no-space",
+    "bws-around-equals",
+    "ows-around-comma",
+    "missing-comma",
+    "trailing-comma",
+    "empty-list-element",
+    "duplicate-param",
+    "duplicate-param-case",
+    "missing-required",
+    "empty-id",
 )
 METHOD_MUTATIONS = ("method-uppercase", "method-digit", "method-colon", "method-hyphen-underscore", "method-empty")
 TOKEN_MUTATIONS = ("token-padding", "token-standard-alphabet", "token-invalid-char")
 CREDENTIAL_MUTATIONS = (
-    "method-uppercase", "method-digit", "method-colon", *TOKEN_MUTATIONS,
-    "scheme-tab", "scheme-no-space", "trailing-text", "quoted-token", "not-json",
+    "method-uppercase",
+    "method-digit",
+    "method-colon",
+    *TOKEN_MUTATIONS,
+    "scheme-tab",
+    "scheme-no-space",
+    "trailing-text",
+    "quoted-token",
+    "not-json",
 )
 RECEIPT_MUTATIONS = ("method-uppercase", "method-digit", "method-colon", *TOKEN_MUTATIONS, "inner-space", "not-json")
-ACCEPT_PAYMENT_MUTATIONS = ("method-uppercase", "method-digit", "method-colon", "missing-slash", "bad-weight", "trailing-comma")
+ACCEPT_PAYMENT_MUTATIONS = (
+    "method-uppercase",
+    "method-digit",
+    "method-colon",
+    "missing-slash",
+    "bad-weight",
+    "trailing-comma",
+)
 
 
 class CaseFactory:
@@ -633,10 +672,13 @@ class CaseFactory:
         self.rng.shuffle(params)
         styles: dict[str, str] = {}
         scheme = "Payment "
+
         def separator() -> str:
             return ", "
+
         def equals() -> str:
             return "="
+
         suffix = ""
 
         def set_param(name: str, value: str, style: str = "quoted") -> None:
@@ -650,8 +692,10 @@ class CaseFactory:
         elif mutation == "token-values":
             styles = {name: "token" for name, _ in params}
         elif mutation == "mixed-whitespace":
+
             def separator():
                 return self.ows() + "," + self.ows()
+
             def equals():
                 return self.ows() + "=" + self.ows()
         elif mutation in METHOD_MUTATIONS:
@@ -680,17 +724,21 @@ class CaseFactory:
         elif mutation == "scheme-no-space":
             scheme = "Payment"
         elif mutation == "bws-around-equals":
+
             def equals():
                 return self.rng.choice([" ", "\t", "  "]) + "=" + self.rng.choice([" ", "\t", ""])
         elif mutation == "ows-around-comma":
+
             def separator():
                 return self.rng.choice([" ", "\t", "  ", ""]) + "," + self.rng.choice(["\t", "  ", ""])
         elif mutation == "missing-comma":
+
             def separator():
                 return " "
         elif mutation == "trailing-comma":
             suffix = ","
         elif mutation == "empty-list-element":
+
             def separator():
                 return ", , "
         elif mutation == "duplicate-param":
@@ -707,15 +755,14 @@ class CaseFactory:
         else:
             raise ValueError(f"unknown challenge mutation {mutation}")
 
-        rendered = [
-            f"{name}{equals()}{self.render_value(value, styles.get(name, 'quoted'))}"
-            for name, value in params
-        ]
+        rendered = [f"{name}{equals()}{self.render_value(value, styles.get(name, 'quoted'))}" for name, value in params]
         header = scheme + rendered[0]
         for piece in rendered[1:]:
             header += separator() + piece
         header = header[:-1] if suffix == "<drop-last>" else header + suffix
-        return Case("challenge", "challenge.parse", mutation, {"header": header}, challenge_verdict(self.grammar, header))
+        return Case(
+            "challenge", "challenge.parse", mutation, {"header": header}, challenge_verdict(self.grammar, header)
+        )
 
     def challenge_format_case(self, mutation: str) -> Case:
         fields = self.challenge_fields()
@@ -741,7 +788,7 @@ class CaseFactory:
             document["challenge"]["method"] = self.mutate_method(document["challenge"]["method"], mutation)
         token = b64url(json.dumps(document, separators=(",", ":")))
         if mutation in TOKEN_MUTATIONS:
-            token = self.mutate_token(token, mutation, ".!\" ")
+            token = self.mutate_token(token, mutation, '.!" ')
         elif mutation == "scheme-tab":
             scheme = "Payment\t"
         elif mutation == "scheme-no-space":
@@ -755,7 +802,9 @@ class CaseFactory:
         elif mutation != "valid" and mutation not in METHOD_MUTATIONS:
             raise ValueError(f"unknown credential mutation {mutation}")
         header = scheme + token + suffix
-        return Case("credential", "credential.parse", mutation, {"header": header}, credential_verdict(self.grammar, header))
+        return Case(
+            "credential", "credential.parse", mutation, {"header": header}, credential_verdict(self.grammar, header)
+        )
 
     def credential_format_case(self) -> Case:
         document = self.credential_document()
@@ -783,7 +832,7 @@ class CaseFactory:
             document["method"] = self.mutate_method(document["method"], mutation)
         token = b64url(json.dumps(document, separators=(",", ":")))
         if mutation in TOKEN_MUTATIONS:
-            token = self.mutate_token(token, mutation, ".!\",")
+            token = self.mutate_token(token, mutation, '.!",')
         elif mutation == "inner-space":
             at = self.rng.randint(1, len(token) - 1)
             token = token[:at] + " " + token[at:]
@@ -986,9 +1035,21 @@ class Comparison:
                 kind, fields = disagreement
                 # Verdict disagreements group by mutation, value ones by field.
                 key = (adapter, case.operation, kind, tuple(fields), "" if kind == "value" else case.mutation)
-                self._record(self.grammar_findings, key, case, Finding(
-                    "grammar", adapter, case.operation, kind, tuple(fields), case.verdict.reason, case.input, response,
-                ))
+                self._record(
+                    self.grammar_findings,
+                    key,
+                    case,
+                    Finding(
+                        "grammar",
+                        adapter,
+                        case.operation,
+                        kind,
+                        tuple(fields),
+                        case.verdict.reason,
+                        case.input,
+                        response,
+                    ),
+                )
         reference = responses.get(self.reference)
         if reference is None:
             return
@@ -1004,10 +1065,23 @@ class Comparison:
             entry = find_allowlisted(self.allowlist, divergence)
             # Grouped by what diverged, not by error message, which often quotes the input.
             key = (case.operation, adapter, kind, fields, entry.id if entry else "")
-            self._record(self.reference_findings, key, case, Finding(
-                "reference", adapter, case.operation, kind, tuple(fields), case.verdict.reason, case.input, response,
-                reference, entry.id if entry else None,
-            ))
+            self._record(
+                self.reference_findings,
+                key,
+                case,
+                Finding(
+                    "reference",
+                    adapter,
+                    case.operation,
+                    kind,
+                    tuple(fields),
+                    case.verdict.reason,
+                    case.input,
+                    response,
+                    reference,
+                    entry.id if entry else None,
+                ),
+            )
 
     @staticmethod
     def _comparable(operation: str, response: dict[str, Any]) -> dict[str, Any]:
@@ -1052,7 +1126,9 @@ class Comparison:
                 "| Adapter | Operation | Disagreement | Mutations | Cases | Example | Grammar verdict |",
                 "| --- | --- | --- | --- | --- | --- | --- |",
             ]
-            for finding in sorted(self.grammar_findings.values(), key=lambda f: (f.adapter, f.operation, f.kind, sorted(f.mutations))):
+            for finding in sorted(
+                self.grammar_findings.values(), key=lambda f: (f.adapter, f.operation, f.kind, sorted(f.mutations))
+            ):
                 kind = finding.kind + (f" ({', '.join(finding.fields)})" if finding.fields else "")
                 lines.append(
                     f"| {finding.adapter} | {finding.operation} | {kind} | {', '.join(sorted(finding.mutations))} "
@@ -1063,7 +1139,10 @@ class Comparison:
         if not new:
             lines.append("None.")
         else:
-            lines += ["| Adapter | Operation | Divergence | Mutations | Cases | Example |", "| --- | --- | --- | --- | --- | --- |"]
+            lines += [
+                "| Adapter | Operation | Divergence | Mutations | Cases | Example |",
+                "| --- | --- | --- | --- | --- | --- |",
+            ]
             for finding in sorted(new, key=lambda f: (f.adapter, f.operation, f.kind, sorted(f.mutations))):
                 kind = finding.kind + (f" ({', '.join(finding.fields)})" if finding.fields else "")
                 lines.append(
@@ -1075,11 +1154,16 @@ class Comparison:
             if finding.allowlisted:
                 allowlisted[finding.allowlisted] += finding.count
         if allowlisted:
-            lines += ["", "Allowlisted: " + ", ".join(f"{key} {count}" for key, count in sorted(allowlisted.items())) + "."]
+            lines += [
+                "",
+                "Allowlisted: " + ", ".join(f"{key} {count}" for key, count in sorted(allowlisted.items())) + ".",
+            ]
         lines += ["", f"Reproduce: `cd conformance && make abnf-fuzz ABNF_FUZZ_ARGS='--seed {seed} --cases {cases}'`"]
         return "\n".join(lines) + "\n"
 
-    def report(self, *, seed: int, cases: int, adapters: list[str], specs: str, build_errors: dict[str, str]) -> dict[str, Any]:
+    def report(
+        self, *, seed: int, cases: int, adapters: list[str], specs: str, build_errors: dict[str, str]
+    ) -> dict[str, Any]:
         return {
             "seed": seed,
             "casesPerKind": cases,
@@ -1119,7 +1203,10 @@ def load_grammar(specs: Path | None, ref: str) -> tuple[Grammar, str]:
         specs_dir = specs or clone_specs(Path(directory) / "mpp-specs", ref)
         grammar = Grammar.from_specs(specs_dir)
         revision = subprocess.run(
-            ["git", "-C", str(specs_dir), "rev-parse", "--short=12", "HEAD"], capture_output=True, text=True, check=False,
+            ["git", "-C", str(specs_dir), "rev-parse", "--short=12", "HEAD"],
+            capture_output=True,
+            text=True,
+            check=False,
         ).stdout.strip()
     return grammar, f"tempoxyz/mpp-specs@{revision}" if revision else str(specs_dir)
 
@@ -1129,7 +1216,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--specs", type=Path, help="mpp-specs checkout; clones tempoxyz/mpp-specs when omitted")
     parser.add_argument("--specs-ref", default="main", help="Branch or tag to clone without --specs (default: main)")
     parser.add_argument("--adapters", help="Comma-separated adapters (default: all; the reference always runs)")
-    parser.add_argument("--kinds", default=",".join(KINDS), help=f"Comma-separated header kinds (default: {','.join(KINDS)})")
+    parser.add_argument(
+        "--kinds", default=",".join(KINDS), help=f"Comma-separated header kinds (default: {','.join(KINDS)})"
+    )
     parser.add_argument("--seed", type=int, default=0, help="Seed for case generation (default: 0)")
     parser.add_argument("--cases", type=int, default=200, help="Cases per header kind (default: 200)")
     parser.add_argument("--allowlist", type=Path, default=ALLOWLIST_PATH, help="Known differences from the reference")
@@ -1180,7 +1269,10 @@ def main(argv: list[str] | None = None) -> int:
     if REFERENCE not in adapters:
         return 1
 
-    print(f"abnf-fuzz seed={args.seed} cases={len(cases)} adapters={','.join(sorted(adapters))} grammar={specs_label}", flush=True)
+    print(
+        f"abnf-fuzz seed={args.seed} cases={len(cases)} adapters={','.join(sorted(adapters))} grammar={specs_label}",
+        flush=True,
+    )
     comparison = Comparison(grammar, load_allowlist(args.allowlist))
     runner = Runner(adapters)
     try:
@@ -1189,13 +1281,21 @@ def main(argv: list[str] | None = None) -> int:
     finally:
         runner.close()
 
-    meta = {"seed": args.seed, "cases": args.cases, "adapters": sorted(adapters), "specs": specs_label, "build_errors": build_errors}
+    meta = {
+        "seed": args.seed,
+        "cases": args.cases,
+        "adapters": sorted(adapters),
+        "specs": specs_label,
+        "build_errors": build_errors,
+    }
     summary = comparison.summary(**meta)
     print("\n" + summary)
     if args.summary:
         args.summary.write_text(summary, encoding="utf-8")
     if args.report:
-        args.report.write_text(json.dumps(comparison.report(**meta), indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        args.report.write_text(
+            json.dumps(comparison.report(**meta), indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+        )
     failed = comparison.disagreements > 0 or bool(build_errors)
     return 0 if args.report_only or not failed else 1
 

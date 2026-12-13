@@ -48,20 +48,20 @@ def load_cases(path: Path = CASE_FILE) -> list[dict[str, Any]]:
 def compute_diff(expected: Any, actual: Any) -> str:
     if expected == actual:
         return ""
-    return "\n".join([
-        "result mismatch:",
-        f"  expected: {json.dumps(expected, sort_keys=True, indent=2)}",
-        f"  actual:   {json.dumps(actual, sort_keys=True, indent=2)}",
-    ])
+    return "\n".join(
+        [
+            "result mismatch:",
+            f"  expected: {json.dumps(expected, sort_keys=True, indent=2)}",
+            f"  actual:   {json.dumps(actual, sort_keys=True, indent=2)}",
+        ]
+    )
 
 
 def selected_adapters(name: str, adapters: dict[str, AdapterConfig]) -> list[str]:
     if name != "all":
         return [name]
     selected = [
-        adapter_name
-        for adapter_name, adapter in sorted(adapters.items())
-        if "server.verify" in adapter.capabilities
+        adapter_name for adapter_name, adapter in sorted(adapters.items()) if "server.verify" in adapter.capabilities
     ]
     if not selected:
         raise RuntimeError("No adapters declare server.verify")
@@ -71,12 +71,14 @@ def selected_adapters(name: str, adapters: dict[str, AdapterConfig]) -> list[str
 def guard_no_results(results: list[RunResult], adapter: str) -> None:
     """An empty result set must fail: zero executed checks is not conformance."""
     if not results:
-        results.append(RunResult(
-            adapter=adapter,
-            name="no-checks",
-            passed=False,
-            error="No server verification checks were executed",
-        ))
+        results.append(
+            RunResult(
+                adapter=adapter,
+                name="no-checks",
+                passed=False,
+                error="No server verification checks were executed",
+            )
+        )
 
 
 def run_adapter(adapter: AdapterConfig, cases: list[dict[str, Any]]) -> list[RunResult]:
@@ -97,21 +99,25 @@ def run_adapter(adapter: AdapterConfig, cases: list[dict[str, Any]]) -> list[Run
         except Exception as exc:
             # Schema-validation failures raise out of call(); keep them scoped
             # to the case instead of aborting the adapter's remaining cases.
-            results.append(RunResult(
-                adapter=adapter.name,
-                name=name,
-                passed=False,
-                error=str(exc),
-            ))
+            results.append(
+                RunResult(
+                    adapter=adapter.name,
+                    name=name,
+                    passed=False,
+                    error=str(exc),
+                )
+            )
             continue
         if not response.get("ok"):
             error = response.get("error") or {}
-            results.append(RunResult(
-                adapter=adapter.name,
-                name=name,
-                passed=False,
-                error=str(error.get("message") or error),
-            ))
+            results.append(
+                RunResult(
+                    adapter=adapter.name,
+                    name=name,
+                    passed=False,
+                    error=str(error.get("message") or error),
+                )
+            )
             continue
 
         expected = case.get("expected")

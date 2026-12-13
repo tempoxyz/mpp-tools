@@ -43,11 +43,13 @@ class ParallelScenariosTest(unittest.TestCase):
             barrier.wait(timeout=5)
             return []
 
-        with mock.patch("sys.argv", ["pairs", "--adapter", "typescript", "--jobs", "2", "--base-port", "8000"]), \
-                mock.patch.object(pair_runner, "load_scenarios", return_value=scenarios), \
-                mock.patch.object(pair_runner, "load_snapshots", return_value={"one": [], "two": []}), \
-                mock.patch.object(pair_runner, "run_scenario", side_effect=run), \
-                mock.patch("builtins.print"):
+        with (
+            mock.patch("sys.argv", ["pairs", "--adapter", "typescript", "--jobs", "2", "--base-port", "8000"]),
+            mock.patch.object(pair_runner, "load_scenarios", return_value=scenarios),
+            mock.patch.object(pair_runner, "load_snapshots", return_value={"one": [], "two": []}),
+            mock.patch.object(pair_runner, "run_scenario", side_effect=run),
+            mock.patch("builtins.print"),
+        ):
             self.assertEqual(pair_runner.main(), 0)
         self.assertEqual(sorted(ports), [8000, 8001])
 
@@ -206,7 +208,9 @@ class CountersTest(unittest.TestCase):
                 {"name": "replayed", "kind": "request", "path": "/paid", "authorization": "Payment x"},
             ],
         }
-        run = pair_runner.ScenarioRun(AdapterClient(adapter("fake", [])), self.url, scenario, counters_url=self.url + "/.counters")
+        run = pair_runner.ScenarioRun(
+            AdapterClient(adapter("fake", [])), self.url, scenario, counters_url=self.url + "/.counters"
+        )
         snapshots = run.run()
         self.assertEqual(
             [(step["name"], step["status"], step["handled"], step["settled"]) for step in snapshots],
@@ -219,12 +223,16 @@ class CountersTest(unittest.TestCase):
             "server": {"realm": "r", "counters": ["settled"], "routes": []},
             "steps": [{"name": "paid", "kind": "request", "path": "/paid", "authorization": "Payment x"}],
         }
-        run = pair_runner.ScenarioRun(AdapterClient(adapter("fake", [])), self.url, scenario, counters_url=self.url + "/.counters")
+        run = pair_runner.ScenarioRun(
+            AdapterClient(adapter("fake", [])), self.url, scenario, counters_url=self.url + "/.counters"
+        )
         [snapshot] = run.run()
         self.assertEqual((snapshot["settled"], "handled" in snapshot), (1, False))
 
     def test_counters_must_be_integers(self) -> None:
-        run = pair_runner.ScenarioRun(AdapterClient(adapter("fake", [])), self.url, {"steps": []}, counters_url=self.url + "/.counters")
+        run = pair_runner.ScenarioRun(
+            AdapterClient(adapter("fake", [])), self.url, {"steps": []}, counters_url=self.url + "/.counters"
+        )
         self.assertEqual(run.read_counters(), {"handled": 0, "settled": 0})
         for bad in (True, "1", 1.0, None):
             with self.subTest(bad=bad):
@@ -246,7 +254,9 @@ class ScenarioRunTest(unittest.TestCase):
         client = self.Client()
         policy = {"maxAmount": "1000", "currencies": ["USD"]}
         scenario = {"name": "s", "steps": [{"name": "pay", "kind": "pay", "path": "/paid", "policy": policy}]}
-        self.assertEqual(pair_runner.ScenarioRun(client, "http://x", scenario).run(), [{"name": "pay", "error": "http_error"}])
+        self.assertEqual(
+            pair_runner.ScenarioRun(client, "http://x", scenario).run(), [{"name": "pay", "error": "http_error"}]
+        )
         self.assertEqual(client.calls[0][1]["policy"], policy)
 
     def test_restart_step_moves_to_the_new_server_and_secret(self) -> None:
@@ -256,12 +266,18 @@ class ScenarioRunTest(unittest.TestCase):
             restarts.append(1)
             return "http://restarted"
 
-        run = pair_runner.ScenarioRun(self.Client(), "http://x", {"name": "s", "steps": [{"name": "restart", "kind": "restart"}]}, restart)
+        run = pair_runner.ScenarioRun(
+            self.Client(), "http://x", {"name": "s", "steps": [{"name": "restart", "kind": "restart"}]}, restart
+        )
         self.assertEqual(run.run(), [{"name": "restart"}])
-        self.assertEqual((restarts, run.base_url, run.secret), ([1], "http://restarted", pair_runner.ROTATED_SECRET_KEY))
+        self.assertEqual(
+            (restarts, run.base_url, run.secret), ([1], "http://restarted", pair_runner.ROTATED_SECRET_KEY)
+        )
 
     def test_restart_step_without_a_restart_fails(self) -> None:
-        run = pair_runner.ScenarioRun(self.Client(), "http://x", {"name": "s", "steps": [{"name": "restart", "kind": "restart"}]})
+        run = pair_runner.ScenarioRun(
+            self.Client(), "http://x", {"name": "s", "steps": [{"name": "restart", "kind": "restart"}]}
+        )
         with self.assertRaises(pair_runner.StepFailed):
             run.run()
 
@@ -278,11 +294,13 @@ class WireNormalizationTest(unittest.TestCase):
         self.assertNotIn("realm", {key for key in challenges[1] if challenges[1][key] == "api"})
 
     def test_masks_ids_and_drops_reserved_extensions(self) -> None:
-        challenge = pair_runner.normalize_challenge({
-            "id": "abc",
-            "request": b64({"amount": "1", "_mppx_scope": {"resource": "/paid"}}),
-            "opaque": b64({"_mpp_nonce": "f00"}),
-        })
+        challenge = pair_runner.normalize_challenge(
+            {
+                "id": "abc",
+                "request": b64({"amount": "1", "_mppx_scope": {"resource": "/paid"}}),
+                "opaque": b64({"_mpp_nonce": "f00"}),
+            }
+        )
         self.assertEqual(challenge, {"id": pair_runner.MASK, "request": {"amount": "1"}})
 
     def test_digest_is_checked_against_the_request_body(self) -> None:
@@ -298,9 +316,7 @@ class WireNormalizationTest(unittest.TestCase):
             (None, False),
         ):
             params = {} if digest is None else {"digest": digest}
-            self.assertEqual(
-                pair_runner.normalize_challenge(params, "hello"), {"digestMatchesBody": matches}, digest
-            )
+            self.assertEqual(pair_runner.normalize_challenge(params, "hello"), {"digestMatchesBody": matches}, digest)
 
     def test_digest_is_kept_without_a_request_body(self) -> None:
         self.assertEqual(pair_runner.normalize_challenge({"digest": "sha-256=:AA==:"}), {"digest": "sha-256=:AA==:"})
@@ -331,7 +347,9 @@ class ExposedSecretsTest(unittest.TestCase):
     CREDENTIAL = "eyJjaGFsbGVuZ2UiOnt9fQ"
 
     def test_sent_credential_reads_either_field(self) -> None:
-        self.assertEqual(pair_runner.sent_credential({"Payment-Authorization": f"Payment {self.CREDENTIAL}"}), self.CREDENTIAL)
+        self.assertEqual(
+            pair_runner.sent_credential({"Payment-Authorization": f"Payment {self.CREDENTIAL}"}), self.CREDENTIAL
+        )
         self.assertEqual(pair_runner.sent_credential({"authorization": f"Payment {self.CREDENTIAL}"}), self.CREDENTIAL)
         self.assertIsNone(pair_runner.sent_credential({"Authorization": "Bearer app-token"}))
         self.assertIsNone(pair_runner.sent_credential({"Authorization": "Payment e30"}))
@@ -340,7 +358,9 @@ class ExposedSecretsTest(unittest.TestCase):
         body = json.dumps({"detail": f"bad credential {self.CREDENTIAL}"})
         self.assertEqual(pair_runner.exposed_secrets(402, [], body, self.CREDENTIAL), ["credential"])
         self.assertEqual(pair_runner.exposed_secrets(200, [], body, self.CREDENTIAL), [])
-        self.assertEqual(pair_runner.exposed_secrets(402, [("X-Debug", self.CREDENTIAL)], "", self.CREDENTIAL), ["credential"])
+        self.assertEqual(
+            pair_runner.exposed_secrets(402, [("X-Debug", self.CREDENTIAL)], "", self.CREDENTIAL), ["credential"]
+        )
 
     def test_secret_key_counts_in_any_response(self) -> None:
         self.assertEqual(pair_runner.exposed_secrets(200, {"X-Key": pair_runner.SECRET_KEY}, b"", None), ["secretKey"])
@@ -409,23 +429,38 @@ class CompareTest(unittest.TestCase):
         ],
     }
     fields_expected = [
-        {"name": "unpaid", "status": 402, "contentType": "application/problem+json", "body": {"type": "t", "status": 402}},
+        {
+            "name": "unpaid",
+            "status": 402,
+            "contentType": "application/problem+json",
+            "body": {"type": "t", "status": 402},
+        },
         {"name": "pay", "status": 200, "receipt": {"status": "success", "timestamp": "2026-01-01T00:00:00Z"}},
     ]
 
-    def fields_run(self, unpaid: dict[str, object] | None = None, receipt: dict[str, object] | None = None) -> list[dict[str, object]]:
+    def fields_run(
+        self, unpaid: dict[str, object] | None = None, receipt: dict[str, object] | None = None
+    ) -> list[dict[str, object]]:
         bare = {"name": "unpaid", "status": 402, **(unpaid or {})}
-        pay = {"name": "pay", "status": 200, "receipt": {"status": "success", "timestamp": "2026-01-01T00:00:00.000Z", **(receipt or {})}}
+        pay = {
+            "name": "pay",
+            "status": 200,
+            "receipt": {"status": "success", "timestamp": "2026-01-01T00:00:00.000Z", **(receipt or {})},
+        }
         return [bare, pay]
 
     def test_expected_failure_fields_excuse_only_those_fields(self) -> None:
         xfail = pair_runner.compare(self.fields_scenario, self.fields_expected, self.fields_run(), "go", "go")
         self.assertEqual((xfail.status, xfail.detail), ("xfail", "bare ms"))
         # A difference outside the excused fields of a covered step still fails.
-        status = pair_runner.compare(self.fields_scenario, self.fields_expected, self.fields_run(unpaid={"status": 500}), "go", "go")
+        status = pair_runner.compare(
+            self.fields_scenario, self.fields_expected, self.fields_run(unpaid={"status": 500}), "go", "go"
+        )
         self.assertEqual(status.status, "fail")
         self.assertIn("step unpaid:", str(status.detail))
-        receipt = pair_runner.compare(self.fields_scenario, self.fields_expected, self.fields_run(receipt={"status": "failed"}), "go", "go")
+        receipt = pair_runner.compare(
+            self.fields_scenario, self.fields_expected, self.fields_run(receipt={"status": "failed"}), "go", "go"
+        )
         self.assertEqual(receipt.status, "fail")
         self.assertIn("step pay:", str(receipt.detail))
 
@@ -434,7 +469,12 @@ class CompareTest(unittest.TestCase):
         self.assertEqual(pair_runner.field_value(snapshot, "challenges.0.receipt.timestamp"), "a")
         self.assertIs(pair_runner.field_value(snapshot, "challenges.2.status"), pair_runner.MISSING)
         # One spelling per index, so the gap report's literal match agrees; no other digits.
-        for field in ("challenges.00.status", "challenges.+0.status", "challenges.\u00b2.status", "challenges.\u0661.status"):
+        for field in (
+            "challenges.00.status",
+            "challenges.+0.status",
+            "challenges.\u00b2.status",
+            "challenges.\u0661.status",
+        ):
             with self.subTest(field=field):
                 self.assertIs(pair_runner.field_value(snapshot, field), pair_runner.MISSING)
         self.assertEqual(
@@ -451,7 +491,13 @@ class CompareTest(unittest.TestCase):
         scenario = {
             "name": "s",
             "expectedFailures": [
-                {"client": "*", "server": "go", "steps": ["unpaid"], "fields": ["challenges.digestMatchesBody"], "reason": "digest"},
+                {
+                    "client": "*",
+                    "server": "go",
+                    "steps": ["unpaid"],
+                    "fields": ["challenges.digestMatchesBody"],
+                    "reason": "digest",
+                },
             ],
         }
         expected = [{"name": "unpaid", "status": 402, "challenges": [{"method": "tempo", "digestMatchesBody": True}]}]
@@ -459,10 +505,14 @@ class CompareTest(unittest.TestCase):
         def run(challenge: dict[str, object]) -> list[dict[str, object]]:
             return [{"name": "unpaid", "status": 402, "challenges": [challenge]}]
 
-        xfail = pair_runner.compare(scenario, expected, run({"method": "tempo", "digestMatchesBody": False}), "go", "go")
+        xfail = pair_runner.compare(
+            scenario, expected, run({"method": "tempo", "digestMatchesBody": False}), "go", "go"
+        )
         self.assertEqual((xfail.status, xfail.detail), ("xfail", "digest"))
         # Another field of the same challenge is still compared.
-        other = pair_runner.compare(scenario, expected, run({"method": "stripe", "digestMatchesBody": False}), "go", "go")
+        other = pair_runner.compare(
+            scenario, expected, run({"method": "stripe", "digestMatchesBody": False}), "go", "go"
+        )
         self.assertEqual(other.status, "fail")
         missing = pair_runner.compare(scenario, expected, [{"name": "unpaid", "status": 402}], "go", "go")
         self.assertEqual(missing.status, "fail")
@@ -496,7 +546,9 @@ class KeepExpectedStepsTest(unittest.TestCase):
     def test_keeps_steps_a_reference_expected_failure_covers(self) -> None:
         recorded = [{"name": "a", "status": 201}, {"name": "b", "status": 200}, {"name": "c", "status": 403}]
         kept = pair_runner.keep_expected_steps(self.scenario, recorded, self.stored)
-        self.assertEqual(kept, [{"name": "a", "status": 201}, {"name": "b", "status": 400}, {"name": "c", "status": 403}])
+        self.assertEqual(
+            kept, [{"name": "a", "status": 201}, {"name": "b", "status": 400}, {"name": "c", "status": 403}]
+        )
 
     def test_update_keeps_stored_steps_from_a_covered_step_that_raised(self) -> None:
         failure = pair_runner.StepFailed("b", [{"name": "a", "status": 201}], RuntimeError("boom"))
@@ -519,8 +571,9 @@ class KeepExpectedStepsTest(unittest.TestCase):
     def test_checked_in_reference_steps_survive_an_update(self) -> None:
         # Entries gated by sdkVersions read installed SDK versions; take every SDK as
         # an old release so they apply, as on a pin that predates the fix.
-        with mock.patch.object(pair_runner, "installed_version", lambda _: "0.0.0"), mock.patch.dict(
-            pair_runner._sdk_versions, clear=True
+        with (
+            mock.patch.object(pair_runner, "installed_version", lambda _: "0.0.0"),
+            mock.patch.dict(pair_runner._sdk_versions, clear=True),
         ):
             self.check_checked_in_reference_steps()
 
@@ -551,8 +604,14 @@ class SelectionTest(unittest.TestCase):
     def test_all_pairs(self) -> None:
         self.assertEqual(
             pair_runner.select_pairs(self.adapters, "all", "all", "all"),
-            [("go", "python"), ("go", "typescript"), ("python", "python"), ("python", "typescript"),
-             ("typescript", "python"), ("typescript", "typescript")],
+            [
+                ("go", "python"),
+                ("go", "typescript"),
+                ("python", "python"),
+                ("python", "typescript"),
+                ("typescript", "python"),
+                ("typescript", "typescript"),
+            ],
         )
 
     def test_adapter_pairs_with_itself_and_the_reference(self) -> None:
@@ -582,10 +641,23 @@ class StartAdapterProcessTest(unittest.TestCase):
     def client(self, script: str) -> AdapterClient:
         return AdapterClient(adapter("fake", ["http.server"], [sys.executable, "-c", script]))
 
-    config = {"port": 0, "realm": "r", "secretKey": "s" * 32, "routes": [
-        {"path": "/paid", "offers": [{"method": "tempo", "intent": "charge",
-                                      "request": {"amount": "1", "currency": "USD", "recipient": "m"}}]},
-    ]}
+    config = {
+        "port": 0,
+        "realm": "r",
+        "secretKey": "s" * 32,
+        "routes": [
+            {
+                "path": "/paid",
+                "offers": [
+                    {
+                        "method": "tempo",
+                        "intent": "charge",
+                        "request": {"amount": "1", "currency": "USD", "recipient": "m"},
+                    }
+                ],
+            },
+        ],
+    }
 
     def test_returns_running_process_until_stopped(self) -> None:
         script = (
@@ -710,4 +782,3 @@ class ProxyOriginTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-

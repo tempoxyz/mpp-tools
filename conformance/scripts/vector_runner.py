@@ -50,6 +50,7 @@ SCRIPT_DIR = Path(__file__).parent
 
 class DiffType(StrEnum):
     """Enum for DeepDiff dictionary keys."""
+
     VALUES_CHANGED = "values_changed"
     DICTIONARY_ITEM_ADDED = "dictionary_item_added"
     DICTIONARY_ITEM_REMOVED = "dictionary_item_removed"
@@ -60,6 +61,7 @@ class DiffType(StrEnum):
 
 class TestType(StrEnum):
     """Enum for test types."""
+
     BUILD = "build"
     PARSE = "parse"
     FORMAT = "format"
@@ -149,6 +151,7 @@ def discover_vector_files() -> dict[str, Path]:
 @dataclass
 class TestResult:
     """Result of a single test case."""
+
     vector_file: str
     test_type: TestType
     test_name: str
@@ -185,8 +188,7 @@ class TestResult:
                 self.adapter,
             ],
             name=f"{self.adapter} {self.vector_file} {self.test_name} {self.test_type.value}",
-            description=self.description
-            or f"{self.test_type.value} conformance for {self.test_name}",
+            description=self.description or f"{self.test_type.value} conformance for {self.test_name}",
             passed=self.passed,
             spec_ref=self.spec_ref,
             details=details,
@@ -224,7 +226,7 @@ class VectorRunner:
         self.tempo_node = tempo_node if tempo_node is not None else node_requested()
         self._shared_node = SharedNode()
         self.node_skips: list[dict[str, Any]] = []
-    
+
     def stop_tempo_node(self) -> None:
         """Stop the Tempo node this run started, if any."""
         self._shared_node.stop()
@@ -300,9 +302,7 @@ class VectorRunner:
             raise ValueError(f"adapters contains unknown names: {names}")
         return adapter_names
 
-    def scenario_version_applies(
-        self, scenario: dict[str, Any], adapter: AdapterConfig
-    ) -> tuple[bool, str | None]:
+    def scenario_version_applies(self, scenario: dict[str, Any], adapter: AdapterConfig) -> tuple[bool, str | None]:
         constraints = self.scenario_version_constraints(scenario)
 
         expression = constraints.get(adapter.name)
@@ -317,9 +317,7 @@ class VectorRunner:
             return True, None
         return False, f"{adapter.name}@{version} does not satisfy {expression}"
 
-    def compare_duration(
-        self, limit_ms: int | None, elapsed_ms: float
-    ) -> tuple[bool, str | None]:
+    def compare_duration(self, limit_ms: int | None, elapsed_ms: float) -> tuple[bool, str | None]:
         if limit_ms is None or elapsed_ms <= limit_ms:
             return True, None
         return False, f"duration exceeded: expected <= {limit_ms} ms, got {elapsed_ms:.1f} ms"
@@ -357,20 +355,22 @@ class VectorRunner:
         node_unavailable: bool = False,
     ) -> None:
         target = getattr(self._local, "results", self.results)
-        target.append(TestResult(
-            vector_file=vector_file,
-            test_type=test_type,
-            test_name=test_name,
-            adapter=adapter,
-            passed=passed,
-            description=description,
-            tags=tags,
-            spec_ref=spec_ref,
-            node_unavailable=node_unavailable,
-            expected=expected,
-            actual=actual,
-            error=error,
-        ))
+        target.append(
+            TestResult(
+                vector_file=vector_file,
+                test_type=test_type,
+                test_name=test_name,
+                adapter=adapter,
+                passed=passed,
+                description=description,
+                tags=tags,
+                spec_ref=spec_ref,
+                node_unavailable=node_unavailable,
+                expected=expected,
+                actual=actual,
+                error=error,
+            )
+        )
 
         if self.verbose:
             status = "✓" if passed else "✗"
@@ -378,9 +378,7 @@ class VectorRunner:
             if not passed and error:
                 self.log(f"      {error}")
 
-    def compare_adapter_response(
-        self, expected: dict[str, Any], actual: dict[str, Any]
-    ) -> tuple[bool, str | None]:
+    def compare_adapter_response(self, expected: dict[str, Any], actual: dict[str, Any]) -> tuple[bool, str | None]:
         expected_ok = expected.get("ok")
         actual_ok = actual.get("ok")
         if expected_ok != actual_ok:
@@ -398,8 +396,7 @@ class VectorRunner:
                 actual_message = str(actual_error.get("message", ""))
                 if expected_message not in actual_message:
                     return False, (
-                        "error.message mismatch: "
-                        f"expected to contain {expected_message!r}, got {actual_message!r}"
+                        f"error.message mismatch: expected to contain {expected_message!r}, got {actual_message!r}"
                     )
             return True, None
 
@@ -411,13 +408,13 @@ class VectorRunner:
 
     def normalize_credential_result(self, result: dict[str, Any]) -> dict[str, Any]:
         """Normalize a credential result for semantic comparison.
-        
+
         Handles the case where some SDKs keep request as base64 string while
         others decode it to an object.
         """
         if not isinstance(result, dict):
             return result
-        
+
         result = dict(result)  # shallow copy
         if "challenge" in result and isinstance(result["challenge"], dict):
             challenge = dict(result["challenge"])
@@ -510,29 +507,31 @@ class VectorRunner:
             # Scenarios already excluded by adapter, tag or SDK-version filters
             # are not capability skips; only count the ones that would run.
             if runnable:
-                self.capability_skips.append({
-                    "adapter": adapter.name,
-                    "vector": vector_name,
-                    "operation": operation,
-                    "scenarios": len(runnable),
-                })
+                self.capability_skips.append(
+                    {
+                        "adapter": adapter.name,
+                        "vector": vector_name,
+                        "operation": operation,
+                        "scenarios": len(runnable),
+                    }
+                )
                 self.log(
-                    f"  {vector_name}.json SKIPPED ({adapter.name} lacks {operation}, "
-                    f"{len(runnable)} scenario(s))"
+                    f"  {vector_name}.json SKIPPED ({adapter.name} lacks {operation}, {len(runnable)} scenario(s))"
                 )
             return
 
         if operation in NODE_OPERATIONS and not self.tempo_node:
             if runnable:
-                self.node_skips.append({
-                    "adapter": adapter.name,
-                    "vector": vector_name,
-                    "operation": operation,
-                    "scenarios": len(runnable),
-                })
+                self.node_skips.append(
+                    {
+                        "adapter": adapter.name,
+                        "vector": vector_name,
+                        "operation": operation,
+                        "scenarios": len(runnable),
+                    }
+                )
                 self.log(
-                    f"  {vector_name}.json SKIPPED (needs a Tempo node: pass --tempo-node, "
-                    f"{len(runnable)} scenario(s))"
+                    f"  {vector_name}.json SKIPPED (needs a Tempo node: pass --tempo-node, {len(runnable)} scenario(s))"
                 )
             return
 
@@ -558,6 +557,7 @@ class VectorRunner:
         Reuse one process per worker for stateless codecs only. Timing checks
         include startup and run alone after the workers have closed.
         """
+
         def run_batch(indices: list[int]) -> None:
             with AdapterSession(adapter) as session:
                 self._local.client = session
@@ -583,8 +583,16 @@ class VectorRunner:
         parallel = [i for i, is_timed in enumerate(timed) if not is_timed]
         operations = {context[key] for key in ("parse_cmd", "format_cmd", "generate_cmd", "operation")}
         reuse = adapter.serve_command and operations <= {
-            None, "challenge.parse", "challenge.format", "challenge.id", "credential.parse",
-            "credential.format", "receipt.parse", "receipt.format", "base64url.encode", "base64url.decode",
+            None,
+            "challenge.parse",
+            "challenge.format",
+            "challenge.id",
+            "credential.parse",
+            "credential.format",
+            "receipt.parse",
+            "receipt.format",
+            "base64url.encode",
+            "base64url.decode",
         }
         if parallel:
             workers = min(self.jobs, len(parallel))
@@ -652,13 +660,22 @@ class VectorRunner:
             )
             if node is not None and result.get("ok") is True:
                 try:
-                    expected_tx = ((expected.get("value") or {}).get("transaction") or {})
-                    result = {**result, "value": normalize_credential(
-                        node, result.get("value") or {}, (input_value.get("challenge") or {}).get("expires"),
-                        check_valid_before="validBeforeWithinExpires" in expected_tx)}
+                    expected_tx = (expected.get("value") or {}).get("transaction") or {}
+                    result = {
+                        **result,
+                        "value": normalize_credential(
+                            node,
+                            result.get("value") or {},
+                            (input_value.get("challenge") or {}).get("expires"),
+                            check_valid_before="validBeforeWithinExpires" in expected_tx,
+                        ),
+                    }
                 except Exception as exc:
-                    result = {"ok": False, "error": {"type": "decode_failed", "message": f"{type(exc).__name__}: {exc}"},
-                              "raw": result.get("value")}
+                    result = {
+                        "ok": False,
+                        "error": {"type": "decode_failed", "message": f"{type(exc).__name__}: {exc}"},
+                        "raw": result.get("value"),
+                    }
             passed, error = self.compare_adapter_response(expected, result)
             if passed:
                 passed, error = self.compare_duration(duration_limit_ms, elapsed_ms)
@@ -676,10 +693,15 @@ class VectorRunner:
 
         def check(kind: TestType, op: str, value: Any, test: Any, output: Any) -> None:
             negative = expects_failure(test)
-            expected = ({"ok": False, "error": {"type": test["error_type"]}}
-                        if negative else {"ok": True, "value": output})
+            expected = (
+                {"ok": False, "error": {"type": test["error_type"]}} if negative else {"ok": True, "value": output}
+            )
             result, elapsed_ms = self.run_operation_timed(
-                adapter, op, vector_input(op, value), timeout=command_timeout, validate_input=not negative,
+                adapter,
+                op,
+                vector_input(op, value),
+                timeout=command_timeout,
+                validate_input=not negative,
             )
             if negative or kind == TestType.GENERATE:
                 passed, error = self.compare_adapter_response(expected, result)
@@ -687,14 +709,27 @@ class VectorRunner:
                 passed, error = self.compare_parse_results_semantic(expected, result, op)
             else:
                 passed, error = self.compare_format_results(
-                    adapter, expected, result, op, parse_cmd, exact=test == "exact",
+                    adapter,
+                    expected,
+                    result,
+                    op,
+                    parse_cmd,
+                    exact=test == "exact",
                 )
             if passed:
                 passed, error = self.compare_duration(duration_limit_ms, elapsed_ms)
             self._record_result(
-                vector_file=vector_name, test_type=kind, test_name=name, adapter=adapter.name,
-                passed=passed, description=description, tags=tags, spec_ref=spec_ref,
-                expected=expected, actual=result, error=error,
+                vector_file=vector_name,
+                test_type=kind,
+                test_name=name,
+                adapter=adapter.name,
+                passed=passed,
+                description=description,
+                tags=tags,
+                spec_ref=spec_ref,
+                expected=expected,
+                actual=result,
+                error=error,
             )
 
         if generate_cmd:
@@ -719,7 +754,10 @@ class VectorRunner:
         # Roundtrip test
         if tests.get("roundtrip") is True and parse_cmd and format_cmd and obj is not None:
             result, _ = self.run_operation_timed(
-                adapter, format_cmd, vector_input(format_cmd, obj), timeout=command_timeout,
+                adapter,
+                format_cmd,
+                vector_input(format_cmd, obj),
+                timeout=command_timeout,
             )
             expected = {"ok": True, "value": {"text": obj} if is_base64url else obj}
             if result.get("ok"):
@@ -752,7 +790,7 @@ class VectorRunner:
         self.known_adapter_names = set(adapters)
         if adapter_names is None:
             adapter_names = list(adapters.keys())
-        
+
         # Auto-discover vector files
         all_vectors = discover_vector_files()
         if vector_names is None:
@@ -832,9 +870,7 @@ class VectorRunner:
             if self.version_skips:
                 skip_reasons.append(f"{self.version_skips} scenario(s) were version-skipped")
             if self.capability_skipped:
-                skip_reasons.append(
-                    f"{self.capability_skipped} scenario(s) need unadvertised capabilities"
-                )
+                skip_reasons.append(f"{self.capability_skipped} scenario(s) need unadvertised capabilities")
             skip_detail = f" ({'; '.join(skip_reasons)})" if skip_reasons else ""
             self._record_result(
                 vector_file="runner",
@@ -865,17 +901,19 @@ class VectorRunner:
         errors = []
         for r in self.results:
             if not r.passed:
-                errors.append({
-                    "adapter": r.adapter,
-                    "vector": r.vector_file,
-                    "test_type": r.test_type,
-                    "test_name": r.test_name,
-                    "error": r.error,
-                    "expected": r.expected,
-                    "actual": r.actual,
-                    "infrastructure": r.test_type == TestType.BUILD or r.node_unavailable,
-                })
-        
+                errors.append(
+                    {
+                        "adapter": r.adapter,
+                        "vector": r.vector_file,
+                        "test_type": r.test_type,
+                        "test_name": r.test_name,
+                        "error": r.error,
+                        "expected": r.expected,
+                        "actual": r.actual,
+                        "infrastructure": r.test_type == TestType.BUILD or r.node_unavailable,
+                    }
+                )
+
         output = {
             "status": "pass" if failed == 0 else "fail",
             "num_checks": total,
@@ -918,8 +956,7 @@ class VectorRunner:
             self.log(f"Skipped: {self.capability_skipped} scenario(s) for unadvertised capabilities")
             for skip in self.capability_skips:
                 self.log(
-                    f"  {skip['adapter']}::{skip['vector']} ({skip['scenarios']} scenario(s)) "
-                    f"needs {skip['operation']}"
+                    f"  {skip['adapter']}::{skip['vector']} ({skip['scenarios']} scenario(s)) needs {skip['operation']}"
                 )
 
         if self.node_skips:
@@ -947,19 +984,22 @@ def main():
         help="Run only the specified vector (www-authenticate, authorization, receipt, base64url)",
     )
     parser.add_argument(
-        "--verbose", "-v",
+        "--verbose",
+        "-v",
         action="store_true",
         help="Show detailed output for each test",
     )
     parser.add_argument(
-        "--output", "-o",
+        "--output",
+        "-o",
         type=str,
         choices=["text", "json"],
         default="text",
         help="Output format: text (default) or json",
     )
     parser.add_argument(
-        "--jobs", "-j",
+        "--jobs",
+        "-j",
         type=int,
         default=None,
         help="Scenarios to run at once (default: CPU count)",

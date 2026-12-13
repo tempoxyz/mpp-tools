@@ -12,12 +12,14 @@ import sdk_deltas as report
 
 class DeltaTest(unittest.TestCase):
     def test_versions_and_adapter_scope(self):
-        cases = {"charge": [
-            {"name": "old", "sdkVersions": {"go": "<0.13.1"}},
-            {"name": "new", "sdkVersions": {"go": ">=0.13.1"}},
-            {"name": "other", "adapters": ["rust"], "sdkVersions": {"go": ">1.0.0"}},
-            {"name": "always"},
-        ]}
+        cases = {
+            "charge": [
+                {"name": "old", "sdkVersions": {"go": "<0.13.1"}},
+                {"name": "new", "sdkVersions": {"go": ">=0.13.1"}},
+                {"name": "other", "adapters": ["rust"], "sdkVersions": {"go": ">1.0.0"}},
+                {"name": "always"},
+            ]
+        }
         self.assertEqual(report.skips("go", "v0.13.0", cases), {"charge::new": ">=0.13.1"})
         self.assertEqual(report.skips("go", "v0.13.1", cases), {"charge::old": "<0.13.1"})
 
@@ -26,49 +28,103 @@ class DeltaTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "changes.json").write_text('[{"to":"0.31.2","changed":true}]')
-            with patch.object(report, "command", side_effect=[
-                CompletedProcess([], 0),
-                CompletedProcess([], 0, f"pympp@{installed}"),
-                CompletedProcess([], 1, json.dumps(result)),
-            ]):
+            with patch.object(
+                report,
+                "command",
+                side_effect=[
+                    CompletedProcess([], 0),
+                    CompletedProcess([], 0, f"pympp@{installed}"),
+                    CompletedProcess([], 1, json.dumps(result)),
+                ],
+            ):
                 report.check_latest(root, "python", row, {})
         return row
 
     def test_reports_vector_names_not_values(self):
-        row = self.live(dict(num_checks=3, passed=2, failed=1, skipped=0, capability_skipped=4,
-                             node_skipped=0, errors=[dict(vector="charge", test_name="memo",
-                                                         test_type="operation", error="mismatch", actual="private",
-                                                         infrastructure=False)]))
+        row = self.live(
+            dict(
+                num_checks=3,
+                passed=2,
+                failed=1,
+                skipped=0,
+                capability_skipped=4,
+                node_skipped=0,
+                errors=[
+                    dict(
+                        vector="charge",
+                        test_name="memo",
+                        test_type="operation",
+                        error="mismatch",
+                        actual="private",
+                        infrastructure=False,
+                    )
+                ],
+            )
+        )
         self.assertNotIn("error", row)
         self.assertIn("FAIL    charge::memo (operation)", report.render(row))
         self.assertNotIn("private", json.dumps(row))
 
     def test_unverified_is_not_a_pass_or_a_vector_mismatch(self):
         self.assertIn("NOT VERIFIED", report.render(self.live({}, installed="0.31.0")))
-        row = self.live(dict(num_checks=1, passed=0, failed=1, skipped=0, capability_skipped=0,
-                             node_skipped=0, errors=[dict(vector="adapter")]))
+        row = self.live(
+            dict(
+                num_checks=1,
+                passed=0,
+                failed=1,
+                skipped=0,
+                capability_skipped=0,
+                node_skipped=0,
+                errors=[dict(vector="adapter")],
+            )
+        )
         self.assertIn("NOT VERIFIED", report.render(row))
         self.assertNotIn("FAIL ", report.render(row))
 
     def test_runner_flag_decides_infrastructure_not_names_or_text(self):
-        failures = [dict(vector="runner", test_name="a", test_type="operation", infrastructure=False,
-                         error="Tempo node unavailable: echoed by the SDK"),
-                    dict(vector="charge", test_name="b", test_type="operation", infrastructure=False, error="x")]
-        row = self.live(dict(num_checks=2, passed=0, failed=2, skipped=0, capability_skipped=0,
-                             node_skipped=0, errors=failures))
+        failures = [
+            dict(
+                vector="runner",
+                test_name="a",
+                test_type="operation",
+                infrastructure=False,
+                error="Tempo node unavailable: echoed by the SDK",
+            ),
+            dict(vector="charge", test_name="b", test_type="operation", infrastructure=False, error="x"),
+        ]
+        row = self.live(
+            dict(num_checks=2, passed=0, failed=2, skipped=0, capability_skipped=0, node_skipped=0, errors=failures)
+        )
         self.assertNotIn("error", row)
         self.assertEqual(row["failures"], ["runner::a (operation)", "charge::b (operation)"])
-        row = self.live(dict(num_checks=1, passed=0, failed=1, skipped=0, capability_skipped=0,
-                             node_skipped=0, errors=[dict(vector="charge", infrastructure=True)]))
+        row = self.live(
+            dict(
+                num_checks=1,
+                passed=0,
+                failed=1,
+                skipped=0,
+                capability_skipped=0,
+                node_skipped=0,
+                errors=[dict(vector="charge", infrastructure=True)],
+            )
+        )
         self.assertIn("NOT VERIFIED", report.render(row))
 
     def test_counts_same_named_scenarios(self):
-        cases = {"charge": [{"name": "dup", "sdkVersions": {"go": ">=1.0.0"}},
-                            {"name": "dup", "sdkVersions": {"go": ">=2.0.0"}}]}
+        cases = {
+            "charge": [
+                {"name": "dup", "sdkVersions": {"go": ">=1.0.0"}},
+                {"name": "dup", "sdkVersions": {"go": ">=2.0.0"}},
+            ]
+        }
         found = report.skips("go", "v0.13.0", cases)
         self.assertEqual(found, {"charge::dup": ">=1.0.0", "charge::dup #2": ">=2.0.0"})
-        cases = {"charge": [{"name": "dup", "sdkVersions": {"go": "<1.0.0"}},
-                            {"name": "dup", "sdkVersions": {"go": ">=1.0.0"}}]}
+        cases = {
+            "charge": [
+                {"name": "dup", "sdkVersions": {"go": "<1.0.0"}},
+                {"name": "dup", "sdkVersions": {"go": ">=1.0.0"}},
+            ]
+        }
         self.assertEqual(report.skips("go", "v0.9.0", cases), {"charge::dup #2": ">=1.0.0"})
         self.assertEqual(report.skips("go", "v1.0.0", cases), {"charge::dup": "<1.0.0"})
 
@@ -81,9 +137,15 @@ class DeltaTest(unittest.TestCase):
             self.assertIn("RuntimeError", report.inspect("go", {}, False)["error"])
 
     def test_distinguishes_shared_and_changed_skips(self):
-        text = report.render(dict(sdk="go", pin="v0.13.0", latest="v0.13.1",
-                                  pin_skips={"new": ">=0.13.1", "both": "<0.12.0"},
-                                  latest_skips={"old": "<0.13.1", "both": "<0.12.0"}))
+        text = report.render(
+            dict(
+                sdk="go",
+                pin="v0.13.0",
+                latest="v0.13.1",
+                pin_skips={"new": ">=0.13.1", "both": "<0.12.0"},
+                latest_skips={"old": "<0.13.1", "both": "<0.12.0"},
+            )
+        )
         self.assertIn("PIN SKIP  new", text)
         self.assertIn("LATEST SKIP  old", text)
         self.assertIn("BOTH SKIP  both", text)
@@ -118,10 +180,14 @@ class DeltaTest(unittest.TestCase):
             root = Path(directory)
             (root / "changes.json").write_text('[{"to":"v0.13.1","changed":true}]')
             row = {}
-            with patch.object(report, "command", side_effect=[
-                CompletedProcess([], 0),
-                CompletedProcess([], 0, "github.com/tempoxyz/mpp-go@v0.13.1"),
-                CompletedProcess([], 0, '{"Replace":{"Path":"../local"}}'),
-            ]):
+            with patch.object(
+                report,
+                "command",
+                side_effect=[
+                    CompletedProcess([], 0),
+                    CompletedProcess([], 0, "github.com/tempoxyz/mpp-go@v0.13.1"),
+                    CompletedProcess([], 0, '{"Replace":{"Path":"../local"}}'),
+                ],
+            ):
                 report.check_latest(root, "go", row, {})
             self.assertIn("replace", row["error"])

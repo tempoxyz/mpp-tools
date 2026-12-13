@@ -121,9 +121,13 @@ def load_scenarios(path: Path = SCENARIOS_PATH) -> list[dict[str, Any]]:
         for step in scenario["steps"]:
             for reference in (step.get("replay"), step.get("credential", {}).get("from")):
                 if reference is not None and reference not in seen:
-                    raise ValueError(f"{path} scenario {name} step {step['name']} refers to {reference}, not an earlier step")
+                    raise ValueError(
+                        f"{path} scenario {name} step {step['name']} refers to {reference}, not an earlier step"
+                    )
                 if reference is not None and seen[reference] != "request":
-                    raise ValueError(f"{path} scenario {name} step {step['name']} refers to {reference}, not a request step")
+                    raise ValueError(
+                        f"{path} scenario {name} step {step['name']} refers to {reference}, not a request step"
+                    )
             if step["name"] in seen:
                 raise ValueError(f"{path} scenario {name} contains duplicate step name: {step['name']}")
             seen[step["name"]] = step["kind"]
@@ -133,7 +137,9 @@ def load_scenarios(path: Path = SCENARIOS_PATH) -> list[dict[str, Any]]:
                 raise ValueError(f"{path} scenario {name} expected failure names unknown steps: {', '.join(unknown)}")
             unknown = sorted(set(entry.get("sdkVersions", {})) - set(discover_adapters()))
             if unknown:
-                raise ValueError(f"{path} scenario {name} expected failure sdkVersions names unknown adapters: {', '.join(unknown)}")
+                raise ValueError(
+                    f"{path} scenario {name} expected failure sdkVersions names unknown adapters: {', '.join(unknown)}"
+                )
         # Requirement claims (read by gap_report.py) name the steps that decide them.
         # The client adapter takes part only in pay steps and in request steps that
         # send a credential it builds, so a client claim on another step decides nothing.
@@ -142,12 +148,17 @@ def load_scenarios(path: Path = SCENARIOS_PATH) -> list[dict[str, Any]]:
             for claim in claims:
                 unknown = sorted(set(claim["steps"]) - set(seen))
                 if unknown:
-                    raise ValueError(f"{path} scenario {name} {side} requirement claim names unknown steps: {', '.join(unknown)}")
+                    raise ValueError(
+                        f"{path} scenario {name} {side} requirement claim names unknown steps: {', '.join(unknown)}"
+                    )
                 if side == "client":
                     passive = [
                         step
                         for step in claim["steps"]
-                        if not (steps[step]["kind"] == "pay" or (steps[step]["kind"] == "request" and "credential" in steps[step]))
+                        if not (
+                            steps[step]["kind"] == "pay"
+                            or (steps[step]["kind"] == "request" and "credential" in steps[step])
+                        )
                     ]
                     if passive:
                         raise ValueError(
@@ -292,7 +303,9 @@ def normalize_response(status: int, headers: Any, body: bytes | str, request_bod
         snapshot["receipt"] = receipt
     cache_control = header_values(headers, "Cache-Control")
     if cache_control:
-        snapshot["cacheControl"] = ", ".join(part.strip().lower() for part in ",".join(cache_control).split(",") if part.strip())
+        snapshot["cacheControl"] = ", ".join(
+            part.strip().lower() for part in ",".join(cache_control).split(",") if part.strip()
+        )
     content_type = header_values(headers, "Content-Type")
     media_type = content_type[0].split(";", 1)[0].strip().lower() if content_type else ""
     if media_type:
@@ -460,7 +473,9 @@ class ScenarioRun:
             name, value = self.build_credential(step["credential"])
             headers[name] = value
         self.sent[step["name"]] = headers
-        status, response_headers, body = http_request(url, headers, step.get("method", "GET"), step.get("body"), self.context)
+        status, response_headers, body = http_request(
+            url, headers, step.get("method", "GET"), step.get("body"), self.context
+        )
         self.responses[step["name"]] = (status, response_headers, body)
         snapshot = normalize_response(status, response_headers, body, step.get("body"))
         exposed = exposed_secrets(status, response_headers, body, sent_credential(headers))
@@ -469,16 +484,16 @@ class ScenarioRun:
     def build_credential(self, spec: dict[str, Any]) -> tuple[str, str]:
         _, headers, _ = self.responses[spec["from"]]
         raw = [
-            challenge
-            for value in header_values(headers, "WWW-Authenticate")
-            for challenge in split_challenges(value)
+            challenge for value in header_values(headers, "WWW-Authenticate") for challenge in split_challenges(value)
         ]
         if spec.get("offer"):
             raw = [challenge for challenge in raw if challenge.get("method") == spec["offer"]]
         if not raw:
             raise RuntimeError(f"step {spec['from']} received no matching challenge")
         wire = "Payment " + ", ".join(f"{key}={quote(value)}" for key, value in raw[0].items())
-        challenge = adapter_value(self.client.call("challenge.parse", {"header": wire}, timeout=ADAPTER_TIMEOUT), "challenge.parse")
+        challenge = adapter_value(
+            self.client.call("challenge.parse", {"header": wire}, timeout=ADAPTER_TIMEOUT), "challenge.parse"
+        )
         for key, value in (spec.get("mutate") or {}).items():
             if key == "request":
                 challenge["request"] = {**challenge["request"], **value}
@@ -487,14 +502,22 @@ class ScenarioRun:
         if spec.get("rebind"):
             id_input = {
                 "secretKey": self.secret,
-                **{key: challenge[key] for key in ("realm", "method", "intent", "request", "expires", "digest", "header", "opaque") if key in challenge},
+                **{
+                    key: challenge[key]
+                    for key in ("realm", "method", "intent", "request", "expires", "digest", "header", "opaque")
+                    if key in challenge
+                },
             }
-            challenge["id"] = adapter_value(self.client.call("challenge.id", id_input, timeout=ADAPTER_TIMEOUT), "challenge.id")["id"]
+            challenge["id"] = adapter_value(
+                self.client.call("challenge.id", id_input, timeout=ADAPTER_TIMEOUT), "challenge.id"
+            )["id"]
         credential = {
             "challenge": challenge,
             "payload": {"type": "transaction", "signature": DEFAULT_SIGNATURE},
         }
-        header = adapter_value(self.client.call("credential.format", credential, timeout=ADAPTER_TIMEOUT), "credential.format")["header"]
+        header = adapter_value(
+            self.client.call("credential.format", credential, timeout=ADAPTER_TIMEOUT), "credential.format"
+        )["header"]
         return spec.get("header") or challenge.get("header") or "Authorization", header
 
 
@@ -626,7 +649,9 @@ def expected_failures(
         for entry in scenario.get("expectedFailures", [])
         if entry["client"] in {"*", client}
         and entry["server"] in {"*", server}
-        and all(matches_constraint(version(name), expression) for name, expression in entry.get("sdkVersions", {}).items())
+        and all(
+            matches_constraint(version(name), expression) for name, expression in entry.get("sdkVersions", {}).items()
+        )
     ]
 
 
@@ -755,7 +780,10 @@ def compare(
     if ran != expected_names[: len(ran)] or (not differing and len(ran) != len(expected_names)):
         return PairResult(client, server, name, "fail", f"steps {ran} do not match snapshot steps {expected_names}")
     errored = set(differing)
-    pairs = {expected_step["name"]: (expected_step, actual_step) for expected_step, actual_step in zip(expected, steps, strict=False)}
+    pairs = {
+        expected_step["name"]: (expected_step, actual_step)
+        for expected_step, actual_step in zip(expected, steps, strict=False)
+    }
     for step, (expected_step, actual_step) in pairs.items():
         changes = DeepDiff(expected_step, actual_step, verbose_level=2)
         if changes:
@@ -773,7 +801,9 @@ def compare(
                 continue
             fields = [field for entry in covering for field in entry["fields"]]
             expected_step, actual_step = pairs[step]
-            changes = DeepDiff(without_fields(expected_step, fields), without_fields(actual_step, fields), verbose_level=2)
+            changes = DeepDiff(
+                without_fields(expected_step, fields), without_fields(actual_step, fields), verbose_level=2
+            )
             if changes:
                 unexpected.append(f"step {step}: {json.dumps(changes, indent=2, default=str)}")
     if unexpected:
@@ -800,7 +830,9 @@ def compare(
 
 
 def select_pairs(adapters: dict[str, AdapterConfig], adapter: str, client: str, server: str) -> list[tuple[str, str]]:
-    clients = sorted(name for name, config in adapters.items() if all(op in config.capabilities for op in CLIENT_CAPABILITIES))
+    clients = sorted(
+        name for name, config in adapters.items() if all(op in config.capabilities for op in CLIENT_CAPABILITIES)
+    )
     servers = sorted(name for name, config in adapters.items() if SERVER_CAPABILITY in config.capabilities)
     if client != "all":
         clients = [name for name in clients if name == client]
@@ -823,7 +855,10 @@ def format_matrix(results: list[PairResult]) -> str:
             if not pair:
                 cells[c, s] = "-"
                 continue
-            counts = {status: sum(1 for result in pair if result.status == status) for status in ("pass", "fail", "xfail", "xpass", "skip")}
+            counts = {
+                status: sum(1 for result in pair if result.status == status)
+                for status in ("pass", "fail", "xfail", "xpass", "skip")
+            }
             if counts["skip"] == len(pair):
                 cells[c, s] = "skip"
                 continue
@@ -847,7 +882,9 @@ def main() -> int:
     parser.add_argument("--scenario", action="append", help="Run only this scenario (repeatable)")
     parser.add_argument("--base-port", type=int, help="Bind servers to ports base..base+99 instead of any free port")
     parser.add_argument("--jobs", type=int, default=4, help="Independent pair scenarios to run in parallel")
-    parser.add_argument("--update", action="store_true", help="Regenerate pairs/snapshots.json from the TypeScript pair")
+    parser.add_argument(
+        "--update", action="store_true", help="Regenerate pairs/snapshots.json from the TypeScript pair"
+    )
     parser.add_argument(
         "--allow-xpass",
         action="store_true",
@@ -890,7 +927,9 @@ def main() -> int:
     if not pairs and args.adapter != "all":
         # Like server.verify, pairs are opt-in: an adapter without the client
         # or server capabilities has nothing to run.
-        print(f"{args.adapter} declares neither {SERVER_CAPABILITY} nor the client operations; skipping pair conformance.")
+        print(
+            f"{args.adapter} declares neither {SERVER_CAPABILITY} nor the client operations; skipping pair conformance."
+        )
         return 0
     build_errors = {name: build_adapter(adapters[name]) for name in sorted({name for pair in pairs for name in pair})}
 
@@ -967,4 +1006,3 @@ def main() -> int:
 
 if __name__ == "__main__":
     sys.exit(main())
-

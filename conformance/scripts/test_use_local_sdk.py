@@ -38,7 +38,7 @@ class RustSdkConfigurationTest(unittest.TestCase):
             manifest = root / "conformance" / "adapters" / "rust" / "Cargo.toml"
             manifest.parent.mkdir(parents=True)
             manifest.write_text(
-                '[dependencies]\n'
+                "[dependencies]\n"
                 'mpp = { git = "https://github.com/tempoxyz/mpp-rs", rev = "abc", features = ["client"] }\n'
                 'reqwest = { version = "0.13", default-features = false }\n',
                 encoding="utf-8",
@@ -65,7 +65,7 @@ class RustSdkConfigurationTest(unittest.TestCase):
             manifest = root / "conformance" / "adapters" / "rust" / "Cargo.toml"
             manifest.parent.mkdir(parents=True)
             manifest.write_text(
-                '[dependencies]\n'
+                "[dependencies]\n"
                 'mpp = { git = "https://github.com/tempoxyz/mpp-rs", rev = "abc", features = ["client"] }\n'
                 'reqwest = { version = "0.13", default-features = false }\n',
                 encoding="utf-8",
@@ -75,7 +75,7 @@ class RustSdkConfigurationTest(unittest.TestCase):
             (sdk_path / "Cargo.toml").write_text(
                 '[package]\nname = "mpp"\n\n[workspace.dependencies]\n'
                 'reqwest = { version = "0.14", default-features = false }\n\n'
-                '[dependencies]\nreqwest = { workspace = true, optional = true }\n',
+                "[dependencies]\nreqwest = { workspace = true, optional = true }\n",
                 encoding="utf-8",
             )
 
@@ -92,7 +92,7 @@ class RustSdkConfigurationTest(unittest.TestCase):
             manifest = root / "conformance" / "adapters" / "rust" / "Cargo.toml"
             manifest.parent.mkdir(parents=True)
             manifest.write_text(
-                '[dependencies]\n'
+                "[dependencies]\n"
                 'axum = { version = "0.8", default-features = false }\n'
                 'mpp = { version = "=0.22.0", features = ["axum", "server"] }\n',
                 encoding="utf-8",
@@ -126,9 +126,7 @@ class GoSdkVersionTest(unittest.TestCase):
     def test_requires_declared_checkout_version(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             sdk_path = Path(tmp)
-            (sdk_path / "go.mod").write_text(
-                "module github.com/tempoxyz/mpp-go\n", encoding="utf-8"
-            )
+            (sdk_path / "go.mod").write_text("module github.com/tempoxyz/mpp-go\n", encoding="utf-8")
 
             with self.assertRaisesRegex(RuntimeError, "changelogs:version"):
                 go_sdk_version(sdk_path)

@@ -32,10 +32,7 @@ class BindingTest(unittest.TestCase):
 
     def test_rejects_side_effects_and_a_server_that_always_refuses(self):
         case = scenario(0, 0)
-        results = [
-            {"name": s["name"], "status": 402, "handled": 0, "settled": 0}
-            for s in case["steps"]
-        ]
+        results = [{"name": s["name"], "status": 402, "handled": 0, "settled": 0} for s in case["steps"]]
         for row in results[-2:]:
             row.update(status=200, handled=1, settled=1)
         check("test", case, results)
@@ -54,10 +51,7 @@ class BindingTest(unittest.TestCase):
 
     def test_reports_each_server_before_failing(self):
         case = scenario(0, 0)
-        rows = [
-            {"name": step["name"], "status": 402, "handled": 0, "settled": 0}
-            for step in case["steps"]
-        ]
+        rows = [{"name": step["name"], "status": 402, "handled": 0, "settled": 0} for step in case["steps"]]
         for row in rows[-2:]:
             row.update(status=200, handled=1, settled=1)
         with self.assertRaisesRegex(AssertionError, "unexpected step other"):
@@ -65,30 +59,33 @@ class BindingTest(unittest.TestCase):
         with (
             patch("sys.argv", ["charge_binding", "--seed", "0"]),
             patch("sys.stdout", new_callable=io.StringIO) as output,
-            patch("charge_binding.run_scenario", side_effect=[
-                [{**rows[0], "exposed": ["credential"]}, *rows[1:]],
-                StepFailed("0_amount_original", rows[:1], ValueError("raw data")),
-                ScenarioSkipped("raw data"),
-                rows,
-            ]),
+            patch(
+                "charge_binding.run_scenario",
+                side_effect=[
+                    [{**rows[0], "exposed": ["credential"]}, *rows[1:]],
+                    StepFailed("0_amount_original", rows[:1], ValueError("raw data")),
+                    ScenarioSkipped("raw data"),
+                    rows,
+                ],
+            ),
             self.assertRaises(SystemExit) as exit_code,
         ):
             main()
         self.assertEqual(exit_code.exception.code, 1)
-        self.assertEqual(output.getvalue().splitlines()[1:], [
-            "typescript offer: exposed credential",
-            "python: StepFailed at 0_amount_original",
-            "  offer status=402 settled=0 handled=0",
-            "go: ScenarioSkipped",
-            f"rust: {len(rows)} steps passed",
-        ])
+        self.assertEqual(
+            output.getvalue().splitlines()[1:],
+            [
+                "typescript offer: exposed credential",
+                "python: StepFailed at 0_amount_original",
+                "  offer status=402 settled=0 handled=0",
+                "go: ScenarioSkipped",
+                f"rust: {len(rows)} steps passed",
+            ],
+        )
 
     def test_startup_errors_do_not_stop_later_servers_or_print_stderr(self):
         case = scenario(0, 0)
-        rows = [
-            {"name": step["name"], "status": 402, "handled": 0, "settled": 0}
-            for step in case["steps"]
-        ]
+        rows = [{"name": step["name"], "status": 402, "handled": 0, "settled": 0} for step in case["steps"]]
         for row in rows[-2:]:
             row.update(status=200, handled=1, settled=1)
         with (
@@ -99,7 +96,10 @@ class BindingTest(unittest.TestCase):
         ):
             main()
         self.assertEqual(exit_code.exception.code, 1)
-        self.assertEqual(output.getvalue().splitlines()[1:], [
-            "python: RuntimeError",
-            f"go: {len(rows)} steps passed",
-        ])
+        self.assertEqual(
+            output.getvalue().splitlines()[1:],
+            [
+                "python: RuntimeError",
+                f"go: {len(rows)} steps passed",
+            ],
+        )

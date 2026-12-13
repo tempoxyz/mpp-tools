@@ -181,9 +181,7 @@ TABLE_TAGS = frozenset({"table", "texttable"})
 # is an editor's comment, not part of the draft's text.
 HIDDEN_INLINE_TAGS = frozenset({"iref", "cref"})
 # Inline elements: an anchor on one (a span IAL) tags a span, not a rule.
-SPAN_TAGS = frozenset(
-    {"em", "strong", "bcp14", "sub", "sup", "tt", "spanx", "eref", "xref", "u"}
-)
+SPAN_TAGS = frozenset({"em", "strong", "bcp14", "sub", "sup", "tt", "spanx", "eref", "xref", "u"})
 # Front matter elements other than these (title, authors, dates) hold no rules.
 FRONT_RULE_TAGS = frozenset({"abstract", "note"})
 # What a misplaced requirement anchor went on, for the warning.
@@ -298,9 +296,7 @@ class KramdownRfc:
         """Return the version the command reports, or raise ValueError when it cannot run."""
         argv = [*(command or self.command), "--version"]
         try:
-            result = subprocess.run(
-                argv, capture_output=True, text=True, timeout=RENDER_TIMEOUT_SECONDS
-            )
+            result = subprocess.run(argv, capture_output=True, text=True, timeout=RENDER_TIMEOUT_SECONDS)
         except FileNotFoundError:
             raise ValueError(
                 f"{argv[0]} not found: the gap report renders drafts with kramdown-rfc. "
@@ -311,10 +307,7 @@ class KramdownRfc:
             raise ValueError(f"cannot run {shlex.join(argv)}: {error}") from None
         match = KRAMDOWN_VERSION_RE.search(result.stdout)
         if result.returncode != 0 or not match:
-            raise ValueError(
-                f"{shlex.join(argv)} did not report a kramdown-rfc version "
-                f"(exit {result.returncode})"
-            )
+            raise ValueError(f"{shlex.join(argv)} did not report a kramdown-rfc version (exit {result.returncode})")
         return match.group(1)
 
     def require(self, version: str) -> None:
@@ -351,11 +344,7 @@ class KramdownRfc:
         with {::include} on and network lookups allowed.
         """
         command = list(self.command)
-        if (
-            len(command) >= 2
-            and Path(command[0]).name in {"docker", "podman"}
-            and command[1] == "run"
-        ):
+        if len(command) >= 2 and Path(command[0]).name in {"docker", "podman"} and command[1] == "run":
             forwarded = [flag for name in RENDER_ENV for flag in ("-e", name)]
             return [*command[:2], *forwarded, *command[2:]]
         return command
@@ -364,8 +353,7 @@ class KramdownRfc:
         """Return the XML kramdown-rfc renders markdown to, or raise ValueError."""
         if INCLUDE_RE.search(markdown):
             raise ValueError(
-                "the draft uses {::include}, which safe mode does not expand, so the "
-                "rules it includes would be missed"
+                "the draft uses {::include}, which safe mode does not expand, so the rules it includes would be missed"
             )
         try:
             result = subprocess.run(
@@ -376,16 +364,12 @@ class KramdownRfc:
                 env={**os.environ, **RENDER_ENV},
             )
         except (OSError, subprocess.TimeoutExpired) as error:
-            raise ValueError(
-                f"cannot run {shlex.join(self.command)}: {error}"
-            ) from None
+            raise ValueError(f"cannot run {shlex.join(self.command)}: {error}") from None
         if result.returncode != 0:
             # kramdown-rfc's messages quote the draft; keep only the last line, bounded.
             message = result.stderr.decode("utf-8", "replace").strip().splitlines()
             detail = message[-1][:200] if message else "no message"
-            raise ValueError(
-                f"kramdown-rfc failed (exit {result.returncode}): {detail}"
-            )
+            raise ValueError(f"kramdown-rfc failed (exit {result.returncode}): {detail}")
         return result.stdout.decode("utf-8")
 
 
@@ -393,8 +377,7 @@ class KramdownRfc:
 XML_INVALID_RE = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]")
 # The entities kramdown-rfc's DOCTYPE declares, for a fragment rendered without one.
 FRAGMENT_PROLOG = (
-    '<!DOCTYPE rfc [<!ENTITY nbsp "&#160;"><!ENTITY zwsp "&#8203;">'
-    '<!ENTITY nbhy "&#8209;"><!ENTITY wj "&#8288;">]>'
+    '<!DOCTYPE rfc [<!ENTITY nbsp "&#160;"><!ENTITY zwsp "&#8203;"><!ENTITY nbhy "&#8209;"><!ENTITY wj "&#8288;">]>'
 )
 # A requirement ID an IAL or attribute list definition in the Markdown sets: a
 # '#req-...' name or a quoted id="req-..." value. Only used to find IDs that never reach
@@ -488,9 +471,7 @@ def inline_items(element: ET.Element) -> list[tuple[str, str] | ET.Element]:
                 both(" ")
             elif child.tag in HIDDEN_INLINE_TAGS:
                 pass
-            elif child.tag == "tt" or (
-                child.tag == "spanx" and child.get("style") == "verb"
-            ):
+            elif child.tag == "tt" or (child.tag == "spanx" and child.get("style") == "verb"):
                 # A code span: verbatim, so a keyword in it is no rule.
                 text.append("\x60" + "".join(child.itertext()) + "\x60")
                 prose.append(" ")
@@ -561,9 +542,7 @@ class SourceLines:
         # words the Markdown spells differently) from making a draft quadratic: when it
         # runs out, the caller falls back to the <?line?> number.
         budget = LOCATE_BUDGET
-        for size in dict.fromkeys(
-            min(n, len(words)) for n in (LOCATE_WINDOW, LOCATE_WINDOW // 2, 3)
-        ):
+        for size in dict.fromkeys(min(n, len(words)) for n in (LOCATE_WINDOW, LOCATE_WINDOW // 2, 3)):
             for offset in range(len(words) - size + 1):
                 window = words[offset : offset + size]
                 candidates = self.positions.get(window[0], [])
@@ -632,9 +611,7 @@ def requirements_from_xml(
         anchor = owner.get("anchor") or ""
         if anchor.startswith("req-"):
             line = source.anchor_line(anchor, pi_line)
-            warnings.append(
-                f"{relative}:{line}: {anchor} goes on {place}, so it tags nothing"
-            )
+            warnings.append(f"{relative}:{line}: {anchor} goes on {place}, so it tags nothing")
 
     def count_table(table: ET.Element) -> int:
         """Count a table's rows with a keyword in a cell's prose, header rows included."""
@@ -644,14 +621,9 @@ def requirements_from_xml(
             headings = [inline_text(cell)[1] for cell in table.iter("ttcol")]
             cells = [inline_text(cell)[1] for cell in table.iter("c")]
             width = max(1, len(headings))
-            rows = [headings] + [
-                cells[i : i + width] for i in range(0, len(cells), width)
-            ]
+            rows = [headings] + [cells[i : i + width] for i in range(0, len(cells), width)]
         else:
-            rows = [
-                [" ".join(inline_prose(cell)) for cell in row if is_element(cell)]
-                for row in table.iter("tr")
-            ]
+            rows = [[" ".join(inline_prose(cell)) for cell in row if is_element(cell)] for row in table.iter("tr")]
         return sum(1 for row in rows if keywords_in(" ".join(row)))
 
     def add_paragraph(text: str, prose: str, section: str, anchor: str | None) -> None:
@@ -667,9 +639,7 @@ def requirements_from_xml(
         found = keywords_in(prose)
         if not found:
             if req_id:
-                warnings.append(
-                    f"{relative}:{line}: {req_id} tags text without a BCP 14 keyword"
-                )
+                warnings.append(f"{relative}:{line}: {req_id} tags text without a BCP 14 keyword")
             return
         normalized = normalize(text)
         digest = hashlib.sha256(normalized.encode("utf-8")).hexdigest()[:8]
@@ -694,9 +664,7 @@ def requirements_from_xml(
             )
         )
 
-    def read_rule_block(
-        element: ET.Element, section: str, owner: ET.Element | None
-    ) -> None:
+    def read_rule_block(element: ET.Element, section: str, owner: ET.Element | None) -> None:
         """Read a paragraph, list item or definition entry and the blocks inside it, in order.
 
         Each paragraph of its own text with a keyword is a rule. owner is the element
@@ -718,9 +686,7 @@ def requirements_from_xml(
                     consumed = True
                 add_paragraph(text, prose, section, anchor)
             else:
-                passes = (
-                    not consumed and element.tag in ("li", "dd") and item.tag == "t"
-                )
+                passes = not consumed and element.tag in ("li", "dd") and item.tag == "t"
                 visit(item, section, owner if passes else None)
                 consumed = consumed or passes
         if not consumed:
@@ -734,16 +700,11 @@ def requirements_from_xml(
                 place = "a block without text"
             misplaced(owner, place)
 
-    def visit(
-        child: ET.Element, section: str, inherited: ET.Element | None = None
-    ) -> None:
+    def visit(child: ET.Element, section: str, inherited: ET.Element | None = None) -> None:
         """Read one block; inherited is a list item whose anchor this block takes."""
         nonlocal table_rows
         tag = child.tag
-        if (
-            tag in ("references", "reference", "name", "title")
-            or tag in HIDDEN_INLINE_TAGS
-        ):
+        if tag in ("references", "reference", "name", "title") or tag in HIDDEN_INLINE_TAGS:
             return
         if tag == "front":
             for part in child:
@@ -794,9 +755,7 @@ def requirements_from_xml(
         anchor = element.get("anchor") if is_element(element) else None
         if anchor and anchor.startswith("req-") and id(element) not in handled:
             place = ANCHOR_PLACES.get(element.tag) or (
-                "a span of text"
-                if element.tag in SPAN_TAGS
-                else f"a <{element.tag}> element"
+                "a span of text" if element.tag in SPAN_TAGS else f"a <{element.tag}> element"
             )
             misplaced(element, place)
     # Requirement IDs the Markdown sets that the rendering never shows: an IAL another
@@ -805,8 +764,7 @@ def requirements_from_xml(
     # IAL, title="#req-...") is skipped: it is either no IAL or already reported.
     rendered = {e.get("anchor") for e in root.iter() if is_element(e)}
     shown = " ".join(
-        [*root.itertext(), *comments]
-        + [value for e in root.iter() if is_element(e) for value in e.attrib.values()]
+        [*root.itertext(), *comments] + [value for e in root.iter() if is_element(e) for value in e.attrib.values()]
     )
     for req_id in dict.fromkeys(SOURCE_ID_RE.findall(markdown)):
         if req_id not in rendered and req_id not in shown:
@@ -829,9 +787,7 @@ def requirements_from_xml(
         if (
             requirement.req_id
             and requirement.id_problem != "malformed"
-            and not re.fullmatch(
-                rf"req-{re.escape(draft)}-[0-9]{{3}}", requirement.req_id
-            )
+            and not re.fullmatch(rf"req-{re.escape(draft)}-[0-9]{{3}}", requirement.req_id)
         ):
             requirement.id_problem = requirement.id_problem or "foreign"
             warnings.append(
@@ -862,16 +818,12 @@ def section_title(element: ET.Element) -> str:
     return "".join(name.itertext()) if name is not None else ""
 
 
-def extract_requirements(
-    path: Path, relative: str, render: Renderer
-) -> tuple[list[Requirement], list[str], int]:
+def extract_requirements(path: Path, relative: str, render: Renderer) -> tuple[list[Requirement], list[str], int]:
     """Render one draft with kramdown-rfc and extract its rules (requirements_from_xml)."""
     data = path.read_bytes()
     document = render(data)
     markdown = data.decode("utf-8", "replace")
-    return requirements_from_xml(
-        document, markdown, relative, draft_short_name(path.name)
-    )
+    return requirements_from_xml(document, markdown, relative, draft_short_name(path.name))
 
 
 def draft_paths(specs_dir: Path, drafts: frozenset[str] | None = None) -> list[Path]:
@@ -908,9 +860,7 @@ def draft_paths(specs_dir: Path, drafts: frozenset[str] | None = None) -> list[P
     # Every specs/**/*.md is read as a draft, as mpp-specs' gen.sh and linter do, but a
     # tree with no draft-*.md at all (only a README, say) is not an mpp-specs checkout.
     if not any(p.name.startswith("draft-") for p in paths):
-        raise ValueError(
-            f"{specs_dir} has no specs/**/draft-*.md drafts; pass an mpp-specs checkout"
-        )
+        raise ValueError(f"{specs_dir} has no specs/**/draft-*.md drafts; pass an mpp-specs checkout")
     return [p for p in paths if selected(p)]
 
 
@@ -941,18 +891,14 @@ def extract_all(
             continue
         if short in first_path:
             # Two files with one short name would merge their rules into one draft.
-            warnings.append(
-                f"{relative}: same draft name '{short}' as {first_path[short]}; skipped"
-            )
+            warnings.append(f"{relative}: same draft name '{short}' as {first_path[short]}; skipped")
             continue
         first_path[short] = relative
         selected.append((path, relative))
     if drafts is not None:
         missing = sorted(drafts - set(first_path))
         if missing:
-            raise ValueError(
-                f"{specs_dir} has no draft named {', '.join(missing)} (from --drafts)"
-            )
+            raise ValueError(f"{specs_dir} has no draft named {', '.join(missing)} (from --drafts)")
 
     def extract(item: tuple[Path, str]) -> tuple[list[Requirement], list[str], int]:
         path, relative = item
@@ -963,9 +909,7 @@ def extract_all(
 
     # Each render starts a Ruby process that takes about a second, mostly startup, so the
     # drafts are rendered in parallel; map keeps the results in draft order.
-    with concurrent.futures.ThreadPoolExecutor(
-        max_workers=min(8, os.cpu_count() or 1)
-    ) as pool:
+    with concurrent.futures.ThreadPoolExecutor(max_workers=min(8, os.cpu_count() or 1)) as pool:
         results = list(pool.map(extract, selected))
     requirements: list[Requirement] = []
     table_rows: dict[str, int] = {}
@@ -1090,9 +1034,7 @@ def check_scenario(runner: VectorRunner, scenario: dict[str, Any]) -> None:
     runner.scenario_adapters(scenario)
 
 
-def operation_input_error(
-    vector: dict[str, Any], scenario: dict[str, Any], vector_name: str
-) -> str | None:
+def operation_input_error(vector: dict[str, Any], scenario: dict[str, Any], vector_name: str) -> str | None:
     """Why the runner fails an operation scenario for every SDK before calling one, if it does.
 
     For an operation vector whose scenario does not expect ok: false, vector_runner sends
@@ -1227,10 +1169,7 @@ def load_claims(
                     and "error" in expected
                     and (
                         not isinstance(error, dict)
-                        or (
-                            error.get("messageContains") is not None
-                            and not isinstance(error["messageContains"], str)
-                        )
+                        or (error.get("messageContains") is not None and not isinstance(error["messageContains"], str))
                     )
                 )
             ):
@@ -1274,16 +1213,11 @@ def load_claims(
                 continue
             source = f"vectors/{path.name}#{scenario['name']}"
             operations = scenario_operations(vector, scenario)
-            unmapped = [
-                command
-                for command in scenario_commands(vector, scenario)
-                if command not in OPERATIONS
-            ]
+            unmapped = [command for command in scenario_commands(vector, scenario) if command not in OPERATIONS]
             error = file_error
             if not error and unmapped:
                 error = (
-                    f"command '{unmapped[0]}' maps to no adapter operation, "
-                    "so the runner fails it before any SDK runs"
+                    f"command '{unmapped[0]}' maps to no adapter operation, so the runner fails it before any SDK runs"
                 )
             elif not error and not operations:
                 error = "its tests call none of the vector's commands"
@@ -1312,9 +1246,7 @@ def load_claims(
     # ("missing golden case"). Without the file (a test fixture) nothing is checked.
     golden_path = flow_cases_path.parent / "golden-results.json"
     golden = (
-        {str(entry.get("name")): entry for entry in load_flow_results(golden_path)}
-        if golden_path.exists()
-        else None
+        {str(entry.get("name")): entry for entry in load_flow_results(golden_path)} if golden_path.exists() else None
     )
     names = [str(flow_case.get("name")) for flow_case in flow_cases]
     for flow_case in flow_cases:
@@ -1332,9 +1264,7 @@ def load_claims(
                     "against the one golden result recorded under that name"
                 )
             elif golden is not None and str(flow_case["name"]) not in golden:
-                flow_error = (
-                    "it has no golden result, so flow_runner fails it for every adapter"
-                )
+                flow_error = "it has no golden result, so flow_runner fails it for every adapter"
             claims.append(
                 Claim(
                     source=f"flows/{flow_cases_path.name}#{flow_case['name']}",
@@ -1403,9 +1333,7 @@ def fields_overlap(claimed: list[str] | None, covered: list[str] | None) -> bool
     return any(reach(a.split("."), b.split(".")) for a in claimed for b in covered)
 
 
-def load_pair_claims(
-    scenarios_path: Path = PAIR_SCENARIOS_PATH, snapshots_path: Path | None = None
-) -> list[Claim]:
+def load_pair_claims(scenarios_path: Path = PAIR_SCENARIOS_PATH, snapshots_path: Path | None = None) -> list[Claim]:
     """Read the client and server requirement claims of each pair scenario.
 
     A claim names the side whose SDK decides its rules, the steps that decide them
@@ -1459,8 +1387,7 @@ def load_pair_claims(
                     covering = tuple(
                         failure
                         for failure in scenario.get("expectedFailures", [])
-                        if set(failure["steps"]) & set(steps)
-                        and fields_overlap(fields, failure.get("fields"))
+                        if set(failure["steps"]) & set(steps) and fields_overlap(fields, failure.get("fields"))
                     )
                 claims.append(
                     Claim(
@@ -1550,9 +1477,7 @@ def flow_operations(
 NO_CHALLENGE_FLAGS = ("force_status", "no_payment", "discovery", "json_rpc")
 
 
-def flow_mode(
-    flow_case: dict[str, Any], cases_by_path: dict[str, dict[str, Any]] | None = None
-) -> str:
+def flow_mode(flow_case: dict[str, Any], cases_by_path: dict[str, dict[str, Any]] | None = None) -> str:
     """Classify a flow case the way flow_runner dispatches it.
 
     cases_by_path maps each flow case's path to its case, so a challenge_path resolves
@@ -1723,9 +1648,7 @@ def charge_request_fits(request: Any) -> bool:
     if re.search(r"[\r\n]", request.get("description") or ""):
         return False
     meta = request.get("meta")
-    if "meta" in request and not (
-        isinstance(meta, dict) and all(isinstance(value, str) for value in meta.values())
-    ):
+    if "meta" in request and not (isinstance(meta, dict) and all(isinstance(value, str) for value in meta.values())):
         return False
     if "scope" in request:
         scope = request["scope"]
@@ -2070,11 +1993,7 @@ def version_checker(
 
 
 def excerpt(text: str) -> str:
-    return (
-        text
-        if len(text) <= EXCERPT_LENGTH
-        else text[: EXCERPT_LENGTH - 1].rstrip() + "…"
-    )
+    return text if len(text) <= EXCERPT_LENGTH else text[: EXCERPT_LENGTH - 1].rstrip() + "…"
 
 
 def skipped_draft(req_id: str, only_drafts: frozenset[str] | None) -> bool:
@@ -2159,11 +2078,7 @@ def build_report(
         for requirement in requirements
         if requirement.req_id and requirement.id_problem != "malformed"
     }
-    unknown = sorted(
-        req_id
-        for req_id in cited
-        if req_id not in known and not skipped_draft(req_id, only_drafts)
-    )
+    unknown = sorted(req_id for req_id in cited if req_id not in known and not skipped_draft(req_id, only_drafts))
 
     drafts: dict[str, dict[str, Any]] = {}
 
@@ -2212,17 +2127,11 @@ def build_report(
         }
         per_draft: dict[str, dict[str, int]] = {}
         for draft in manifest["profile"]:
-            rules = [
-                requirement
-                for requirement in requirements
-                if requirement.draft == draft
-            ]
+            rules = [requirement for requirement in requirements if requirement.draft == draft]
             per_draft[draft] = {
                 "rules": len(rules),
                 "covered": sum(
-                    1
-                    for requirement in rules
-                    if requirement.req_id in applicable and not requirement.id_problem
+                    1 for requirement in rules if requirement.req_id in applicable and not requirement.id_problem
                 ),
             }
         profile_report[adapter] = {
@@ -2236,9 +2145,7 @@ def build_report(
         }
 
     countable = {
-        requirement.req_id
-        for requirement in requirements
-        if requirement.req_id and not requirement.id_problem
+        requirement.req_id for requirement in requirements if requirement.req_id and not requirement.id_problem
     }
     totals = {
         "rules": len(requirements),
@@ -2253,16 +2160,10 @@ def build_report(
         # Only IDs that count as covered above: defined once, well formed and in their own
         # draft. A claim citing any other ID shows up under unknown_references or the
         # warnings, never as coverage the totals don't count.
-        "coverage": {
-            req_id: sorted(sources)
-            for req_id, sources in sorted(coverage.items())
-            if req_id in countable
-        },
+        "coverage": {req_id: sorted(sources) for req_id, sources in sorted(coverage.items()) if req_id in countable},
         "unknown_references": unknown,
         # Every claim citing each unknown ID, including claims that cover nothing.
-        "unknown_reference_sources": {
-            req_id: sorted(set(cited[req_id])) for req_id in unknown
-        },
+        "unknown_reference_sources": {req_id: sorted(set(cited[req_id])) for req_id in unknown},
         "profiles": profile_report,
         "warnings": warnings,
     }
@@ -2332,8 +2233,7 @@ def apply_exclusions(
             continue
         if req_id in report["coverage"]:
             report["warnings"].append(
-                f"{req_id} is excluded as not testable but a claim covers it; "
-                "drop it from the exclusions"
+                f"{req_id} is excluded as not testable but a claim covers it; drop it from the exclusions"
             )
         elif not skipped_draft(req_id, only_drafts):
             report["warnings"].append(f"{req_id} is excluded but names no rule; drop it from the exclusions")
@@ -2484,9 +2384,7 @@ def render_markdown(report: dict[str, Any]) -> str:
         ]
         for adapter, entry in report["profiles"].items():
             for draft, counts in entry["drafts"].items():
-                lines.append(
-                    f"| {md_text(adapter)} | {md_text(draft)} | {counts['rules']} | {counts['covered']} |"
-                )
+                lines.append(f"| {md_text(adapter)} | {md_text(draft)} | {counts['rules']} | {counts['covered']} |")
     if report["unknown_references"]:
         lines += ["", "## Unknown requirement IDs", ""]
         lines += [
@@ -2546,9 +2444,7 @@ def git_commit(path: Path) -> str | None:
     """
 
     def git(*args: str) -> str:
-        return subprocess.run(
-            ["git", "-C", str(path), *args], capture_output=True, text=True, check=True
-        ).stdout
+        return subprocess.run(["git", "-C", str(path), *args], capture_output=True, text=True, check=True).stdout
 
     try:
         if Path(git("rev-parse", "--show-toplevel").strip()).resolve() != path.resolve():
@@ -2641,14 +2537,10 @@ def generate(
     # label stays '<HEAD>-dirty'.
     fingerprint_before = specs_fingerprint(specs_dir, drafts)
     commit_before = git_commit(specs_dir)
-    requirements, warnings, table_rows, draft_files = extract_all(
-        specs_dir, render, drafts
-    )
+    requirements, warnings, table_rows, draft_files = extract_all(specs_dir, render, drafts)
     commit = git_commit(specs_dir)
     if commit != commit_before:
-        raise ValueError(
-            f"{specs_dir} changed while it was read ({commit_before} -> {commit}); run again"
-        )
+        raise ValueError(f"{specs_dir} changed while it was read ({commit_before} -> {commit}); run again")
     if specs_fingerprint(specs_dir, drafts) != fingerprint_before:
         raise ValueError(f"{specs_dir} drafts changed while they were read; run again")
     claims = load_claims(
@@ -2677,9 +2569,7 @@ def generate(
     return report
 
 
-def checked_renderer(
-    specs_dir: Path, command: list[str] | None, drafts: frozenset[str] | None = None
-) -> KramdownRfc:
+def checked_renderer(specs_dir: Path, command: list[str] | None, drafts: frozenset[str] | None = None) -> KramdownRfc:
     """Return a kramdown-rfc renderer checked against the version specs_dir pins.
 
     A missing specs directory is reported first, as before kramdown-rfc was needed.
@@ -2697,9 +2587,7 @@ def main(argv: list[str] | None = None) -> int:
         type=Path,
         help="mpp-specs checkout; clones tempoxyz/mpp-specs when omitted",
     )
-    parser.add_argument(
-        "--ref", default="main", help="branch or tag to clone when --specs is omitted"
-    )
+    parser.add_argument("--ref", default="main", help="branch or tag to clone when --specs is omitted")
     parser.add_argument(
         "--json",
         type=Path,
@@ -2721,8 +2609,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument(
         "--drafts",
-        type=lambda value: frozenset(d.strip() for d in value.split(",") if d.strip())
-        or None,
+        type=lambda value: frozenset(d.strip() for d in value.split(",") if d.strip()) or None,
         help="comma-separated draft short names to report on, such as "
         "core,intent-charge,tempo-charge (default, or when empty: every draft)",
     )
@@ -2753,9 +2640,7 @@ def main(argv: list[str] | None = None) -> int:
             with tempfile.TemporaryDirectory(prefix="mpp-specs-") as directory:
                 specs_dir = clone_specs(Path(directory) / "mpp-specs", args.ref)
                 render = checked_renderer(specs_dir, args.kramdown_rfc, args.drafts)
-                report = generate(
-                    specs_dir, f"{SPECS_REPOSITORY}@{args.ref}", render, args.drafts
-                )
+                report = generate(specs_dir, f"{SPECS_REPOSITORY}@{args.ref}", render, args.drafts)
         if args.exclude:
             apply_exclusions(report, load_exclusions(args.exclude), args.drafts)
     except ValueError as error:

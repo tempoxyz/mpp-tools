@@ -95,7 +95,9 @@ class MergeBaseTests(unittest.TestCase):
 
     def write_manifests(self, mppx: str) -> None:
         self.write("conformance/package.json", json.dumps({"dependencies": {"mppx": mppx, "viem": "2.57.1"}}))
-        lock = {"packages": {"": {}, "node_modules/mppx": {"version": mppx}, "node_modules/viem": {"version": "2.57.1"}}}
+        lock = {
+            "packages": {"": {}, "node_modules/mppx": {"version": mppx}, "node_modules/viem": {"version": "2.57.1"}}
+        }
         self.write("conformance/package-lock.json", json.dumps(lock))
 
     def commit(self, message: str) -> None:

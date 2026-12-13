@@ -167,8 +167,7 @@ def flow_case_url(base_url: str, flow_case: dict[str, Any], *, retry: bool = Fal
 def load_golden_results() -> list[dict[str, Any]]:
     if not FLOW_RESULTS.exists():
         raise RuntimeError(
-            f"Missing flow golden file: {FLOW_RESULTS}. "
-            "Run scripts/flow_runner.py --update-golden to create it."
+            f"Missing flow golden file: {FLOW_RESULTS}. Run scripts/flow_runner.py --update-golden to create it."
         )
     return load_flow_results(FLOW_RESULTS)
 
@@ -202,11 +201,7 @@ def perform_request(
 ) -> tuple[int, Any, bytes]:
     method = flow_case.get("http_method", "GET")
     body = flow_case.get("retry_body", flow_case.get("body")) if retry else flow_case.get("body")
-    data = (
-        body.encode("utf-8")
-        if body is not None and method in {"POST", "PUT", "PATCH"}
-        else None
-    )
+    data = body.encode("utf-8") if body is not None and method in {"POST", "PUT", "PATCH"} else None
     request = urllib.request.Request(url, data=data, method=method)
     request.add_header("X-Flow-Client", client_name)
     if data is not None:
@@ -435,9 +430,7 @@ def run_client_http_flow_case(
         if "name" in body:
             result["response_name"] = body["name"]
     if flow_case.get("verify_body_preserved"):
-        result["body_preserved"] = bool(
-            isinstance(body, dict) and body.get("received_body") == flow_case.get("body")
-        )
+        result["body_preserved"] = bool(isinstance(body, dict) and body.get("received_body") == flow_case.get("body"))
         result["outcome"]["ok"] = bool(result["outcome"]["ok"] and result["body_preserved"])
     if flow_case.get("expect_no_authorization"):
         expected_response_name = flow_case.get("expect_response_name")
@@ -511,9 +504,7 @@ def run_json_rpc_flow_case(base_url: str, flow_case: dict[str, Any]) -> dict[str
     return {
         "name": name,
         "outcome": {"ok": 200 <= retry_status < 300, "status": retry_status},
-        "json_rpc_receipt": bool(
-            retry_json.get("result", {}).get("_meta", {}).get("org.paymentauth/receipt")
-        ),
+        "json_rpc_receipt": bool(retry_json.get("result", {}).get("_meta", {}).get("org.paymentauth/receipt")),
     }
 
 
@@ -585,7 +576,9 @@ def run_flow_case(
     credential = {"challenge": challenge, "payload": payload if payload is not None else {}}
     formatted = client.call("credential.format", credential)
     if not formatted.get("ok"):
-        return flow_error(name, status, f"credential_format: {adapter_error_message(formatted, 'credential format failed')}")
+        return flow_error(
+            name, status, f"credential_format: {adapter_error_message(formatted, 'credential format failed')}"
+        )
 
     retry_auth = None if flow_case.get("skip_authorization") else formatted.get("value", {}).get("header")
     if verbose:
@@ -665,9 +658,9 @@ def run_flow_case(
         ),
     }
     if flow_case.get("verify_body_preserved") and flow_case.get("body"):
-        result["body_preserved"] = (
-            isinstance(response_json, dict) and response_json.get("received_body") == flow_case.get("body")
-        )
+        result["body_preserved"] = isinstance(response_json, dict) and response_json.get(
+            "received_body"
+        ) == flow_case.get("body")
     if flow_case.get("check_cache_headers"):
         result["initial_cache_control"] = initial_cache_control
         result["retry_cache_control"] = retry_headers.get("Cache-Control") or retry_headers.get("cache-control")
@@ -758,13 +751,15 @@ def compare_results(
                 continue
 
             # Other required capabilities remain hard conformance failures.
-            results.append(RunResult(
-                adapter=adapter,
-                name=str(name),
-                passed=False,
-                error=f"adapter skipped a case the golden reference did not skip "
-                f"(missing required capability: {requires})",
-            ))
+            results.append(
+                RunResult(
+                    adapter=adapter,
+                    name=str(name),
+                    passed=False,
+                    error=f"adapter skipped a case the golden reference did not skip "
+                    f"(missing required capability: {requires})",
+                )
+            )
             unmatched.discard(name)
             continue
         want, got = normalize_result(golden), normalize_result(entry)
@@ -876,7 +871,9 @@ def main() -> int:
                 continue
             log(f"Running {adapter_name} flow...", args.output, end="", flush=True)
             try:
-                adapter_results = compare_results(golden, run_adapter_flows(adapter, base_url, args.verbose), adapter_name)
+                adapter_results = compare_results(
+                    golden, run_adapter_flows(adapter, base_url, args.verbose), adapter_name
+                )
                 results.extend(adapter_results)
                 failed = sum(1 for result in adapter_results if not result.passed)
                 log(" ok" if failed == 0 else " failed", args.output)

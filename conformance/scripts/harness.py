@@ -107,16 +107,12 @@ def validate_vector_scenarios(vector: dict[str, Any], label: str) -> None:
             if wire_field not in scenario:
                 raise ValueError(f"{scenario_label} parse test requires {wire_field}")
             if tests["parse"] is True and input_field not in scenario:
-                raise ValueError(
-                    f"{scenario_label} successful parse test requires {input_field}"
-                )
+                raise ValueError(f"{scenario_label} successful parse test requires {input_field}")
         if "format" in tests:
             if input_field not in scenario:
                 raise ValueError(f"{scenario_label} format test requires {input_field}")
             if tests["format"] is True and wire_field not in scenario:
-                raise ValueError(
-                    f"{scenario_label} successful format test requires {wire_field}"
-                )
+                raise ValueError(f"{scenario_label} successful format test requires {wire_field}")
         if "roundtrip" in tests and input_field not in scenario:
             raise ValueError(f"{scenario_label} roundtrip test requires {input_field}")
 
@@ -296,11 +292,7 @@ class AdapterClient:
         request: dict[str, Any] = {"schema": 1, "op": op, "input": input_value}
         if context:
             request["context"] = context
-        request_schema = (
-            "adapter-request.schema.json"
-            if validate_input
-            else "adapter-request-envelope.schema.json"
-        )
+        request_schema = "adapter-request.schema.json" if validate_input else "adapter-request-envelope.schema.json"
         validate_value(request, request_schema, f"{self.adapter.name} request")
 
         stdout = self._exchange(request, timeout)
@@ -425,7 +417,9 @@ class AdapterClient:
             return {"ok": False, "error": {"type": "unknown_error", "message": str(exc)}}
 
         if result.returncode != 0:
-            message = result.stderr.strip() or result.stdout.strip() or f"Command failed with exit code {result.returncode}"
+            message = (
+                result.stderr.strip() or result.stdout.strip() or f"Command failed with exit code {result.returncode}"
+            )
             return {"ok": False, "error": {"type": "unknown_error", "message": message}}
         return result.stdout
 
@@ -523,7 +517,10 @@ class AdapterSession(AdapterClient):
         if line is None:
             code = process.wait()
             self._stop(graceful=False)
-            return {"ok": False, "error": {"type": "unknown_error", "message": f"Adapter process exited with code {code}"}}
+            return {
+                "ok": False,
+                "error": {"type": "unknown_error", "message": f"Adapter process exited with code {code}"},
+            }
         return line
 
     def _stop(self, *, graceful: bool) -> None:

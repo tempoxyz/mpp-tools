@@ -64,11 +64,34 @@ class TempoNode:
                 s.bind(("127.0.0.1", 0))
                 port = s.getsockname()[1]
             self.container = f"mpp-conformance-tempo-{port}"
-            subprocess.run([
-                "docker", "run", "-d", "--rm", "--name", self.container, "-p", f"127.0.0.1:{port}:8545", image,
-                "node", "--dev", "--dev.block-time", "1sec", "--http", "--http.addr", "0.0.0.0",
-                "--http.port", "8545", "--http.api", "all", "--chain", "dev",
-            ], check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(
+                [
+                    "docker",
+                    "run",
+                    "-d",
+                    "--rm",
+                    "--name",
+                    self.container,
+                    "-p",
+                    f"127.0.0.1:{port}:8545",
+                    image,
+                    "node",
+                    "--dev",
+                    "--dev.block-time",
+                    "1sec",
+                    "--http",
+                    "--http.addr",
+                    "0.0.0.0",
+                    "--http.port",
+                    "8545",
+                    "--http.api",
+                    "all",
+                    "--chain",
+                    "dev",
+                ],
+                check=True,
+                stdout=subprocess.DEVNULL,
+            )
             self.url = f"http://127.0.0.1:{port}"
         try:
             self._wait_ready()
@@ -119,8 +142,12 @@ class TempoNode:
 
     def stop(self) -> None:
         if self.container:
-            subprocess.run(["docker", "rm", "-f", self.container], check=False,
-                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            subprocess.run(
+                ["docker", "rm", "-f", self.container],
+                check=False,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
             self.container = None
 
 
@@ -137,7 +164,11 @@ class SharedNode:
             if self._node is None and self._error is None:
                 try:
                     self._node = TempoNode()
-                except (OSError, subprocess.SubprocessError, NodeError) as exc:  # reported on every scenario that needs it
+                except (
+                    OSError,
+                    subprocess.SubprocessError,
+                    NodeError,
+                ) as exc:  # reported on every scenario that needs it
                     self._error = f"{type(exc).__name__}: {exc}"
             if self._node is None:
                 raise NodeError(self._error or "Tempo node unavailable")
@@ -154,21 +185,21 @@ class SharedNode:
 def _rlp_item(data: bytes, i: int) -> tuple[Any, int]:
     b = data[i]
     if b < 0x80:
-        return data[i:i + 1], i + 1
-    if b < 0xb8:
+        return data[i : i + 1], i + 1
+    if b < 0xB8:
         n = b - 0x80
-        return data[i + 1:i + 1 + n], i + 1 + n
-    if b < 0xc0:
-        ln = b - 0xb7
-        n = int.from_bytes(data[i + 1:i + 1 + ln], "big")
+        return data[i + 1 : i + 1 + n], i + 1 + n
+    if b < 0xC0:
+        ln = b - 0xB7
+        n = int.from_bytes(data[i + 1 : i + 1 + ln], "big")
         start = i + 1 + ln
-        return data[start:start + n], start + n
-    if b < 0xf8:
-        n = b - 0xc0
+        return data[start : start + n], start + n
+    if b < 0xF8:
+        n = b - 0xC0
         start = i + 1
     else:
-        ln = b - 0xf7
-        n = int.from_bytes(data[i + 1:i + 1 + ln], "big")
+        ln = b - 0xF7
+        n = int.from_bytes(data[i + 1 : i + 1 + ln], "big")
         start = i + 1 + ln
     end = start + n
     items, j = [], start
@@ -215,8 +246,12 @@ def decode_call(to: bytes, value: bytes, data: bytes) -> dict[str, Any]:
     if selector == TRANSFER and len(args) == 64:
         call.update(function="transfer", recipient=_hex(args[12:32]), amount=str(_int(args[32:64])))
     elif selector == TRANSFER_WITH_MEMO and len(args) == 96:
-        call.update(function="transferWithMemo", recipient=_hex(args[12:32]), amount=str(_int(args[32:64])),
-                    memo=normalize_memo(_hex(args[64:96])))
+        call.update(
+            function="transferWithMemo",
+            recipient=_hex(args[12:32]),
+            amount=str(_int(args[32:64])),
+            memo=normalize_memo(_hex(args[64:96])),
+        )
     else:
         call["data"] = _hex(data)
     if _int(value):
@@ -228,6 +263,7 @@ def _expires_epoch(expires: str | None) -> int | None:
     if not expires:
         return None
     from datetime import datetime
+
     return int(datetime.fromisoformat(expires).timestamp())
 
 
@@ -282,8 +318,9 @@ def decode_transaction(raw_hex: str, expires: str | None = None) -> dict[str, An
     return view
 
 
-def normalize_credential(node: TempoNode, value: dict[str, Any], expires: str | None = None,
-                         check_valid_before: bool = False) -> dict[str, Any]:
+def normalize_credential(
+    node: TempoNode, value: dict[str, Any], expires: str | None = None, check_valid_before: bool = False
+) -> dict[str, Any]:
     """Turn a tempo.charge.credential_node result into its comparable view.
 
     validBeforeWithinExpires is reported only with check_valid_before, which

@@ -91,9 +91,7 @@ def check(server: str, case: dict[str, Any], results: list[dict[str, Any]]) -> N
         if row.get("exposed"):
             raise AssertionError(f"{server} {name}: exposed {', '.join(row['exposed'])}")
         if actual != expected:
-            raise AssertionError(
-                f"{server} {name}: expected status/settled/handled {expected}, observed {actual}"
-            )
+            raise AssertionError(f"{server} {name}: expected status/settled/handled {expected}, observed {actual}")
         if not paid and "receipt" in row:
             raise AssertionError(f"{server} {name}: unexpected receipt")
 

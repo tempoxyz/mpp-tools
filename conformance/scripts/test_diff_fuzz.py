@@ -67,7 +67,9 @@ class NormalizeTests(unittest.TestCase):
             {"id": "a", "realm": "", "method": "m", "intent": "i", "request": {}},
         )
         receipt = {"status": "success", "timestamp": "t", "reference": "r", "externalId": "", "extra": {}}
-        self.assertEqual(normalize_value("receipt.parse", receipt), {"status": "success", "timestamp": "t", "reference": "r"})
+        self.assertEqual(
+            normalize_value("receipt.parse", receipt), {"status": "success", "timestamp": "t", "reference": "r"}
+        )
 
     def test_large_integers_compare_as_doubles(self) -> None:
         reference = {"status": "success", "timestamp": "t", "reference": "r", "extra": {"amount": 55411802852030330}}
@@ -109,17 +111,24 @@ class NormalizeTests(unittest.TestCase):
         self.assertIsInstance(normalized, float)
 
     def test_outcome_classes(self) -> None:
-        self.assertEqual(outcome("receipt.parse", {"ok": True, "value": {"status": "success", "method": None}}),
-                         {"class": "ok", "value": {"status": "success"}})
-        self.assertEqual(outcome("receipt.parse", {"ok": False, "error": {"type": "parse_error", "message": "x"}}),
-                         {"class": "error", "type": "parse_error"})
-        self.assertEqual(outcome("receipt.parse", {"ok": False, "error": {"type": "unknown_error", "message": "Timeout"}})["class"],
-                         "crash")
+        self.assertEqual(
+            outcome("receipt.parse", {"ok": True, "value": {"status": "success", "method": None}}),
+            {"class": "ok", "value": {"status": "success"}},
+        )
+        self.assertEqual(
+            outcome("receipt.parse", {"ok": False, "error": {"type": "parse_error", "message": "x"}}),
+            {"class": "error", "type": "parse_error"},
+        )
+        self.assertEqual(
+            outcome("receipt.parse", {"ok": False, "error": {"type": "unknown_error", "message": "Timeout"}})["class"],
+            "crash",
+        )
 
 
 class ErrorCauseTests(unittest.TestCase):
     def test_input_values_do_not_split_causes(self) -> None:
         from diff_fuzz import error_cause
+
         self.assertEqual(
             error_cause("Invalid payment method id: 'a0'"),
             error_cause("Invalid payment method id: 'zz9'"),
@@ -128,6 +137,7 @@ class ErrorCauseTests(unittest.TestCase):
 
     def test_mppx_issue_lists_reduce_to_paths_and_codes(self) -> None:
         from diff_fuzz import error_cause
+
         message = json.dumps([{"code": "invalid_type", "path": ["method"], "message": "Invalid input"}], indent=2)
         self.assertEqual(error_cause(message), "method:invalid_type")
 
@@ -157,7 +167,6 @@ class ClassifyTests(unittest.TestCase):
         actual = {"challenge": {"id": "b", "request": {"a": 1, "b": 3}}, "payload": {"x": 2}}
         self.assertEqual(diff_fields(expected, actual), ("challenge.id", "challenge.request", "payload"))
 
-
     def test_diff_fields_stops_naming_fields_in_deeply_nested_values(self) -> None:
         expected: dict = {"a": 1}
         actual: dict = {"a": 2}
@@ -165,8 +174,10 @@ class ClassifyTests(unittest.TestCase):
             expected, actual = {"a": expected}, {"a": actual}
         fields = diff_fields({"id": "x", "extra-field": expected}, {"id": "x", "extra-field": actual})
         self.assertEqual(fields, ("extra-field" + ".a" * (MAX_FIELD_DEPTH - 1),))
-        self.assertEqual(classify({"class": "ok", "value": expected}, {"class": "ok", "value": actual}),
-                         ("value", (".".join(["a"] * MAX_FIELD_DEPTH),)))
+        self.assertEqual(
+            classify({"class": "ok", "value": expected}, {"class": "ok", "value": actual}),
+            ("value", (".".join(["a"] * MAX_FIELD_DEPTH),)),
+        )
 
 
 class AllowlistTests(unittest.TestCase):
@@ -196,24 +207,37 @@ class AllowlistTests(unittest.TestCase):
         self.assertIsNone(find_allowlisted(entries, divergence(kind="value", fields=("timestamp", "method"))))
 
     def test_value_fields_compose_across_entries(self) -> None:
-        entries = parse_allowlist({"entries": [
-            entry(id="a", kinds=["value"], fields=["timestamp"]),
-            entry(id="b", kinds=["value"], fields=["extra"]),
-        ]})
+        entries = parse_allowlist(
+            {
+                "entries": [
+                    entry(id="a", kinds=["value"], fields=["timestamp"]),
+                    entry(id="b", kinds=["value"], fields=["extra"]),
+                ]
+            }
+        )
         self.assertIsNotNone(find_allowlisted(entries, divergence(kind="value", fields=("extra", "timestamp"))))
         self.assertIsNone(find_allowlisted(entries, divergence(kind="value", fields=("extra", "method"))))
 
     def test_message_pattern_matches_failing_side(self) -> None:
         entries = parse_allowlist({"entries": [entry(messagePattern="Invalid payment method")]})
-        rejected = divergence(actual={"ok": False, "error": {"type": "parse_error", "message": "Invalid payment method id: 'a0'"}})
+        rejected = divergence(
+            actual={"ok": False, "error": {"type": "parse_error", "message": "Invalid payment method id: 'a0'"}}
+        )
         self.assertIsNotNone(find_allowlisted(entries, rejected))
         self.assertIsNone(find_allowlisted(entries, divergence()))
 
     def test_decoded_pattern_matches_credential_and_receipt_json(self) -> None:
-        entries = parse_allowlist({"entries": [entry(
-            operations=["credential.parse", "receipt.parse"], kinds=["accepts"],
-            decodedPattern='(?m)^(challenge|receipt): .*"expires":null',
-        )]})
+        entries = parse_allowlist(
+            {
+                "entries": [
+                    entry(
+                        operations=["credential.parse", "receipt.parse"],
+                        kinds=["accepts"],
+                        decodedPattern='(?m)^(challenge|receipt): .*"expires":null',
+                    )
+                ]
+            }
+        )
         token = b64url('{"challenge":{"id":"0","expires": null},"payload":{}}')
         credential = divergence(operation="credential.parse", kind="accepts", input={"header": f"Payment {token}"})
         self.assertIsNotNone(find_allowlisted(entries, credential))
@@ -225,9 +249,17 @@ class AllowlistTests(unittest.TestCase):
         self.assertIsNone(find_allowlisted(entries, divergence(kind="accepts")))
 
     def test_decoded_pattern_sees_the_credential_members(self) -> None:
-        entries = parse_allowlist({"entries": [entry(
-            operations=["credential.parse"], kinds=["accepts"], decodedPattern='(?m)^credential: .*"source":null',
-        )]})
+        entries = parse_allowlist(
+            {
+                "entries": [
+                    entry(
+                        operations=["credential.parse"],
+                        kinds=["accepts"],
+                        decodedPattern='(?m)^credential: .*"source":null',
+                    )
+                ]
+            }
+        )
         token = b64url('{"challenge":{"id":"0"},"payload":{},"source":null}')
         credential = divergence(operation="credential.parse", kind="accepts", input={"header": f"Payment {token}"})
         self.assertIsNotNone(find_allowlisted(entries, credential))
@@ -236,9 +268,17 @@ class AllowlistTests(unittest.TestCase):
         self.assertIsNone(find_allowlisted(entries, echo))
 
     def test_decoded_pattern_sees_the_request(self) -> None:
-        entries = parse_allowlist({"entries": [entry(
-            operations=["credential.parse", "challenge.parse"], kinds=["value"], decodedPattern='(?m)^request: .*"__proto__"',
-        )]})
+        entries = parse_allowlist(
+            {
+                "entries": [
+                    entry(
+                        operations=["credential.parse", "challenge.parse"],
+                        kinds=["value"],
+                        decodedPattern='(?m)^request: .*"__proto__"',
+                    )
+                ]
+            }
+        )
         request = b64url('{"__proto__":null}')
         token = b64url(json.dumps({"challenge": {"id": "0", "request": request}, "payload": {}}))
         credential = divergence(operation="credential.parse", kind="value", input={"header": f"Payment {token}"})
@@ -320,60 +360,81 @@ class VectorScenarioTests(unittest.TestCase):
         self.assert_valid_vector("challenge.parse", scenario)
 
     def test_parse_error_reproducer(self) -> None:
-        scenario = reproducer(divergence(
-            operation="receipt.parse",
-            kind="accepts",
-            input={"header": "=e30"},
-            reference={"ok": False, "error": {"type": "parse_error", "message": "x"}},
-            actual={"ok": True, "value": {}},
-        ))
+        scenario = reproducer(
+            divergence(
+                operation="receipt.parse",
+                kind="accepts",
+                input={"header": "=e30"},
+                reference={"ok": False, "error": {"type": "parse_error", "message": "x"}},
+                actual={"ok": True, "value": {}},
+            )
+        )
         self.assertNotIn("object", scenario)
         self.assertEqual(scenario["tests"], {"parse": {"success": False, "error_type": "parse_error"}})
         self.assert_valid_vector("receipt.parse", scenario)
 
     def test_format_and_text_and_generate_reproducers(self) -> None:
         challenge = {"id": "a", "realm": "r", "method": "m", "intent": "i", "request": {}}
-        scenario = reproducer(divergence(
-            operation="challenge.format", kind="value", input=challenge,
-            reference={"ok": True, "value": {"header": 'Payment id="a"'}},
-        ))
+        scenario = reproducer(
+            divergence(
+                operation="challenge.format",
+                kind="value",
+                input=challenge,
+                reference={"ok": True, "value": {"header": 'Payment id="a"'}},
+            )
+        )
         self.assertEqual(scenario["object"], challenge)
         self.assertEqual(scenario["wire"], 'Payment id="a"')
         self.assertEqual(scenario["tests"], {"format": "exact"})
         self.assertEqual(scenario["adapters"], ["typescript", "python"])
         self.assert_valid_vector("challenge.format", scenario)
 
-        scenario = reproducer(divergence(
-            operation="challenge.format", kind="rejects", input=challenge,
-            reference={"ok": True, "value": {"header": 'Payment id="a"'}},
-        ))
+        scenario = reproducer(
+            divergence(
+                operation="challenge.format",
+                kind="rejects",
+                input=challenge,
+                reference={"ok": True, "value": {"header": 'Payment id="a"'}},
+            )
+        )
         self.assertEqual(scenario["tests"], {"format": True})
         self.assertNotIn("adapters", scenario)
 
-        scenario = reproducer(divergence(
-            operation="base64url.decode", input={"text": "YQ"},
-            reference={"ok": True, "value": {"text": "a"}},
-        ))
+        scenario = reproducer(
+            divergence(
+                operation="base64url.decode",
+                input={"text": "YQ"},
+                reference={"ok": True, "value": {"text": "a"}},
+            )
+        )
         self.assertEqual((scenario["encoded"], scenario["decoded"]), ("YQ", "a"))
         self.assert_valid_vector("base64url.decode", scenario)
 
         params = {"secretKey": "k", "realm": "r", "method": "m", "intent": "i", "request": {}}
-        scenario = reproducer(divergence(
-            operation="challenge.id", input=params,
-            reference={"ok": True, "value": {"id": "abc"}},
-        ))
+        scenario = reproducer(
+            divergence(
+                operation="challenge.id",
+                input=params,
+                reference={"ok": True, "value": {"id": "abc"}},
+            )
+        )
         self.assertEqual((scenario["input"], scenario["expected"]), (params, "abc"))
         self.assert_valid_vector("challenge.id", scenario)
 
     def test_reference_crash_has_no_reproducer(self) -> None:
-        self.assertIsNone(vector_scenario(divergence(
-            kind="reference_crash",
-            reference={"ok": False, "error": {"type": "unknown_error", "message": "boom"}},
-            actual={"ok": False, "error": {"type": "parse_error", "message": "bad"}},
-        )))
+        self.assertIsNone(
+            vector_scenario(
+                divergence(
+                    kind="reference_crash",
+                    reference={"ok": False, "error": {"type": "unknown_error", "message": "boom"}},
+                    actual={"ok": False, "error": {"type": "parse_error", "message": "bad"}},
+                )
+            )
+        )
 
     def test_every_operation_names_a_vector_file(self) -> None:
         from harness import VECTORS_DIR
+
         for vector_file in VECTOR_FILES.values():
             self.assertTrue((VECTORS_DIR / vector_file).exists(), vector_file)
 
@@ -383,4 +444,3 @@ class VectorScenarioTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-

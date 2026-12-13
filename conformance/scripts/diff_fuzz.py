@@ -105,11 +105,7 @@ def _drop_empty(value: Any, required: set[str]) -> Any:
     """Drop optional fields that are null, "" or {}: SDKs differ in omitting them."""
     if not isinstance(value, dict):
         return value
-    return {
-        key: item
-        for key, item in value.items()
-        if key in required or item not in (None, "", {})
-    }
+    return {key: item for key, item in value.items() if key in required or item not in (None, "", {})}
 
 
 def _number(value: Any) -> Any:
@@ -388,7 +384,15 @@ def parse_allowlist(document: Any, label: str = "allowlist") -> list[AllowlistEn
         if not isinstance(raw, dict):
             raise ValueError(f"{where} must be an object")
         allowed = {
-            "id", "adapters", "operations", "kinds", "category", "reason", "inputPattern", "messagePattern", "fields",
+            "id",
+            "adapters",
+            "operations",
+            "kinds",
+            "category",
+            "reason",
+            "inputPattern",
+            "messagePattern",
+            "fields",
             "decodedPattern",
         }
         unknown = set(raw) - allowed
@@ -422,18 +426,20 @@ def parse_allowlist(document: Any, label: str = "allowlist") -> list[AllowlistEn
         fields = raw.get("fields")
         if fields is not None and (not isinstance(fields, list) or not all(isinstance(f, str) for f in fields)):
             raise ValueError(f"{where} fields must be a list of strings")
-        entries.append(AllowlistEntry(
-            id=raw["id"],
-            adapters=lists["adapters"],
-            operations=lists["operations"],
-            kinds=lists["kinds"],
-            category=raw["category"],
-            reason=raw["reason"],
-            input_pattern=patterns["inputPattern"],
-            message_pattern=patterns["messagePattern"],
-            fields=tuple(fields) if fields is not None else None,
-            decoded_pattern=patterns["decodedPattern"],
-        ))
+        entries.append(
+            AllowlistEntry(
+                id=raw["id"],
+                adapters=lists["adapters"],
+                operations=lists["operations"],
+                kinds=lists["kinds"],
+                category=raw["category"],
+                reason=raw["reason"],
+                input_pattern=patterns["inputPattern"],
+                message_pattern=patterns["messagePattern"],
+                fields=tuple(fields) if fields is not None else None,
+                decoded_pattern=patterns["decodedPattern"],
+            )
+        )
     return entries
 
 
@@ -529,8 +535,24 @@ def vector_scenario(divergence: Divergence) -> dict[str, Any] | None:
 
 TOKEN_CHARS = string.ascii_letters + string.digits + "!#$%&'*+-.^_`|~"
 B64URL_CHARS = string.ascii_letters + string.digits + "-_"
-INTERESTING_CHARS = ['"', "\\", ",", "=", " ", "\t", "\r\n", "\n", ";", "\x00", "\x7f", "\u00e9", "\u2028", "\U0001f600", "\ufeff"]
-DECOYS = ['Payment ', 'payment=', ' Payment id="decoy"', 'Basic realm="Payment id=\\"x\\""', "Bearer, "]
+INTERESTING_CHARS = [
+    '"',
+    "\\",
+    ",",
+    "=",
+    " ",
+    "\t",
+    "\r\n",
+    "\n",
+    ";",
+    "\x00",
+    "\x7f",
+    "\u00e9",
+    "\u2028",
+    "\U0001f600",
+    "\ufeff",
+]
+DECOYS = ["Payment ", "payment=", ' Payment id="decoy"', 'Basic realm="Payment id=\\"x\\""', "Bearer, "]
 
 identifier = st.from_regex(r"\A[a-z][a-z0-9_-]{0,9}\Z")
 token = st.text(alphabet=TOKEN_CHARS, min_size=1, max_size=12)
@@ -561,10 +583,12 @@ timestamp = st.datetimes(
     min_value=datetime(1970, 1, 1),
     max_value=datetime(2999, 12, 31),
 ).flatmap(
-    lambda moment: st.sampled_from([
-        moment.strftime("%Y-%m-%dT%H:%M:%SZ"),
-        moment.strftime("%Y-%m-%dT%H:%M:%S.") + f"{moment.microsecond // 1000:03d}Z",
-    ])
+    lambda moment: st.sampled_from(
+        [
+            moment.strftime("%Y-%m-%dT%H:%M:%SZ"),
+            moment.strftime("%Y-%m-%dT%H:%M:%S.") + f"{moment.microsecond // 1000:03d}Z",
+        ]
+    )
 )
 
 
@@ -627,12 +651,14 @@ def quote(value: str, escape_all: bool = False) -> str:
     return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
-huge_json = st.sampled_from([
-    "[" * 5000 + "]" * 5000,
-    '{"a":' * 2000 + "1" + "}" * 2000,
-    json.dumps({"amount": "1" * 70000}),
-    json.dumps({f"k{i}": i for i in range(5000)}),
-])
+huge_json = st.sampled_from(
+    [
+        "[" * 5000 + "]" * 5000,
+        '{"a":' * 2000 + "1" + "}" * 2000,
+        json.dumps({"amount": "1" * 70000}),
+        json.dumps({f"k{i}": i for i in range(5000)}),
+    ]
+)
 request_param = st.one_of(
     json_object.map(lambda value: b64url(json.dumps(value, separators=(",", ":")))),
     json_value.map(lambda value: b64url(json.dumps(value))),
@@ -640,7 +666,7 @@ request_param = st.one_of(
     huge_json.map(b64url),
     st.binary(max_size=24).map(b64url),
     st.text(alphabet=B64URL_CHARS + "=+/. ", max_size=24),
-    st.sampled_from(['e30', 'e30=', 'e30==', 'eyJhIjoxLCJhIjoyfQ', '', 'bnVsbA', 'W10']),
+    st.sampled_from(["e30", "e30=", "e30==", "eyJhIjoxLCJhIjoyfQ", "", "bnVsbA", "W10"]),
 )
 
 
@@ -650,7 +676,9 @@ def challenge_headers(draw: st.DrawFn) -> str:
     params = {key: value for key, value in draw(challenges()).items() if key != "request"}
     params["request"] = draw(request_param)
     items = [(key, value) for key, value in params.items() if draw(st.integers(0, 9)) > 0]
-    items += draw(st.lists(st.tuples(st.sampled_from(["id", "realm", "x-ext", "Request", "ID"]), header_text), max_size=2))
+    items += draw(
+        st.lists(st.tuples(st.sampled_from(["id", "realm", "x-ext", "Request", "ID"]), header_text), max_size=2)
+    )
     items = draw(st.permutations(items))
     parts = []
     for key, value in items:
@@ -664,8 +692,8 @@ def challenge_headers(draw: st.DrawFn) -> str:
     scheme = draw(st.sampled_from(["Payment", "Payment", "payment", "PAYMENT", "PayMent", "Payments"]))
     space = draw(st.sampled_from([" ", " ", "  ", "\t", ""]))
     header = f"{scheme}{space}{sep.join(parts)}"
-    prefix = draw(st.sampled_from(["", "", "", "Basic realm=\"x\", ", "Bearer, ", 'Basic realm="Payment id=\\"x\\"", ']))
-    suffix = draw(st.sampled_from(["", "", "", ", Basic realm=\"y\"", ",", ", Payment id=\"second\""]))
+    prefix = draw(st.sampled_from(["", "", "", 'Basic realm="x", ', "Bearer, ", 'Basic realm="Payment id=\\"x\\"", ']))
+    suffix = draw(st.sampled_from(["", "", "", ', Basic realm="y"', ",", ', Payment id="second"']))
     return mutate(draw, prefix + header + suffix)
 
 
@@ -677,7 +705,7 @@ def mutate(draw: st.DrawFn, text: str) -> str:
         if edit == "insert":
             text = text[:position] + draw(st.sampled_from(INTERESTING_CHARS)) + text[position:]
         elif edit == "delete":
-            text = text[:position] + text[position + 1:]
+            text = text[:position] + text[position + 1 :]
         else:
             text = text[:position] + draw(st.sampled_from(DECOYS)) + text[position:]
     return text
@@ -713,18 +741,24 @@ def base64_json_headers(draw: st.DrawFn, documents: st.SearchStrategy[dict[str, 
     if draw(st.booleans()):
         document = _tweak_json(draw, document)
     raw = json.dumps(document, separators=(",", ":"), ensure_ascii=draw(st.booleans()))
-    encoded = draw(st.one_of(
-        st.just(b64url(raw)),
-        st.just(b64url(raw)),
-        st.just(base64.b64encode(raw.encode()).decode()),
-        st.just(b64url(raw) + "=="),
-        huge_json.map(b64url),
-        st.binary(max_size=24).map(b64url),
-        st.text(alphabet=B64URL_CHARS + "=+/. ", max_size=24),
-    ))
+    encoded = draw(
+        st.one_of(
+            st.just(b64url(raw)),
+            st.just(b64url(raw)),
+            st.just(base64.b64encode(raw.encode()).decode()),
+            st.just(b64url(raw) + "=="),
+            huge_json.map(b64url),
+            st.binary(max_size=24).map(b64url),
+            st.text(alphabet=B64URL_CHARS + "=+/. ", max_size=24),
+        )
+    )
     if scheme:
-        prefix = draw(st.sampled_from(["Payment ", "Payment ", "payment ", "PAYMENT ", "Payment  ", "Payment\t", "Payment", "Bearer "]))
-        encoded = prefix + encoded + draw(st.sampled_from(["", "", ", Basic realm=\"x\"", ","]))
+        prefix = draw(
+            st.sampled_from(
+                ["Payment ", "Payment ", "payment ", "PAYMENT ", "Payment  ", "Payment\t", "Payment", "Bearer "]
+            )
+        )
+        encoded = prefix + encoded + draw(st.sampled_from(["", "", ', Basic realm="x"', ","]))
     return mutate(draw, encoded)
 
 
@@ -749,7 +783,9 @@ credential_header = st.one_of(
 def challenge_id_inputs(draw: st.DrawFn) -> dict[str, Any]:
     challenge = draw(challenges())
     params: dict[str, Any] = {
-        "secretKey": draw(st.one_of(st.just("test-vector-secret-minimum-32-byte-secret"), st.text(min_size=1, max_size=48))),
+        "secretKey": draw(
+            st.one_of(st.just("test-vector-secret-minimum-32-byte-secret"), st.text(min_size=1, max_size=48))
+        ),
         "realm": challenge["realm"],
         "method": challenge["method"],
         "intent": challenge["intent"],
@@ -764,28 +800,36 @@ def challenge_id_inputs(draw: st.DrawFn) -> dict[str, Any]:
 
 
 STRATEGIES: dict[str, st.SearchStrategy[Any]] = {
-    "challenge.parse": header_input(st.one_of(
-        challenge_headers(),
-        st.text(max_size=48),
-    )),
+    "challenge.parse": header_input(
+        st.one_of(
+            challenge_headers(),
+            st.text(max_size=48),
+        )
+    ),
     "challenge.format": challenges(),
-    "credential.parse": header_input(st.one_of(
-        base64_json_headers(credentials().map(credential_wire), scheme=True),
-        st.text(max_size=48),
-    )),
+    "credential.parse": header_input(
+        st.one_of(
+            base64_json_headers(credentials().map(credential_wire), scheme=True),
+            st.text(max_size=48),
+        )
+    ),
     "credential.format": credentials(),
-    "receipt.parse": header_input(st.one_of(
-        base64_json_headers(receipts(), scheme=False),
-        st.text(max_size=48),
-    )),
+    "receipt.parse": header_input(
+        st.one_of(
+            base64_json_headers(receipts(), scheme=False),
+            st.text(max_size=48),
+        )
+    ),
     "receipt.format": receipts(),
     "base64url.encode": text_input(st.text(max_size=64)),
-    "base64url.decode": text_input(st.one_of(
-        st.text(max_size=64).map(b64url),
-        st.binary(max_size=48).map(b64url),
-        st.text(alphabet=B64URL_CHARS + "=+/ \n", max_size=48),
-        st.text(max_size=24),
-    )),
+    "base64url.decode": text_input(
+        st.one_of(
+            st.text(max_size=64).map(b64url),
+            st.binary(max_size=48).map(b64url),
+            st.text(alphabet=B64URL_CHARS + "=+/ \n", max_size=48),
+            st.text(max_size=24),
+        )
+    ),
     "challenge.id": challenge_id_inputs(),
 }
 
@@ -814,9 +858,7 @@ class FuzzAdapters:
     def _call(self, name: str, operation: str, input_value: Any) -> dict[str, Any]:
         for attempt in range(2):
             try:
-                response = self.sessions[name].call(
-                    operation, input_value, timeout=CALL_TIMEOUT, validate_input=False
-                )
+                response = self.sessions[name].call(operation, input_value, timeout=CALL_TIMEOUT, validate_input=False)
             except Exception as exc:
                 # Responses that fail the operation's schema land here.
                 return {"ok": False, "error": {"type": "unknown_error", "message": str(exc)}}
@@ -866,9 +908,17 @@ class Fuzzer(FuzzAdapters):
             classified = classify(reference, outcomes[name])
             if classified:
                 kind, fields = classified
-                divergences.append(Divergence(
-                    operation, name, kind, fields, input_value, responses[self.reference], responses[name],
-                ))
+                divergences.append(
+                    Divergence(
+                        operation,
+                        name,
+                        kind,
+                        fields,
+                        input_value,
+                        responses[self.reference],
+                        responses[name],
+                    )
+                )
         parse_op = PARSE_FOR_FORMAT.get(operation)
         if parse_op and responses[self.reference].get("ok"):
             divergences += self.check(parse_op, responses[self.reference]["value"])
@@ -941,7 +991,9 @@ class Fuzzer(FuzzAdapters):
             for operation in pending:
                 if time.monotonic() >= deadline:
                     break
-                examples = CHUNK_EXAMPLES if max_examples is None else min(CHUNK_EXAMPLES, max_examples - done[operation])
+                examples = (
+                    CHUNK_EXAMPLES if max_examples is None else min(CHUNK_EXAMPLES, max_examples - done[operation])
+                )
                 chunk_seed = int.from_bytes(
                     hashlib.sha256(f"{base_seed}:{operation}:{round_index}".encode()).digest()[:8], "big"
                 )
@@ -973,7 +1025,9 @@ def render_finding(divergence: Divergence) -> str:
     ]
     scenario = vector_scenario(divergence)
     if scenario is None:
-        lines[-1] = f"  no vector scenario: {REFERENCE} crashed, so there is no result to expect. {REFERENCE_CRASH_NOTE}"
+        lines[-1] = (
+            f"  no vector scenario: {REFERENCE} crashed, so there is no result to expect. {REFERENCE_CRASH_NOTE}"
+        )
     else:
         lines.extend("    " + line for line in json.dumps(scenario, indent=2, ensure_ascii=False).splitlines())
     return "\n".join(lines)
@@ -983,7 +1037,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Differential fuzzing of conformance adapters against mppx.")
     parser.add_argument("--adapters", help="Comma-separated adapters to compare (default: all)")
     parser.add_argument("--operations", help=f"Comma-separated operations (default: {','.join(OPERATIONS)})")
-    parser.add_argument("--budget", type=float, help="Stop after this many seconds (default: 60 without --max-examples)")
+    parser.add_argument(
+        "--budget", type=float, help="Stop after this many seconds (default: 60 without --max-examples)"
+    )
     parser.add_argument("--max-examples", type=int, help="Examples per operation")
     parser.add_argument("--seed", type=int, help="Seed for reproducible runs (default: random)")
     parser.add_argument("--allowlist", type=Path, default=ALLOWLIST_PATH, help="Known-differences file")
@@ -1051,32 +1107,39 @@ def main(argv: list[str] | None = None) -> int:
     print(f"\n{len(fuzzer.findings)} new divergence(s). Reproduce with --seed {base_seed}.")
 
     if args.report:
-        args.report.write_text(json.dumps({
-            "seed": base_seed,
-            "adapters": sorted(adapters),
-            "buildErrors": build_errors,
-            "elapsedSeconds": round(elapsed, 1),
-            "cases": dict(fuzzer.cases),
-            "allowlisted": dict(fuzzer.allowlisted),
-            "divergences": [
+        args.report.write_text(
+            json.dumps(
                 {
-                    "operation": d.operation,
-                    "adapter": d.adapter,
-                    "kind": d.kind,
-                    "fields": list(d.fields),
-                    "input": d.input,
-                    "reference": d.reference,
-                    "actual": d.actual,
-                    "vectorFile": VECTOR_FILES[d.operation],
-                    "scenario": vector_scenario(d),
-                    **({"note": REFERENCE_CRASH_NOTE} if d.kind == "reference_crash" else {}),
-                }
-                for d in fuzzer.findings
-            ],
-        }, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+                    "seed": base_seed,
+                    "adapters": sorted(adapters),
+                    "buildErrors": build_errors,
+                    "elapsedSeconds": round(elapsed, 1),
+                    "cases": dict(fuzzer.cases),
+                    "allowlisted": dict(fuzzer.allowlisted),
+                    "divergences": [
+                        {
+                            "operation": d.operation,
+                            "adapter": d.adapter,
+                            "kind": d.kind,
+                            "fields": list(d.fields),
+                            "input": d.input,
+                            "reference": d.reference,
+                            "actual": d.actual,
+                            "vectorFile": VECTOR_FILES[d.operation],
+                            "scenario": vector_scenario(d),
+                            **({"note": REFERENCE_CRASH_NOTE} if d.kind == "reference_crash" else {}),
+                        }
+                        for d in fuzzer.findings
+                    ],
+                },
+                indent=2,
+                ensure_ascii=False,
+            )
+            + "\n",
+            encoding="utf-8",
+        )
     return 1 if fuzzer.findings or build_errors else 0
 
 
 if __name__ == "__main__":
     raise SystemExit(main())
-

@@ -135,7 +135,9 @@ def maven_releases(group: str, artifact: str, newest: int = 5) -> list[Release]:
     )[-newest:]
     releases = []
     for version in versions:
-        request = urllib.request.Request(f"{base}/{version}/{artifact}-{version}.pom", method="HEAD", headers={"User-Agent": USER_AGENT})
+        request = urllib.request.Request(
+            f"{base}/{version}/{artifact}-{version}.pom", method="HEAD", headers={"User-Agent": USER_AGENT}
+        )
         with urllib.request.urlopen(request, timeout=30) as response:
             releases.append((version, parsedate_to_datetime(response.headers["Last-Modified"])))
     return releases
@@ -260,7 +262,9 @@ def _go_lock(version: str) -> None:
 
 
 def _ruby_pin(version: str) -> bool:
-    return replace_line(ADAPTERS_DIR / "ruby" / "Gemfile", r"""^gem\s+["']mpp-rb["'].*$""", f'gem "mpp-rb", "{version}"')
+    return replace_line(
+        ADAPTERS_DIR / "ruby" / "Gemfile", r"""^gem\s+["']mpp-rb["'].*$""", f'gem "mpp-rb", "{version}"'
+    )
 
 
 def _ruby_lock(version: str) -> None:
@@ -283,34 +287,67 @@ def _java_lock(version: str) -> None:
 SDKS: dict[str, Sdk] = {
     sdk.adapter: sdk
     for sdk in (
-        Sdk("typescript", "mppx", "npm", lambda: npm_releases("mppx"), _typescript_current, _no_manifest_edit, _typescript_lock),
         Sdk(
-            "python", "pympp", "PyPI", lambda: pypi_releases("pympp"),
-            lambda: toml_package_version(ADAPTERS_DIR / "python" / "uv.lock", "pympp"), _python_pin, _python_lock,
+            "typescript",
+            "mppx",
+            "npm",
+            lambda: npm_releases("mppx"),
+            _typescript_current,
+            _no_manifest_edit,
+            _typescript_lock,
         ),
         Sdk(
-            "rust", "mpp", "crates.io", lambda: crates_releases("mpp"),
-            lambda: toml_package_version(ADAPTERS_DIR / "rust" / "Cargo.lock", "mpp"), _rust_pin, _rust_lock,
+            "python",
+            "pympp",
+            "PyPI",
+            lambda: pypi_releases("pympp"),
+            lambda: toml_package_version(ADAPTERS_DIR / "python" / "uv.lock", "pympp"),
+            _python_pin,
+            _python_lock,
         ),
         Sdk(
-            "go", "github.com/tempoxyz/mpp-go", "Go module proxy", lambda: go_releases("github.com/tempoxyz/mpp-go"),
+            "rust",
+            "mpp",
+            "crates.io",
+            lambda: crates_releases("mpp"),
+            lambda: toml_package_version(ADAPTERS_DIR / "rust" / "Cargo.lock", "mpp"),
+            _rust_pin,
+            _rust_lock,
+        ),
+        Sdk(
+            "go",
+            "github.com/tempoxyz/mpp-go",
+            "Go module proxy",
+            lambda: go_releases("github.com/tempoxyz/mpp-go"),
             lambda: lock_version(ADAPTERS_DIR / "go" / "go.mod", r"^\s*github\.com/tempoxyz/mpp-go\s+(\S+)"),
-            _no_manifest_edit, _go_lock,
+            _no_manifest_edit,
+            _go_lock,
         ),
         Sdk(
-            "ruby", "mpp-rb", "RubyGems", lambda: rubygems_releases("mpp-rb"),
-            lambda: lock_version(ADAPTERS_DIR / "ruby" / "Gemfile.lock", r"^    mpp-rb \(([^)]+)\)"), _ruby_pin, _ruby_lock,
+            "ruby",
+            "mpp-rb",
+            "RubyGems",
+            lambda: rubygems_releases("mpp-rb"),
+            lambda: lock_version(ADAPTERS_DIR / "ruby" / "Gemfile.lock", r"^    mpp-rb \(([^)]+)\)"),
+            _ruby_pin,
+            _ruby_lock,
         ),
         Sdk(
-            "java", "com.stripe:mpp-java", "Maven Central", lambda: maven_releases("com.stripe", "mpp-java"),
+            "java",
+            "com.stripe:mpp-java",
+            "Maven Central",
+            lambda: maven_releases("com.stripe", "mpp-java"),
             lambda: lock_version(ADAPTERS_DIR / "java" / "gradle.lockfile", r"^com\.stripe:mpp-java:([^=]+)="),
-            _java_pin, _java_lock,
+            _java_pin,
+            _java_lock,
         ),
     )
 }
 
 
-def bump(adapters: list[str], min_age_days: float = DEFAULT_MIN_AGE_DAYS, now: datetime | None = None) -> list[dict[str, Any]]:
+def bump(
+    adapters: list[str], min_age_days: float = DEFAULT_MIN_AGE_DAYS, now: datetime | None = None
+) -> list[dict[str, Any]]:
     """Pin each adapter's SDK to its newest release at least min_age_days old; return one record per adapter."""
     global cutoff
     cutoff = (now or datetime.now(UTC)) - timedelta(days=min_age_days)
@@ -322,7 +359,11 @@ def bump(adapters: list[str], min_age_days: float = DEFAULT_MIN_AGE_DAYS, now: d
             record["from"] = sdk.current()
             record["to"], newest = pick_release(sdk.releases(), cutoff)
             # Never move a pin back, as when it already holds a release newer than the cutoff.
-            if record["from"] and _is_stable(record["from"]) and _version_tuple(record["from"]) > _version_tuple(record["to"]):
+            if (
+                record["from"]
+                and _is_stable(record["from"])
+                and _version_tuple(record["from"]) > _version_tuple(record["to"])
+            ):
                 record["to"] = record["from"]
             if newest != record["to"]:
                 record["newest"] = newest
@@ -488,7 +529,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     bump_parser.add_argument("--adapters", default=",".join(SDKS), help="Comma-separated adapters (default: all)")
     bump_parser.add_argument("--changes", type=Path, required=True, help="Write the version changes here (JSON)")
     bump_parser.add_argument(
-        "--min-age-days", type=float, default=DEFAULT_MIN_AGE_DAYS,
+        "--min-age-days",
+        type=float,
+        default=DEFAULT_MIN_AGE_DAYS,
         help=f"Skip releases newer than this; CI's registry proxy refuses them (default: {DEFAULT_MIN_AGE_DAYS})",
     )
     summary_parser = commands.add_parser("summary", help="Write the pull request body")
@@ -513,7 +556,10 @@ def main(argv: list[str] | None = None) -> int:
     changes = json.loads(args.changes.read_text(encoding="utf-8"))
     run_url = None
     if os.environ.get("GITHUB_RUN_ID"):
-        server, repository = os.environ.get("GITHUB_SERVER_URL", "https://github.com"), os.environ.get("GITHUB_REPOSITORY", "")
+        server, repository = (
+            os.environ.get("GITHUB_SERVER_URL", "https://github.com"),
+            os.environ.get("GITHUB_REPOSITORY", ""),
+        )
         run_url = f"{server}/{repository}/actions/runs/{os.environ['GITHUB_RUN_ID']}"
     body = render_summary(changes, golden_diffs(args.base), args.suite, run_url)
     if args.output:

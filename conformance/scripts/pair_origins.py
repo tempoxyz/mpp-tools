@@ -29,7 +29,16 @@ from pathlib import Path
 # Headers a proxy must not pass on, and the forwarding headers it sets itself
 # rather than trusting from the client.
 HOP_BY_HOP = frozenset(
-    {"connection", "keep-alive", "proxy-authenticate", "proxy-authorization", "te", "trailer", "transfer-encoding", "upgrade"}
+    {
+        "connection",
+        "keep-alive",
+        "proxy-authenticate",
+        "proxy-authorization",
+        "te",
+        "trailer",
+        "transfer-encoding",
+        "upgrade",
+    }
 )
 FORWARDING = frozenset({"forwarded", "x-forwarded-for", "x-forwarded-host", "x-forwarded-proto", "x-forwarded-port"})
 
@@ -89,12 +98,57 @@ def test_ca(address: str) -> TestCa:
                 encoding="utf-8",
             )
             commands: list[list[str | Path]] = [
-                ["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", ca_key, "-out", ca_file,
-                 "-days", "2", "-subj", "/CN=MPP pair conformance test CA",
-                 "-addext", "basicConstraints=critical,CA:TRUE", "-addext", "keyUsage=critical,keyCertSign,cRLSign"],
-                ["openssl", "req", "-newkey", "rsa:2048", "-nodes", "-keyout", key_file, "-out", csr, "-subj", f"/CN={address}"],
-                ["openssl", "x509", "-req", "-in", csr, "-CA", ca_file, "-CAkey", ca_key, "-CAcreateserial",
-                 "-out", cert_file, "-days", "2", "-extfile", extensions],
+                [
+                    "openssl",
+                    "req",
+                    "-x509",
+                    "-newkey",
+                    "rsa:2048",
+                    "-nodes",
+                    "-keyout",
+                    ca_key,
+                    "-out",
+                    ca_file,
+                    "-days",
+                    "2",
+                    "-subj",
+                    "/CN=MPP pair conformance test CA",
+                    "-addext",
+                    "basicConstraints=critical,CA:TRUE",
+                    "-addext",
+                    "keyUsage=critical,keyCertSign,cRLSign",
+                ],
+                [
+                    "openssl",
+                    "req",
+                    "-newkey",
+                    "rsa:2048",
+                    "-nodes",
+                    "-keyout",
+                    key_file,
+                    "-out",
+                    csr,
+                    "-subj",
+                    f"/CN={address}",
+                ],
+                [
+                    "openssl",
+                    "x509",
+                    "-req",
+                    "-in",
+                    csr,
+                    "-CA",
+                    ca_file,
+                    "-CAkey",
+                    ca_key,
+                    "-CAcreateserial",
+                    "-out",
+                    cert_file,
+                    "-days",
+                    "2",
+                    "-extfile",
+                    extensions,
+                ],
             ]
             for command in commands:
                 result = subprocess.run([str(part) for part in command], capture_output=True, text=True)
@@ -187,7 +241,9 @@ class ProxyOrigin:
         class Server(http.server.ThreadingHTTPServer):
             daemon_threads = True
 
-            def finish_request(self, request: socket.socket | tuple[bytes, socket.socket], client_address: object) -> None:
+            def finish_request(
+                self, request: socket.socket | tuple[bytes, socket.socket], client_address: object
+            ) -> None:
                 # A TCP server hands over the accepted socket, never a datagram pair.
                 assert isinstance(request, socket.socket)
                 # Runs in the connection's own thread, so a peer that never

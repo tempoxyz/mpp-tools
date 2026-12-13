@@ -15,12 +15,14 @@ MEMO = bytes.fromhex("ef1ed712011ece072f76bd8b82350e3a180fb9d0177aa2f3711128fb26
 def rlp(item) -> bytes:
     if isinstance(item, list):
         body = b"".join(rlp(i) for i in item)
-        return (bytes([0xC0 + len(body)]) if len(body) < 56 else
-                bytes([0xF7 + len(_be(len(body)))]) + _be(len(body))) + body
+        return (
+            bytes([0xC0 + len(body)]) if len(body) < 56 else bytes([0xF7 + len(_be(len(body)))]) + _be(len(body))
+        ) + body
     if len(item) == 1 and item[0] < 0x80:
         return item
-    return (bytes([0x80 + len(item)]) if len(item) < 56 else
-            bytes([0xB7 + len(_be(len(item)))]) + _be(len(item))) + item
+    return (
+        bytes([0x80 + len(item)]) if len(item) < 56 else bytes([0xB7 + len(_be(len(item)))]) + _be(len(item))
+    ) + item
 
 
 def _be(n: int) -> bytes:
@@ -28,27 +30,48 @@ def _be(n: int) -> bytes:
 
 
 def transfer_with_memo(amount: int) -> bytes:
-    return (bytes.fromhex("95777d59") + RECIPIENT.rjust(32, b"\0") + amount.to_bytes(32, "big") + MEMO)
+    return bytes.fromhex("95777d59") + RECIPIENT.rjust(32, b"\0") + amount.to_bytes(32, "big") + MEMO
 
 
 def tx(fee_token: bytes, fee_payer, prefix: int = 0x76, valid_before: int = 1_700_000_000) -> str:
-    fields = [_be(1337), b"", _be(100), _be(50000), [[TOKEN, b"", transfer_with_memo(1_000_000)]], [],
-              b"", b"", _be(valid_before), b"", fee_token, fee_payer, [], b"\x01" * 65]
+    fields = [
+        _be(1337),
+        b"",
+        _be(100),
+        _be(50000),
+        [[TOKEN, b"", transfer_with_memo(1_000_000)]],
+        [],
+        b"",
+        b"",
+        _be(valid_before),
+        b"",
+        fee_token,
+        fee_payer,
+        [],
+        b"\x01" * 65,
+    ]
     return "0x" + (bytes([prefix]) + rlp(fields)).hex()
 
 
 class DecodeTest(unittest.TestCase):
     def test_plain_transaction(self) -> None:
         view = decode_transaction(tx(TOKEN, b""))
-        self.assertEqual(view, {
-            "calls": [{
-                "to": "0x" + TOKEN.hex(), "function": "transferWithMemo", "recipient": "0x" + RECIPIENT.hex(),
-                "amount": "1000000",
-                "memo": "0xef1ed712011ece072f76bd8b82350e000000000000000000001128fb265e760d",
-            }],
-            "chainId": 1337,
-            "feePayer": "none",
-        })
+        self.assertEqual(
+            view,
+            {
+                "calls": [
+                    {
+                        "to": "0x" + TOKEN.hex(),
+                        "function": "transferWithMemo",
+                        "recipient": "0x" + RECIPIENT.hex(),
+                        "amount": "1000000",
+                        "memo": "0xef1ed712011ece072f76bd8b82350e000000000000000000001128fb265e760d",
+                    }
+                ],
+                "chainId": 1337,
+                "feePayer": "none",
+            },
+        )
 
     def test_fee_payer_placeholder_and_formats(self) -> None:
         placeholder = decode_transaction(tx(b"", b"\x00"))
@@ -69,8 +92,12 @@ class DecodeTest(unittest.TestCase):
 
     def test_valid_before_against_expires(self) -> None:
         expires = "2023-11-14T22:13:20Z"  # 1700000000
-        self.assertTrue(decode_transaction(tx(TOKEN, b"", valid_before=1_700_000_001), expires)["validBeforeWithinExpires"])
-        self.assertFalse(decode_transaction(tx(TOKEN, b"", valid_before=1_700_000_002), expires)["validBeforeWithinExpires"])
+        self.assertTrue(
+            decode_transaction(tx(TOKEN, b"", valid_before=1_700_000_001), expires)["validBeforeWithinExpires"]
+        )
+        self.assertFalse(
+            decode_transaction(tx(TOKEN, b"", valid_before=1_700_000_002), expires)["validBeforeWithinExpires"]
+        )
         self.assertFalse(decode_transaction(tx(TOKEN, b"", valid_before=0), expires)["validBeforeWithinExpires"])
         self.assertNotIn("validBeforeWithinExpires", decode_transaction(tx(TOKEN, b"")))
 

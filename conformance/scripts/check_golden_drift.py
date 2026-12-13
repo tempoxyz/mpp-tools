@@ -92,7 +92,9 @@ def drift_errors(changed: list[str], old_pins: Pins, new_pins: Pins) -> list[str
 
 
 def main(argv: list[str] | None = None, repo: Path = REPO_DIR) -> int:
-    parser = argparse.ArgumentParser(description="Fail on golden or snapshot changes without a reference package or fixture change.")
+    parser = argparse.ArgumentParser(
+        description="Fail on golden or snapshot changes without a reference package or fixture change."
+    )
     parser.add_argument("--base", required=True, help="Base branch commit of the pull request")
     parser.add_argument("--head", default="HEAD", help="Head commit (default: HEAD)")
     args = parser.parse_args(argv)

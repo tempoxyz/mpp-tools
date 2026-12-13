@@ -54,8 +54,18 @@ def check_latest(root, adapter, row, vectors):
     """Resolve a release with the pin workflow and verify the actual installation."""
     row["error"] = "release lookup or lock update"
     changes = root / "changes.json"
-    bump = command(root, sys.executable, "scripts/bump_reference_pins.py", "bump",
-                   "--adapters", adapter, "--min-age-days", "0", "--changes", changes)
+    bump = command(
+        root,
+        sys.executable,
+        "scripts/bump_reference_pins.py",
+        "bump",
+        "--adapters",
+        adapter,
+        "--min-age-days",
+        "0",
+        "--changes",
+        changes,
+    )
     (record,) = json.loads(changes.read_text())
     row["latest"] = record.get("newest", record.get("to"))
     if bump.returncode or not row["latest"] or "newest" in record:
@@ -74,8 +84,9 @@ def check_latest(root, adapter, row, vectors):
             row["error"] = "cannot verify Go module source (check replace directives)"
             return
     row["error"] = "vector runner"
-    run = command(root, sys.executable, "scripts/vector_runner.py", "--adapter", adapter,
-                  "--tempo-node", "--output", "json")
+    run = command(
+        root, sys.executable, "scripts/vector_runner.py", "--adapter", adapter, "--tempo-node", "--output", "json"
+    )
     report = json.loads(run.stdout)
     if (
         run.returncode != int(bool(report["failed"]))
@@ -83,8 +94,12 @@ def check_latest(root, adapter, row, vectors):
         or report["skipped"] != len(row["latest_skips"])
     ):
         return
-    row.update(passed=report["passed"], capability_skips=report["capability_skipped"],
-               node_skips=report["node_skipped"], failures=[])
+    row.update(
+        passed=report["passed"],
+        capability_skips=report["capability_skipped"],
+        node_skips=report["node_skipped"],
+        failures=[],
+    )
     for failure in report["errors"]:
         if failure.get("infrastructure", True):
             row["error"] = "build, runner or local node"
@@ -146,8 +161,10 @@ def render(row):
     if "error" in row:
         lines[0] += f"  NOT VERIFIED: {row['error']}"
     elif "failures" in row:
-        lines[0] += (f"  passed {row['passed']}  failed {len(row['failures'])}"
-                     f"  version skips {len(row['latest_skips'])}  capability skips {row['capability_skips']}")
+        lines[0] += (
+            f"  passed {row['passed']}  failed {len(row['failures'])}"
+            f"  version skips {len(row['latest_skips'])}  capability skips {row['capability_skips']}"
+        )
     for case in row.get("failures", []):
         lines.append(f"  FAIL    {case}")
     for case, rule in row["pin_skips"].items():

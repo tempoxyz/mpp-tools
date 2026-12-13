@@ -71,18 +71,11 @@ def path_matches(path: str, pattern: str) -> bool:
 def read_changed_files(path: Path) -> list[str]:
     if not path.exists():
         return []
-    return [
-        line.strip()
-        for line in path.read_text(encoding="utf-8").splitlines()
-        if line.strip()
-    ]
+    return [line.strip() for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
 
 
 def matrix(adapters: list[str]) -> list[dict[str, str]]:
-    return [
-        {"adapter": adapter, "install-target": ADAPTER_TARGETS[adapter]}
-        for adapter in adapters
-    ]
+    return [{"adapter": adapter, "install-target": ADAPTER_TARGETS[adapter]} for adapter in adapters]
 
 
 def output(values: dict[str, str]) -> None:
@@ -103,20 +96,13 @@ def select_adapters(event_name: str, changed_files: list[str]) -> tuple[list[str
         return ADAPTER_ORDER, "non-PR event runs the full suite"
     if not changed_files:
         return ADAPTER_ORDER, "no changed file list; running the full suite"
-    if any(
-        any(path_matches(path, pattern) for pattern in FULL_PATTERNS)
-        for path in changed_files
-    ):
+    if any(any(path_matches(path, pattern) for pattern in FULL_PATTERNS) for path in changed_files):
         return ADAPTER_ORDER, "shared conformance files changed"
 
     selected = [
         adapter
         for adapter in ADAPTER_ORDER
-        if any(
-            path_matches(path, pattern)
-            for path in changed_files
-            for pattern in ADAPTER_PATTERNS[adapter]
-        )
+        if any(path_matches(path, pattern) for path in changed_files for pattern in ADAPTER_PATTERNS[adapter])
     ]
     if selected:
         return selected, "adapter-specific conformance files changed"
@@ -132,9 +118,7 @@ def parse_args() -> argparse.Namespace:
 
 def main() -> int:
     args = parse_args()
-    adapters, reason = select_adapters(
-        args.event_name, read_changed_files(args.changed_files)
-    )
+    adapters, reason = select_adapters(args.event_name, read_changed_files(args.changed_files))
     output(
         {
             "adapters_csv": ",".join(adapters),

@@ -70,21 +70,27 @@ class Finding:
 def findings(report: dict[str, Any]) -> list[Finding]:
     """The report's grammar disagreements and its reference divergences outside the allowlist."""
     rows = [("grammar", row) for row in report.get("grammarDisagreements") or []]
-    rows += [("reference", row) for row in report.get("referenceDivergences") or [] if isinstance(row, dict) and not row.get("allowlisted")]
+    rows += [
+        ("reference", row)
+        for row in report.get("referenceDivergences") or []
+        if isinstance(row, dict) and not row.get("allowlisted")
+    ]
     out: list[Finding] = []
     for source, row in rows:
         if not isinstance(row, dict):
             continue
         mutations = row.get("mutations") if isinstance(row.get("mutations"), dict) else {}
         fields = row.get("fields") if isinstance(row.get("fields"), list) else []
-        out.append(Finding(
-            source,
-            _text(row.get("adapter"), 30),
-            _text(row.get("operation"), 40),
-            _text(row.get("kind"), 30),
-            tuple(_text(name) for name in fields),
-            tuple(sorted(_text(name, 40) for name in mutations)),
-        ))
+        out.append(
+            Finding(
+                source,
+                _text(row.get("adapter"), 30),
+                _text(row.get("operation"), 40),
+                _text(row.get("kind"), 30),
+                tuple(_text(name) for name in fields),
+                tuple(sorted(_text(name, 40) for name in mutations)),
+            )
+        )
     # One entry per key, as the issue tracks them.
     unique = {finding.key: finding for finding in out}
     return [unique[key] for key in sorted(unique)]
@@ -117,7 +123,9 @@ def issue_body(report: dict[str, Any], current: list[Finding], run_url: str) -> 
     """The issue body: what the latest nightly run found, with its keys in a marker."""
     by_kind: Counter[tuple[str, str]] = Counter()
     for finding in current:
-        by_kind[(finding.adapter, finding.kind if finding.source == "grammar" else f"{finding.kind} vs {REFERENCE}")] += 1
+        by_kind[
+            (finding.adapter, finding.kind if finding.source == "grammar" else f"{finding.kind} vs {REFERENCE}")
+        ] += 1
     lines = [
         (
             f"The nightly ABNF differential fuzzing run (seed {_text(report.get('seed'))}, "
@@ -205,7 +213,9 @@ def load_report(path: str) -> dict[str, Any] | None:
 def main() -> int:
     report = load_report(os.environ.get("REPORT", ""))
     run_url = os.environ["RUN_URL"]
-    open_issues = json.loads(gh("issue", "list", "--label", LABEL, "--state", "open", "--limit", "1", "--json", "number,body"))
+    open_issues = json.loads(
+        gh("issue", "list", "--label", LABEL, "--state", "open", "--limit", "1", "--json", "number,body")
+    )
     number = str(open_issues[0]["number"]) if open_issues else None
     action = plan(report, os.environ.get("STATUS", ""), open_issues[0]["body"] if open_issues else None, run_url)
     if action.create is not None:
@@ -218,7 +228,10 @@ def main() -> int:
     if number and action.close is not None:
         gh("issue", "close", number, "--comment", action.close)
     if action.failed:
-        print("ABNF fuzzing found disagreements the issue did not list, or did not finish; see the issue.", file=sys.stderr)
+        print(
+            "ABNF fuzzing found disagreements the issue did not list, or did not finish; see the issue.",
+            file=sys.stderr,
+        )
     return 1 if action.failed else 0
 
 

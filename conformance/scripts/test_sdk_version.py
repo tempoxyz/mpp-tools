@@ -103,8 +103,7 @@ class PinnedVersionTest(unittest.TestCase):
             root = Path(directory)
             (root / "adapters/rust").mkdir(parents=True)
             (root / "adapters/rust/Cargo.lock").write_text(
-                '[[package]]\nname = "mpp"\nversion = "0.1.0"\n\n'
-                '[[package]]\nname = "mpp"\nversion = "0.2.0"\n',
+                '[[package]]\nname = "mpp"\nversion = "0.1.0"\n\n[[package]]\nname = "mpp"\nversion = "0.2.0"\n',
                 encoding="utf-8",
             )
             with unittest.mock.patch.object(sdk_version, "ROOT", root):
