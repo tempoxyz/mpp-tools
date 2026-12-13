@@ -3,7 +3,7 @@ from __future__ import annotations
 import shutil
 import tempfile
 import unittest
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest import mock
 
@@ -66,7 +66,7 @@ class BumpTests(unittest.TestCase):
             locked.append(version)
             state["current"] = version
 
-        published = datetime(2026, 11, 1, tzinfo=timezone.utc)
+        published = datetime(2026, 11, 1, tzinfo=UTC)
         sdk = pins.Sdk(
             "typescript", "mppx", "npm", lambda: [(latest, published)], lambda: state["current"], lambda version: edited, lock,
         )
@@ -113,7 +113,7 @@ class BumpTests(unittest.TestCase):
 
 class VersionTests(unittest.TestCase):
     def test_pick_release_skips_prereleases_and_too_new_releases(self) -> None:
-        now = datetime(2026, 11, 21, tzinfo=timezone.utc)
+        now = datetime(2026, 11, 21, tzinfo=UTC)
         releases = [
             ("0.20.1", now - timedelta(days=5)),
             ("0.21.0", now - timedelta(days=3)),
@@ -127,7 +127,7 @@ class VersionTests(unittest.TestCase):
             pins.pick_release(releases, now - timedelta(days=60))
 
     def test_go_style_versions_compare_numerically(self) -> None:
-        now = datetime(2026, 11, 21, tzinfo=timezone.utc)
+        now = datetime(2026, 11, 21, tzinfo=UTC)
         self.assertEqual(pins.pick_release([("v0.10.0", now), ("v0.9.1", now)], now), ("v0.10.0", "v0.10.0"))
 
     def test_satisfies_minimum(self) -> None:

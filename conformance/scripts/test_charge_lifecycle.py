@@ -2,9 +2,17 @@
 
 import unittest
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import create_autospec, patch
 
 import charge_lifecycle as lifecycle
+from harness import AdapterSession
+
+
+def fake_client() -> AdapterSession:
+    """An adapter session whose exchanges the tests replace with canned traces."""
+    client = create_autospec(AdapterSession, instance=True)
+    client.adapter = SimpleNamespace(name="test")
+    return client
 
 
 class ChargeLifecycleTest(unittest.TestCase):
@@ -26,7 +34,7 @@ class ChargeLifecycleTest(unittest.TestCase):
             )
 
     def test_trace_controls(self):
-        client = SimpleNamespace(adapter=SimpleNamespace(name="test"))
+        client = fake_client()
         for scenario, seen, status in [
             ("success", ["none"], 200),
             ("success", ["none", "changed-request"], 200),
@@ -43,41 +51,49 @@ class ChargeLifecycleTest(unittest.TestCase):
                     "value": {"status": status},
                     "credentialCalls": 0 if scenario == "attached" else 1,
                 }
-                with patch.object(lifecycle, "exercise", return_value=(seen, result)):
-                    with self.assertRaisesRegex(AssertionError, "presentations="):
-                        lifecycle.check(client, ("GET", scenario, "hash", 1))
+                with (
+                    patch.object(lifecycle, "exercise", return_value=(seen, result)),
+                    self.assertRaisesRegex(AssertionError, "presentations="),
+                ):
+                    lifecycle.check(client, ("GET", scenario, "hash", 1))
 
     def test_unrelated_http_error_is_not_a_terminal_payment_outcome(self):
-        client = SimpleNamespace(adapter=SimpleNamespace(name="test"))
+        client = fake_client()
         result = {
             "ok": False,
             "credentialCalls": 0,
             "error": {"type": "http_error", "message": "timeout"},
         }
-        with patch.object(lifecycle, "exercise", return_value=(["attached"], result)):
-            with self.assertRaisesRegex(AssertionError, "error=http_error"):
-                lifecycle.check(client, ("GET", "attached", "hash", 1))
+        with (
+            patch.object(lifecycle, "exercise", return_value=(["attached"], result)),
+            self.assertRaisesRegex(AssertionError, "error=http_error"),
+        ):
+            lifecycle.check(client, ("GET", "attached", "hash", 1))
 
     def test_extra_credential_not_sent_is_still_observed(self):
-        client = SimpleNamespace(adapter=SimpleNamespace(name="test"))
+        client = fake_client()
         for scenario, seen, status, calls in [
             ("success", ["none", "new"], 200, 2),
             ("attached", ["attached"], 402, 1),
         ]:
             result = {"ok": True, "value": {"status": status}, "credentialCalls": calls}
-            with patch.object(lifecycle, "exercise", return_value=(seen, result)):
-                with self.assertRaisesRegex(AssertionError, "credentialCalls="):
-                    lifecycle.check(client, ("GET", scenario, "hash", 1))
+            with (
+                patch.object(lifecycle, "exercise", return_value=(seen, result)),
+                self.assertRaisesRegex(AssertionError, "credentialCalls="),
+            ):
+                lifecycle.check(client, ("GET", scenario, "hash", 1))
 
     def test_missing_counter_is_not_zero(self):
-        client = SimpleNamespace(adapter=SimpleNamespace(name="test"))
+        client = fake_client()
         result = {"ok": True, "value": {"status": 402}}
-        with patch.object(lifecycle, "exercise", return_value=(["attached"], result)):
-            with self.assertRaisesRegex(RuntimeError, "no credential count"):
-                lifecycle.check(client, ("GET", "attached", "hash", 1))
+        with (
+            patch.object(lifecycle, "exercise", return_value=(["attached"], result)),
+            self.assertRaisesRegex(RuntimeError, "no credential count"),
+        ):
+            lifecycle.check(client, ("GET", "attached", "hash", 1))
 
     def test_harness_failure_is_not_a_missing_counter(self):
-        client = SimpleNamespace(adapter=SimpleNamespace(name="test"))
+        client = fake_client()
         for reason in (
             "Timeout",
             "Adapter process exited with code 1",
@@ -87,11 +103,10 @@ class ChargeLifecycleTest(unittest.TestCase):
                 "ok": False,
                 "error": {"type": "unknown_error", "message": reason},
             }
-            with patch.object(lifecycle, "exercise", return_value=([], result)):
-                with self.assertRaisesRegex(
-                    RuntimeError, "unknown_error: " + reason.split()[0]
-                ):
-                    lifecycle.check(client, ("GET", "success", "hash", 1))
+            with patch.object(lifecycle, "exercise", return_value=([], result)), self.assertRaisesRegex(
+                RuntimeError, "unknown_error: " + reason.split()[0]
+            ):
+                lifecycle.check(client, ("GET", "success", "hash", 1))
 
     def test_cap_boundaries_are_exact(self):
         amount = 2**53 + 1
@@ -105,7 +120,7 @@ class ChargeLifecycleTest(unittest.TestCase):
             )
 
     def test_refusal_requires_the_expected_reason_and_no_credential(self):
-        client = SimpleNamespace(adapter=SimpleNamespace(name="test"))
+        client = fake_client()
         for seen, calls, reason in [
             (["none"], 0, "timeout"),
             (["none"], 0, "currency not allowed"),
@@ -120,12 +135,12 @@ class ChargeLifecycleTest(unittest.TestCase):
             with (
                 self.subTest(seen=seen, calls=calls, reason=reason),
                 patch.object(lifecycle, "exercise", return_value=(seen, result)),
+                self.assertRaises(AssertionError),
             ):
-                with self.assertRaises(AssertionError):
-                    lifecycle.check(client, ("GET", "over-limit", "hash", 2))
+                lifecycle.check(client, ("GET", "over-limit", "hash", 2))
 
     def test_accepts_correct_policy_outcomes(self):
-        client = SimpleNamespace(adapter=SimpleNamespace(name="test"))
+        client = fake_client()
         allowed = {"ok": True, "value": {"status": 200}, "credentialCalls": 1}
         refused = {
             "ok": False,

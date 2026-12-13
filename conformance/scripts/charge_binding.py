@@ -6,7 +6,7 @@ import secrets
 from typing import Any
 
 from harness import AdapterClient, discover_adapters
-from pair_runner import ScenarioSkipped, StepFailed, run_scenario
+from pair_runner import StepFailed, run_scenario
 
 
 def scenario(seed: int, examples: int) -> dict[str, Any]:
@@ -128,7 +128,7 @@ def main() -> None:
             parser.error(f"unsupported server: {name}")
         try:
             rows = run_scenario(codec, AdapterClient(adapters[name]), case, 0)
-        except Exception as exc:  # noqa: BLE001 - report each server, then fail
+        except Exception as exc:  # report each server, then fail
             # Adapter errors, including startup stderr, may contain raw request data.
             step = f" at {exc.step}" if isinstance(exc, StepFailed) else ""
             print(f"{name}: {type(exc).__name__}{step}", flush=True)

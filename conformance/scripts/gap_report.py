@@ -48,35 +48,37 @@ import urllib.request
 import xml.etree.ElementTree as ET
 import xml.parsers.expat
 from bisect import bisect_left
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from fractions import Fraction
 from pathlib import Path
-from typing import Any, Callable, Sequence
+from typing import Any
 
 from harness import (
     ADAPTERS_DIR,
-    OPERATIONS,
     CONFORMANCE_DIR,
     FLOW_CASES_PATH,
+    OPERATIONS,
     VECTORS_DIR,
     load_flow_cases,
     load_flow_results,
     load_json,
     load_vector,
-    vector_input,
     validate_value,
+    vector_input,
 )
 from pair_runner import (
     CLIENT_CAPABILITIES,
     REFERENCE,
-    SCENARIOS_PATH as PAIR_SCENARIOS_PATH,
     SERVER_CAPABILITY,
     load_scenarios,
     load_snapshots,
 )
-from server_verify_runner import CASE_FILE as SERVER_VERIFICATION_PATH, load_cases
-from tempo_node import NODE_OPERATIONS
+from pair_runner import SCENARIOS_PATH as PAIR_SCENARIOS_PATH
 from sdk_version import pinned_version
+from server_verify_runner import CASE_FILE as SERVER_VERIFICATION_PATH
+from server_verify_runner import load_cases
+from tempo_node import NODE_OPERATIONS
 from vector_runner import VectorRunner, expects_failure
 from version_constraints import matches_constraint
 
@@ -710,9 +712,9 @@ def requirements_from_xml(
                 if not normalize(text):
                     continue
                 anchor = None
-                if not consumed:
+                if owner is not None and not consumed:
                     handled.add(id(owner))
-                    anchor = owner.get("anchor")  # type: ignore[union-attr]
+                    anchor = owner.get("anchor")
                     consumed = True
                 add_paragraph(text, prose, section, anchor)
             else:
@@ -967,7 +969,7 @@ def extract_all(
         results = list(pool.map(extract, selected))
     requirements: list[Requirement] = []
     table_rows: dict[str, int] = {}
-    for (path, _), (found, found_warnings, rows) in zip(selected, results):
+    for (path, _), (found, found_warnings, rows) in zip(selected, results, strict=False):
         requirements.extend(found)
         warnings.extend(found_warnings)
         table_rows[draft_short_name(path.name)] = rows
@@ -1164,7 +1166,7 @@ def vector_input_error(commands: dict[str, Any], scenario: dict[str, Any]) -> st
             input_value = vector_input(command, input_data)
             request = {"schema": 1, "op": command, "input": input_value}
             validate_value(request, "adapter-request.schema.json", "request")
-        except Exception as error:  # noqa: BLE001 - run_adapter turns any of them into a failure
+        except Exception as error:  # run_adapter turns any of them into a failure
             return (
                 f"its {command} request fails the adapter request schema, so the runner "
                 f"fails that test before any SDK runs ({error})"
@@ -1266,9 +1268,7 @@ def load_claims(
                     # out before it looks at the scenario's versions (an empty list, which
                     # the schema forbids anyway, selects every adapter, as in the runner).
                     if not selected or adapter in selected:
-                        file_constraints[adapter] = file_constraints.get(adapter, ()) + (
-                            expression,
-                        )
+                        file_constraints[adapter] = (*file_constraints.get(adapter, ()), expression)
         for scenario in vector["scenarios"]:
             if not scenario.get("requirements"):
                 continue

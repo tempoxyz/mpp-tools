@@ -8,6 +8,7 @@ import json
 import os
 import secrets
 from pathlib import Path
+from typing import Any
 
 
 def output(values: dict[str, str]) -> None:
@@ -55,7 +56,7 @@ def parse_args() -> argparse.Namespace:
 
 def main() -> int:
     args = parse_args()
-    merged: dict[str, object] = {
+    merged: dict[str, Any] = {
         "status": "pass",
         "num_checks": 0,
         "passed": 0,
@@ -91,7 +92,8 @@ def main() -> int:
             result = json.loads(result_path.read_text(encoding="utf-8"))
             if not isinstance(result, dict):
                 raise ValueError("results payload is not a JSON object")
-            adapter_passed = int(result.get("passed", 0))
+            # Read here so a malformed count is a runner failure, not a crash below.
+            int(result.get("passed", 0))
             adapter_failed = int(result.get("failed", 0))
             adapter_checks = int(result.get("num_checks", 0))
             adapter_status = result.get("status")

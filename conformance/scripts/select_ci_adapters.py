@@ -9,7 +9,6 @@ import os
 from fnmatch import fnmatchcase
 from pathlib import Path
 
-
 ADAPTER_TARGETS = {
     "typescript": "install-ts",
     "rust": "install-rust",

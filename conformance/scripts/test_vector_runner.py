@@ -8,8 +8,9 @@ import io
 import json
 import tempfile
 import unittest
-from unittest import mock
 from pathlib import Path
+from typing import Any
+from unittest import mock
 
 from harness import AdapterConfig
 from vector_runner import VectorRunner, expects_failure
@@ -88,7 +89,7 @@ class VectorRunnerHelperTest(unittest.TestCase):
         for version, expected in (("0.12.0", False), ("0.12.1", True)):
             with self.subTest(version=version):
                 runner = VectorRunner(
-                    output_format="json", sdk_version_resolver=lambda _: version
+                    output_format="json", sdk_version_resolver=lambda _, version=version: version
                 )
                 applies, _ = runner.scenario_version_applies(scenario, adapter)
                 self.assertEqual(applies, expected)
@@ -296,7 +297,7 @@ class VectorRunnerHelperTest(unittest.TestCase):
 
 
 class VectorRunnerCapabilitySkipTest(unittest.TestCase):
-    VECTOR = {
+    VECTOR: dict[str, Any] = {
         "version": "2.0.0",
         "description": "Operation fixture",
         "spec_ref": "test",
@@ -429,9 +430,8 @@ class VectorRunnerJsonArtifactTest(unittest.TestCase):
 
     def test_invalid_vector_does_not_write_to_stdout(self) -> None:
         stdout = io.StringIO()
-        with self.assertRaisesRegex(ValueError, "failed schema validation"):
-            with contextlib.redirect_stdout(stdout):
-                self.run_vector_file_capturing_stdout(json.dumps({"scenarios": []}))
+        with self.assertRaisesRegex(ValueError, "failed schema validation"), contextlib.redirect_stdout(stdout):
+            self.run_vector_file_capturing_stdout(json.dumps({"scenarios": []}))
 
         self.assertEqual(stdout.getvalue(), "")
 
@@ -450,17 +450,15 @@ class VectorRunnerJsonArtifactTest(unittest.TestCase):
             vectors_dir = Path(tmp)
             (vectors_dir / "broken.json").write_text("{not json", encoding="utf-8")
 
-            original_discover_vectors = vector_runner_module.discover_vector_files
-            original_discover_adapters = vector_runner_module.discover_adapters
-            vector_runner_module.discover_vector_files = lambda: {"broken": vectors_dir / "broken.json"}
-            vector_runner_module.discover_adapters = lambda: {"fake": fake_adapter}
-            try:
-                stdout = io.StringIO()
-                with contextlib.redirect_stdout(stdout):
-                    success = self.runner.run(adapter_names=["fake"], vector_names=["broken"])
-            finally:
-                vector_runner_module.discover_vector_files = original_discover_vectors
-                vector_runner_module.discover_adapters = original_discover_adapters
+            stdout = io.StringIO()
+            with (
+                mock.patch.object(
+                    vector_runner_module, "discover_vector_files", return_value={"broken": vectors_dir / "broken.json"}
+                ),
+                mock.patch.object(vector_runner_module, "discover_adapters", return_value={"fake": fake_adapter}),
+                contextlib.redirect_stdout(stdout),
+            ):
+                success = self.runner.run(adapter_names=["fake"], vector_names=["broken"])
 
         self.assertFalse(success)
         output = json.loads(stdout.getvalue())
@@ -496,22 +494,18 @@ class VectorRunnerJsonArtifactTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             vector_path = Path(tmp) / "future.json"
             vector_path.write_text(json.dumps(vector), encoding="utf-8")
-            original_discover_vectors = vector_runner_module.discover_vector_files
-            original_discover_adapters = vector_runner_module.discover_adapters
-            vector_runner_module.discover_vector_files = lambda: {"future": vector_path}
-            vector_runner_module.discover_adapters = lambda: {"fake": fake_adapter}
             runner = VectorRunner(
                 output_format="json", sdk_version_resolver=lambda _: "0.9.1"
             )
-            try:
-                stdout = io.StringIO()
-                with contextlib.redirect_stdout(stdout):
-                    success = runner.run(
-                        adapter_names=["fake"], vector_names=["future"]
-                    )
-            finally:
-                vector_runner_module.discover_vector_files = original_discover_vectors
-                vector_runner_module.discover_adapters = original_discover_adapters
+            stdout = io.StringIO()
+            with (
+                mock.patch.object(vector_runner_module, "discover_vector_files", return_value={"future": vector_path}),
+                mock.patch.object(vector_runner_module, "discover_adapters", return_value={"fake": fake_adapter}),
+                contextlib.redirect_stdout(stdout),
+            ):
+                success = runner.run(
+                    adapter_names=["fake"], vector_names=["future"]
+                )
 
         self.assertFalse(success)
         output = json.loads(stdout.getvalue())

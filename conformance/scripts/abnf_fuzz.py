@@ -65,10 +65,10 @@ from abnf.parser import (
 )
 from diff_fuzz import (
     ALLOWLIST_PATH,
-    FuzzAdapters,
     REFERENCE,
     AllowlistEntry,
     Divergence,
+    FuzzAdapters,
     classify,
     error_message,
     find_allowlisted,
@@ -189,7 +189,7 @@ class Grammar:
             text += f"received-challenge = {received}\n"
             text += 'received-params = [ auth-param ] *( OWS list-comma OWS [ auth-param ] )\n'
             text += 'list-comma = ","\n'
-        imports = [(name, rfc9110.Rule(name)) for name in RFC9110_RULES if name.lower() not in rules]
+        imports: list[tuple[str, AbnfRule]] = [(name, rfc9110.Rule(name)) for name in RFC9110_RULES if name.lower() not in rules]
         rule_class = type("SpecRule", (AbnfRule,), {"grammar": text, "__doc__": "Rules from the MPP draft."})
         self.rule_class: type[AbnfRule] = load_grammar_rulelist(imports)(rule_class)
 
@@ -633,8 +633,10 @@ class CaseFactory:
         self.rng.shuffle(params)
         styles: dict[str, str] = {}
         scheme = "Payment "
-        separator: Callable[[], str] = lambda: ", "
-        equals: Callable[[], str] = lambda: "="
+        def separator() -> str:
+            return ", "
+        def equals() -> str:
+            return "="
         suffix = ""
 
         def set_param(name: str, value: str, style: str = "quoted") -> None:
@@ -648,8 +650,10 @@ class CaseFactory:
         elif mutation == "token-values":
             styles = {name: "token" for name, _ in params}
         elif mutation == "mixed-whitespace":
-            separator = lambda: self.ows() + "," + self.ows()
-            equals = lambda: self.ows() + "=" + self.ows()
+            def separator():
+                return self.ows() + "," + self.ows()
+            def equals():
+                return self.ows() + "=" + self.ows()
         elif mutation in METHOD_MUTATIONS:
             set_param("method", self.mutate_method(fields["method"], mutation), self.rng.choice(["quoted", "token"]))
         elif mutation == "quoted-pair-unicode-escape":
@@ -676,15 +680,19 @@ class CaseFactory:
         elif mutation == "scheme-no-space":
             scheme = "Payment"
         elif mutation == "bws-around-equals":
-            equals = lambda: self.rng.choice([" ", "\t", "  "]) + "=" + self.rng.choice([" ", "\t", ""])
+            def equals():
+                return self.rng.choice([" ", "\t", "  "]) + "=" + self.rng.choice([" ", "\t", ""])
         elif mutation == "ows-around-comma":
-            separator = lambda: self.rng.choice([" ", "\t", "  ", ""]) + "," + self.rng.choice(["\t", "  ", ""])
+            def separator():
+                return self.rng.choice([" ", "\t", "  ", ""]) + "," + self.rng.choice(["\t", "  ", ""])
         elif mutation == "missing-comma":
-            separator = lambda: " "
+            def separator():
+                return " "
         elif mutation == "trailing-comma":
             suffix = ","
         elif mutation == "empty-list-element":
-            separator = lambda: ", , "
+            def separator():
+                return ", , "
         elif mutation == "duplicate-param":
             name, value = self.rng.choice([param for param in params if param[0] != "request"])
             params.append((name, value if self.rng.random() < 0.5 else value + "x"))

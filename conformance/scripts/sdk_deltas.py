@@ -3,11 +3,11 @@
 import argparse
 import json
 import os
-from pathlib import Path
 import shutil
 import subprocess
 import sys
 import tempfile
+from pathlib import Path
 
 from harness import load_vector
 from sdk_version import GO_MODULE, pinned_version
@@ -62,9 +62,8 @@ def check_latest(root, adapter, row, vectors):
         return
     row["latest_skips"] = skips(adapter, row["latest"], vectors)
     row["error"] = "installation"
-    if adapter == "typescript" and not record["changed"]:
-        if command(root, "npm", "ci", "--ignore-scripts").returncode:
-            return
+    if adapter == "typescript" and not record["changed"] and command(root, "npm", "ci", "--ignore-scripts").returncode:
+        return
     installed = command(root, sys.executable, "scripts/sdk_version.py", "--adapter", adapter)
     if installed.returncode or installed.stdout.strip().split("@")[-1] != row["latest"]:
         return

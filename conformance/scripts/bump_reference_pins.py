@@ -28,11 +28,12 @@ import subprocess
 import sys
 import urllib.request
 import xml.etree.ElementTree as ElementTree
+from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from email.utils import parsedate_to_datetime
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 CONFORMANCE_DIR = Path(__file__).resolve().parent.parent
 ADAPTERS_DIR = CONFORMANCE_DIR / "adapters"
@@ -47,7 +48,7 @@ MAX_BODY = 60_000
 # last day ("recentlyPublished"), so a release that new could not install in CI.
 DEFAULT_MIN_AGE_DAYS = 1
 # Releases published after this are skipped; bump() sets it.
-cutoff = datetime.now(timezone.utc) - timedelta(days=DEFAULT_MIN_AGE_DAYS)
+cutoff = datetime.now(UTC) - timedelta(days=DEFAULT_MIN_AGE_DAYS)
 
 
 # ---------------------------------------------------------------------------
@@ -312,7 +313,7 @@ SDKS: dict[str, Sdk] = {
 def bump(adapters: list[str], min_age_days: float = DEFAULT_MIN_AGE_DAYS, now: datetime | None = None) -> list[dict[str, Any]]:
     """Pin each adapter's SDK to its newest release at least min_age_days old; return one record per adapter."""
     global cutoff
-    cutoff = (now or datetime.now(timezone.utc)) - timedelta(days=min_age_days)
+    cutoff = (now or datetime.now(UTC)) - timedelta(days=min_age_days)
     records = []
     for name in adapters:
         sdk = SDKS[name]

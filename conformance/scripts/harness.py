@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import queue
@@ -8,13 +9,11 @@ import signal
 import subprocess
 import tempfile
 import threading
-import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
 from jsonschema import Draft202012Validator, FormatChecker, RefResolver
-
 
 SCRIPT_DIR = Path(__file__).parent
 CONFORMANCE_DIR = SCRIPT_DIR.parent
@@ -263,6 +262,14 @@ def vector_input(operation: str, value: Any) -> Any:
     return value
 
 
+class AdapterCaller(Protocol):
+    """What a runner needs to send one operation to an adapter; AdapterClient implements it."""
+
+    def call(
+        self, op: str, input_value: Any, *, context: dict[str, Any] | None = ..., timeout: float = ...
+    ) -> dict[str, Any]: ...
+
+
 class AdapterClient:
     def __init__(self, adapter: AdapterConfig, env: dict[str, str] | None = None):
         """env: extra environment variables for every adapter process, over the manifest's."""
@@ -429,18 +436,12 @@ def _kill_process_group(process: subprocess.Popen[str], timeout: float) -> None:
     Adapters may run their work in a child, such as uv run's Python, that
     would outlive a signal sent to the leader alone.
     """
-    try:
+    with contextlib.suppress(ProcessLookupError):
         os.killpg(process.pid, signal.SIGTERM)
-    except ProcessLookupError:
-        pass
-    try:
+    with contextlib.suppress(subprocess.TimeoutExpired):
         process.wait(timeout=timeout)
-    except subprocess.TimeoutExpired:
-        pass
-    try:
+    with contextlib.suppress(ProcessLookupError):
         os.killpg(process.pid, signal.SIGKILL)
-    except ProcessLookupError:
-        pass
     process.wait()
 
 
@@ -535,15 +536,11 @@ class AdapterSession(AdapterClient):
         if process is None:
             return
         if process.stdin is not None:
-            try:
+            with contextlib.suppress(OSError):
                 process.stdin.close()
-            except OSError:
-                pass
         if graceful:
-            try:
+            with contextlib.suppress(subprocess.TimeoutExpired):
                 process.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                pass
         _kill_process_group(process, timeout=1 if not graceful else 5)
         # The group is gone, so the reader sees EOF; let it finish before closing.
         if reader is not None:

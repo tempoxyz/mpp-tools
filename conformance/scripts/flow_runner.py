@@ -19,19 +19,17 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from deepdiff import DeepDiff
-
 from conformance_checks import make_check
+from deepdiff import DeepDiff
 from harness import (
     AdapterClient,
     AdapterConfig,
     build_adapter,
     discover_adapters,
-    load_flow_cases as load_validated_flow_cases,
     load_flow_results,
     write_flow_results,
 )
-
+from harness import load_flow_cases as load_validated_flow_cases
 
 SCRIPT_DIR = Path(__file__).parent
 CONFORMANCE_DIR = SCRIPT_DIR.parent
@@ -495,7 +493,7 @@ def run_json_rpc_flow_case(base_url: str, flow_case: dict[str, Any]) -> dict[str
         "method": "tools/call",
         "params": {"name": "paid"},
     }
-    status, _headers, body_bytes = perform_json_request(url, initial_payload)
+    _status, _headers, body_bytes = perform_json_request(url, initial_payload)
     body = parse_json_body(body_bytes) or {}
     challenges = body.get("error", {}).get("data", {}).get("challenges", [])
     challenge = challenges[0] if challenges else {}
@@ -769,11 +767,11 @@ def compare_results(
             ))
             unmatched.discard(name)
             continue
-        expected, actual = normalize_result(golden), normalize_result(entry)
-        if (actual.get("challenge") or {}).get("id") == NONCE_BOUND_ID:
-            for side in (expected, actual):
+        want, got = normalize_result(golden), normalize_result(entry)
+        if (got.get("challenge") or {}).get("id") == NONCE_BOUND_ID:
+            for side in (want, got):
                 (side.get("challenge") or {}).pop("id", None)
-        diff = compute_diff(expected, actual)
+        diff = compute_diff(want, got)
         results.append(RunResult(adapter=adapter, name=str(name), passed=diff == "", error=diff or None))
         unmatched.discard(name)
     for name in sorted(unmatched):

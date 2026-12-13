@@ -128,7 +128,9 @@ def issue_body(report: dict[str, Any], current: list[Finding], run_url: str) -> 
         f"**Latest run:** {run_url}",
         "",
     ]
-    build_errors = report.get("buildErrors") if isinstance(report.get("buildErrors"), dict) else {}
+    build_errors = report.get("buildErrors")
+    if not isinstance(build_errors, dict):
+        build_errors = {}
     for name, error in sorted(build_errors.items()):
         lines += [f"Adapter {_text(name, 30)} did not start: {_text(error, 300)}", ""]
     if by_kind:

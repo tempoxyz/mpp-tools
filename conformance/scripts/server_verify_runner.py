@@ -11,14 +11,13 @@ from pathlib import Path
 from typing import Any
 
 from harness import (
-    AdapterConfig,
     AdapterClient,
+    AdapterConfig,
     build_adapter,
     discover_adapters,
     load_json,
     validate_value,
 )
-
 
 SCRIPT_DIR = Path(__file__).parent
 CONFORMANCE_DIR = SCRIPT_DIR.parent

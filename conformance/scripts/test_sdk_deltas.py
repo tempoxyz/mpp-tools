@@ -1,10 +1,10 @@
 """Regression tests for SDK version gates and live vector reports."""
 
 import json
-from pathlib import Path
-from subprocess import CompletedProcess
 import tempfile
 import unittest
+from pathlib import Path
+from subprocess import CompletedProcess
 from unittest.mock import patch
 
 import sdk_deltas as report

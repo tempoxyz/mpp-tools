@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import argparse
 import concurrent.futures
 import contextlib
 import hashlib
@@ -10,47 +11,48 @@ import io
 import json
 import os
 import re
-import sys
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
 import unittest.mock
 from pathlib import Path
+from typing import Any
 
 import gap_report
 from gap_report import (
     KRAMDOWN_RFC_VERSION,
-    KramdownRfc,
-    vector_input_error,
-    charge_request_fits,
-    first_challenge_case,
     Claim,
+    KramdownRfc,
     Requirement,
     answers_challenge,
     build_report,
+    charge_request_fits,
     claim_applies,
     draft_paths,
     draft_short_name,
     extract_all,
     extract_requirements,
+    first_challenge_case,
     flow_mode,
     flow_operations,
     git_commit,
-    locked_kramdown_rfc_version,
-    requirements_from_xml,
     load_claims,
     load_pair_claims,
     load_profiles,
     load_server_verification_claims,
+    locked_kramdown_rfc_version,
     lookup_path,
     main,
     md_code,
     operation_input_error,
     render_markdown,
+    requirements_from_xml,
     scenario_commands,
     scenario_operations,
+    vector_input_error,
     version_checker,
 )
 from harness import VECTORS_DIR, validate_value
@@ -86,7 +88,7 @@ class StoredRenders:
                 "renders"
             ]
         self.dirty = False
-        self._kramdown: KramdownRfc | None | bool = False
+        self._kramdown: KramdownRfc | bool | None = False
 
     def kramdown(self) -> KramdownRfc | None:
         """kramdown-rfc at KRAMDOWN_RFC_VERSION, or None when it is not installed."""
@@ -97,7 +99,7 @@ class StoredRenders:
                 self._kramdown = kramdown
             except ValueError:
                 self._kramdown = None
-        return self._kramdown or None
+        return self._kramdown if isinstance(self._kramdown, KramdownRfc) else None
 
     def __call__(self, markdown: bytes) -> str:
         key = hashlib.sha256(markdown).hexdigest()
@@ -1220,9 +1222,8 @@ class ExclusionTests(unittest.TestCase):
                     "listed twice",
                 ),
             ]:
-                with self.subTest(message=message):
-                    with self.assertRaisesRegex(ValueError, message):
-                        gap_report.load_exclusions(self.write(directory, data))
+                with self.subTest(message=message), self.assertRaisesRegex(ValueError, message):
+                    gap_report.load_exclusions(self.write(directory, data))
             with self.assertRaisesRegex(ValueError, "cannot read exclusions"):
                 gap_report.load_exclusions(Path(directory) / "missing.json")
 
@@ -1301,7 +1302,7 @@ class ExclusionTests(unittest.TestCase):
         self.assertEqual(gap_report.parse_fail_under("core=64"), ("core", 64.0, False))
         self.assertEqual(gap_report.parse_fail_under("tempo-charge=80.5%"), ("tempo-charge", 80.5, True))
         for value in ["core", "core=", "core=-1", "Core=1", "core=101%"]:
-            with self.subTest(value=value), self.assertRaises(Exception):
+            with self.subTest(value=value), self.assertRaises(argparse.ArgumentTypeError):
                 gap_report.parse_fail_under(value)
 
 
@@ -1903,7 +1904,7 @@ class CyclopsFindingTests(unittest.TestCase):
 
     def test_unknown_ids_reported_on_claims_that_cover_nothing(self) -> None:
         requirements = [
-            Requirement("core", "draft-core.md", "x", 1, "MUST", "req-core-001", None),
+            Requirement("core", "draft-core.md", 1, "x", "MUST", "req-core-001"),
         ]
         claims = [
             # never run, so it covers nothing, but its unknown ID must still be reported
@@ -2445,7 +2446,7 @@ class SetextAndEscapeTest(unittest.TestCase):
             "Para.\n\nHeading MUST x\n==============\n\nText MAY y.\n\n"
             "Line one MUST\nline two\n===\n"
         )
-        self.assertEqual([r.section for r in requirements][0], "heading-must-x")
+        self.assertEqual(next(r.section for r in requirements), "heading-must-x")
         self.assertEqual([r.keywords for r in requirements], [["MAY"], ["MUST"]])
 
     def test_held_ial_on_a_setext_heading_tags_nothing(self) -> None:
@@ -2940,7 +2941,7 @@ def pair_scenario(**extra: object) -> dict[str, object]:
     return scenario
 
 
-def pair_claims(scenarios: list[dict[str, object]], snapshots: dict[str, object] | None = None) -> list[Claim]:
+def pair_claims(scenarios: list[dict[str, Any]], snapshots: dict[str, object] | None = None) -> list[Claim]:
     """The pair claims of scenarios, with a snapshot for each unless snapshots says otherwise."""
     if snapshots is None:
         snapshots = {scenario["name"]: snapshot_of(scenario) for scenario in scenarios}
@@ -2953,8 +2954,8 @@ def pair_claims(scenarios: list[dict[str, object]], snapshots: dict[str, object]
         return load_pair_claims(path)
 
 
-def snapshot_of(scenario: dict[str, object]) -> list[dict[str, object]]:
-    return [{"name": step["name"], "status": 402} for step in scenario["steps"]]  # type: ignore[index]
+def snapshot_of(scenario: dict[str, Any]) -> list[dict[str, object]]:
+    return [{"name": step["name"], "status": 402} for step in scenario["steps"]]
 
 
 class PairClaimTests(unittest.TestCase):
@@ -3066,7 +3067,7 @@ class PairClaimTests(unittest.TestCase):
         for version, counted in (("0.7.0", False), ("0.8.0", True)):
             with self.subTest(version=version):
                 warnings: list[str] = []
-                applies = version_checker(warnings, resolver=lambda adapter: version)
+                applies = version_checker(warnings, resolver=lambda _, version=version: version)
                 self.assertEqual(claim_applies(claim, "go", PAIR_CLIENT, applies), counted)
                 self.assertEqual(warnings, [])
         # Without installed versions the entry is taken to apply.
@@ -3155,7 +3156,7 @@ class PairClaimTests(unittest.TestCase):
 
 
 class ServerVerificationClaimTests(unittest.TestCase):
-    CASE = {
+    CASE: dict[str, object] = {
         "name": "tampered",
         "description": "d",
         "requirements": ["req-core-030"],
@@ -3210,7 +3211,7 @@ class StoredRenderTest(unittest.TestCase):
         entries = list(RENDER.renders.items())
         with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
             results = list(pool.map(check, [entry for _, entry in entries]))
-        for (key, entry), (xml, error) in zip(entries, results):
+        for (key, entry), (xml, error) in zip(entries, results, strict=False):
             with self.subTest(markdown=entry["markdown"][:60]):
                 self.assertEqual(
                     hashlib.sha256(entry["markdown"].encode("utf-8")).hexdigest(), key

@@ -15,6 +15,7 @@ the runner starts at a non-loopback address of this machine instead:
 
 from __future__ import annotations
 
+import contextlib
 import http.client
 import http.server
 import socket
@@ -24,7 +25,6 @@ import tempfile
 import threading
 from dataclasses import dataclass
 from pathlib import Path
-
 
 # Headers a proxy must not pass on, and the forwarding headers it sets itself
 # rather than trusting from the client.
@@ -48,10 +48,8 @@ def non_loopback_address() -> str:
             candidates.append(probe.getsockname()[0])
         except OSError:
             pass
-    try:
+    with contextlib.suppress(OSError):
         candidates.extend(str(info[4][0]) for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET))
-    except OSError:
-        pass
     for address in candidates:
         if address.startswith("127.") or address == "0.0.0.0":
             continue
@@ -189,7 +187,9 @@ class ProxyOrigin:
         class Server(http.server.ThreadingHTTPServer):
             daemon_threads = True
 
-            def finish_request(self, request: socket.socket, client_address: object) -> None:  # type: ignore[override]
+            def finish_request(self, request: socket.socket | tuple[bytes, socket.socket], client_address: object) -> None:
+                # A TCP server hands over the accepted socket, never a datagram pair.
+                assert isinstance(request, socket.socket)
                 # Runs in the connection's own thread, so a peer that never
                 # finishes its handshake holds up only itself, never accept().
                 connection = request
@@ -204,7 +204,7 @@ class ProxyOrigin:
                             connection.do_handshake()
                         except (OSError, ValueError):
                             return
-                    super().finish_request(connection, client_address)  # type: ignore[arg-type]
+                    super().finish_request(connection, client_address)
                 finally:
                     origin.untrack(request, connection)
                     if connection is not request:
@@ -231,8 +231,6 @@ class ProxyOrigin:
         with self.lock:
             connections, self.connections = list(self.connections), set()
         for connection in connections:
-            try:
+            with contextlib.suppress(OSError):
                 connection.shutdown(socket.SHUT_RDWR)
-            except OSError:
-                pass
             connection.close()

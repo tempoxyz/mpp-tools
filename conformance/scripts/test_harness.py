@@ -7,19 +7,17 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
-from unittest.mock import patch
-
-from jsonschema import Draft202012Validator
+from unittest.mock import MagicMock, patch
 
 from harness import (
-    AdapterClient,
-    AdapterConfig,
-    AdapterSession,
+    DEFAULT_BUILD_TIMEOUT,
     FLOW_CASES_PATH,
     FLOW_RESULTS_PATH,
     SCHEMA_STORE,
     VECTORS_DIR,
-    DEFAULT_BUILD_TIMEOUT,
+    AdapterClient,
+    AdapterConfig,
+    AdapterSession,
     build_adapter,
     load_flow_cases,
     load_flow_results,
@@ -29,6 +27,7 @@ from harness import (
     validate_vector_scenarios,
     write_flow_results,
 )
+from jsonschema import Draft202012Validator
 
 
 class AdapterClientValidationTests(unittest.TestCase):
@@ -96,7 +95,7 @@ class BuildAdapterTimeoutTests(unittest.TestCase):
             capabilities=["challenge.parse"],
         )
 
-    def run_build(self, env: dict[str, str]) -> tuple[str | None, object]:
+    def run_build(self, env: dict[str, str]) -> tuple[str | None, MagicMock]:
         with patch.dict(os.environ, env, clear=False), patch("harness.subprocess.run") as run:
             if "CONFORMANCE_BUILD_TIMEOUT" not in env:
                 os.environ.pop("CONFORMANCE_BUILD_TIMEOUT", None)

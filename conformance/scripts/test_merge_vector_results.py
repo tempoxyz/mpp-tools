@@ -9,15 +9,15 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from unittest import mock
 from pathlib import Path
-
+from typing import Any
+from unittest import mock
 
 SCRIPT = Path(__file__).with_name("merge_vector_results.py")
 
 
 class MergeVectorResultsTest(unittest.TestCase):
-    def merge(self, adapters: str, artifacts: dict[str, object]) -> dict[str, object]:
+    def merge(self, adapters: str, artifacts: dict[str, object]) -> dict[str, Any]:
         with tempfile.TemporaryDirectory() as tmp:
             result_dir = Path(tmp) / "vector-results"
             result_dir.mkdir()

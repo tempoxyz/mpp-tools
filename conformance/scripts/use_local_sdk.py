@@ -17,7 +17,6 @@ import subprocess
 import tomllib
 from pathlib import Path
 
-
 SCRIPT_DIR = Path(__file__).parent
 CONFORMANCE_DIR = SCRIPT_DIR.parent
 

@@ -33,11 +33,9 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from harness import CONFORMANCE_DIR, AdapterClient, AdapterConfig, AdapterSession, discover_adapters
 from hypothesis import HealthCheck, Phase, Verbosity, given, seed, settings
 from hypothesis import strategies as st
-
-from harness import CONFORMANCE_DIR, AdapterClient, AdapterConfig, AdapterSession, discover_adapters
-
 
 REFERENCE = "typescript"
 ALLOWLIST_PATH = CONFORMANCE_DIR / "fuzz" / "allowlist.json"
@@ -482,7 +480,7 @@ def vector_scenario(divergence: Divergence) -> dict[str, Any] | None:
     digest = hashlib.sha256(json.dumps(divergence.input, sort_keys=True).encode()).hexdigest()[:8]
     reference = divergence.reference
     ok = reference.get("ok") is True
-    value = reference.get("value")
+    value: Any = reference.get("value")
     scenario: dict[str, Any] = {
         "name": f"fuzz_{divergence.adapter}_{divergence.kind}_{digest}",
         "description": f"diff-fuzz: {divergence.describe()} against {REFERENCE}",
@@ -540,7 +538,7 @@ any_text = st.text(max_size=24)
 header_text = st.one_of(
     st.text(alphabet=string.ascii_letters + string.digits + " .:/-_", max_size=24),
     st.text(st.characters(codec="utf-8"), max_size=16),
-    st.lists(st.sampled_from(INTERESTING_CHARS + ["a", "Payment"]), max_size=8).map("".join),
+    st.lists(st.sampled_from([*INTERESTING_CHARS, "a", "Payment"]), max_size=8).map("".join),
 )
 json_scalar = st.one_of(
     st.none(),

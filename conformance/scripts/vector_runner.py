@@ -23,25 +23,32 @@ import os
 import sys
 import threading
 import time
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from enum import Enum
+from enum import StrEnum
 from pathlib import Path
-from typing import Any, Callable
-
-from deepdiff import DeepDiff
+from typing import Any
 
 from conformance_checks import make_check
-from harness import AdapterClient, AdapterConfig, AdapterSession, build_adapter, discover_adapters, load_vector, vector_input
+from deepdiff import DeepDiff
+from harness import (
+    AdapterClient,
+    AdapterConfig,
+    AdapterSession,
+    build_adapter,
+    discover_adapters,
+    load_vector,
+    vector_input,
+)
 from sdk_version import installed_version
 from tempo_node import NODE_OPERATIONS, NodeError, SharedNode, node_requested, normalize_credential
 from version_constraints import matches_constraint
 
-
 SCRIPT_DIR = Path(__file__).parent
 
 
-class DiffType(str, Enum):
+class DiffType(StrEnum):
     """Enum for DeepDiff dictionary keys."""
     VALUES_CHANGED = "values_changed"
     DICTIONARY_ITEM_ADDED = "dictionary_item_added"
@@ -51,7 +58,7 @@ class DiffType(str, Enum):
     ITERABLE_ITEM_REMOVED = "iterable_item_removed"
 
 
-class TestType(str, Enum):
+class TestType(StrEnum):
     """Enum for test types."""
     BUILD = "build"
     PARSE = "parse"
@@ -59,6 +66,15 @@ class TestType(str, Enum):
     ROUNDTRIP = "roundtrip"
     GENERATE = "generate"
     OPERATION = "operation"
+
+
+def test_label(test_type: TestType) -> str:
+    """The name logs give a test type.
+
+    TestType was a (str, Enum) whose str() was "TestType.PARSE"; tools that read
+    the text logs, such as bump_reference_pins, match failures by that name.
+    """
+    return f"TestType.{test_type.name}"
 
 
 def base64url_decode(s: str) -> bytes:
@@ -110,7 +126,7 @@ def format_mismatch_error(expected: Any, actual: Any, label: str = "result") -> 
         f"  actual:   {json.dumps(actual, sort_keys=True, indent=2)}",
     ]
     if diff_str:
-        error_parts.append(f"  diff:")
+        error_parts.append("  diff:")
         for line in diff_str.split("\n"):
             error_parts.append(f"  {line}")
     return "\n".join(error_parts)
@@ -605,8 +621,8 @@ class VectorRunner:
         command_timeout = self.command_timeout_seconds(duration_limit_ms)
 
         if operation:
-            expected = scenario["expected"]
-            input_value = scenario["input"]
+            expected: Any = scenario["expected"]
+            input_value: Any = scenario["input"]
             node = None
             if operation in NODE_OPERATIONS:
                 try:
@@ -624,7 +640,8 @@ class VectorRunner:
                         node_unavailable=True,
                     )
                     return
-                input_value = {**input_value, "rpcUrl": node.url}
+                node_input: dict[str, Any] = {**input_value, "rpcUrl": node.url}
+                input_value = node_input
             result, elapsed_ms = self.run_operation_timed(
                 adapter,
                 operation,
@@ -767,7 +784,7 @@ class VectorRunner:
             if adapter.build_command:
                 build_error = build_adapter(adapter)
                 if build_error:
-                    self.log(f"  build FAILED")
+                    self.log("  build FAILED")
                     self._record_result(
                         vector_file="adapter",
                         test_type=TestType.BUILD,
@@ -805,7 +822,7 @@ class VectorRunner:
                 # Print results for this vector file
                 for r in self.results[before_count:]:
                     status = "PASS" if r.passed else "FAIL"
-                    self.log(f"  {r.vector_file}::{r.test_type}::{r.test_name} ... {status}")
+                    self.log(f"  {r.vector_file}::{test_label(r.test_type)}::{r.test_name} ... {status}")
                     if not r.passed and r.error and self.verbose:
                         for line in r.error.split("\n"):
                             self.log(f"    {line}")
@@ -888,7 +905,7 @@ class VectorRunner:
             for r in self.results:
                 if not r.passed:
                     failure_num += 1
-                    self.log(f"  {failure_num}) {r.adapter}::{r.vector_file}::{r.test_type}::{r.test_name}")
+                    self.log(f"  {failure_num}) {r.adapter}::{r.vector_file}::{test_label(r.test_type)}::{r.test_name}")
                     if r.error:
                         for line in r.error.split("\n"):
                             self.log(f"       {line}")

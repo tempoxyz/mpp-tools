@@ -2,15 +2,15 @@ from __future__ import annotations
 
 import json
 import unittest
+from typing import Any
 from unittest import mock
 
-from harness import validate_value, validate_vector_scenarios
 from diff_fuzz import (
     ALLOWLIST_PATH,
     MAX_FIELD_DEPTH,
+    VECTOR_FILES,
     Divergence,
     Fuzzer,
-    VECTOR_FILES,
     _numbers,
     b64url,
     classify,
@@ -22,6 +22,7 @@ from diff_fuzz import (
     parse_allowlist,
     vector_scenario,
 )
+from harness import validate_value, validate_vector_scenarios
 
 
 def entry(**overrides):
@@ -269,17 +270,26 @@ class AllowlistTests(unittest.TestCase):
 class FuzzAdaptersTest(unittest.TestCase):
     def test_only_process_errors_retry_and_unsupported_adapters_are_skipped(self) -> None:
         config = mock.Mock(capabilities=["challenge.parse"])
-        with mock.patch("diff_fuzz.AdapterSession", side_effect=lambda adapter: mock.Mock(adapter=adapter)):
-            fuzzer = Fuzzer({"typescript": config, "other": mock.Mock(capabilities=[])}, [])
+        other = mock.Mock(capabilities=[])
+        sessions = {config: mock.Mock(adapter=config), other: mock.Mock(adapter=other)}
+        with mock.patch("diff_fuzz.AdapterSession", side_effect=sessions.__getitem__):
+            fuzzer = Fuzzer({"typescript": config, "other": other}, [])
             self.addCleanup(fuzzer.close)
-            session = fuzzer.sessions["typescript"]
+            session = sessions[config]
             session.call.side_effect = [
                 {"ok": False, "error": {"message": "Timeout"}},
                 {"ok": False, "error": {"type": "parse_error", "message": "invalid"}},
             ]
             self.assertEqual(fuzzer.check("challenge.parse", {"header": "bad"}), [])
             self.assertEqual(session.call.call_count, 2)
-            fuzzer.sessions["other"].call.assert_not_called()
+            sessions[other].call.assert_not_called()
+
+
+def reproducer(found: Divergence) -> dict[str, Any]:
+    """The vector scenario of a divergence the fuzzer can reproduce."""
+    scenario = vector_scenario(found)
+    assert scenario is not None
+    return scenario
 
 
 class VectorScenarioTests(unittest.TestCase):
@@ -303,14 +313,14 @@ class VectorScenarioTests(unittest.TestCase):
 
     def test_parse_success_reproducer(self) -> None:
         value = {"id": "a", "realm": "r", "method": "m", "intent": "i", "request": {}}
-        scenario = vector_scenario(divergence(reference={"ok": True, "value": value}))
+        scenario = reproducer(divergence(reference={"ok": True, "value": value}))
         self.assertEqual(scenario["wire"], 'Payment\tid="a"')
         self.assertEqual(scenario["object"], value)
         self.assertEqual(scenario["tests"], {"parse": True})
         self.assert_valid_vector("challenge.parse", scenario)
 
     def test_parse_error_reproducer(self) -> None:
-        scenario = vector_scenario(divergence(
+        scenario = reproducer(divergence(
             operation="receipt.parse",
             kind="accepts",
             input={"header": "=e30"},
@@ -323,7 +333,7 @@ class VectorScenarioTests(unittest.TestCase):
 
     def test_format_and_text_and_generate_reproducers(self) -> None:
         challenge = {"id": "a", "realm": "r", "method": "m", "intent": "i", "request": {}}
-        scenario = vector_scenario(divergence(
+        scenario = reproducer(divergence(
             operation="challenge.format", kind="value", input=challenge,
             reference={"ok": True, "value": {"header": 'Payment id="a"'}},
         ))
@@ -333,14 +343,14 @@ class VectorScenarioTests(unittest.TestCase):
         self.assertEqual(scenario["adapters"], ["typescript", "python"])
         self.assert_valid_vector("challenge.format", scenario)
 
-        scenario = vector_scenario(divergence(
+        scenario = reproducer(divergence(
             operation="challenge.format", kind="rejects", input=challenge,
             reference={"ok": True, "value": {"header": 'Payment id="a"'}},
         ))
         self.assertEqual(scenario["tests"], {"format": True})
         self.assertNotIn("adapters", scenario)
 
-        scenario = vector_scenario(divergence(
+        scenario = reproducer(divergence(
             operation="base64url.decode", input={"text": "YQ"},
             reference={"ok": True, "value": {"text": "a"}},
         ))
@@ -348,7 +358,7 @@ class VectorScenarioTests(unittest.TestCase):
         self.assert_valid_vector("base64url.decode", scenario)
 
         params = {"secretKey": "k", "realm": "r", "method": "m", "intent": "i", "request": {}}
-        scenario = vector_scenario(divergence(
+        scenario = reproducer(divergence(
             operation="challenge.id", input=params,
             reference={"ok": True, "value": {"id": "abc"}},
         ))

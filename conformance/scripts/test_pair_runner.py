@@ -8,13 +8,16 @@ import copy
 import http.server
 import json
 import socket
+import ssl
 import sys
 import tempfile
 import threading
 import time
 import unittest
-from unittest import mock
+import urllib.error
 from pathlib import Path
+from typing import Any
+from unittest import mock
 
 import pair_origins
 import pair_runner
@@ -156,12 +159,13 @@ class CountersTest(unittest.TestCase):
     """A stub server that settles the first request with a credential and counts like an adapter."""
 
     def setUp(self) -> None:
-        counters = {"handled": 0, "settled": 0}
+        # Any: tests store malformed totals in it to check the runner rejects them.
+        counters: dict[str, Any] = {"handled": 0, "settled": 0}
         self.counters = counters
         lock = threading.Lock()
 
         class Handler(http.server.BaseHTTPRequestHandler):
-            def log_message(self, *args: object) -> None:
+            def log_message(self, format: str, *args: object) -> None:
                 pass
 
             def do_GET(self) -> None:
@@ -531,7 +535,7 @@ class KeepExpectedStepsTest(unittest.TestCase):
                 for entry in pair_runner.expected_failures(scenario, "typescript", "typescript")
                 for step in entry["steps"]
             }
-            for before, after in zip(stored, kept):
+            for before, after in zip(stored, kept, strict=False):
                 if before["name"] in covered:
                     self.assertEqual(before, after)
 
@@ -639,7 +643,7 @@ class ProxyOriginTest(unittest.TestCase):
             self.skipTest(str(exc))
 
         class Echo(http.server.BaseHTTPRequestHandler):
-            def log_message(self, *args: object) -> None:
+            def log_message(self, format: str, *args: object) -> None:
                 return
 
             def do_GET(self) -> None:
@@ -656,10 +660,12 @@ class ProxyOriginTest(unittest.TestCase):
         self.addCleanup(self.upstream.server_close)
         self.addCleanup(self.upstream.shutdown)
 
-    def fetch(self, origin: pair_origins.ProxyOrigin, context: object = None) -> tuple[int, object, dict[str, str]]:
+    def fetch(
+        self, origin: pair_origins.ProxyOrigin, context: ssl.SSLContext | None = None
+    ) -> tuple[int, object, dict[str, str]]:
         self.addCleanup(origin.close)
         status, headers, body = pair_runner.http_request(
-            origin.url + "/paid", {"X-Forwarded-Proto": "https", "Forwarded": "proto=https"}, context=context  # type: ignore[arg-type]
+            origin.url + "/paid", {"X-Forwarded-Proto": "https", "Forwarded": "proto=https"}, context=context
         )
         return status, headers, json.loads(body)
 
@@ -681,7 +687,8 @@ class ProxyOriginTest(unittest.TestCase):
         self.assertEqual(status, 402)
         self.assertEqual(seen["x-forwarded-proto"], "https")
         self.assertNotIn("forwarded", seen)
-        with self.assertRaises(Exception):
+        # Without the test CA the client cannot verify the origin's certificate.
+        with self.assertRaises(urllib.error.URLError):
             pair_runner.http_request(origin.url + "/paid", {})
 
     def test_idle_peer_neither_stalls_a_tls_origin_nor_its_close(self) -> None:

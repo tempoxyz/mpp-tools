@@ -24,15 +24,16 @@ import sys
 import threading
 import urllib.error
 import urllib.request
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 from urllib.parse import urlsplit
 
 from deepdiff import DeepDiff
-
 from harness import (
+    AdapterCaller,
     AdapterClient,
     AdapterConfig,
     build_adapter,
@@ -44,7 +45,6 @@ from harness import (
 from pair_origins import OriginUnavailable, ProxyOrigin, ca_env, client_ssl_context, non_loopback_address, test_ca
 from sdk_version import installed_version
 from version_constraints import matches_constraint
-
 
 SCRIPT_DIR = Path(__file__).parent
 CONFORMANCE_DIR = SCRIPT_DIR.parent
@@ -366,7 +366,7 @@ class ScenarioRun:
 
     def __init__(
         self,
-        client: AdapterClient,
+        client: AdapterCaller,
         base_url: str,
         scenario: dict[str, Any],
         restart: Callable[[], str] | None = None,
@@ -755,7 +755,7 @@ def compare(
     if ran != expected_names[: len(ran)] or (not differing and len(ran) != len(expected_names)):
         return PairResult(client, server, name, "fail", f"steps {ran} do not match snapshot steps {expected_names}")
     errored = set(differing)
-    pairs = {expected_step["name"]: (expected_step, actual_step) for expected_step, actual_step in zip(expected, steps)}
+    pairs = {expected_step["name"]: (expected_step, actual_step) for expected_step, actual_step in zip(expected, steps, strict=False)}
     for step, (expected_step, actual_step) in pairs.items():
         changes = DeepDiff(expected_step, actual_step, verbose_level=2)
         if changes:

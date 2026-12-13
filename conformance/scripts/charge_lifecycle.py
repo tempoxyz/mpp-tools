@@ -15,9 +15,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from itertools import product
 from typing import Any
 
-from hypothesis import given, seed, settings, strategies as st
-
 from harness import AdapterSession, discover_adapters
+from hypothesis import given, seed, settings
+from hypothesis import strategies as st
 
 VERBS = ("GET", "HEAD", "POST")
 ATTACHED = {"attached": "Authorization", "alternate": "Payment-Authorization"}
@@ -103,7 +103,7 @@ def exercise(
     }
 
     class Handler(BaseHTTPRequestHandler):
-        def log_message(self, *args):
+        def log_message(self, format: str, *args: object) -> None:
             pass
 
         def do_GET(self):

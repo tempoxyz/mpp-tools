@@ -201,9 +201,11 @@ class WaitForServerTests(unittest.TestCase):
         process.poll.return_value = 1
         process.returncode = 1
 
-        with patch("flow_runner.urllib.request.urlopen") as urlopen:
-            with self.assertRaisesRegex(RuntimeError, "exited with status 1"):
-                wait_for_server("http://127.0.0.1:1", timeout=5, process=process)
+        with (
+            patch("flow_runner.urllib.request.urlopen") as urlopen,
+            self.assertRaisesRegex(RuntimeError, "exited with status 1"),
+        ):
+            wait_for_server("http://127.0.0.1:1", timeout=5, process=process)
 
         self.assertFalse(urlopen.called)
 

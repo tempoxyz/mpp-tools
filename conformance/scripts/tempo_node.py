@@ -299,7 +299,8 @@ def normalize_credential(node: TempoNode, value: dict[str, Any], expires: str | 
     if "source" in value:
         view["source"] = value["source"]
     if kind == "transaction":
-        signature = payload.get("signature")
+        # Malformed adapter output fails in decode_transaction, which reports why.
+        signature: Any = payload.get("signature")
         view["transaction"] = decode_transaction(signature, expires if check_valid_before else None)
         if view["transaction"]["feePayer"] == "none":
             try:
@@ -309,7 +310,7 @@ def normalize_credential(node: TempoNode, value: dict[str, Any], expires: str | 
             except NodeError:
                 view["settled"] = False
     elif kind == "hash":
-        tx_hash = payload.get("hash")
+        tx_hash: Any = payload.get("hash")
         raw = node.rpc("eth_getRawTransactionByHash", [tx_hash])
         if not raw:
             raise NodeError(f"node has no transaction {tx_hash}")
