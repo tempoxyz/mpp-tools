@@ -35,6 +35,7 @@ on:
       - conformance/scripts/abnf_fuzz.py
       - conformance/scripts/diff_fuzz.py
       - conformance/scripts/harness.py
+      - conformance/scripts/models.py
       - conformance/scripts/report_abnf_fuzz.py
       - conformance/uv.lock
   schedule:
