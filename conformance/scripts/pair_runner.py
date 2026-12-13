@@ -196,9 +196,11 @@ class PairResult:
 
 def load_scenarios(path: Path = SCENARIOS_PATH) -> list[PairScenario]:
     """Load pairs/scenarios.json, with the step references and claims the schema cannot check."""
-    document = load_model(path, "pair-scenarios.schema.json", PairScenarioFile)
+    document = load_json(path)
+    validate_value(document, "pair-scenarios.schema.json", str(path))
+    scenarios = PairScenarioFile.model_validate(document).scenarios
     names: set[str] = set()
-    for scenario in document.scenarios:
+    for raw, scenario in zip(document["scenarios"], scenarios, strict=True):
         name = scenario.name
         if name in names:
             raise ValueError(f"{path} contains duplicate pair scenario name: {name}")
@@ -228,10 +230,10 @@ def load_scenarios(path: Path = SCENARIOS_PATH) -> list[PairScenario]:
         # send a credential it builds, so a client claim on another step decides nothing.
         steps = {step.name: step for step in scenario.steps}
         requirements = scenario.requirements
-        # Server claims are checked first, in the order the scenarios list them.
-        sides = (("server", requirements.server), ("client", requirements.client)) if requirements else ()
-        for side, claims in sides:
-            for claim in claims or []:
+        claims_by_side = {"client": requirements.client, "server": requirements.server} if requirements else {}
+        # Sides in the file's order, which the model does not keep, so the first bad claim is reported.
+        for side in raw.get("requirements", {}):
+            for claim in claims_by_side[side] or []:
                 unknown = sorted(set(claim.steps) - set(seen))
                 if unknown:
                     raise ValueError(
@@ -250,7 +252,7 @@ def load_scenarios(path: Path = SCENARIOS_PATH) -> list[PairScenario]:
                         raise ValueError(
                             f"{path} scenario {name} client requirement claim names request steps the client adapter takes no part in: {', '.join(passive)}"
                         )
-    return document.scenarios
+    return scenarios
 
 
 def read_snapshots(path: Path = SNAPSHOTS_PATH) -> dict[str, list[StepSnapshot]]:
@@ -581,7 +583,7 @@ class ScenarioRun:
             headers["Authorization"] = step.authorization
         elif step.credential is not None:
             name, value = self.build_credential(step.credential)
-            headers[name] = value
+            headers[name] = value  # ty: ignore[invalid-assignment]  # a mutate may make the header member any JSON; the request then fails
         self.sent[step.name] = headers
         status, response_headers, body = http_request(url, headers, step.method or "GET", step.body, self.context)
         self.responses[step.name] = (status, response_headers, body)
@@ -591,7 +593,7 @@ class ScenarioRun:
             snapshot["exposed"] = exposed
         return snapshot
 
-    def build_credential(self, spec: StepCredential) -> tuple[str, str]:
+    def build_credential(self, spec: StepCredential) -> tuple[JsonValue, str]:
         _, headers, _ = self.responses[spec.from_]
         raw = [
             challenge for value in header_values(headers, "WWW-Authenticate") for challenge in split_challenges(value)
@@ -630,10 +632,7 @@ class ScenarioRun:
                 self.client.call("credential.format", credential, timeout=ADAPTER_TIMEOUT), "credential.format"
             )
         ).header
-        # A mutated challenge may carry any header member; only a string names one.
-        challenge_header = challenge.get("header")
-        default = challenge_header if isinstance(challenge_header, str) and challenge_header else "Authorization"
-        return spec.header or default, header
+        return spec.header or challenge.get("header") or "Authorization", header
 
 
 def merged(base: JsonValue, update: JsonValue) -> JsonObject:

@@ -133,6 +133,16 @@ class LoadScenariosTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "server requirement claim names unknown steps: missing"):
             self.load(document)
 
+    def test_claim_sides_are_checked_in_the_file_order(self) -> None:
+        for first, second in (("client", "server"), ("server", "client")):
+            document = copy.deepcopy(self.document)
+            document["scenarios"][0]["requirements"] = {
+                first: [{"ids": ["req-core-088"], "steps": ["missing"]}],
+                second: [{"ids": ["req-core-088"], "steps": ["missing"]}],
+            }
+            with self.subTest(first=first), self.assertRaisesRegex(ValueError, f"{first} requirement claim"):
+                self.load(document)
+
     def test_client_claim_needs_a_step_the_client_takes_part_in(self) -> None:
         # The runner sends a plain request step itself; only pay steps and request
         # steps with a credential the client adapter builds involve the client.
@@ -298,6 +308,35 @@ class ScenarioRunTest(unittest.TestCase):
         )
         with self.assertRaises(pair_runner.StepFailed):
             run.run()
+
+    def test_credential_header_member_names_the_header_as_it_is(self) -> None:
+        class Codec:
+            def call(self, op: str, input_value: JsonInput, **_: object) -> AdapterResponse:
+                if op == "challenge.parse":
+                    challenge: JsonObject = {"id": "a", "realm": "r", "method": "m", "intent": "charge", "request": {}}
+                    return {"ok": True, "value": challenge}
+                return {"ok": True, "value": {"header": "Payment e30"}}
+
+        step = {"name": "paid", "kind": "request", "path": "/paid", "credential": {"from": "unpaid"}}
+        offer = Message()
+        offer["WWW-Authenticate"] = 'Payment id="a", realm="r", method="m", intent="charge", request="e30"'
+        for mutate, error in (
+            ({"header": "Payment-Authorization"}, None),
+            ({"header": 5}, "AttributeError: 'int' object has no attribute 'capitalize'"),
+        ):
+            # The server is unreachable, so the request fails after its headers are built.
+            run = pair_runner.ScenarioRun(
+                Codec(),
+                "http://127.0.0.1:1",
+                pair_scenario(steps=[{**step, "credential": {"from": "unpaid", "mutate": mutate}}]),
+            )
+            run.responses["unpaid"] = (402, offer, b"")
+            with self.subTest(mutate=mutate), self.assertRaises(pair_runner.StepFailed) as failed:
+                run.run()
+            if error is None:
+                self.assertEqual(run.sent["paid"], {"Payment-Authorization": "Payment e30"})
+            else:
+                self.assertEqual(str(failed.exception), error)
 
 
 class WireNormalizationTest(unittest.TestCase):
