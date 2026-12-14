@@ -774,7 +774,7 @@ dependencies = [
 ]
 
 [package.metadata]
-requires-dist = [{ name = "pympp", extras = ["tempo"], specifier = "==0.31.2" }]
+requires-dist = [{ name = "pympp", extras = ["tempo"], specifier = "==0.31.3" }]
 
 [[package]]
 name = "multidict"
@@ -1159,16 +1159,16 @@ wheels = [
 
 [[package]]
 name = "pympp"
-version = "0.31.2"
+version = "0.31.3"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "httpx" },
     { name = "pydantic" },
     { name = "rfc8785" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/d8/a7/7d9156a4c353d228d7334c12ac8d1c5791b50b0b10b1644c56e59d193f03/pympp-0.31.2.tar.gz", hash = "sha256:7112da56ef16984247c602aaecb19cd58553490d46d90c4f8be4c30574b7ff5a", size = 1239272, upload-time = "2026-12-11T23:56:32.449Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/93/43/b30bcb5577470951a932de315861981ee92da5531c45da84eb9cf4fc8f33/pympp-0.31.3.tar.gz", hash = "sha256:06d76c449ea088bd7fe8c59a749aa5c33664975724a1261092830d1e61f81928", size = 1242228, upload-time = "2026-12-13T02:16:55.528Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/51/b5/bc0be71fd796186606447466def18c8215be1903d5fa13104364bccc522d/pympp-0.31.2-py3-none-any.whl", hash = "sha256:8f1781301880b787b768b59a9e8124330d55704368c9315b820eef4584084738", size = 580981, upload-time = "2026-12-11T23:56:31.067Z" },
+    { url = "https://files.pythonhosted.org/packages/d3/96/1b5c68b03850a1695f1e295785f064072de354859f32ecb906e4cdca8d49/pympp-0.31.3-py3-none-any.whl", hash = "sha256:0ebb5cd565f2afeb2d1c0fc1861962b956bf058172867ea54a0fb64cd1481664", size = 581884, upload-time = "2026-12-13T02:16:54.089Z" },
 ]
 
 [package.optional-dependencies]
