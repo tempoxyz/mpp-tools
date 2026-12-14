@@ -1,7 +1,11 @@
 # Conformance Testing Makefile
 # Cross-SDK protocol compatibility testing for MPP implementations
 
-.PHONY: all update-locks update-java install install-runner install-java use-local-sdk test test-all test-sdk test-typescript test-rust test-python test-go test-ruby test-java test-json test-tempo-node flow flow-sdk flow-typescript flow-rust flow-python flow-go flow-ruby flow-java server-verify server-verify-sdk server-verify-go pair pair-sdk update-pair-snapshots update-flow-golden gap-report abnf-fuzz clean help
+ADAPTERS := typescript rust python go ruby java
+TEST_TARGETS := $(addprefix test-,$(ADAPTERS))
+FLOW_TARGETS := $(addprefix flow-,$(ADAPTERS))
+
+.PHONY: all update-locks update-java install install-runner install-java use-local-sdk test test-all test-sdk $(TEST_TARGETS) test-json sdk-deltas test-tempo-node flow flow-sdk $(FLOW_TARGETS) server-verify server-verify-sdk server-verify-go pair pair-sdk update-pair-snapshots update-flow-golden gap-report abnf-fuzz clean help
 
 RUBY ?= ruby
 BUNDLE ?= bundle
@@ -130,29 +134,8 @@ server-verify-go:
 	@echo "→ Running Go server verification conformance tests..."
 	$(RUNNER_PYTHON) scripts/server_verify_runner.py --adapter go
 
-flow-typescript:
-	@echo "→ Running TypeScript flow conformance tests..."
-	$(RUNNER_PYTHON) scripts/flow_runner.py --adapter typescript
-
-flow-rust:
-	@echo "→ Running Rust flow conformance tests..."
-	$(RUNNER_PYTHON) scripts/flow_runner.py --adapter rust
-
-flow-python:
-	@echo "→ Running Python flow conformance tests..."
-	$(RUNNER_PYTHON) scripts/flow_runner.py --adapter python
-
-flow-go:
-	@echo "→ Running Go flow conformance tests..."
-	$(RUNNER_PYTHON) scripts/flow_runner.py --adapter go
-
-flow-ruby:
-	@echo "→ Running Ruby flow conformance tests..."
-	$(RUNNER_PYTHON) scripts/flow_runner.py --adapter ruby
-
-flow-java:
-	@echo "→ Running Java flow conformance tests..."
-	$(RUNNER_PYTHON) scripts/flow_runner.py --adapter java
+$(FLOW_TARGETS): flow-%:
+	$(RUNNER_PYTHON) scripts/flow_runner.py --adapter "$*"
 
 update-flow-golden:
 	@echo "→ Updating flow golden results..."
@@ -168,29 +151,11 @@ test-tempo-node:
 	@echo "→ Running Tempo node vectors..."
 	$(RUNNER_PYTHON) scripts/vector_runner.py --tempo-node --vector tempo-charge-client $(if $(ADAPTER),--adapter "$(ADAPTER)")
 
-test-typescript:
-	@echo "→ Testing TypeScript (golden) adapter..."
-	$(RUNNER_PYTHON) scripts/vector_runner.py --adapter typescript
+$(TEST_TARGETS): test-%:
+	$(RUNNER_PYTHON) scripts/vector_runner.py --adapter "$*"
 
-test-rust:
-	@echo "→ Testing Rust adapter..."
-	$(RUNNER_PYTHON) scripts/vector_runner.py --adapter rust
-
-test-python:
-	@echo "→ Testing Python adapter..."
-	$(RUNNER_PYTHON) scripts/vector_runner.py --adapter python
-
-test-go:
-	@echo "→ Testing Go adapter..."
-	$(RUNNER_PYTHON) scripts/vector_runner.py --adapter go
-
-test-ruby:
-	@echo "→ Testing Ruby adapter..."
-	$(RUNNER_PYTHON) scripts/vector_runner.py --adapter ruby
-
-test-java:
-	@echo "→ Testing Java adapter..."
-	$(RUNNER_PYTHON) scripts/vector_runner.py --adapter java
+sdk-deltas:
+	@$(RUNNER_PYTHON) scripts/sdk_deltas.py --latest $(if $(ADAPTER),--adapter "$(ADAPTER)")
 
 test-json:
 	@echo "→ Running conformance tests (JSON output)..."
@@ -207,6 +172,10 @@ GAP_FAIL_UNDER ?=
 gap-report:
 	@echo "→ Writing the requirement gap report..."
 	$(RUNNER_PYTHON) scripts/gap_report.py $(if $(SPECS_PATH),--specs "$(SPECS_PATH)",--ref "$(SPECS_REF)") $(if $(GAP_DRAFTS),--drafts "$(GAP_DRAFTS)") $(if $(GAP_EXCLUDE),--exclude "$(GAP_EXCLUDE)") $(foreach floor,$(GAP_FAIL_UNDER),--fail-under "$(floor)")
+
+.PHONY: charge-lifecycle
+charge-lifecycle:
+	$(RUNNER_PYTHON) scripts/charge_lifecycle.py $(LIFECYCLE_ARGS)
 
 abnf-fuzz:
 	@echo "→ Fuzzing adapters with cases generated from the specification's ABNF..."
@@ -255,13 +224,14 @@ help:
 	@echo "Usage: make [target]"
 	@echo ""
 	@echo "Targets:"
-	@echo "  all              Install pinned SDK releases and run vectors + flows"
+	@echo "  all              Install SDKs and run vectors, flows, verification and pairs"
 	@echo "  update-locks     Update pinned SDK package locks"
 	@echo "  update-java      Update the Java adapter Gradle lockfile"
 	@echo "  install          Install all adapter dependencies"
 	@echo "  install-runner   Install shared runner dependencies only"
 	@echo "  use-local-sdk    Point one adapter at SDK_PATH, e.g. ADAPTER=rust SDK_PATH=../mpp-rs"
 	@echo "  test             Run conformance tests for all adapters"
+	@echo "  sdk-deltas       Compare pins with latest stable SDKs and run vectors (Docker; ADAPTER optional)"
 	@echo "  test-sdk         Run vector tests for ADAPTER"
 	@echo "  test-tempo-node  Run client transaction vectors on a local Tempo node (docker; ADAPTER optional)"
 	@echo "  flow             Run flow conformance tests"
@@ -273,19 +243,10 @@ help:
 	@echo "  update-pair-snapshots  Regenerate pair snapshots from the TypeScript pair"
 	@echo "  update-flow-golden  Regenerate flow golden results"
 	@echo "  gap-report       Report spec requirements vectors and flows cover (SPECS_PATH=../mpp-specs)"
+	@echo "  charge-lifecycle  Check HTTP charge exchanges (LIFECYCLE_ARGS='--seed 0 --max-examples 25')"
 	@echo "  abnf-fuzz        Fuzz adapters with cases from the spec ABNF (SPECS_PATH=../mpp-specs, ABNF_FUZZ_ARGS='--seed 0 --cases 200')"
-	@echo "  test-typescript  Test TypeScript adapter only"
-	@echo "  test-rust        Test Rust adapter only"
-	@echo "  test-python      Test Python adapter only"
-	@echo "  test-go          Test Go adapter only"
-	@echo "  test-ruby        Test Ruby adapter only"
-	@echo "  test-java        Test Java adapter only"
-	@echo "  flow-typescript  Run TypeScript flow conformance tests only"
-	@echo "  flow-rust        Run Rust flow conformance tests only"
-	@echo "  flow-python      Run Python flow conformance tests only"
-	@echo "  flow-go          Run Go flow conformance tests only"
-	@echo "  flow-ruby        Run Ruby flow conformance tests only"
-	@echo "  flow-java        Run Java flow conformance tests only"
+	@echo "  test-<adapter>   Run vectors for one adapter: $(ADAPTERS)"
+	@echo "  flow-<adapter>   Run flows for one adapter: $(ADAPTERS)"
 	@echo "  clean            Remove build artifacts and generated files"
 	@echo "  help             Show this help message"
 	@echo ""

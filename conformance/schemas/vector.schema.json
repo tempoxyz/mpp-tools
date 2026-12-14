@@ -135,18 +135,20 @@
         "adapters": {
           "type": "array",
           "minItems": 1,
-          "items": { "type": "string", "minLength": 1 },
+          "items": { "$ref": "protocol.schema.json#/$defs/AdapterName" },
           "uniqueItems": true
         },
         "sdkVersions": {
           "type": "object",
           "minProperties": 1,
+          "propertyNames": { "$ref": "protocol.schema.json#/$defs/AdapterName" },
           "additionalProperties": { "type": "string", "minLength": 1 }
         },
         "maxDurationMs": { "type": "integer", "minimum": 1 },
         "maxDurationMsByAdapter": {
           "type": "object",
           "minProperties": 1,
+          "propertyNames": { "$ref": "protocol.schema.json#/$defs/AdapterName" },
           "additionalProperties": { "type": "integer", "minimum": 1 }
         },
         "tests": { "$ref": "#/$defs/Tests" },

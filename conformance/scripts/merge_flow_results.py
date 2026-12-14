@@ -6,7 +6,27 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import secrets
 from pathlib import Path
+from typing import Literal, TypedDict
+
+
+# CI runs this script with the system python3, which does not put scripts/
+# on the import path, so it keeps its own copy of write_flow_result's type.
+class FlowArtifact(TypedDict):
+    """One adapter's flow result artifact, as write_flow_result writes it."""
+
+    adapter: str
+    status: Literal["pass", "fail"]
+    errors: str
+    sdk_summary: str
+
+
+class MergedFlowResults(TypedDict):
+    """The merged flow results the conformance workflow reports."""
+
+    status: Literal["pass", "fail"]
+    results: list[FlowArtifact]
 
 
 def output(values: dict[str, str]) -> None:
@@ -16,7 +36,9 @@ def output(values: dict[str, str]) -> None:
     with open(output_path, "a", encoding="utf-8") as handle:
         for key, value in values.items():
             if "\n" in value:
-                handle.write(f"{key}<<EOF\n{value}\nEOF\n")
+                # A random delimiter, so no line of the value can end it early.
+                delimiter = f"EOF_{secrets.token_hex(16)}"
+                handle.write(f"{key}<<{delimiter}\n{value}\n{delimiter}\n")
             else:
                 handle.write(f"{key}={value}\n")
 
@@ -35,15 +57,15 @@ def parse_args() -> argparse.Namespace:
 
 def main() -> int:
     args = parse_args()
-    status = "pass"
+    status: Literal["pass", "fail"] = "pass"
     errors: list[str] = []
     sdk_summaries: list[str] = []
-    merged = []
+    merged: list[FlowArtifact] = []
 
     for adapter in adapters(args.adapters):
         result_path = args.result_dir / f"flow-{adapter}.json"
         try:
-            result = json.loads(result_path.read_text(encoding="utf-8"))
+            result: FlowArtifact = json.loads(result_path.read_text(encoding="utf-8"))
         except Exception as exc:
             status = "fail"
             errors.append(f"- {adapter}::flow\n  Could not read {result_path}: {exc}")
@@ -59,7 +81,8 @@ def main() -> int:
         if result.get("sdk_summary"):
             sdk_summaries.append(str(result["sdk_summary"]))
 
-    args.output.write_text(json.dumps({"status": status, "results": merged}, indent=2), encoding="utf-8")
+    document: MergedFlowResults = {"status": status, "results": merged}
+    args.output.write_text(json.dumps(document, indent=2), encoding="utf-8")
     output(
         {
             "status": status,

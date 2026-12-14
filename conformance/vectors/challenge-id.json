@@ -3,7 +3,7 @@
   "spec_ref": "draft-ietf-httpauth-payment \u00a75.1.1",
   "description": "Challenge ID generation using HMAC-SHA256. HMAC input format: realm|method|intent|canonicalized_request|expires|digest|[header|]opaque (pipe-delimited); a non-default credential header is inserted before opaque. Output: base64url(HMAC-SHA256(secretKey, input), no padding).",
   "commands": {
-    "generate": "generate-challenge-id"
+    "generate": "challenge.id"
   },
   "scenarios": [
     {

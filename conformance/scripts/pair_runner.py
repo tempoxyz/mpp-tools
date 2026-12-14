@@ -24,27 +24,49 @@ import sys
 import threading
 import urllib.error
 import urllib.request
+from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from email.message import Message
 from pathlib import Path
-from typing import Any, Callable
+from subprocess import Popen
+from typing import Literal, Required, TypedDict
 from urllib.parse import urlsplit
 
 from deepdiff import DeepDiff
-
 from harness import (
+    AdapterCaller,
     AdapterClient,
     AdapterConfig,
     build_adapter,
     discover_adapters,
     load_json,
+    load_model,
     stop_adapter_process,
     validate_value,
 )
+from models import (
+    AdapterResponse,
+    CamelModel,
+    ExposedSecret,
+    JsonInput,
+    JsonObject,
+    Model,
+    Operation,
+    PairCounter,
+    PairExpectedFailure,
+    PairScenario,
+    PairScenarioFile,
+    PairSnapshotFile,
+    PairSnapshotStep,
+    PairStep,
+    PairStepKind,
+    StepCredential,
+)
 from pair_origins import OriginUnavailable, ProxyOrigin, ca_env, client_ssl_context, non_loopback_address, test_ca
+from pydantic import JsonValue
 from sdk_version import installed_version
 from version_constraints import matches_constraint
-
 
 SCRIPT_DIR = Path(__file__).parent
 CONFORMANCE_DIR = SCRIPT_DIR.parent
@@ -53,8 +75,13 @@ SCENARIOS_PATH = PAIRS_DIR / "scenarios.json"
 SNAPSHOTS_PATH = PAIRS_DIR / "snapshots.json"
 
 REFERENCE = "typescript"
-SERVER_CAPABILITY = "http.server"
-CLIENT_CAPABILITIES = ("http.payment_request", "challenge.parse", "challenge.id", "credential.format")
+SERVER_CAPABILITY: Operation = "http.server"
+CLIENT_CAPABILITIES: tuple[Operation, ...] = (
+    "http.payment_request",
+    "challenge.parse",
+    "challenge.id",
+    "credential.format",
+)
 SECRET_KEY = "pair-conformance-secret-key-32-bytes-minimum"
 # The secret a restart step rotates to; SECRET_KEY then stays as the previous secret.
 ROTATED_SECRET_KEY = "pair-conformance-rotated-secret-key-32-bytes"
@@ -77,7 +104,66 @@ HTTPS_ONLY_ENV = "MPP_REQUIRE_HTTPS"
 # Per-step server counters of scenarios with server.counters true: paid resource
 # responses the routes produced, and settlements the stand-in method made. A
 # scenario may list others instead, such as credentials and challenged.
-COUNTERS = ("handled", "settled")
+COUNTERS: tuple[PairCounter, ...] = ("handled", "settled")
+
+PairStatus = Literal["pass", "fail", "xfail", "xpass", "skip"]
+"""How a pair scenario ended; xfail differed as expected, xpass matched despite an expected failure."""
+
+type Headers = Message | Mapping[str, str] | Sequence[tuple[str, str]]
+"""Response headers: an http.client message, an adapter's header object, or name-value pairs."""
+
+
+class WireSnapshot(TypedDict, total=False):
+    """What one step observed on the wire, with volatile values masked, or the error that replaced it.
+
+    receipt is any JSON a Payment-Receipt decodes to; the snapshots schema stores only objects.
+    """
+
+    status: int
+    error: str
+    challenges: list[JsonObject]
+    receipt: JsonValue
+    cacheControl: str
+    contentType: str
+    body: JsonValue
+    exposed: list[ExposedSecret]
+
+
+class StepSnapshot(WireSnapshot, total=False):
+    """One step's snapshot as pairs/snapshots.json stores it, keys in the order the runner records them."""
+
+    name: Required[str]
+    handled: int
+    settled: int
+    credentials: int
+    challenged: int
+
+
+class HttpResponse(Model):
+    """The http.payment_request result (protocol.schema.json#/$defs/HttpResponse)."""
+
+    status: int
+    headers: dict[str, str]
+    body: str
+
+
+class HttpServerInfo(CamelModel):
+    """The http.server result (protocol.schema.json#/$defs/HttpServerInfo)."""
+
+    url: str
+    counters_url: str
+
+
+class ChallengeIdOutput(Model):
+    """The challenge.id result (protocol.schema.json#/$defs/ChallengeIdOutput)."""
+
+    id: str
+
+
+class HeaderOutput(Model):
+    """The credential.format result (protocol.schema.json#/$defs/HeaderOutput)."""
+
+    header: str
 
 
 class ScenarioSkipped(Exception):
@@ -87,18 +173,20 @@ class ScenarioSkipped(Exception):
 class StepFailed(Exception):
     """A step raised; carries the snapshots of the steps before it."""
 
-    def __init__(self, step: str, completed: list[dict[str, Any]], error: Exception):
+    def __init__(self, step: str, completed: list[StepSnapshot], error: Exception):
         super().__init__(f"{type(error).__name__}: {error}")
         self.step = step
         self.completed = completed
 
 
-@dataclass
+@dataclass(frozen=True, slots=True)
 class PairResult:
+    """How one scenario ended for a client/server pair."""
+
     client: str
     server: str
     scenario: str
-    status: str  # pass, fail, xfail, xpass, skip
+    status: PairStatus
     detail: str | None = None
 
     @property
@@ -106,71 +194,96 @@ class PairResult:
         return self.status in {"fail", "xpass"}
 
 
-def load_scenarios(path: Path = SCENARIOS_PATH) -> list[dict[str, Any]]:
+def load_scenarios(path: Path = SCENARIOS_PATH) -> list[PairScenario]:
+    """Load pairs/scenarios.json, with the step references and claims the schema cannot check."""
     document = load_json(path)
     validate_value(document, "pair-scenarios.schema.json", str(path))
+    scenarios = PairScenarioFile.model_validate(document).scenarios
     names: set[str] = set()
-    for scenario in document["scenarios"]:
-        name = scenario["name"]
+    for raw, scenario in zip(document["scenarios"], scenarios, strict=True):
+        name = scenario.name
         if name in names:
             raise ValueError(f"{path} contains duplicate pair scenario name: {name}")
         names.add(name)
         # Earlier step names and kinds: replay and credential.from read the
         # request a request step sent or the response it received.
-        seen: dict[str, str] = {}
-        for step in scenario["steps"]:
-            for reference in (step.get("replay"), step.get("credential", {}).get("from")):
+        seen: dict[str, PairStepKind] = {}
+        for step in scenario.steps:
+            for reference in (step.replay, step.credential.from_ if step.credential else None):
                 if reference is not None and reference not in seen:
-                    raise ValueError(f"{path} scenario {name} step {step['name']} refers to {reference}, not an earlier step")
+                    raise ValueError(
+                        f"{path} scenario {name} step {step.name} refers to {reference}, not an earlier step"
+                    )
                 if reference is not None and seen[reference] != "request":
-                    raise ValueError(f"{path} scenario {name} step {step['name']} refers to {reference}, not a request step")
-            if step["name"] in seen:
-                raise ValueError(f"{path} scenario {name} contains duplicate step name: {step['name']}")
-            seen[step["name"]] = step["kind"]
-        for entry in scenario.get("expectedFailures", []):
-            unknown = sorted(set(entry["steps"]) - set(seen))
+                    raise ValueError(
+                        f"{path} scenario {name} step {step.name} refers to {reference}, not a request step"
+                    )
+            if step.name in seen:
+                raise ValueError(f"{path} scenario {name} contains duplicate step name: {step.name}")
+            seen[step.name] = step.kind
+        for entry in scenario.expected_failures or []:
+            unknown = sorted(set(entry.steps) - set(seen))
             if unknown:
                 raise ValueError(f"{path} scenario {name} expected failure names unknown steps: {', '.join(unknown)}")
-            unknown = sorted(set(entry.get("sdkVersions", {})) - set(discover_adapters()))
-            if unknown:
-                raise ValueError(f"{path} scenario {name} expected failure sdkVersions names unknown adapters: {', '.join(unknown)}")
         # Requirement claims (read by gap_report.py) name the steps that decide them.
         # The client adapter takes part only in pay steps and in request steps that
         # send a credential it builds, so a client claim on another step decides nothing.
-        steps = {step["name"]: step for step in scenario["steps"]}
-        for side, claims in scenario.get("requirements", {}).items():
-            for claim in claims:
-                unknown = sorted(set(claim["steps"]) - set(seen))
+        steps = {step.name: step for step in scenario.steps}
+        requirements = scenario.requirements
+        claims_by_side = {"client": requirements.client, "server": requirements.server} if requirements else {}
+        # Sides in the file's order, which the model does not keep, so the first bad claim is reported.
+        for side in raw.get("requirements", {}):
+            for claim in claims_by_side[side] or []:
+                unknown = sorted(set(claim.steps) - set(seen))
                 if unknown:
-                    raise ValueError(f"{path} scenario {name} {side} requirement claim names unknown steps: {', '.join(unknown)}")
+                    raise ValueError(
+                        f"{path} scenario {name} {side} requirement claim names unknown steps: {', '.join(unknown)}"
+                    )
                 if side == "client":
                     passive = [
                         step
-                        for step in claim["steps"]
-                        if not (steps[step]["kind"] == "pay" or (steps[step]["kind"] == "request" and "credential" in steps[step]))
+                        for step in claim.steps
+                        if not (
+                            steps[step].kind == "pay"
+                            or (steps[step].kind == "request" and steps[step].credential is not None)
+                        )
                     ]
                     if passive:
                         raise ValueError(
                             f"{path} scenario {name} client requirement claim names request steps the client adapter takes no part in: {', '.join(passive)}"
                         )
-    return document["scenarios"]
+    return scenarios
 
 
-def load_snapshots(path: Path = SNAPSHOTS_PATH) -> dict[str, list[dict[str, Any]]]:
+def read_snapshots(path: Path = SNAPSHOTS_PATH) -> dict[str, list[StepSnapshot]]:
+    """Each scenario's stored step snapshots as the runner wrote them.
+
+    The runner compares and rewrites them as plain snapshots, which keep the
+    file's key order; load_snapshots parses the same file into models.
+    """
     if not path.exists():
         raise RuntimeError(f"Missing pair snapshots: {path}. Run scripts/pair_runner.py --update to create them.")
     document = load_json(path)
     validate_value(document, "pair-snapshots.schema.json", str(path))
-    return document["scenarios"]
+    # The schema checked each step against what StepSnapshot describes.
+    snapshots: dict[str, list[StepSnapshot]] = document["scenarios"]
+    return snapshots
 
 
-def write_snapshots(snapshots: dict[str, list[dict[str, Any]]], path: Path = SNAPSHOTS_PATH) -> None:
+def load_snapshots(path: Path = SNAPSHOTS_PATH) -> dict[str, list[PairSnapshotStep]]:
+    """Load pairs/snapshots.json into models: each scenario's step snapshots by scenario name."""
+    if not path.exists():
+        raise RuntimeError(f"Missing pair snapshots: {path}. Run scripts/pair_runner.py --update to create them.")
+    return load_model(path, "pair-snapshots.schema.json", PairSnapshotFile).scenarios
+
+
+def write_snapshots(snapshots: dict[str, list[StepSnapshot]], path: Path = SNAPSHOTS_PATH) -> None:
     document = {"$schema": "../schemas/pair-snapshots.schema.json", "scenarios": snapshots}
     validate_value(document, "pair-snapshots.schema.json", str(path))
     path.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
 
 
-def b64url_json(value: str) -> Any:
+def b64url_json(value: str) -> JsonValue:
     return json.loads(base64.urlsafe_b64decode(value + "=" * (-len(value) % 4)))
 
 
@@ -233,17 +346,18 @@ def digest_matches_body(digest: str | None, body: str) -> bool:
     return value == hashlib.sha256(body.encode("utf-8")).digest()
 
 
-def normalize_challenge(params: dict[str, str], request_body: str | None = None) -> dict[str, Any]:
+def normalize_challenge(params: Mapping[str, str], request_body: str | None = None) -> JsonObject:
     """The snapshot of one challenge. For a request with a body, digest is
     replaced by digestMatchesBody, whether it binds that body."""
-    challenge: dict[str, Any] = dict(params)
+    challenge: JsonObject = dict(params)
     if "id" in challenge:
         challenge["id"] = MASK
     if request_body is not None:
-        challenge["digestMatchesBody"] = digest_matches_body(challenge.pop("digest", None), request_body)
+        challenge.pop("digest", None)
+        challenge["digestMatchesBody"] = digest_matches_body(params.get("digest"), request_body)
     if "request" in challenge:
         try:
-            request = b64url_json(challenge["request"])
+            request = b64url_json(params["request"])
             if isinstance(request, dict):
                 request = {key: value for key, value in request.items() if key not in RESERVED_REQUEST_KEYS}
             challenge["request"] = request
@@ -251,7 +365,7 @@ def normalize_challenge(params: dict[str, str], request_body: str | None = None)
             pass
     if "opaque" in challenge:
         try:
-            opaque = b64url_json(challenge["opaque"])
+            opaque = b64url_json(params["opaque"])
             if isinstance(opaque, dict):
                 opaque = {key: value for key, value in opaque.items() if key not in RESERVED_OPAQUE_KEYS}
                 if not opaque:
@@ -263,17 +377,19 @@ def normalize_challenge(params: dict[str, str], request_body: str | None = None)
     return challenge
 
 
-def header_values(headers: Any, name: str) -> list[str]:
+def header_values(headers: Headers, name: str) -> list[str]:
     """All values of a header from an http.client message, a list of pairs or a dict."""
-    if hasattr(headers, "get_all"):
+    if isinstance(headers, Message):
         return list(headers.get_all(name) or [])
-    items = headers.items() if isinstance(headers, dict) else headers
+    items = headers.items() if isinstance(headers, Mapping) else headers
     return [str(value) for key, value in items if str(key).lower() == name.lower()]
 
 
-def normalize_response(status: int, headers: Any, body: bytes | str, request_body: str | None = None) -> dict[str, Any]:
+def normalize_response(
+    status: int, headers: Headers, body: bytes | str, request_body: str | None = None
+) -> WireSnapshot:
     """The snapshot of one HTTP response, with volatile values masked."""
-    snapshot: dict[str, Any] = {"status": status}
+    snapshot: WireSnapshot = {"status": status}
     challenges = [
         normalize_challenge(challenge, request_body)
         for value in header_values(headers, "WWW-Authenticate")
@@ -284,7 +400,7 @@ def normalize_response(status: int, headers: Any, body: bytes | str, request_bod
     receipts = header_values(headers, "Payment-Receipt")
     if receipts:
         try:
-            receipt = b64url_json(receipts[0])
+            receipt: JsonValue = b64url_json(receipts[0])
         except (binascii.Error, ValueError):
             receipt = {"unparsed": MASK}
         if isinstance(receipt, dict) and "challengeId" in receipt:
@@ -292,7 +408,9 @@ def normalize_response(status: int, headers: Any, body: bytes | str, request_bod
         snapshot["receipt"] = receipt
     cache_control = header_values(headers, "Cache-Control")
     if cache_control:
-        snapshot["cacheControl"] = ", ".join(part.strip().lower() for part in ",".join(cache_control).split(",") if part.strip())
+        snapshot["cacheControl"] = ", ".join(
+            part.strip().lower() for part in ",".join(cache_control).split(",") if part.strip()
+        )
     content_type = header_values(headers, "Content-Type")
     media_type = content_type[0].split(";", 1)[0].strip().lower() if content_type else ""
     if media_type:
@@ -300,7 +418,7 @@ def normalize_response(status: int, headers: Any, body: bytes | str, request_bod
     text = body.decode("utf-8", "replace") if isinstance(body, bytes) else body
     if media_type.endswith("json") and text:
         try:
-            parsed = json.loads(text)
+            parsed: JsonValue = json.loads(text)
         except ValueError:
             parsed = MASK
         if media_type == "application/problem+json" and isinstance(parsed, dict):
@@ -310,13 +428,13 @@ def normalize_response(status: int, headers: Any, body: bytes | str, request_bod
     return snapshot
 
 
-def exposed_secrets(status: int, headers: Any, body: bytes | str, credential: str | None) -> list[str]:
+def exposed_secrets(status: int, headers: Headers, body: bytes | str, credential: str | None) -> list[ExposedSecret]:
     """The secrets a response must not carry: the credential the request sent, in an
     error response, and the server's challenge-binding secret, in any response."""
     text = body.decode("utf-8", "replace") if isinstance(body, bytes) else body
-    items = headers.items() if hasattr(headers, "items") else headers
+    items = headers.items() if isinstance(headers, (Message, Mapping)) else headers
     haystack = text + "\n" + "\n".join(str(value) for _, value in items)
-    exposed = []
+    exposed: list[ExposedSecret] = []
     if credential and not 200 <= status < 300 and credential in haystack:
         exposed.append("credential")
     if SECRET_KEY in haystack or ROTATED_SECRET_KEY in haystack:
@@ -324,7 +442,7 @@ def exposed_secrets(status: int, headers: Any, body: bytes | str, credential: st
     return exposed
 
 
-def sent_credential(headers: dict[str, str]) -> str | None:
+def sent_credential(headers: Mapping[str, str]) -> str | None:
     """The base64url token of a Payment credential a request sends, long enough to search for."""
     for name, value in headers.items():
         if name.lower() in {"authorization", "payment-authorization"} and value.startswith("Payment "):
@@ -340,7 +458,7 @@ def http_request(
     method: str = "GET",
     body: str | None = None,
     context: ssl.SSLContext | None = None,
-) -> tuple[int, Any, bytes]:
+) -> tuple[int, Message, bytes]:
     data = None if body is None else body.encode("utf-8")
     if data is not None and not any(name.lower() == "content-type" for name in headers):
         headers = {**headers, "Content-Type": "text/plain"}
@@ -354,10 +472,11 @@ def http_request(
         return exc.code, exc.headers, exc.read()
 
 
-def adapter_value(response: dict[str, Any], label: str) -> Any:
-    if not response.get("ok"):
-        error = response.get("error") or {}
-        raise RuntimeError(f"{label} failed: {error.get('type')}: {error.get('message')}")
+def adapter_value(response: AdapterResponse, label: str) -> JsonObject:
+    """The value of a successful adapter response; a failed one raises with its error."""
+    if not response["ok"]:
+        error = response["error"]
+        raise RuntimeError(f"{label} failed: {error['type']}: {error['message']}")
     return response["value"]
 
 
@@ -366,9 +485,9 @@ class ScenarioRun:
 
     def __init__(
         self,
-        client: AdapterClient,
+        client: AdapterCaller,
         base_url: str,
-        scenario: dict[str, Any],
+        scenario: PairScenario,
         restart: Callable[[], str] | None = None,
         context: ssl.SSLContext | None = None,
         counters_url: str | None = None,
@@ -382,15 +501,15 @@ class ScenarioRun:
         self.restart = restart
         self.secret = SECRET_KEY
         self.context = context
-        self.responses: dict[str, tuple[int, Any, bytes]] = {}
+        self.responses: dict[str, tuple[int, Message, bytes]] = {}
         self.sent: dict[str, dict[str, str]] = {}
 
-    def counter_names(self) -> tuple[str, ...]:
+    def counter_names(self) -> tuple[PairCounter, ...]:
         """The counters the scenario records: the ones server.counters lists, else handled and settled."""
-        counters = self.scenario.get("server", {}).get("counters")
+        counters = self.scenario.server.counters
         return tuple(counters) if isinstance(counters, list) else COUNTERS
 
-    def read_counters(self) -> dict[str, int]:
+    def read_counters(self) -> dict[PairCounter, int]:
         """The server's running handled and settled totals, read from its countersUrl."""
         assert self.counters_url is not None
         with urllib.request.urlopen(self.counters_url, timeout=15) as response:
@@ -400,102 +519,132 @@ class ScenarioRun:
             raise ValueError(f"countersUrl answered {value!r}, not integer {' and '.join(names)} totals")
         return {key: value[key] for key in names}
 
-    def run(self) -> list[dict[str, Any]]:
-        snapshots: list[dict[str, Any]] = []
+    def run(self) -> list[StepSnapshot]:
+        snapshots: list[StepSnapshot] = []
         before = self.read_counters() if self.counters_url else None
-        for step in self.scenario["steps"]:
+        for step in self.scenario.steps:
             try:
-                snapshot = {"name": step["name"], **self.run_step(step)}
-                if before is not None and step["kind"] == "restart":
+                snapshot: StepSnapshot = {"name": step.name, **self.run_step(step)}
+                if before is not None and step.kind == "restart":
                     # A restarted server counts from its own start.
                     before = self.read_counters()
                 elif before is not None:
                     # What the step made the server do: resources it served and payments it settled.
                     after = self.read_counters()
-                    snapshot.update({key: after[key] - before[key] for key in after})
+                    for key in after:
+                        snapshot[key] = after[key] - before[key]
                     before = after
                 snapshots.append(snapshot)
             except Exception as exc:
-                raise StepFailed(step["name"], snapshots, exc) from exc
+                raise StepFailed(step.name, snapshots, exc) from exc
         return snapshots
 
-    def run_step(self, step: dict[str, Any]) -> dict[str, Any]:
-        if step["kind"] == "restart":
+    def run_step(self, step: PairStep) -> WireSnapshot:
+        if step.kind == "restart":
             if self.restart is None:
                 raise RuntimeError("this run cannot restart its server")
             self.base_url = self.restart()
             self.secret = ROTATED_SECRET_KEY
             return {}
-        url = self.base_url + step["path"]
-        if step["kind"] == "pay":
-            payment_request: dict[str, Any] = {
+        # The schema requires a path of pay and request steps.
+        assert step.path is not None
+        url = self.base_url + step.path
+        if step.kind == "pay":
+            signature = DEFAULT_SIGNATURE if step.signature is None else step.signature
+            payment_request: dict[str, JsonInput] = {
                 "url": url,
                 "method": "GET",
-                "headers": dict(step.get("headers", {})),
+                "headers": dict(step.headers or {}),
                 "body": None,
-                "payment": {"payload": {"type": "transaction", "signature": step.get("signature", DEFAULT_SIGNATURE)}},
+                "payment": {"payload": {"type": "transaction", "signature": signature}},
                 "mode": "payment",
             }
-            if "policy" in step:
-                payment_request["policy"] = step["policy"]
+            if step.policy is not None:
+                payment_request["policy"] = step.policy
             response = self.client.call(
                 "http.payment_request",
                 payment_request,
-                context={"caseName": f"{self.scenario['name']}.{step['name']}"},
+                context={"caseName": f"{self.scenario.name}.{step.name}"},
                 timeout=ADAPTER_TIMEOUT,
             )
-            if not response.get("ok"):
-                return {"error": (response.get("error") or {}).get("type", "unknown_error")}
-            value = response["value"]
-            snapshot = normalize_response(value["status"], value["headers"], value["body"])
-            exposed = exposed_secrets(value["status"], value["headers"], value["body"], None)
-            return {**snapshot, "exposed": exposed} if exposed else snapshot
+            if not response["ok"]:
+                return {"error": response["error"]["type"]}
+            value = HttpResponse.model_validate(response["value"])
+            snapshot = normalize_response(value.status, value.headers, value.body)
+            exposed = exposed_secrets(value.status, value.headers, value.body, None)
+            if exposed:
+                snapshot["exposed"] = exposed
+            return snapshot
 
-        headers = dict(step.get("headers", {}))
-        if "replay" in step:
-            headers = dict(self.sent[step["replay"]])
-        elif "authorization" in step:
-            headers["Authorization"] = step["authorization"]
-        elif "credential" in step:
-            name, value = self.build_credential(step["credential"])
-            headers[name] = value
-        self.sent[step["name"]] = headers
-        status, response_headers, body = http_request(url, headers, step.get("method", "GET"), step.get("body"), self.context)
-        self.responses[step["name"]] = (status, response_headers, body)
-        snapshot = normalize_response(status, response_headers, body, step.get("body"))
+        headers = dict(step.headers or {})
+        if step.replay is not None:
+            headers = dict(self.sent[step.replay])
+        elif step.authorization is not None:
+            headers["Authorization"] = step.authorization
+        elif step.credential is not None:
+            name, value = self.build_credential(step.credential)
+            headers[name] = value  # ty: ignore[invalid-assignment]  # a mutate may make the header member any JSON; the request then fails
+        self.sent[step.name] = headers
+        status, response_headers, body = http_request(url, headers, step.method or "GET", step.body, self.context)
+        self.responses[step.name] = (status, response_headers, body)
+        snapshot = normalize_response(status, response_headers, body, step.body)
         exposed = exposed_secrets(status, response_headers, body, sent_credential(headers))
-        return {**snapshot, "exposed": exposed} if exposed else snapshot
+        if exposed:
+            snapshot["exposed"] = exposed
+        return snapshot
 
-    def build_credential(self, spec: dict[str, Any]) -> tuple[str, str]:
-        _, headers, _ = self.responses[spec["from"]]
+    def build_credential(self, spec: StepCredential) -> tuple[JsonValue, str]:
+        _, headers, _ = self.responses[spec.from_]
         raw = [
-            challenge
-            for value in header_values(headers, "WWW-Authenticate")
-            for challenge in split_challenges(value)
+            challenge for value in header_values(headers, "WWW-Authenticate") for challenge in split_challenges(value)
         ]
-        if spec.get("offer"):
-            raw = [challenge for challenge in raw if challenge.get("method") == spec["offer"]]
+        if spec.offer:
+            raw = [challenge for challenge in raw if challenge.get("method") == spec.offer]
         if not raw:
-            raise RuntimeError(f"step {spec['from']} received no matching challenge")
+            raise RuntimeError(f"step {spec.from_} received no matching challenge")
         wire = "Payment " + ", ".join(f"{key}={quote(value)}" for key, value in raw[0].items())
-        challenge = adapter_value(self.client.call("challenge.parse", {"header": wire}, timeout=ADAPTER_TIMEOUT), "challenge.parse")
-        for key, value in (spec.get("mutate") or {}).items():
+        challenge = adapter_value(
+            self.client.call("challenge.parse", {"header": wire}, timeout=ADAPTER_TIMEOUT), "challenge.parse"
+        )
+        for key, value in (spec.mutate or {}).items():
             if key == "request":
-                challenge["request"] = {**challenge["request"], **value}
+                challenge["request"] = merged(challenge["request"], value)
             else:
                 challenge[key] = value
-        if spec.get("rebind"):
-            id_input = {
+        if spec.rebind:
+            id_input: JsonObject = {
                 "secretKey": self.secret,
-                **{key: challenge[key] for key in ("realm", "method", "intent", "request", "expires", "digest", "header", "opaque") if key in challenge},
+                **{
+                    key: challenge[key]
+                    for key in ("realm", "method", "intent", "request", "expires", "digest", "header", "opaque")
+                    if key in challenge
+                },
             }
-            challenge["id"] = adapter_value(self.client.call("challenge.id", id_input, timeout=ADAPTER_TIMEOUT), "challenge.id")["id"]
-        credential = {
+            challenge["id"] = ChallengeIdOutput.model_validate(
+                adapter_value(self.client.call("challenge.id", id_input, timeout=ADAPTER_TIMEOUT), "challenge.id")
+            ).id
+        credential: JsonObject = {
             "challenge": challenge,
             "payload": {"type": "transaction", "signature": DEFAULT_SIGNATURE},
         }
-        header = adapter_value(self.client.call("credential.format", credential, timeout=ADAPTER_TIMEOUT), "credential.format")["header"]
-        return spec.get("header") or challenge.get("header") or "Authorization", header
+        header = HeaderOutput.model_validate(
+            adapter_value(
+                self.client.call("credential.format", credential, timeout=ADAPTER_TIMEOUT), "credential.format"
+            )
+        ).header
+        return spec.header or challenge.get("header") or "Authorization", header
+
+
+def merged(base: JsonValue, update: JsonValue) -> JsonObject:
+    """{**base, **update}: a challenge's request with a step's mutate.request over it.
+
+    Both are objects in valid fixtures; anything else fails as the unpacking does.
+    """
+    if not isinstance(base, dict):
+        raise TypeError(f"'{type(base).__name__}' object is not a mapping")
+    if not isinstance(update, dict):
+        raise TypeError(f"'{type(update).__name__}' object is not a mapping")
+    return {**base, **update}
 
 
 class PortPool:
@@ -515,18 +664,21 @@ class PortPool:
         return port
 
 
-def scenario_env(scenario: dict[str, Any], side: str) -> dict[str, str]:
+def scenario_env(scenario: PairScenario, side: Literal["client", "server"]) -> dict[str, str]:
     """The HTTPS-only switch for one side of a scenario, as an environment variable."""
-    return {HTTPS_ONLY_ENV: "1" if scenario.get("httpsOnly", {}).get(side) else "0"}
+    https_only = scenario.https_only
+    enabled = https_only is not None and (https_only.client if side == "client" else https_only.server)
+    return {HTTPS_ONLY_ENV: "1" if enabled else "0"}
 
 
 def run_scenario(
     client: AdapterClient,
     server: AdapterClient,
-    scenario: dict[str, Any],
+    scenario: PairScenario,
     port: int,
-) -> list[dict[str, Any]]:
-    transport = scenario.get("transport", "loopback")
+) -> list[StepSnapshot]:
+    """Start the server adapter for a scenario, run its steps with the client adapter and stop the server."""
+    transport = scenario.transport or "loopback"
     address = ca = None
     client_env = scenario_env(scenario, "client")
     if transport != "loopback":
@@ -542,33 +694,36 @@ def run_scenario(
             raise ScenarioSkipped(str(exc)) from exc
     client = AdapterClient(client.adapter, env={**client.env, **client_env})
     server = AdapterClient(server.adapter, env={**server.env, **scenario_env(scenario, "server")})
-    config: dict[str, Any] = {
+    config: dict[str, JsonInput] = {
         "port": port,
-        "realm": scenario["server"]["realm"],
+        "realm": scenario.server.realm,
         "secretKey": SECRET_KEY,
-        "routes": scenario["server"]["routes"],
+        "routes": scenario.server.routes,
     }
-    if scenario["server"].get("requiresAuth"):
+    if scenario.server.requires_auth:
         config["requiresAuth"] = True
-    processes: list[Any] = []
+    processes: list[Popen[str]] = []
     origin: ProxyOrigin | None = None
     counters_urls: list[str] = []
 
-    def start(config: dict[str, Any], restarted: bool = False) -> str:
+    def start(config: dict[str, JsonInput], restarted: bool = False) -> str:
         response, process = server.start(
-            SERVER_CAPABILITY, config, context={"caseName": scenario["name"]}, timeout=ADAPTER_TIMEOUT
+            SERVER_CAPABILITY, config, context={"caseName": scenario.name}, timeout=ADAPTER_TIMEOUT
         )
-        if process is None:
-            error = response.get("error") or {}
-            if error.get("type") == "unsupported_operation" and not restarted:
-                raise ScenarioSkipped(str(error.get("message")))
-            raise RuntimeError(f"{server.adapter.name} http.server failed: {error.get('type')}: {error.get('message')}")
+        if not response["ok"]:
+            error = response["error"]
+            if error["type"] == "unsupported_operation" and not restarted:
+                raise ScenarioSkipped(error["message"])
+            raise RuntimeError(f"{server.adapter.name} http.server failed: {error['type']}: {error['message']}")
+        # start returns a process with every successful response.
+        assert process is not None
         processes.append(process)
-        url = response["value"]["url"]
-        if scenario["server"].get("counters"):
+        info = HttpServerInfo.model_validate(response["value"])
+        url = info.url
+        if scenario.server.counters:
             # The schema requires countersUrl of every http.server, so no server skips
             # a counters scenario and the gap report credits its claims as it runs them.
-            counters_urls.append(response["value"]["countersUrl"])
+            counters_urls.append(info.counters_url)
         if origin is not None:
             # A restarted server keeps the proxy in front of it.
             origin.upstream_port = urlsplit(url).port or 80
@@ -616,32 +771,35 @@ def sdk_version(adapter: str) -> str:
 
 
 def expected_failures(
-    scenario: dict[str, Any], client: str, server: str, version: Callable[[str], str] = sdk_version
-) -> list[dict[str, Any]]:
+    scenario: PairScenario, client: str, server: str, version: Callable[[str], str] = sdk_version
+) -> list[PairExpectedFailure]:
+    """The scenario's expected failures that apply to a client/server pair at the installed SDK versions."""
     # An entry with sdkVersions covers only the SDK releases its constraints
     # match, so a known difference stays expected on the old pin and is compared
     # strictly once a release fixes it.
     return [
         entry
-        for entry in scenario.get("expectedFailures", [])
-        if entry["client"] in {"*", client}
-        and entry["server"] in {"*", server}
-        and all(matches_constraint(version(name), expression) for name, expression in entry.get("sdkVersions", {}).items())
+        for entry in scenario.expected_failures or []
+        if entry.client in {"*", client}
+        and entry.server in {"*", server}
+        and all(
+            matches_constraint(version(name), expression) for name, expression in (entry.sdk_versions or {}).items()
+        )
     ]
 
 
 def keep_expected_steps(
-    scenario: dict[str, Any],
-    recorded: list[dict[str, Any]],
-    stored: list[dict[str, Any]] | None,
-) -> list[dict[str, Any]]:
+    scenario: PairScenario,
+    recorded: list[StepSnapshot],
+    stored: list[StepSnapshot] | None,
+) -> list[StepSnapshot]:
     """Recorded snapshots, keeping the stored step for each step a reference expected failure covers.
 
     Those steps are written by hand from the specification because the
     reference SDK does not produce them yet, so --update must not replace them
     with the reference SDK's current answer.
     """
-    covered = {step for entry in expected_failures(scenario, REFERENCE, REFERENCE) for step in entry["steps"]}
+    covered = {step for entry in expected_failures(scenario, REFERENCE, REFERENCE) for step in entry.steps}
     if not covered or not stored:
         return recorded
     kept = {step["name"]: step for step in stored if step["name"] in covered}
@@ -649,14 +807,14 @@ def keep_expected_steps(
 
 
 def recorded_until_expected_failure(
-    scenario: dict[str, Any], failure: StepFailed, stored: list[dict[str, Any]] | None
-) -> list[dict[str, Any]]:
+    scenario: PairScenario, failure: StepFailed, stored: list[StepSnapshot] | None
+) -> list[StepSnapshot]:
     """The steps the reference recorded before a step a reference expected failure covers
     raised, then the stored snapshots of that step and every later one, which never ran.
 
     Any other failure, or one with no stored snapshot to keep, is raised again.
     """
-    covered = {step for entry in expected_failures(scenario, REFERENCE, REFERENCE) for step in entry["steps"]}
+    covered = {step for entry in expected_failures(scenario, REFERENCE, REFERENCE) for step in entry.steps}
     if failure.step not in covered or not stored or len(stored) <= len(failure.completed):
         raise failure
     return failure.completed + stored[len(failure.completed) :]
@@ -672,7 +830,7 @@ LIST_INDEX = re.compile(r"0|[1-9][0-9]*")
 MEMBER_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 
 
-def child(value: Any, key: str) -> Any:
+def child(value: object, key: str) -> object:
     """The member of a dict, or the item of a list at a numeric key (challenges.0), or MISSING."""
     if isinstance(value, dict):
         return value.get(key, MISSING)
@@ -681,14 +839,14 @@ def child(value: Any, key: str) -> Any:
     return MISSING
 
 
-def field_value(snapshot: dict[str, Any], field: str) -> Any:
+def field_value(snapshot: StepSnapshot, field: str) -> object:
     """The value at a dotted field of a step snapshot, such as receipt.timestamp, or MISSING.
 
     A numeric key picks a list item (challenges.0). A member name below a list,
     such as challenges.digest, is the list of that field of each element.
     """
 
-    def at(value: Any, keys: list[str]) -> Any:
+    def at(value: object, keys: list[str]) -> object:
         if not keys:
             return value
         if isinstance(value, list) and MEMBER_NAME.fullmatch(keys[0]):
@@ -701,13 +859,13 @@ def field_value(snapshot: dict[str, Any], field: str) -> Any:
     return at(snapshot, field.split("."))
 
 
-def without_fields(snapshot: dict[str, Any], fields: list[str]) -> dict[str, Any]:
+def without_fields(snapshot: StepSnapshot, fields: list[str]) -> StepSnapshot:
     """A copy of a step snapshot with the given dotted fields removed.
 
     A field below a list, such as challenges.digest, is removed from each element.
     """
 
-    def remove(value: Any, keys: list[str]) -> None:
+    def remove(value: object, keys: list[str]) -> None:
         if isinstance(value, list) and MEMBER_NAME.fullmatch(keys[0]):
             for item in value:
                 remove(item, keys)
@@ -720,16 +878,16 @@ def without_fields(snapshot: dict[str, Any], fields: list[str]) -> dict[str, Any
             elif keys[0] in value:
                 remove(value[keys[0]], keys[1:])
 
-    copy = json.loads(json.dumps(snapshot))
+    copy: StepSnapshot = json.loads(json.dumps(snapshot))
     for field in fields:
         remove(copy, field.split("."))
     return copy
 
 
 def compare(
-    scenario: dict[str, Any],
-    expected: list[dict[str, Any]] | None,
-    actual: list[dict[str, Any]] | Exception,
+    scenario: PairScenario,
+    expected: list[StepSnapshot] | None,
+    actual: list[StepSnapshot] | Exception,
     client: str,
     server: str,
 ) -> PairResult:
@@ -739,7 +897,7 @@ def compare(
     those fields of them: a difference anywhere else fails, and an entry whose
     steps all ran and matched (in its fields) is an xpass.
     """
-    name = scenario["name"]
+    name = scenario.name
     if expected is None:
         return PairResult(client, server, name, "fail", "missing snapshot; run --update")
     differing: dict[str, str] = {}
@@ -755,7 +913,10 @@ def compare(
     if ran != expected_names[: len(ran)] or (not differing and len(ran) != len(expected_names)):
         return PairResult(client, server, name, "fail", f"steps {ran} do not match snapshot steps {expected_names}")
     errored = set(differing)
-    pairs = {expected_step["name"]: (expected_step, actual_step) for expected_step, actual_step in zip(expected, steps)}
+    pairs = {
+        expected_step["name"]: (expected_step, actual_step)
+        for expected_step, actual_step in zip(expected, steps, strict=False)
+    }
     for step, (expected_step, actual_step) in pairs.items():
         changes = DeepDiff(expected_step, actual_step, verbose_level=2)
         if changes:
@@ -763,44 +924,48 @@ def compare(
     entries = expected_failures(scenario, client, server)
     unexpected = []
     for step, diff in differing.items():
-        covering = [entry for entry in entries if step in entry["steps"]]
+        covering = [entry for entry in entries if step in entry.steps]
         if not covering:
             unexpected.append(f"step {step}: {diff}")
-        elif all("fields" in entry for entry in covering):
+        elif all(entry.fields is not None for entry in covering):
             # Entries with fields excuse only those fields; the rest of the step is still compared.
             if step in errored:
                 unexpected.append(f"step {step}: {diff}")
                 continue
-            fields = [field for entry in covering for field in entry["fields"]]
+            fields = [field for entry in covering for field in entry.fields or []]
             expected_step, actual_step = pairs[step]
-            changes = DeepDiff(without_fields(expected_step, fields), without_fields(actual_step, fields), verbose_level=2)
+            changes = DeepDiff(
+                without_fields(expected_step, fields), without_fields(actual_step, fields), verbose_level=2
+            )
             if changes:
                 unexpected.append(f"step {step}: {json.dumps(changes, indent=2, default=str)}")
     if unexpected:
         return PairResult(client, server, name, "fail", "\n".join(unexpected))
 
-    def confirmed(entry: dict[str, Any]) -> bool:
-        for step in set(entry["steps"]) & set(differing):
-            if "fields" not in entry or step in errored:
+    def confirmed(entry: PairExpectedFailure) -> bool:
+        for step in set(entry.steps) & set(differing):
+            if entry.fields is None or step in errored:
                 return True
             expected_step, actual_step = pairs[step]
-            if any(field_value(expected_step, field) != field_value(actual_step, field) for field in entry["fields"]):
+            if any(field_value(expected_step, field) != field_value(actual_step, field) for field in entry.fields):
                 return True
         return False
 
     # Steps after a failed one never ran, so entries naming them are neither confirmed nor stale.
-    stale = [entry for entry in entries if set(entry["steps"]) <= set(ran) and not confirmed(entry)]
+    stale = [entry for entry in entries if set(entry.steps) <= set(ran) and not confirmed(entry)]
     if stale:
-        reasons = " ".join(entry["reason"] for entry in stale)
+        reasons = " ".join(entry.reason for entry in stale)
         return PairResult(client, server, name, "xpass", f"expected failure no longer fails: {reasons}")
     if differing:
-        reasons = " ".join(entry["reason"] for entry in entries if confirmed(entry))
+        reasons = " ".join(entry.reason for entry in entries if confirmed(entry))
         return PairResult(client, server, name, "xfail", reasons)
     return PairResult(client, server, name, "pass")
 
 
 def select_pairs(adapters: dict[str, AdapterConfig], adapter: str, client: str, server: str) -> list[tuple[str, str]]:
-    clients = sorted(name for name, config in adapters.items() if all(op in config.capabilities for op in CLIENT_CAPABILITIES))
+    clients = sorted(
+        name for name, config in adapters.items() if all(op in config.capabilities for op in CLIENT_CAPABILITIES)
+    )
     servers = sorted(name for name, config in adapters.items() if SERVER_CAPABILITY in config.capabilities)
     if client != "all":
         clients = [name for name in clients if name == client]
@@ -823,7 +988,10 @@ def format_matrix(results: list[PairResult]) -> str:
             if not pair:
                 cells[c, s] = "-"
                 continue
-            counts = {status: sum(1 for result in pair if result.status == status) for status in ("pass", "fail", "xfail", "xpass", "skip")}
+            counts = {
+                status: sum(1 for result in pair if result.status == status)
+                for status in ("pass", "fail", "xfail", "xpass", "skip")
+            }
             if counts["skip"] == len(pair):
                 cells[c, s] = "skip"
                 continue
@@ -846,8 +1014,10 @@ def main() -> int:
     parser.add_argument("--server", default="all")
     parser.add_argument("--scenario", action="append", help="Run only this scenario (repeatable)")
     parser.add_argument("--base-port", type=int, help="Bind servers to ports base..base+99 instead of any free port")
-    parser.add_argument("--jobs", type=int, default=2, help="Pairs to run in parallel")
-    parser.add_argument("--update", action="store_true", help="Regenerate pairs/snapshots.json from the TypeScript pair")
+    parser.add_argument("--jobs", type=int, default=4, help="Independent pair scenarios to run in parallel")
+    parser.add_argument(
+        "--update", action="store_true", help="Regenerate pairs/snapshots.json from the TypeScript pair"
+    )
     parser.add_argument(
         "--allow-xpass",
         action="store_true",
@@ -858,30 +1028,30 @@ def main() -> int:
     adapters = discover_adapters()
     scenarios = load_scenarios()
     if args.scenario:
-        unknown = set(args.scenario) - {scenario["name"] for scenario in scenarios}
+        unknown = set(args.scenario) - {scenario.name for scenario in scenarios}
         if unknown:
             print(f"Unknown scenario: {', '.join(sorted(unknown))}", file=sys.stderr)
             return 2
-        scenarios = [scenario for scenario in scenarios if scenario["name"] in args.scenario]
+        scenarios = [scenario for scenario in scenarios if scenario.name in args.scenario]
     ports = PortPool(args.base_port)
 
     if args.update:
         reference = AdapterClient(adapters[REFERENCE])
-        stored = load_snapshots() if SNAPSHOTS_PATH.exists() else {}
+        stored = read_snapshots() if SNAPSHOTS_PATH.exists() else {}
         snapshots = dict(stored) if args.scenario else {}
         for scenario in scenarios:
-            print(f"Recording {scenario['name']}...", flush=True)
-            previous = stored.get(scenario["name"])
+            print(f"Recording {scenario.name}...", flush=True)
+            previous = stored.get(scenario.name)
             try:
                 recorded = run_scenario(reference, reference, scenario, ports.take())
             except StepFailed as exc:
                 recorded = recorded_until_expected_failure(scenario, exc, previous)
-            snapshots[scenario["name"]] = keep_expected_steps(scenario, recorded, previous)
+            snapshots[scenario.name] = keep_expected_steps(scenario, recorded, previous)
         write_snapshots({name: snapshots[name] for name in sorted(snapshots)})
         print(f"Updated {SNAPSHOTS_PATH}")
         return 0
 
-    snapshots = load_snapshots()
+    snapshots = read_snapshots()
     for name in (args.adapter, args.client, args.server):
         if name != "all" and name not in adapters:
             print(f"Unknown adapter: {name}", file=sys.stderr)
@@ -890,39 +1060,39 @@ def main() -> int:
     if not pairs and args.adapter != "all":
         # Like server.verify, pairs are opt-in: an adapter without the client
         # or server capabilities has nothing to run.
-        print(f"{args.adapter} declares neither {SERVER_CAPABILITY} nor the client operations; skipping pair conformance.")
+        print(
+            f"{args.adapter} declares neither {SERVER_CAPABILITY} nor the client operations; skipping pair conformance."
+        )
         return 0
     build_errors = {name: build_adapter(adapters[name]) for name in sorted({name for pair in pairs for name in pair})}
 
     def is_failure(result: PairResult) -> bool:
         return result.failed and not (args.allow_xpass and result.status == "xpass")
 
-    def run_pair(pair: tuple[str, str]) -> list[PairResult]:
-        client_name, server_name = pair
-        client, server = AdapterClient(adapters[client_name]), AdapterClient(adapters[server_name])
+    def run_case(task: tuple[tuple[str, str], PairScenario]) -> PairResult:
+        (client_name, server_name), scenario = task
+        name = scenario.name
         build_error = build_errors[client_name] or build_errors[server_name]
-        results: list[PairResult] = []
-        for scenario in scenarios:
-            if build_error:
-                results.append(PairResult(client_name, server_name, scenario["name"], "fail", build_error))
-                continue
-            actual: list[dict[str, Any]] | Exception
-            try:
-                actual = run_scenario(client, server, scenario, ports.take())
-            except ScenarioSkipped as exc:
-                results.append(PairResult(client_name, server_name, scenario["name"], "skip", str(exc)))
-                continue
-            except Exception as exc:
-                actual = exc
-            results.append(compare(scenario, snapshots.get(scenario["name"]), actual, client_name, server_name))
-        print(f"{client_name} client -> {server_name} server: {'failed' if any(is_failure(r) for r in results) else 'ok'}", flush=True)
-        return results
+        if build_error:
+            return PairResult(client_name, server_name, name, "fail", build_error)
+        client, server = AdapterClient(adapters[client_name]), AdapterClient(adapters[server_name])
+        actual: list[StepSnapshot] | Exception
+        try:
+            actual = run_scenario(client, server, scenario, ports.take())
+        except ScenarioSkipped as exc:
+            return PairResult(client_name, server_name, name, "skip", str(exc))
+        except Exception as exc:
+            actual = exc
+        return compare(scenario, snapshots.get(name), actual, client_name, server_name)
 
-    results: list[PairResult] = []
+    # Each scenario owns its server and runs its steps in order. Keep the
+    # report in matrix order even if a later scenario finishes first.
+    tasks = ((pair, scenario) for pair in pairs for scenario in scenarios)
     with ThreadPoolExecutor(max_workers=max(1, args.jobs)) as pool:
-        for pair_results in pool.map(run_pair, pairs):
-            results.extend(pair_results)
-
+        results = list(pool.map(run_case, tasks))
+    for client, server in pairs:
+        failed = any(is_failure(r) for r in results if (r.client, r.server) == (client, server))
+        print(f"{client} client -> {server} server: {'failed' if failed else 'ok'}", flush=True)
     print("")
     if results:
         print(format_matrix(results))
@@ -969,4 +1139,3 @@ def main() -> int:
 
 if __name__ == "__main__":
     sys.exit(main())
-

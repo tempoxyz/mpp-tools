@@ -20,7 +20,11 @@ import subprocess
 import threading
 import time
 import urllib.request
-from typing import Any
+from collections.abc import Mapping
+from typing import Any, cast
+
+from models import JsonObject
+from pydantic import JsonValue
 
 # Operations whose scenarios need a node.
 NODE_OPERATIONS = frozenset({"tempo.charge.credential_node"})
@@ -64,11 +68,34 @@ class TempoNode:
                 s.bind(("127.0.0.1", 0))
                 port = s.getsockname()[1]
             self.container = f"mpp-conformance-tempo-{port}"
-            subprocess.run([
-                "docker", "run", "-d", "--rm", "--name", self.container, "-p", f"127.0.0.1:{port}:8545", image,
-                "node", "--dev", "--dev.block-time", "1sec", "--http", "--http.addr", "0.0.0.0",
-                "--http.port", "8545", "--http.api", "all", "--chain", "dev",
-            ], check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(
+                [
+                    "docker",
+                    "run",
+                    "-d",
+                    "--rm",
+                    "--name",
+                    self.container,
+                    "-p",
+                    f"127.0.0.1:{port}:8545",
+                    image,
+                    "node",
+                    "--dev",
+                    "--dev.block-time",
+                    "1sec",
+                    "--http",
+                    "--http.addr",
+                    "0.0.0.0",
+                    "--http.port",
+                    "8545",
+                    "--http.api",
+                    "all",
+                    "--chain",
+                    "dev",
+                ],
+                check=True,
+                stdout=subprocess.DEVNULL,
+            )
             self.url = f"http://127.0.0.1:{port}"
         try:
             self._wait_ready()
@@ -89,13 +116,14 @@ class TempoNode:
         # expiring nonces by wall-clock time: wait until blocks catch up.
         for _ in range(240):
             block = self.rpc("eth_getBlockByNumber", ["latest", False])
-            if block and int(block["timestamp"], 16) > time.time() - 30:
+            # A block object with a hex timestamp; any other value fails here as indexing it does.
+            if block and int(cast(dict[str, str], block)["timestamp"], 16) > time.time() - 30:
                 break
             time.sleep(0.5)
         else:
             raise NodeError("Tempo node block timestamps never reached wall-clock time")
 
-    def rpc(self, method: str, params: list) -> Any:
+    def rpc(self, method: str, params: list[JsonValue]) -> JsonValue:
         req = urllib.request.Request(
             self.url,
             data=json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}).encode(),
@@ -103,24 +131,30 @@ class TempoNode:
         )
         # The node is local: never route through an HTTP proxy.
         opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-        body = json.load(opener.open(req, timeout=30))
+        # A JSON-RPC response object; a node that sends anything else fails here.
+        body: Any = json.load(opener.open(req, timeout=30))
         if "error" in body:
             raise NodeError(str(body["error"].get("message", body["error"])))
         return body["result"]
 
-    def receipt(self, tx_hash: str, timeout: float = 30) -> dict | None:
+    def receipt(self, tx_hash: JsonValue, timeout: float = 30) -> JsonObject | None:
         end = time.time() + timeout
         while time.time() < end:
             r = self.rpc("eth_getTransactionReceipt", [tx_hash])
             if r:
-                return r
+                # A receipt object; any other value fails where its status is read.
+                return cast(JsonObject, r)
             time.sleep(0.25)
         return None
 
     def stop(self) -> None:
         if self.container:
-            subprocess.run(["docker", "rm", "-f", self.container], check=False,
-                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            subprocess.run(
+                ["docker", "rm", "-f", self.container],
+                check=False,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
             self.container = None
 
 
@@ -137,7 +171,11 @@ class SharedNode:
             if self._node is None and self._error is None:
                 try:
                     self._node = TempoNode()
-                except (OSError, subprocess.SubprocessError, NodeError) as exc:  # reported on every scenario that needs it
+                except (
+                    OSError,
+                    subprocess.SubprocessError,
+                    NodeError,
+                ) as exc:  # reported on every scenario that needs it
                     self._error = f"{type(exc).__name__}: {exc}"
             if self._node is None:
                 raise NodeError(self._error or "Tempo node unavailable")
@@ -151,27 +189,32 @@ class SharedNode:
 
 
 # --------------------------------------------------------------------------- RLP
-def _rlp_item(data: bytes, i: int) -> tuple[Any, int]:
+type RlpItem = bytes | list[RlpItem]
+"""A decoded RLP item: a byte string, or a list of items."""
+
+
+def _rlp_item(data: bytes, i: int) -> tuple[RlpItem, int]:
     b = data[i]
     if b < 0x80:
-        return data[i:i + 1], i + 1
-    if b < 0xb8:
+        return data[i : i + 1], i + 1
+    if b < 0xB8:
         n = b - 0x80
-        return data[i + 1:i + 1 + n], i + 1 + n
-    if b < 0xc0:
-        ln = b - 0xb7
-        n = int.from_bytes(data[i + 1:i + 1 + ln], "big")
+        return data[i + 1 : i + 1 + n], i + 1 + n
+    if b < 0xC0:
+        ln = b - 0xB7
+        n = int.from_bytes(data[i + 1 : i + 1 + ln], "big")
         start = i + 1 + ln
-        return data[start:start + n], start + n
-    if b < 0xf8:
-        n = b - 0xc0
+        return data[start : start + n], start + n
+    if b < 0xF8:
+        n = b - 0xC0
         start = i + 1
     else:
-        ln = b - 0xf7
-        n = int.from_bytes(data[i + 1:i + 1 + ln], "big")
+        ln = b - 0xF7
+        n = int.from_bytes(data[i + 1 : i + 1 + ln], "big")
         start = i + 1 + ln
     end = start + n
-    items, j = [], start
+    items: list[RlpItem] = []
+    j = start
     while j < end:
         item, j = _rlp_item(data, j)
         items.append(item)
@@ -180,7 +223,7 @@ def _rlp_item(data: bytes, i: int) -> tuple[Any, int]:
     return items, end
 
 
-def rlp_decode(data: bytes) -> Any:
+def rlp_decode(data: bytes) -> RlpItem:
     item, end = _rlp_item(data, 0)
     if end != len(data):
         raise ValueError("trailing bytes after RLP item")
@@ -207,16 +250,20 @@ def normalize_memo(memo: str) -> str:
     return memo
 
 
-def decode_call(to: bytes, value: bytes, data: bytes) -> dict[str, Any]:
+def decode_call(to: bytes, value: bytes, data: bytes) -> JsonObject:
     """One call as {to, function, recipient, amount, memo?}, or {to, data} if not a TIP-20 transfer."""
-    call: dict[str, Any] = {"to": _hex(to).lower()}
+    call: JsonObject = {"to": _hex(to).lower()}
     selector = data[:4].hex()
     args = data[4:]
     if selector == TRANSFER and len(args) == 64:
         call.update(function="transfer", recipient=_hex(args[12:32]), amount=str(_int(args[32:64])))
     elif selector == TRANSFER_WITH_MEMO and len(args) == 96:
-        call.update(function="transferWithMemo", recipient=_hex(args[12:32]), amount=str(_int(args[32:64])),
-                    memo=normalize_memo(_hex(args[64:96])))
+        call.update(
+            function="transferWithMemo",
+            recipient=_hex(args[12:32]),
+            amount=str(_int(args[32:64])),
+            memo=normalize_memo(_hex(args[64:96])),
+        )
     else:
         call["data"] = _hex(data)
     if _int(value):
@@ -228,10 +275,11 @@ def _expires_epoch(expires: str | None) -> int | None:
     if not expires:
         return None
     from datetime import datetime
+
     return int(datetime.fromisoformat(expires).timestamp())
 
 
-def decode_transaction(raw_hex: str, expires: str | None = None) -> dict[str, Any]:
+def decode_transaction(raw_hex: str, expires: str | None = None) -> JsonObject:
     """The comparable view of a serialized Tempo transaction (0x76, or the 0x78 fee payer format).
 
     feePayer is "none" (no fee payer field), "pending" (the 0x00 placeholder,
@@ -253,7 +301,12 @@ def decode_transaction(raw_hex: str, expires: str | None = None) -> dict[str, An
     fields = rlp_decode(body)
     if not isinstance(fields, list) or len(fields) < 13:
         raise ValueError("Tempo transaction has too few fields")
-    fee_token = fields[10]
+    # These fields are strings (calls a list of [to, value, data] strings) in
+    # any Tempo transaction; one of another shape fails where it is read.
+    chain_id = cast(bytes, fields[0])
+    calls = cast(list[list[bytes]], fields[4])
+    valid_before_field = cast(bytes, fields[8])
+    fee_token = cast(bytes, fields[10])
     fee_payer = fields[11]
     if isinstance(fee_payer, list):
         fee_payer_state = "signed"
@@ -263,9 +316,9 @@ def decode_transaction(raw_hex: str, expires: str | None = None) -> dict[str, An
         fee_payer_state = "pending"
     else:
         raise ValueError(f"unrecognized fee payer field {_hex(fee_payer)}")
-    view: dict[str, Any] = {
-        "calls": [decode_call(*call) for call in fields[4]],
-        "chainId": _int(fields[0]),
+    view: JsonObject = {
+        "calls": [decode_call(*call) for call in calls],
+        "chainId": _int(chain_id),
         "feePayer": fee_payer_state,
     }
     # The fee token is compared only where the fee payer sets it: the client
@@ -277,13 +330,14 @@ def decode_transaction(raw_hex: str, expires: str | None = None) -> dict[str, An
     # expiry still ends the transaction's validity with the challenge's.
     deadline = _expires_epoch(expires)
     if deadline is not None:
-        valid_before = _int(fields[8])
+        valid_before = _int(valid_before_field)
         view["validBeforeWithinExpires"] = 0 < valid_before <= deadline + 1
     return view
 
 
-def normalize_credential(node: TempoNode, value: dict[str, Any], expires: str | None = None,
-                         check_valid_before: bool = False) -> dict[str, Any]:
+def normalize_credential(
+    node: TempoNode, value: Mapping[str, JsonValue], expires: str | None = None, check_valid_before: bool = False
+) -> JsonObject:
     """Turn a tempo.charge.credential_node result into its comparable view.
 
     validBeforeWithinExpires is reported only with check_valid_before, which
@@ -293,15 +347,18 @@ def normalize_credential(node: TempoNode, value: dict[str, Any], expires: str | 
     broadcast, as a server would, and settled reports whether it succeeded. A
     "hash" credential's transaction is read from the node with its receipt.
     """
-    payload = value.get("payload") or {}
+    # The adapter client checked value against TempoChargeCredentialOutput: payload is an object.
+    payload = cast(JsonObject, value.get("payload") or {})
     kind = payload.get("type")
-    view: dict[str, Any] = {"type": kind}
+    view: JsonObject = {"type": kind}
     if "source" in value:
         view["source"] = value["source"]
     if kind == "transaction":
+        # Malformed adapter output fails in decode_transaction, which reports why.
         signature = payload.get("signature")
-        view["transaction"] = decode_transaction(signature, expires if check_valid_before else None)
-        if view["transaction"]["feePayer"] == "none":
+        transaction = decode_transaction(cast(str, signature), expires if check_valid_before else None)
+        view["transaction"] = transaction
+        if transaction["feePayer"] == "none":
             try:
                 tx_hash = node.rpc("eth_sendRawTransaction", [signature])
                 rc = node.receipt(tx_hash)
@@ -313,7 +370,8 @@ def normalize_credential(node: TempoNode, value: dict[str, Any], expires: str | 
         raw = node.rpc("eth_getRawTransactionByHash", [tx_hash])
         if not raw:
             raise NodeError(f"node has no transaction {tx_hash}")
-        view["transaction"] = decode_transaction(raw, expires if check_valid_before else None)
+        # The node returns the raw transaction as a hex string.
+        view["transaction"] = decode_transaction(cast(str, raw), expires if check_valid_before else None)
         rc = node.receipt(tx_hash)
         view["settled"] = rc is not None and rc.get("status") == "0x1"
     else:

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Python conformance adapter using the pympp SDK."""
 
+import re
 import contextlib
 import dataclasses
 import io
@@ -252,6 +253,7 @@ OP_TO_COMMAND = {
     "tempo.receipt.verify_sequence": "verify-tempo-receipt-sequence",
     "tempo.proof.verify": "verify-tempo-proof",
     "tempo.proof.typed_data": "tempo-proof-typed-data",
+    "tempo.charge.validate_transaction": "validate-tempo-charge-transaction",
     "stripe.external_id_binding": "verify-stripe-external-id-binding",
     "stripe.charge.verify": "verify-stripe-charge",
 }
@@ -268,6 +270,7 @@ class FakeRpcResponse:
         return self._payload
 
 
+CONFIGURABLE_ACCOUNT = "0xaacc000000000000000000000000000000000000"
 ACCOUNT_KEYCHAIN = "0xaaaaaaaa00000000000000000000000000000000"
 # AccountKeychain.getKey(address account, address keyId).
 GET_KEY_SELECTOR = "0xbc298553"
@@ -338,7 +341,11 @@ class FakeRpcClient:
         if method == "eth_call" and self._access_keys is not None and isinstance(params, list) and params:
             tx = params[0] if isinstance(params[0], dict) else {}
             data = str(tx.get("data") or tx.get("input") or "").lower()
-            if str(tx.get("to", "")).lower() == ACCOUNT_KEYCHAIN and data.startswith(GET_KEY_SELECTOR):
+            to = str(tx.get("to", "")).lower()
+            # getConfigCommitment(address): proof fixtures use unconfigured accounts.
+            if to == CONFIGURABLE_ACCOUNT and re.fullmatch(r"0x5bd933590{24}[0-9a-f]{40}", data):
+                return FakeRpcResponse({"jsonrpc": "2.0", "result": "0x" + "0" * 64, "id": call_id})
+            if to == ACCOUNT_KEYCHAIN and data.startswith(GET_KEY_SELECTOR):
                 result = self._get_key(data)
                 if result is not None:
                     return FakeRpcResponse({"jsonrpc": "2.0", "result": result, "id": call_id})
@@ -363,11 +370,13 @@ def adapter_error(message: str, error_type: str = "unknown_error"):
 class ConformancePaymentMethod:
     name = "tempo"
 
-    def __init__(self, payload, source: str | None):
+    def __init__(self, payload, source: str | None, calls):
+        self.calls = calls
         self.payload = payload
         self.source = source
 
     async def create_credential(self, challenge: Challenge) -> Credential:
+        self.calls.append(None)
         return Credential(
             challenge=challenge.to_echo(),
             payload=self.payload,
@@ -394,7 +403,40 @@ def _engine_client_method(method: "ConformancePaymentMethod"):
     )
 
 
-async def run_http_payment_request(input_value: dict):
+def spending_authorize(policy: dict | None):
+    """Map a pay step's client policy onto pympp's authorize hook, as the TypeScript golden
+    adapter maps it onto mppx's spending options. It reads only the challenge's request and
+    expiry, never its description. No policy sets no limit."""
+    if not policy:
+        return None
+    from datetime import datetime, timezone
+
+    max_amount = int(policy["maxAmount"]) if "maxAmount" in policy else None
+    currencies = policy.get("currencies")
+    recipients = policy.get("recipients")
+    max_validity = policy.get("maxValiditySeconds")
+
+    def authorize(plan, context) -> None:
+        needed = plan.requirement
+        if max_amount is not None and needed.amount > max_amount:
+            raise ValueError("amount over the limit")
+        if currencies is not None and needed.asset not in currencies:
+            raise ValueError("currency not allowed")
+        if recipients is not None and needed.recipient not in recipients:
+            raise ValueError("recipient not allowed")
+        if max_validity is not None:
+            # A challenge without an expiry has an unbounded validity window.
+            expires = context.challenge.expires
+            if not expires:
+                raise ValueError("validity window too long")
+            at = datetime.fromisoformat(expires.replace("Z", "+00:00"))
+            if at.timestamp() > datetime.now(timezone.utc).timestamp() + max_validity:
+                raise ValueError("validity window too long")
+
+    return authorize
+
+
+async def run_http_payment_request(input_value: dict, calls: list[None]):
     mode = input_value.get("mode")
     if mode == "plain":
         methods = []
@@ -402,6 +444,7 @@ async def run_http_payment_request(input_value: dict):
         payment = input_value.get("payment") or {}
         methods = [
             ConformancePaymentMethod(
+                calls=calls,
                 payload=payment.get("payload") or {},
                 source=payment.get("source"),
             )
@@ -424,7 +467,11 @@ async def run_http_payment_request(input_value: dict):
     elif ENGINE_API:
         from mpp.client import Mpp
 
-        engine = Mpp(methods=[_engine_client_method(method) for method in methods])
+        authorize = spending_authorize(input_value.get("policy"))
+        engine = Mpp(
+            methods=[_engine_client_method(method) for method in methods],
+            **({"authorize": authorize} if authorize is not None else {}),
+        )
         async with engine, engine.client() as client:
             response = await client.request(input_value["method"], input_value["url"], **request)
     else:
@@ -482,6 +529,12 @@ async def verify_with_fake_rpc(credential_data: dict, rpc: FakeRpcClient, store=
             request=request_b64,
             expires=challenge_data.get("expires"),
             digest=challenge_data.get("digest"),
+            # pympp 0.31 accepts hash and proof credentials only for a challenge with a nonce.
+            **(
+                {"opaque": challenge_data["opaque"]}
+                if challenge_data.get("opaque") is not None
+                else {}
+            ),
         ),
         payload=credential_data["payload"],
         source=credential_data.get("source"),
@@ -509,6 +562,104 @@ async def verify_with_fake_rpc(credential_data: dict, rpc: FakeRpcClient, store=
 async def verify_tempo_receipt(input_value: dict, store=None):
     rpc = FakeRpcClient(input_value["receipt"], input_value.get("rpcChainId", 4217))
     return await verify_with_fake_rpc(input_value["credential"], rpc, store)
+
+
+def _tempo_transaction_uint(value):
+    """Resolve a vector's transaction integer: "max" is 2^256-1 and "now+N" is N seconds from now."""
+    import time
+
+    if value is None:
+        return None
+    if value == "max":
+        return (1 << 256) - 1
+    if isinstance(value, str) and value.startswith("now+"):
+        return int(time.time()) + int(value[len("now+"):])
+    if isinstance(value, str):
+        return int(value, 0)
+    return int(value)
+
+
+async def validate_tempo_charge_transaction(input_value: dict):
+    """Validate a sponsored transaction credential with pympp's Tempo charge before broadcast.
+
+    The payer signs the vector's transaction awaiting a fee payer, and the charge,
+    configured with the vector's fee payer, validates it without broadcasting.
+    """
+    from pytempo import Call, TempoTransaction
+    from mpp.methods.tempo.account import TempoAccount
+    from mpp.methods.tempo.fee_payer_envelope import encode_fee_payer_envelope
+    from mpp.methods.tempo.intents import ChargeIntent
+    from mpp.store import MemoryStore
+
+    if ENGINE_API:
+        from mpp.errors import VerificationError
+    else:
+        from mpp.server.intent import VerificationError
+
+    tx_input = input_value["transaction"]
+    tx = TempoTransaction.create(
+        chain_id=int(tx_input["chainId"]),
+        gas_limit=_tempo_transaction_uint(tx_input["gasLimit"]),
+        max_fee_per_gas=_tempo_transaction_uint(tx_input["maxFeePerGas"]),
+        max_priority_fee_per_gas=_tempo_transaction_uint(tx_input["maxPriorityFeePerGas"]),
+        nonce=_tempo_transaction_uint(tx_input["nonce"]),
+        nonce_key=_tempo_transaction_uint(tx_input["nonceKey"]),
+        valid_before=_tempo_transaction_uint(tx_input.get("validBefore")),
+        fee_token=tx_input.get("feeToken"),
+        awaiting_fee_payer=True,
+        calls=tuple(
+            Call.create(
+                to=call["to"],
+                value=_tempo_transaction_uint(call.get("value", 0)),
+                data=call.get("data", "0x"),
+            )
+            for call in tx_input["calls"]
+        ),
+    )
+    signed = tx.sign(input_value["payerPrivateKey"])
+    envelope = "0x" + encode_fee_payer_envelope(signed).hex()
+
+    request = input_value["request"]
+    challenge_data = input_value["challenge"]
+    credential = Credential(
+        challenge=ChallengeEcho(
+            id=challenge_data["id"],
+            realm=challenge_data.get("realm", ""),
+            method=challenge_data["method"],
+            intent=challenge_data["intent"],
+            request=base64url_encode(json.dumps(request, separators=(",", ":"))),
+            expires=challenge_data.get("expires"),
+            digest=challenge_data.get("digest"),
+        ),
+        payload={"type": "transaction", "signature": envelope},
+    )
+
+    rpc = FakeRpcClient(chain_id=int(request.get("methodDetails", {}).get("chainId", 42431)))
+    intent = ChargeIntent(
+        rpc_url="https://rpc.test",
+        fee_payer=TempoAccount.from_key(input_value["feePayerPrivateKey"]),
+        fee_token=input_value.get("feeToken"),
+        store=MemoryStore(),
+    )
+    intent._http_client = rpc
+
+    try:
+        validation = await intent.validate(credential, request)
+    except Exception as exc:
+        if rpc.unexpected_call:
+            return error(f"fake RPC received {rpc.unexpected_call}", "unknown_error")
+        if isinstance(exc, VerificationError):
+            return error(str(exc), "verification_error")
+        raise
+    if rpc.unexpected_call:
+        return error(f"fake RPC received {rpc.unexpected_call}", "unknown_error")
+
+    return success(
+        {
+            "mode": validation.details["mode"],
+            "payer": validation.payer.lower() if validation.payer else None,
+        }
+    )
 
 
 async def verify_tempo_receipt_sequence(input_value: dict):
@@ -627,7 +778,7 @@ async def verify_stripe_external_id_binding(input_value: dict):
         # outcome, even a rejection, says nothing about the SDK.
         if fault := stub_fault():
             return fault
-        if isinstance(exc, InvalidChallengeError):
+        if isinstance(exc, PaymentError) and exc.type == InvalidChallengeError.type:
             return success({"ok": False, "errorType": "invalid_challenge"})
         if isinstance(exc, PaymentError):
             return success({"ok": False, "errorType": "verification_failed"})
@@ -873,7 +1024,11 @@ async def verify_stripe_charge(input_value: dict):
         payment_intents.setdefault(
             json.dumps([call, options.get("idempotency_key")], sort_keys=True), call
         )
-    return success({"results": results, "paymentIntents": list(payment_intents.values())})
+    output = {"results": results, "paymentIntents": list(payment_intents.values())}
+    if input_value.get("issuedRequest"):
+        # The charge request the route's challenge was issued with, as decoded.
+        output["issuedRequest"] = issued.request
+    return success(output)
 
 
 # Problem types pympp's server reports, by the server.verify result errorType.
@@ -1078,15 +1233,19 @@ def serve_http(input_value: dict) -> None:
     server = Mpp(
         methods=[conformance_method(name, intent) for name, intent in keys],
         realm=input_value["realm"],
-        secret_key=input_value["secretKey"],
+        # The current secret signs new challenges; previous ones still verify old challenges.
+        secret_key=[input_value["secretKey"], *input_value.get("previousSecretKeys", [])],
         requires_auth=bool(input_value.get("requiresAuth")),
     )
 
-    def route_options(offer: dict) -> dict:
+    def route_options(offer: dict, route: dict) -> dict:
         options = dict(offer["request"])
         for key in ("expires", "description", "meta"):
             if key in offer:
                 options[key] = offer[key]
+        # A digest route binds its challenges to the request body.
+        if offer.get("digest", route.get("digest")):
+            options["digest"] = True
         return options
 
     def bearer_verifier(auth: dict):
@@ -1112,7 +1271,7 @@ def serve_http(input_value: dict) -> None:
     for route in routes:
         extra = {"identity": [bearer_verifier(route["bearerAuth"])]} if "bearerAuth" in route else {}
         entries = [
-            (f"{offer['method']}/{offer['intent']}", {**route_options(offer), **extra})
+            (f"{offer['method']}/{offer['intent']}", {**route_options(offer, route), **extra})
             for offer in route["offers"]
         ]
         if len(entries) == 1:
@@ -1213,7 +1372,9 @@ def serve_http(input_value: dict) -> None:
         def handle_request(self) -> None:
             length = int(self.headers.get("Content-Length") or 0)
             body = self.rfile.read(length) if length else None
-            url = f"http://{self.server.server_address[0]}:{self.server.server_address[1]}{self.path}"
+            # The Host header names the origin the client used, as a proxy in front passes it through.
+            host = self.headers.get("Host") or f"{self.server.server_address[0]}:{self.server.server_address[1]}"
+            url = f"http://{host}{self.path}"
             try:
                 response = asyncio.run_coroutine_threadsafe(
                     respond(self.command, url, list(self.headers.items()), body), loop
@@ -1394,10 +1555,14 @@ def run_adapter_request(request: dict, legacy=run_legacy_subprocess):
     if op == "tempo.charge.credential_node":
         return asyncio.run(create_tempo_charge_credential_node(input_value))
     if op == "http.payment_request":
+        calls: list[None] = []
         try:
-            return adapter_success(asyncio.run(run_http_payment_request(input_value)))
+            response = adapter_success(asyncio.run(run_http_payment_request(input_value, calls)))
         except Exception as exc:
-            return adapter_error(str(exc), "http_error")
+            response = adapter_error(str(exc), "http_error")
+        if input_value.get("observeCredentialCalls"):
+            response["credentialCalls"] = len(calls)
+        return response
     if op == "server.verify":
         try:
             return adapter_success(asyncio.run(run_server_verify(input_value)))
@@ -1559,6 +1724,9 @@ def run_legacy_command(command: str, input_data: str):
         elif command == "verify-tempo-receipt-sequence":
             params = json.loads(input_data)
             print(json.dumps(asyncio.run(verify_tempo_receipt_sequence(params))))
+        elif command == "validate-tempo-charge-transaction":
+            params = json.loads(input_data)
+            print(json.dumps(asyncio.run(validate_tempo_charge_transaction(params))))
         elif command == "verify-tempo-proof":
             params = json.loads(input_data)
             print(json.dumps(asyncio.run(verify_tempo_proof(params))))

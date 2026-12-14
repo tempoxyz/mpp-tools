@@ -8,9 +8,40 @@ dependencies = [
     "deepdiff>=8.6.1,<9",
     "hypothesis>=6.140,<7",
     "jsonschema>=4.26.0,<5",
+    # Typed models of the fixture files and adapter envelopes.
+    "pydantic>=2.11,<3",
     "rfc3339-validator>=0.1.4,<1",
     "semantic-version>=2.10.0,<3",
 ]
 
 [tool.uv]
 package = false
+
+[dependency-groups]
+dev = [
+    "pydantic>=2.11,<3",
+    "ruff>=0.15,<1",
+    "ty>=0.0.1",
+]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 120
+include = ["scripts/**/*.py"]
+
+[tool.ruff.lint]
+select = ["B", "E", "F", "I", "RUF", "SIM", "UP"]
+ignore = ["E501"]
+
+[tool.ruff.lint.per-file-ignores]
+# Test fixtures are class-level literals that no test mutates.
+"scripts/test_*.py" = ["RUF012"]
+
+[tool.ty.environment]
+python-version = "3.12"
+
+[tool.ty.src]
+include = ["scripts"]
+
+[tool.ty.terminal]
+error-on-warning = true

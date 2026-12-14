@@ -142,6 +142,7 @@ jobs:
       - name: Run vector conformance
         env:
           ADAPTER: ${{ matrix.adapter }}
+          CONFORMANCE_PREBUILT: ${{ matrix.adapter }}
         run: |
           uv run --locked python scripts/vector_runner.py \
             --adapter "$ADAPTER" \
@@ -206,6 +207,7 @@ jobs:
       - name: Run flow conformance tests
         env:
           ADAPTER: ${{ matrix.adapter }}
+          CONFORMANCE_PREBUILT: ${{ matrix.adapter }}
         run: |
           set +e
           uv run --locked python scripts/flow_runner.py --adapter "$ADAPTER" > "flow-${ADAPTER}.log" 2>&1
@@ -224,6 +226,7 @@ jobs:
       - name: Run pair conformance tests
         env:
           ADAPTER: ${{ matrix.adapter }}
+          CONFORMANCE_PREBUILT: ${{ matrix.adapter }}
         run: uv run --locked python scripts/pair_runner.py --adapter "$ADAPTER"
 
       - name: Upload flow results
@@ -269,6 +272,8 @@ jobs:
         run: make install-go install-python
 
       - name: Run server verification conformance
+        env:
+          CONFORMANCE_PREBUILT: go
         run: uv run --locked python scripts/server_verify_runner.py
 
   conformance:

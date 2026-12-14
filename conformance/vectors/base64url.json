@@ -3,8 +3,8 @@
   "spec_ref": "RFC 4648 §5",
   "description": "Base64url encoding and decoding (no padding)",
   "commands": {
-    "parse": "base64url-decode",
-    "format": "base64url-encode"
+    "parse": "base64url.decode",
+    "format": "base64url.encode"
   },
   "scenarios": [
     {

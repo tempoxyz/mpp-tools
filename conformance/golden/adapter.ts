@@ -50,6 +50,7 @@ import {
 } from 'viem'
 import { privateKeyToAccount } from 'viem/accounts'
 import { Secp256k1, Signature } from 'ox'
+import { SignatureEnvelope, TxEnvelopeTempo } from 'ox/tempo'
 import { tempo as tempoChain } from 'viem/chains'
 
 const minimumSecretKeyBytes = 32
@@ -250,7 +251,7 @@ async function verifyStripeExternalIdBinding(input: {
 			},
 		}
 	} catch (err) {
-		if (err instanceof Error && err.name === 'InvalidChallengeError')
+		if (err instanceof Errors.InvalidChallengeError)
 			return { ok: false, errorType: 'invalid_challenge' }
 		return { ok: false, errorType: 'verification_failed' }
 	}
@@ -610,6 +611,95 @@ async function verifyWithFakeTempoRpc(
 	}
 }
 
+type TempoTransactionUint = number | string
+
+type TempoChargeValidateTransactionInput = {
+	payerPrivateKey: Hex
+	feePayerPrivateKey: Hex
+	feeToken: Hex
+	challenge: TempoCredentialInput['challenge']
+	request: Record<string, unknown>
+	transaction: {
+		chainId: number
+		maxPriorityFeePerGas: TempoTransactionUint
+		maxFeePerGas: TempoTransactionUint
+		gasLimit: TempoTransactionUint
+		calls: { to: Hex; value: TempoTransactionUint; data: Hex }[]
+		accessList: { address: Hex; storageKeys: Hex[] }[]
+		nonceKey: TempoTransactionUint
+		nonce: TempoTransactionUint
+		validBefore: TempoTransactionUint
+		feeToken: Hex | null
+	}
+}
+
+// Reads a vector's transaction integer: "max" is 2^256 - 1 (the expiring
+// nonce key) and "now+N" is N seconds from now, so deadlines stay valid.
+function tempoTransactionUint(value: TempoTransactionUint): bigint {
+	if (value === 'max') return 2n ** 256n - 1n
+	if (typeof value === 'string' && value.startsWith('now+'))
+		return BigInt(Math.floor(Date.now() / 1000)) + BigInt(value.slice('now+'.length))
+	return BigInt(value)
+}
+
+// Validates a sponsored (fee payer) transaction credential with mppx's
+// server-side Tempo charge, without broadcasting it. The payer signs the
+// vector's transaction in the fee payer format; the server holds the fee
+// payer key. Validation needs no node, so any JSON-RPC call is unexpected.
+async function validateTempoChargeTransaction(input: TempoChargeValidateTransactionInput): Promise<AdapterResponse> {
+	const { transaction: tx } = input
+	const envelope = TxEnvelopeTempo.from({
+		accessList: tx.accessList,
+		calls: tx.calls.map((call) => ({ data: call.data, to: call.to, value: tempoTransactionUint(call.value) })),
+		chainId: tx.chainId,
+		...(tx.feeToken === null ? {} : { feeToken: tx.feeToken }),
+		feePayerSignature: null,
+		gas: tempoTransactionUint(tx.gasLimit),
+		maxFeePerGas: tempoTransactionUint(tx.maxFeePerGas),
+		maxPriorityFeePerGas: tempoTransactionUint(tx.maxPriorityFeePerGas),
+		nonce: tempoTransactionUint(tx.nonce),
+		nonceKey: tempoTransactionUint(tx.nonceKey),
+		validBefore: Number(tempoTransactionUint(tx.validBefore)),
+	})
+	const payer = privateKeyToAccount(input.payerPrivateKey)
+	const signature = Secp256k1.sign({ payload: TxEnvelopeTempo.getSignPayload(envelope), privateKey: input.payerPrivateKey })
+	const serialized = TxEnvelopeTempo.serialize(envelope, {
+		format: 'feePayer',
+		sender: payer.address,
+		signature: SignatureEnvelope.from(signature),
+	})
+	let unexpectedCall: string | undefined
+	const charge = tempo.charge({
+		feePayer: privateKeyToAccount(input.feePayerPrivateKey),
+		feeToken: input.feeToken,
+		getClient: ({ chainId }: { chainId?: number }) =>
+			createClient({
+				chain: { ...tempoChain, id: chainId ?? tx.chainId },
+				transport: custom({
+					async request({ method }: { method: string }) {
+						unexpectedCall ??= `unexpected JSON-RPC method ${method}`
+						throw new Error(`unexpected JSON-RPC method ${method}`)
+					},
+				}),
+			}),
+		store: Store.memory(),
+	} as never)
+	const method = (Array.isArray(charge) ? charge[0] : charge) as {
+		validate: (parameters: { credential: unknown; request: unknown }) => Promise<{ details: { mode: string }; payer: string }>
+	}
+	const challenge = Challenge.from({ ...input.challenge, request: input.request } as never)
+	const credential = Credential.from({ challenge, payload: { signature: serialized, type: 'transaction' } })
+	let result: AdapterResponse
+	try {
+		const validated = await method.validate({ credential, request: input.request })
+		result = adapterSuccess({ mode: validated.details.mode, payer: validated.payer.toLowerCase() })
+	} catch (err) {
+		result = adapterError(err instanceof Error ? err.message : String(err), 'verification_error')
+	}
+	if (unexpectedCall) return adapterError(`fake RPC received ${unexpectedCall}`, 'unknown_error')
+	return result
+}
+
 // Verifies a hash credential, serving the vector's receipt fixture.
 async function verifyTempoReceipt(input: TempoReceiptVerifyInput, store?: Store.AtomicStore): Promise<AdapterResponse> {
 	// Nodes always return each log's position in the block. mppx pairs a TIP-20
@@ -878,6 +968,7 @@ function responseValueForOperation(op: string, result: unknown): unknown {
 }
 
 type HttpPaymentRequest = {
+	observeCredentialCalls?: boolean
 	url: string
 	method: string
 	headers: Record<string, string>
@@ -956,6 +1047,7 @@ const httpPaymentMethod = Method.toClient(
 	}),
 	{
 		async createCredential({ challenge }) {
+			if (currentHttpPayment) currentHttpPayment.calls++
 			return Credential.serialize(
 				Credential.from({
 					challenge,
@@ -967,9 +1059,11 @@ const httpPaymentMethod = Method.toClient(
 	},
 )
 
-let currentHttpPayment: { payment: HttpPaymentRequest['payment']; source?: string } | undefined
+let currentHttpPayment: { calls: number; payment: HttpPaymentRequest['payment']; source?: string } | undefined
 
-async function runHttpPaymentRequest(input: HttpPaymentRequest): Promise<AdapterResponse> {
+async function runHttpPaymentRequest(input: HttpPaymentRequest): Promise<AdapterResponse & { credentialCalls?: number }> {
+	const observe = (response: AdapterResponse) =>
+		input.observeCredentialCalls ? { ...response, credentialCalls: currentHttpPayment?.calls ?? 0 } : response
 	try {
 		if (input.mode === 'plain') {
 			const response = await fetch(input.url, {
@@ -977,16 +1071,17 @@ async function runHttpPaymentRequest(input: HttpPaymentRequest): Promise<Adapter
 				headers: input.headers,
 				body: input.body,
 			})
-			return adapterSuccess({
+			return observe(adapterSuccess({
 				status: response.status,
 				headers: headersToObject(response.headers),
 				body: await response.text(),
-			})
+			}))
 		}
 		if (input.mode !== 'payment' && input.mode !== 'invalid_payload') {
-			return adapterError(`Unsupported http.payment_request mode: ${input.mode}`, 'unsupported_operation')
+			return observe(adapterError(`Unsupported http.payment_request mode: ${input.mode}`, 'unsupported_operation'))
 		}
 		currentHttpPayment = {
+			calls: 0,
 			payment: input.payment,
 			source: typeof input.payment.source === 'string' ? input.payment.source : undefined,
 		}
@@ -1001,13 +1096,13 @@ async function runHttpPaymentRequest(input: HttpPaymentRequest): Promise<Adapter
 			headers: input.headers,
 			body: input.body,
 		})
-		return adapterSuccess({
+		return observe(adapterSuccess({
 			status: response.status,
 			headers: headersToObject(response.headers),
 			body: await response.text(),
-		})
+		}))
 	} catch (err) {
-		return adapterError(err instanceof Error ? err.message : String(err), 'http_error')
+		return observe(adapterError(err instanceof Error ? err.message : String(err), 'http_error'))
 	} finally {
 		currentHttpPayment = undefined
 	}
@@ -1254,6 +1349,8 @@ async function runAdapterRequest(request: { op: string; input: unknown }): Promi
 	if (request.op === 'tempo.receipt.verify') return verifyTempoReceipt(request.input as TempoReceiptVerifyInput)
 	if (request.op === 'tempo.receipt.verify_sequence')
 		return verifyTempoReceiptSequence(request.input as TempoReceiptVerifySequenceInput)
+	if (request.op === 'tempo.charge.validate_transaction')
+		return validateTempoChargeTransaction(request.input as TempoChargeValidateTransactionInput)
 	if (request.op === 'tempo.proof.verify') return verifyTempoProof(request.input as TempoProofVerifyInput)
 	if (request.op === 'tempo.charge.credential')
 		return createTempoChargeCredential(request.input as TempoChargeCredentialInput)

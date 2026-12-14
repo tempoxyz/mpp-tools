@@ -12,6 +12,7 @@ use sha2::Sha256;
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 mod http_server;
@@ -105,20 +106,30 @@ fn opaque_to_json(opaque: &Base64UrlJson) -> Value {
 fn challenge_from_json<T: DeserializeOwned>(value: &Value) -> Result<T, String> {
     let request = Base64UrlJson::from_value(&value.get("request").cloned().unwrap_or(json!({})))
         .map_err(|e| e.to_string())?;
-    let opaque = opt_base64url_json_field(value, "opaque")?;
-    serde_json::from_value(json!({
+    let mut object = json!({
         "id": str_field(value, "id"),
         "realm": str_field(value, "realm"),
         "method": str_field(value, "method"),
         "intent": str_field(value, "intent"),
         "request": request,
-        "expires": opt_str_field(value, "expires"),
-        "description": opt_str_field(value, "description"),
-        "digest": opt_str_field(value, "digest"),
-        "opaque": opaque,
-        "header": opt_str_field(value, "header"),
-    }))
-    .map_err(|e| e.to_string())
+    });
+    // Pass optional fields through only when present, as they are, so the SDK
+    // decides whether a value (such as null) is valid; mpp 0.24 rejects null.
+    for key in ["expires", "description", "digest", "header"] {
+        if let Some(field) = value.get(key) {
+            object[key] = field.clone();
+        }
+    }
+    match value.get("opaque") {
+        Some(Value::Null) => object["opaque"] = Value::Null,
+        Some(_) => {
+            if let Some(opaque) = opt_base64url_json_field(value, "opaque")? {
+                object["opaque"] = serde_json::to_value(opaque).map_err(|e| e.to_string())?;
+            }
+        }
+        None => {}
+    }
+    serde_json::from_value(object).map_err(|e| e.to_string())
 }
 
 fn copy_header(value: &impl Serialize, object: &mut Value) -> Result<(), String> {
@@ -422,10 +433,17 @@ fn handle_adapter_request() {
     let input_value = request.get("input").cloned().unwrap_or(json!({}));
 
     if op == "http.payment_request" {
-        match run_http_payment_request(&input_value) {
-            Ok(value) => print_adapter_success(value),
-            Err((error_type, message)) => print_adapter_error(&message, error_type),
+        let calls = Arc::new(AtomicUsize::new(0));
+        let mut response = match run_http_payment_request(&input_value, calls.clone()) {
+            Ok(value) => json!({"ok": true, "value": value}),
+            Err((kind, message)) => {
+                json!({"ok": false, "error": {"type": kind, "message": message}})
+            }
+        };
+        if input_value["observeCredentialCalls"] == true {
+            response["credentialCalls"] = json!(calls.load(Ordering::Relaxed));
         }
+        println!("{response}");
         return;
     }
 
@@ -496,6 +514,14 @@ fn handle_adapter_request() {
         return;
     }
 
+    if op == "tempo.charge.validate_transaction" {
+        match run_tempo_charge_validate_transaction(&input_value) {
+            Ok(value) => print_adapter_success(value),
+            Err((error_type, message)) => print_adapter_error(&message, error_type),
+        }
+        return;
+    }
+
     if op == "tempo.proof.verify" {
         match run_tempo_proof_verify(&input_value) {
             Ok(value) => print_adapter_success(value),
@@ -524,6 +550,7 @@ fn handle_adapter_request() {
 
 #[derive(Clone)]
 struct ConformancePaymentProvider {
+    calls: Arc<AtomicUsize>,
     payload: Value,
     source: Option<String>,
 }
@@ -534,6 +561,7 @@ impl PaymentProvider for ConformancePaymentProvider {
     }
 
     async fn pay(&self, challenge: &PaymentChallenge) -> Result<PaymentCredential, MppError> {
+        self.calls.fetch_add(1, Ordering::Relaxed);
         Ok(PaymentCredential {
             challenge: challenge.to_echo(),
             source: self.source.clone(),
@@ -582,9 +610,87 @@ impl Exchange for RedirectSafeExchange {
     }
 }
 
+/// Map a pay step's client policy onto mpp-rs's spending limits, as the
+/// TypeScript golden adapter maps it onto mppx's: a `max_payment` limit per
+/// allowed currency (a payment in any other asset is refused) and an
+/// `authorize` hook for the rest. Both read only the Challenge's request and
+/// expiry, never its description. No policy sets no limit.
+fn spending_limits(policy: Option<&Value>) -> Result<mpp::client::spend::SpendingLimits, String> {
+    use mpp::client::spend::{AssetLimit, SpendingLimits};
+    let Some(policy) = policy.filter(|policy| !policy.is_null()) else {
+        return Ok(SpendingLimits::new());
+    };
+    let strings = |name: &str| {
+        policy.get(name).and_then(Value::as_array).map(|values| {
+            values
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::to_owned)
+                .collect::<Vec<_>>()
+        })
+    };
+    let max_amount = policy
+        .get("maxAmount")
+        .and_then(Value::as_str)
+        .map(|amount| {
+            amount
+                .parse::<u128>()
+                .map_err(|_| format!("invalid policy maxAmount: {amount:?}"))
+        })
+        .transpose()?;
+    let currencies = strings("currencies");
+    let recipients = strings("recipients");
+    let max_validity = policy.get("maxValiditySeconds").and_then(Value::as_i64);
+    let mut limits = SpendingLimits::new();
+    if let (Some(max), Some(currencies)) = (max_amount, &currencies) {
+        limits = limits.max_payment(
+            currencies
+                .iter()
+                .map(|currency| AssetLimit::new("tempo", currency.as_str(), max)),
+        );
+    }
+    Ok(limits.authorize(move |requirement, challenge| {
+        if max_amount.is_some_and(|max| requirement.amount > max) {
+            return Err("amount over the limit".to_string());
+        }
+        if currencies
+            .as_ref()
+            .is_some_and(|currencies| !currencies.contains(&requirement.asset))
+        {
+            return Err("currency not allowed".to_string());
+        }
+        if let Some(recipients) = &recipients {
+            let allowed = requirement
+                .recipient
+                .as_ref()
+                .is_some_and(|recipient| recipients.contains(recipient));
+            if !allowed {
+                return Err("recipient not allowed".to_string());
+            }
+        }
+        if let Some(seconds) = max_validity {
+            // A Challenge without an expiry has an unbounded validity window.
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |elapsed| elapsed.as_secs() as i64);
+            let latest = now.saturating_add(seconds);
+            if !challenge
+                .expires_at()
+                .is_some_and(|expires| expires.unix_timestamp() <= latest)
+            {
+                return Err("validity window too long".to_string());
+            }
+        }
+        Ok(())
+    }))
+}
+
 /// Run an HTTP request through the SDK's 402 payment flow.
 /// Returns `(error_type, message)` on failure.
-fn run_http_payment_request(input: &Value) -> Result<Value, (&'static str, String)> {
+fn run_http_payment_request(
+    input: &Value,
+    calls: Arc<AtomicUsize>,
+) -> Result<Value, (&'static str, String)> {
     let http_err = |message: String| ("http_error", message);
     let field = |name: &str| {
         input
@@ -601,6 +707,7 @@ fn run_http_payment_request(input: &Value) -> Result<Value, (&'static str, Strin
     let provider = match mode {
         "plain" => None,
         "payment" | "invalid_payload" => Some(ConformancePaymentProvider {
+            calls,
             payload: payment.get("payload").cloned().unwrap_or(json!({})),
             source: payment
                 .get("source")
@@ -614,6 +721,10 @@ fn run_http_payment_request(input: &Value) -> Result<Value, (&'static str, Strin
             ))
         }
     };
+
+    let limits = spending_limits(input.get("policy")).map_err(http_err)?;
+    let provider =
+        provider.map(|provider| mpp::client::spend::LimitedProvider::new(provider, limits));
 
     let client = reqwest::Client::new();
     let mut request = client.request(method, url);
@@ -680,8 +791,10 @@ fn run_http_payment_request(input: &Value) -> Result<Value, (&'static str, Strin
 /// decode or a method it does not answer.
 type UnexpectedRpcCall = Arc<Mutex<Option<String>>>;
 
-/// Serve JSON-RPC from a local HTTP server: `eth_chainId` is Tempo mainnet
-/// (4217) and `eth_getTransactionReceipt` returns `receipt` for its own
+/// Tempo mainnet's chain ID, which the fake RPC reports to charge verification.
+const TEMPO_MAINNET: u64 = 4217;
+
+/// Serve JSON-RPC from a local HTTP server: `eth_chainId` is `chain_id` and `eth_getTransactionReceipt` returns `receipt` for its own
 /// `transactionHash` and a "not found" error for any other hash, and
 /// `eth_getTransactionByHash` returns null. With `access_keys`, `eth_call` of
 /// AccountKeychain.getKey answers from them (an unknown key reads as the zero
@@ -689,6 +802,7 @@ type UnexpectedRpcCall = Arc<Mutex<Option<String>>>;
 fn serve_fake_tempo_rpc(
     receipt: Value,
     access_keys: Option<Vec<Value>>,
+    chain_id: u64,
     unexpected: UnexpectedRpcCall,
 ) -> io::Result<String> {
     let listener = TcpListener::bind("127.0.0.1:0")?;
@@ -696,7 +810,13 @@ fn serve_fake_tempo_rpc(
     std::thread::spawn(move || {
         for stream in listener.incoming() {
             let Ok(stream) = stream else { continue };
-            let _ = answer_fake_rpc(stream, &receipt, access_keys.as_deref(), &unexpected);
+            let _ = answer_fake_rpc(
+                stream,
+                &receipt,
+                access_keys.as_deref(),
+                chain_id,
+                &unexpected,
+            );
         }
     });
     Ok(url)
@@ -706,10 +826,8 @@ const ACCOUNT_KEYCHAIN: &str = "0xaaaaaaaa00000000000000000000000000000000";
 /// AccountKeychain.getKey(address account, address keyId).
 const GET_KEY_SELECTOR: &str = "0xbc298553";
 
-/// Answer an `eth_call` of AccountKeychain.getKey with the
-/// (signatureType, keyId, expiry, enforceLimits, isRevoked) words of the
-/// matching access key, or the zero key.
-fn answer_get_key(call: &Value, access_keys: &[Value]) -> Option<String> {
+/// Serve the account state used by proof verification.
+fn answer_proof_call(call: &Value, access_keys: &[Value]) -> Option<String> {
     let tx = call.pointer("/params/0")?;
     let to = tx.get("to").and_then(Value::as_str)?;
     let data = tx
@@ -717,6 +835,14 @@ fn answer_get_key(call: &Value, access_keys: &[Value]) -> Option<String> {
         .or_else(|| tx.get("data"))
         .and_then(Value::as_str)?
         .to_ascii_lowercase();
+    // getConfigCommitment(address): proof fixtures use unconfigured accounts.
+    if to.eq_ignore_ascii_case("0xaacc000000000000000000000000000000000000")
+        && data.len() == 74
+        && data.starts_with("0x5bd93359000000000000000000000000")
+        && data[34..].bytes().all(|b| b.is_ascii_hexdigit())
+    {
+        return Some(format!("0x{:064x}", 0));
+    }
     if !to.eq_ignore_ascii_case(ACCOUNT_KEYCHAIN)
         || !data.starts_with(GET_KEY_SELECTOR)
         || data.len() != GET_KEY_SELECTOR.len() + 128
@@ -757,6 +883,7 @@ fn answer_fake_rpc(
     stream: std::net::TcpStream,
     receipt: &Value,
     access_keys: Option<&[Value]>,
+    chain_id: u64,
     unexpected: &UnexpectedRpcCall,
 ) -> io::Result<()> {
     let record = |call: String| {
@@ -783,7 +910,9 @@ fn answer_fake_rpc(
         Ok(call) if call.is_object() => {
             let id = call.get("id").cloned().unwrap_or(Value::Null);
             match call.get("method").and_then(Value::as_str) {
-                Some("eth_chainId") => json!({ "jsonrpc": "2.0", "id": id, "result": "0x1079" }),
+                Some("eth_chainId") => {
+                    json!({ "jsonrpc": "2.0", "id": id, "result": format!("{chain_id:#x}") })
+                }
                 // Proof verification supplies no receipt: a receipt or transaction
                 // lookup there is an SDK bug, not an ordinary rejection.
                 Some(method @ ("eth_getTransactionReceipt" | "eth_getTransactionByHash"))
@@ -817,9 +946,9 @@ fn answer_fake_rpc(
                     json!({ "jsonrpc": "2.0", "id": id, "result": null })
                 }
                 Some("eth_call")
-                    if access_keys.is_some_and(|keys| answer_get_key(&call, keys).is_some()) =>
+                    if access_keys.is_some_and(|keys| answer_proof_call(&call, keys).is_some()) =>
                 {
-                    let result = access_keys.and_then(|keys| answer_get_key(&call, keys));
+                    let result = access_keys.and_then(|keys| answer_proof_call(&call, keys));
                     json!({ "jsonrpc": "2.0", "id": id, "result": result })
                 }
                 other => {
@@ -1102,6 +1231,142 @@ fn run_tempo_proof_verify(input: &Value) -> Result<Value, (&'static str, String)
     verify_with_fake_tempo_rpc(input, None, Some(access_keys), new_tempo_store())
 }
 
+/// Resolve a vector's transaction integer: a JSON number, a decimal or hex
+/// string, "max" (2^256-1) or "now+N" (N seconds from now).
+fn tempo_transaction_uint(value: &Value) -> Result<mpp::U256, String> {
+    if let Some(number) = value.as_u64() {
+        return Ok(mpp::U256::from(number));
+    }
+    let text = value
+        .as_str()
+        .ok_or_else(|| format!("invalid transaction integer {value}"))?;
+    if text == "max" {
+        return Ok(mpp::U256::MAX);
+    }
+    if let Some(seconds) = text.strip_prefix("now+") {
+        let seconds: u64 = seconds
+            .parse()
+            .map_err(|_| format!("invalid transaction integer {text}"))?;
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_err(|e| e.to_string())?
+            .as_secs();
+        return Ok(mpp::U256::from(now + seconds));
+    }
+    text.parse()
+        .map_err(|_| format!("invalid transaction integer {text}"))
+}
+
+/// Validate a sponsored transaction credential with the SDK's server-side
+/// Tempo charge method, as a server does before broadcasting it: the payer
+/// signs the transaction awaiting a fee payer (the 0x78 envelope the SDK's
+/// client sends), and the method, configured with the fee payer, validates it
+/// for the request. The fake RPC answers only `eth_chainId`.
+fn run_tempo_charge_validate_transaction(input: &Value) -> Result<Value, (&'static str, String)> {
+    use mpp::client::tempo::charge::tx_builder::{build_tempo_tx, TempoTxOptions};
+    use mpp::client::tempo::signing::{sign_and_encode_fee_payer_envelope, TempoSigningMode};
+    use mpp::protocol::methods::tempo::Call;
+    use mpp::protocol::traits::ChargeMethod as _;
+
+    let unknown = |message: String| ("unknown_error", message);
+    let field = |name: &str| input.get(name).cloned().unwrap_or(Value::Null);
+    let tx = field("transaction");
+    let uint = |name: &str| -> Result<mpp::U256, (&'static str, String)> {
+        tempo_transaction_uint(tx.get(name).unwrap_or(&Value::Null)).map_err(unknown)
+    };
+    let small = |name: &str| -> Result<u64, (&'static str, String)> {
+        u64::try_from(uint(name)?).map_err(|e| unknown(format!("{name}: {e}")))
+    };
+    let chain_id = small("chainId")?;
+    let mut calls = Vec::new();
+    for call in tx
+        .get("calls")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        let to: mpp::Address = str_field(call, "to")
+            .parse()
+            .map_err(|e| unknown(format!("call to: {e}")))?;
+        calls.push(Call {
+            to: to.into(),
+            value: tempo_transaction_uint(call.get("value").unwrap_or(&json!(0)))
+                .map_err(unknown)?,
+            input: str_field(call, "data")
+                .parse()
+                .map_err(|e| unknown(format!("call data: {e}")))?,
+        });
+    }
+    let fee_token: mpp::Address = str_field(input, "feeToken")
+        .parse()
+        .map_err(|e| unknown(format!("feeToken: {e}")))?;
+    let max_fee = |name: &str| -> Result<u128, (&'static str, String)> {
+        u128::try_from(uint(name)?).map_err(|e| unknown(format!("{name}: {e}")))
+    };
+    let transaction = build_tempo_tx(TempoTxOptions {
+        calls,
+        chain_id,
+        fee_token,
+        nonce: small("nonce")?,
+        nonce_key: uint("nonceKey")?,
+        gas_limit: small("gasLimit")?,
+        max_fee_per_gas: max_fee("maxFeePerGas")?,
+        max_priority_fee_per_gas: max_fee("maxPriorityFeePerGas")?,
+        fee_payer: true,
+        valid_before: Some(small("validBefore")?),
+        key_authorization: None,
+    });
+    let signer = |name: &str| -> Result<mpp::PrivateKeySigner, (&'static str, String)> {
+        str_field(input, name).parse().map_err(
+            |e: <mpp::PrivateKeySigner as std::str::FromStr>::Err| unknown(format!("{name}: {e}")),
+        )
+    };
+    let (payer, fee_payer) = (signer("payerPrivateKey")?, signer("feePayerPrivateKey")?);
+    let envelope =
+        sign_and_encode_fee_payer_envelope(transaction, &payer, &TempoSigningMode::Direct)
+            .map_err(|e| unknown(e.to_string()))?;
+    let serialized: String = envelope.iter().map(|byte| format!("{byte:02x}")).collect();
+
+    let request_value = field("request");
+    let mut challenge_value = field("challenge");
+    challenge_value["request"] = request_value.clone();
+    let challenge: ChallengeEcho = challenge_from_json(&challenge_value).map_err(unknown)?;
+    let request: mpp::ChargeRequest =
+        serde_json::from_value(request_value).map_err(|e| unknown(e.to_string()))?;
+    let credential = PaymentCredential {
+        challenge,
+        payload: json!({ "type": "transaction", "signature": format!("0x{serialized}") }),
+        source: None,
+    };
+
+    let unexpected = UnexpectedRpcCall::default();
+    let rpc_url = serve_fake_tempo_rpc(Value::Null, None, chain_id, unexpected.clone())
+        .map_err(|e| unknown(e.to_string()))?;
+    let provider = mpp::server::tempo_provider(&rpc_url).map_err(|e| unknown(e.to_string()))?;
+    let method = mpp::server::TempoChargeMethod::new(provider)
+        .with_store(new_tempo_store())
+        .with_fee_payer(fee_payer)
+        .with_fee_payer_fee_token(fee_token);
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| unknown(e.to_string()))?;
+    let validated = runtime.block_on(method.validate(&credential, &request));
+    // A call the fake RPC could not serve means the setup is broken, so the
+    // outcome, even a rejection, says nothing about the SDK.
+    if let Some(call) = unexpected.lock().ok().and_then(|slot| slot.clone()) {
+        return Err(unknown(format!("fake RPC received {call}")));
+    }
+    let validation = validated.map_err(|e| match e.code {
+        Some(mpp::ErrorCode::NetworkError) => ("unknown_error", e.to_string()),
+        _ => ("verification_error", e.to_string()),
+    })?;
+    Ok(json!({
+        "mode": validation.details.get("mode").cloned().unwrap_or(Value::Null),
+        "payer": validation.payer,
+    }))
+}
+
 /// Verify one credential with the SDK's server-side Tempo charge method
 /// against a fake JSON-RPC, with store as the method's replay store.
 fn verify_with_fake_tempo_rpc(
@@ -1137,7 +1402,7 @@ fn verify_with_fake_tempo_rpc(
         .map(|receipt| rpc_receipt_envelope(receipt, credential.source.as_deref()))
         .unwrap_or(Value::Null);
     let unexpected = UnexpectedRpcCall::default();
-    let rpc_url = serve_fake_tempo_rpc(receipt, access_keys, unexpected.clone())
+    let rpc_url = serve_fake_tempo_rpc(receipt, access_keys, TEMPO_MAINNET, unexpected.clone())
         .map_err(|e| unknown(e.to_string()))?;
     let provider = mpp::server::tempo_provider(&rpc_url).map_err(|e| unknown(e.to_string()))?;
     let method = mpp::server::TempoChargeMethod::new(provider).with_store(store);
@@ -1409,9 +1674,10 @@ fn run_stripe_external_id_binding(input: &Value) -> Result<Value, (&'static str,
         Err(e) => {
             let error_type = match e.code.map(|code| code.as_str()) {
                 Some("network-error") => return Err(unknown(e.to_string())),
-                // Challenge-binding failures: pinned mpp-rs reports them as
-                // credential-mismatch, later ones as invalid-challenge.
-                Some("credential-mismatch" | "invalid-challenge") => "invalid_challenge",
+                // Replayed credentials and binding failures share the invalid-challenge problem.
+                Some("credential-mismatch" | "invalid-challenge" | "credential-replayed") => {
+                    "invalid_challenge"
+                }
                 _ => "verification_failed",
             };
             return Ok(json!({ "ok": false, "errorType": error_type }));
@@ -1487,9 +1753,10 @@ fn normalize_payment_intent_create(create: &StripeCreate, challenge_id: &str, sp
 /// credential answers it (or one re-signed with the vector's changed fields,
 /// or a tampered id), and stripe_verify_charge_with_options checks it against
 /// the route's request, `attempts` times on the same server and stub.
-/// mpp-rs's Stripe ChargeMethod takes no Connect settlement, so `connect` is
-/// not supported (Connect scenarios do not list rust).
+/// The vector's `connect` is the route's Connect settlement, loaded as the
+/// mppx-shaped JSON configuration ConnectSettlement deserializes.
 fn run_stripe_charge_verify(input: &Value) -> Result<Value, (&'static str, String)> {
+    use mpp::protocol::methods::stripe::ConnectSettlement;
     use mpp::server::{stripe, StripeChargeOptions, StripeConfig};
 
     const SECRET_KEY: &str = "conformance-stripe-secret-32-bytes-min";
@@ -1497,19 +1764,24 @@ fn run_stripe_charge_verify(input: &Value) -> Result<Value, (&'static str, Strin
     const EXPIRES: &str = "2099-01-29T12:05:30Z";
 
     let unknown = |message: String| ("unknown_error", message);
-    if input
-        .get("connect")
-        .is_some_and(|connect| !connect.is_null())
-    {
-        return Err(unknown(
-            "mpp-rs's Stripe charge takes no server-side Connect settlement".to_string(),
-        ));
-    }
+    let attempts = input.get("attempts").and_then(Value::as_u64).unwrap_or(1);
+    let settlement = match input.get("connect").filter(|connect| !connect.is_null()) {
+        None => None,
+        Some(connect) => match serde_json::from_value::<ConnectSettlement>(connect.clone()) {
+            Ok(settlement) => Some(settlement),
+            // A negative or fractional amount, or transfer data without a
+            // destination, is not a ConnectSettlement mpp-rs can hold, so no
+            // route takes it: every attempt is refused before Stripe.
+            Err(_) => {
+                let results: Vec<Value> = (0..attempts).map(|_| json!({ "ok": false })).collect();
+                return Ok(json!({ "results": results, "paymentIntents": [] }));
+            }
+        },
+    };
     let request = input.get("request").cloned().unwrap_or(json!({}));
     let payload = input.get("payload").cloned().unwrap_or(json!({}));
     let payment_intent = input.get("paymentIntent").cloned().unwrap_or(json!({}));
     let changes = input.get("challenge").cloned().unwrap_or(json!({}));
-    let attempts = input.get("attempts").and_then(Value::as_u64).unwrap_or(1);
     let spt = str_field(&payload, "spt");
     // As in the golden adapter, networkId defaults to "conformance" and
     // paymentMethodTypes to ["card"].
@@ -1552,23 +1824,28 @@ fn run_stripe_charge_verify(input: &Value) -> Result<Value, (&'static str, Strin
     let creates = StripeCreates::default();
     let api_base = serve_fake_stripe(payment_intent, None, unexpected.clone(), creates.clone())
         .map_err(|e| unknown(e.to_string()))?;
-    let mpp = mpp::server::Mpp::create_stripe(
-        stripe(StripeConfig {
-            secret_key: "sk_test_conformance",
-            network_id: &network_id,
-            payment_method_types: &payment_method_types,
-            currency: &currency,
-            decimals: 0,
-        })
-        .realm(REALM)
-        .secret_key(SECRET_KEY)
-        .stripe_api_base(&api_base),
-    )
-    .map_err(|e| unknown(e.to_string()))?;
+    let mut builder = stripe(StripeConfig {
+        secret_key: "sk_test_conformance",
+        network_id: &network_id,
+        payment_method_types: &payment_method_types,
+        currency: &currency,
+        decimals: 0,
+    })
+    .realm(REALM)
+    .secret_key(SECRET_KEY)
+    .stripe_api_base(&api_base);
+    if let Some(settlement) = settlement {
+        builder = builder.connect(settlement);
+    }
+    let mpp = mpp::server::Mpp::create_stripe(builder).map_err(|e| unknown(e.to_string()))?;
 
     // The challenge a request without a credential gets from this route.
     let issued = mpp
         .stripe_charge_with_options(&amount, options())
+        .map_err(|e| unknown(e.to_string()))?;
+    let issued_request = issued
+        .request
+        .decode_value()
         .map_err(|e| unknown(e.to_string()))?;
     let intent = changes.get("intent").and_then(Value::as_str);
     let expires = changes.get("expires").and_then(Value::as_str);
@@ -1654,7 +1931,12 @@ fn run_stripe_charge_verify(input: &Value) -> Result<Value, (&'static str, Strin
             payment_intents.push(call);
         }
     }
-    Ok(json!({ "results": results, "paymentIntents": payment_intents }))
+    let mut output = json!({ "results": results, "paymentIntents": payment_intents });
+    if input.get("issuedRequest").and_then(Value::as_bool) == Some(true) {
+        // The charge request the route's challenge was issued with, decoded.
+        output["issuedRequest"] = issued_request;
+    }
+    Ok(output)
 }
 
 fn legacy_command_for_operation(op: &str) -> Option<&'static str> {
@@ -1789,8 +2071,11 @@ fn generate_conformance_challenge_id(params: ChallengeIdParams<'_>) -> Result<St
         ));
     }
 
-    let request_json = stable_json(params.request).map_err(|e| e.to_string())?;
-    let request_b64 = base64url_encode(request_json.as_bytes());
+    // The SDK's JCS (RFC 8785) encoding, which mppx's challenge id binds.
+    let request_b64 = Base64UrlJson::from_value(params.request)
+        .map_err(|e| e.to_string())?
+        .raw()
+        .to_string();
     let mut hmac_input = vec![
         params.realm,
         params.method,
@@ -1812,72 +2097,4 @@ fn generate_conformance_challenge_id(params: ChallengeIdParams<'_>) -> Result<St
         .expect("HMAC can take key of any size");
     mac.update(hmac_input.as_bytes());
     Ok(base64url_encode(&mac.finalize().into_bytes()))
-}
-
-fn stable_json(value: &Value) -> Result<String, std::fmt::Error> {
-    let mut output = String::new();
-    write_stable_json(&mut output, value)?;
-    Ok(output)
-}
-
-fn write_stable_json(output: &mut String, value: &Value) -> Result<(), std::fmt::Error> {
-    match value {
-        Value::Null => output.push_str("null"),
-        Value::Bool(boolean) => {
-            if *boolean {
-                output.push_str("true");
-            } else {
-                output.push_str("false");
-            }
-        }
-        Value::Number(number) => output.push_str(&number.to_string()),
-        Value::String(text) => write_json_string(output, text)?,
-        Value::Array(items) => {
-            output.push('[');
-            for (index, item) in items.iter().enumerate() {
-                if index > 0 {
-                    output.push(',');
-                }
-                write_stable_json(output, item)?;
-            }
-            output.push(']');
-        }
-        Value::Object(map) => {
-            let mut entries = map.iter().collect::<Vec<_>>();
-            entries.sort_by_key(|(key, _)| *key);
-
-            output.push('{');
-            for (index, (key, item)) in entries.into_iter().enumerate() {
-                if index > 0 {
-                    output.push(',');
-                }
-                write_json_string(output, key)?;
-                output.push(':');
-                write_stable_json(output, item)?;
-            }
-            output.push('}');
-        }
-    }
-    Ok(())
-}
-
-fn write_json_string(output: &mut String, value: &str) -> Result<(), std::fmt::Error> {
-    use std::fmt::Write;
-
-    output.push('"');
-    for character in value.chars() {
-        match character {
-            '"' => output.push_str("\\\""),
-            '\\' => output.push_str("\\\\"),
-            '\u{08}' => output.push_str("\\b"),
-            '\u{0C}' => output.push_str("\\f"),
-            '\n' => output.push_str("\\n"),
-            '\r' => output.push_str("\\r"),
-            '\t' => output.push_str("\\t"),
-            control if control.is_control() => write!(output, "\\u{:04x}", control as u32)?,
-            other => output.push(other),
-        }
-    }
-    output.push('"');
-    Ok(())
 }

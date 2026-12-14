@@ -7,14 +7,30 @@ from report_abnf_fuzz import Finding, decode_keys, encode_keys, findings, issue_
 RUN = "https://github.com/tempoxyz/mpp-tools/actions/runs/1"
 
 
-def grammar_row(adapter: str = "go", kind: str = "accepts-invalid", mutation: str = "method-uppercase", **extra: object) -> dict:
-    return {"source": "grammar", "adapter": adapter, "operation": "challenge.parse", "kind": kind, "fields": [],
-            "mutations": {mutation: 3}, "count": 3, **extra}
+def grammar_row(
+    adapter: str = "go", kind: str = "accepts-invalid", mutation: str = "method-uppercase", **extra: object
+) -> dict:
+    return {
+        "source": "grammar",
+        "adapter": adapter,
+        "operation": "challenge.parse",
+        "kind": kind,
+        "fields": [],
+        "mutations": {mutation: 3},
+        "count": 3,
+        **extra,
+    }
 
 
 def report(*rows: dict, reference: list[dict] | None = None, build_errors: dict | None = None) -> dict:
-    return {"seed": 0, "casesPerKind": 400, "specs": "tempoxyz/mpp-specs@abc", "buildErrors": build_errors or {},
-            "grammarDisagreements": list(rows), "referenceDivergences": reference or []}
+    return {
+        "seed": 0,
+        "casesPerKind": 400,
+        "specs": "tempoxyz/mpp-specs@abc",
+        "buildErrors": build_errors or {},
+        "grammarDisagreements": list(rows),
+        "referenceDivergences": reference or [],
+    }
 
 
 class ReportAbnfFuzzTests(unittest.TestCase):
@@ -25,15 +41,24 @@ class ReportAbnfFuzzTests(unittest.TestCase):
             grammar_row(kind="value", mutation="token-values", fields=["realm"]),
         ]
         reference = [
-            {"adapter": "python", "operation": "receipt.parse", "kind": "rejects", "fields": [], "mutations": {"valid": 1}},
+            {
+                "adapter": "python",
+                "operation": "receipt.parse",
+                "kind": "rejects",
+                "fields": [],
+                "mutations": {"valid": 1},
+            },
             {"adapter": "go", "operation": "receipt.parse", "kind": "rejects", "fields": [], "allowlisted": "known"},
         ]
         keys = [finding.key for finding in findings(report(*rows, reference=reference))]
-        self.assertEqual(keys, [
-            "grammar: go challenge.parse accepts-invalid [method-uppercase]",
-            "grammar: go challenge.parse value (realm)",
-            "mppx: python receipt.parse rejects",
-        ])
+        self.assertEqual(
+            keys,
+            [
+                "grammar: go challenge.parse accepts-invalid [method-uppercase]",
+                "grammar: go challenge.parse value (realm)",
+                "mppx: python receipt.parse rejects",
+            ],
+        )
 
     def test_report_text_is_sanitized(self) -> None:
         (finding,) = findings(report(grammar_row(adapter="go<!-- @someone -->")))
@@ -90,7 +115,9 @@ class ReportAbnfFuzzTests(unittest.TestCase):
         self.assertTrue(plan(report(), "2", None, RUN).failed)
 
     def test_finding_is_hashable(self) -> None:
-        self.assertEqual(len({Finding("grammar", "go", "op", "crash", (), ()), Finding("grammar", "go", "op", "crash", (), ())}), 1)
+        self.assertEqual(
+            len({Finding("grammar", "go", "op", "crash", (), ()), Finding("grammar", "go", "op", "crash", (), ())}), 1
+        )
 
 
 if __name__ == "__main__":

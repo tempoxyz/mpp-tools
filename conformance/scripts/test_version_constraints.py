@@ -32,9 +32,8 @@ class VersionConstraintTest(unittest.TestCase):
 
     def test_invalid_versions(self) -> None:
         for version in ["1", "1.2", "1.02.3", "1.2.3-01", "not-a-version"]:
-            with self.subTest(version=version):
-                with self.assertRaisesRegex(ValueError, "Invalid SemVer version"):
-                    matches_constraint(version, ">=1.0.0")
+            with self.subTest(version=version), self.assertRaisesRegex(ValueError, "Invalid SemVer version"):
+                matches_constraint(version, ">=1.0.0")
 
     def test_hyphen_range_semantic_version_cannot_parse_is_invalid(self) -> None:
         # semantic_version raises AttributeError here; it must surface as ValueError.
@@ -49,9 +48,8 @@ class VersionConstraintTest(unittest.TestCase):
             ">=1.2.3,<2.0.0",
         ]
         for constraint in constraints:
-            with self.subTest(constraint=constraint):
-                with self.assertRaisesRegex(ValueError, "constraint"):
-                    matches_constraint("1.2.3", constraint)
+            with self.subTest(constraint=constraint), self.assertRaisesRegex(ValueError, "constraint"):
+                matches_constraint("1.2.3", constraint)
 
 
 if __name__ == "__main__":

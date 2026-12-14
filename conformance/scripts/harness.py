@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import queue
@@ -8,13 +9,27 @@ import signal
 import subprocess
 import tempfile
 import threading
-import time
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
-from jsonschema import Draft202012Validator, FormatChecker, RefResolver
-
+from jsonschema import Draft202012Validator, FormatChecker, RefResolver, ValidationError
+from models import (
+    AdapterContext,
+    AdapterFailure,
+    AdapterManifest,
+    AdapterRequest,
+    AdapterResponse,
+    FlowCaseFile,
+    FlowResultFile,
+    JsonInput,
+    JsonObject,
+    Operation,
+    OperationRegistry,
+    VectorFile,
+)
+from pydantic import BaseModel, JsonValue
 
 SCRIPT_DIR = Path(__file__).parent
 CONFORMANCE_DIR = SCRIPT_DIR.parent
@@ -30,31 +45,41 @@ FLOW_RESULTS_PATH = CONFORMANCE_DIR / "flows" / "golden-results.json"
 DEFAULT_BUILD_TIMEOUT = 600.0
 BUILD_TIMEOUT_ENV = "CONFORMANCE_BUILD_TIMEOUT"
 
-COMMAND_TO_OPERATION = {
-    "parse-www-authenticate": "challenge.parse",
-    "format-www-authenticate": "challenge.format",
-    "parse-authorization": "credential.parse",
-    "format-authorization": "credential.format",
-    "parse-receipt": "receipt.parse",
-    "format-receipt": "receipt.format",
-    "base64url-encode": "base64url.encode",
-    "base64url-decode": "base64url.decode",
-    "generate-challenge-id": "challenge.id",
-    "verify-stripe-external-id-binding": "stripe.external_id_binding",
-    "tempo-proof-typed-data": "tempo.proof.typed_data",
-}
+
+def _reject_duplicate_keys(pairs: list[tuple[str, JsonValue]]) -> JsonObject:
+    # json.load keeps the last of two equal keys, so a second sdkVersions in a
+    # scenario would silently replace the first. Fail instead.
+    document: JsonObject = {}
+    for key, value in pairs:
+        if key in document:
+            raise ValueError(f"duplicate JSON key: {key!r}")
+        document[key] = value
+    return document
 
 
 def load_json(path: Path) -> Any:
     with path.open("r", encoding="utf-8") as handle:
-        return json.load(handle)
+        try:
+            return json.load(handle, object_pairs_hook=_reject_duplicate_keys)
+        except ValueError as exc:
+            if isinstance(exc, json.JSONDecodeError):
+                raise
+            raise ValueError(f"{path}: {exc}") from exc
 
 
-def load_vector(path: Path) -> dict[str, Any]:
+def load_model[M: BaseModel](path: Path, schema: str, model: type[M]) -> M:
+    """Load a JSON file, validate it against schema (a file name in schemas/), and parse it into model."""
+    document = load_json(path)
+    validate_value(document, schema, str(path))
+    return model.model_validate(document)
+
+
+def load_vector_file(path: Path) -> VectorFile:
+    """Load and validate a vector file, with the scenario rules the schema cannot express."""
     vector = load_json(path)
     validate_value(vector, "vector.schema.json", str(path))
     validate_vector_scenarios(vector, str(path))
-    return vector
+    return VectorFile.model_validate(vector)
 
 
 def validate_vector_scenarios(vector: dict[str, Any], label: str) -> None:
@@ -64,8 +89,8 @@ def validate_vector_scenarios(vector: dict[str, Any], label: str) -> None:
     generate_command = commands.get("generate")
     operation = commands.get("operation")
     is_base64url = bool(
-        (parse_command and parse_command.startswith("base64url-"))
-        or (format_command and format_command.startswith("base64url-"))
+        (parse_command and parse_command.startswith("base64url."))
+        or (format_command and format_command.startswith("base64url."))
     )
     input_field = "decoded" if is_base64url else "object"
     wire_field = "encoded" if is_base64url else "wire"
@@ -106,45 +131,40 @@ def validate_vector_scenarios(vector: dict[str, Any], label: str) -> None:
             if wire_field not in scenario:
                 raise ValueError(f"{scenario_label} parse test requires {wire_field}")
             if tests["parse"] is True and input_field not in scenario:
-                raise ValueError(
-                    f"{scenario_label} successful parse test requires {input_field}"
-                )
+                raise ValueError(f"{scenario_label} successful parse test requires {input_field}")
         if "format" in tests:
             if input_field not in scenario:
                 raise ValueError(f"{scenario_label} format test requires {input_field}")
             if tests["format"] is True and wire_field not in scenario:
-                raise ValueError(
-                    f"{scenario_label} successful format test requires {wire_field}"
-                )
+                raise ValueError(f"{scenario_label} successful format test requires {wire_field}")
         if "roundtrip" in tests and input_field not in scenario:
             raise ValueError(f"{scenario_label} roundtrip test requires {input_field}")
 
 
-def load_flow_cases(path: Path = FLOW_CASES_PATH) -> list[dict[str, Any]]:
-    document = load_json(path)
-    validate_value(document, "flow-cases.schema.json", str(path))
-    cases = document["cases"]
+def load_flow_case_file(path: Path = FLOW_CASES_PATH) -> FlowCaseFile:
+    """Load and validate the flow cases, rejecting two cases with one path."""
+    cases = load_model(path, "flow-cases.schema.json", FlowCaseFile)
     seen_paths: set[str] = set()
-    for flow_case in cases:
-        case_path = flow_case["path"]
-        if case_path in seen_paths:
-            raise ValueError(f"{path} contains duplicate flow case path: {case_path}")
-        seen_paths.add(case_path)
+    for flow_case in cases.cases:
+        if flow_case.path in seen_paths:
+            raise ValueError(f"{path} contains duplicate flow case path: {flow_case.path}")
+        seen_paths.add(flow_case.path)
     return cases
 
 
-def load_flow_results(path: Path = FLOW_RESULTS_PATH) -> list[dict[str, Any]]:
-    document = load_json(path)
-    validate_value(document, "flow-results.schema.json", str(path))
-    return document["results"]
+def load_flow_result_file(path: Path = FLOW_RESULTS_PATH) -> FlowResultFile:
+    """Load and validate the golden flow results."""
+    return load_model(path, "flow-results.schema.json", FlowResultFile)
 
 
-def write_flow_results(results: list[dict[str, Any]], path: Path = FLOW_RESULTS_PATH) -> None:
+def write_flow_results(results: Sequence[Mapping[str, object]], path: Path = FLOW_RESULTS_PATH) -> None:
+    """Validate the flow results and write them as the golden file, keeping each result's key order."""
     document = {"results": results}
     validate_value(document, "flow-results.schema.json", str(path))
     path.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
 
 
+# Schema documents stay untyped: tests and gap_report read them by arbitrary paths.
 def _schema_store() -> dict[str, Any]:
     store: dict[str, Any] = {}
     for path in SCHEMAS_DIR.glob("*.schema.json"):
@@ -159,7 +179,8 @@ def _schema_store() -> dict[str, Any]:
 SCHEMA_STORE = _schema_store()
 
 
-def validate_value(value: Any, schema: dict[str, Any] | str, label: str) -> None:
+def schema_errors(value: object, schema: Mapping[str, JsonInput] | str) -> list[ValidationError]:
+    """Every way value breaks schema (a schema, or a file name in schemas/), ordered by path."""
     schema_obj = SCHEMA_STORE[schema] if isinstance(schema, str) else schema
     resolver = RefResolver.from_schema(schema_obj, store=SCHEMA_STORE)
     validator = Draft202012Validator(
@@ -167,50 +188,66 @@ def validate_value(value: Any, schema: dict[str, Any] | str, label: str) -> None
         resolver=resolver,
         format_checker=FormatChecker(),
     )
-    errors = sorted(validator.iter_errors(value), key=lambda error: list(error.path))
+    return sorted(validator.iter_errors(value), key=lambda error: list(error.path))
+
+
+def schema_error_message(error: ValidationError, label: str) -> str:
+    """The message validate_value raises for error, naming the value label."""
+    path = ".".join(str(part) for part in error.path)
+    suffix = f" at {path}" if path else ""
+    return f"{label} failed schema validation{suffix}: {error.message}"
+
+
+def validate_value(value: object, schema: Mapping[str, JsonInput] | str, label: str) -> None:
+    """Raise ValueError naming the first schema error in value, if it has any."""
+    errors = schema_errors(value, schema)
     if errors:
-        error = errors[0]
-        path = ".".join(str(part) for part in error.path)
-        suffix = f" at {path}" if path else ""
-        raise ValueError(f"{label} failed schema validation{suffix}: {error.message}")
+        raise ValueError(schema_error_message(errors[0], label))
 
 
-def load_operations() -> dict[str, Any]:
-    operations = load_json(OPERATIONS_PATH)
-    validate_value(operations, "operation-registry.schema.json", "operations.json")
-    return operations["operations"]
+def load_operation_registry(path: Path = OPERATIONS_PATH) -> OperationRegistry:
+    """Load and validate the operation registry."""
+    document = load_json(path)
+    validate_value(document, "operation-registry.schema.json", path.name)
+    return OperationRegistry.model_validate(document)
 
 
-OPERATIONS = load_operations()
+OPERATION_REGISTRY = load_operation_registry()
 
 
-@dataclass
+def load_adapter_manifest(path: Path) -> AdapterManifest:
+    """Load and validate one adapter manifest."""
+    return load_model(path, "adapter-manifest.schema.json", AdapterManifest)
+
+
+@dataclass(frozen=True, slots=True)
 class AdapterConfig:
+    """How to build and run one adapter, from its manifest."""
+
     name: str
-    command: list[str]
-    capabilities: list[str]
-    build_command: list[str] | None = None
-    serve_command: list[str] | None = None
+    command: Sequence[str]
+    capabilities: Sequence[Operation]
+    build_command: Sequence[str] | None = None
+    serve_command: Sequence[str] | None = None
     cwd: Path | None = None
-    env: dict[str, str] | None = None
+    env: Mapping[str, str] | None = None
     manifest_path: Path | None = None
 
 
 def discover_adapters() -> dict[str, AdapterConfig]:
     adapters: dict[str, AdapterConfig] = {}
     for manifest_path in sorted(ADAPTERS_DIR.glob("*/adapter.json")):
-        manifest = load_json(manifest_path)
-        validate_value(manifest, "adapter-manifest.schema.json", str(manifest_path))
+        manifest = load_adapter_manifest(manifest_path)
         manifest_dir = manifest_path.parent
-        cwd = manifest_dir / manifest.get("cwd", ".")
+        cwd = manifest_dir / (manifest.cwd if manifest.cwd is not None else ".")
         adapter = AdapterConfig(
-            name=manifest["name"],
-            command=manifest["command"],
-            build_command=manifest.get("build"),
-            serve_command=manifest.get("serve"),
+            name=manifest.name,
+            command=manifest.command,
+            build_command=manifest.build,
+            serve_command=manifest.serve,
             cwd=cwd.resolve(),
-            env=manifest.get("env"),
-            capabilities=manifest["capabilities"],
+            env=manifest.env,
+            capabilities=manifest.capabilities,
             manifest_path=manifest_path,
         )
         adapters[adapter.name] = adapter
@@ -231,7 +268,7 @@ def build_timeout() -> float:
 
 
 def build_adapter(adapter: AdapterConfig) -> str | None:
-    if adapter.build_command is None:
+    if adapter.build_command is None or adapter.name == os.environ.get("CONFORMANCE_PREBUILT"):
         return None
     try:
         env = os.environ.copy()
@@ -252,43 +289,21 @@ def build_adapter(adapter: AdapterConfig) -> str | None:
         return str(exc)
 
 
-def request_input_for_command(command: str, input_data: str) -> tuple[str, Any]:
-    op = COMMAND_TO_OPERATION[command]
-    if op in {"challenge.parse", "credential.parse", "receipt.parse"}:
-        return op, {"header": input_data}
-    if op in {
-        "challenge.format",
-        "credential.format",
-        "receipt.format",
-        "challenge.id",
-        "stripe.external_id_binding",
-        "tempo.proof.typed_data",
-    }:
-        return op, json.loads(input_data)
-    if op in {"base64url.encode", "base64url.decode"}:
-        return op, {"text": input_data}
-    raise ValueError(f"Unsupported command: {command}")
+def vector_input(operation: str, value: JsonInput) -> JsonInput:
+    """Wrap the compact wire or text field in the operation's input schema."""
+    if operation.startswith("base64url."):
+        return {"text": value}
+    if operation.endswith(".parse"):
+        return {"header": value}
+    return value
 
 
-def legacy_response_for_operation(op: str, response: dict[str, Any]) -> dict[str, Any]:
-    if response.get("ok") is False:
-        error = response.get("error") or {}
-        return {
-            "success": False,
-            "error": error.get("message", ""),
-            "error_type": error.get("type", "unknown_error"),
-        }
+class AdapterCaller(Protocol):
+    """What a runner needs to send one operation to an adapter; AdapterClient implements it."""
 
-    value = response.get("value")
-    result = value
-    if op in {"challenge.format", "credential.format", "receipt.format"} and isinstance(value, dict):
-        result = value.get("header")
-    elif op in {"base64url.encode", "base64url.decode"} and isinstance(value, dict):
-        result = value.get("text")
-    elif op == "challenge.id" and isinstance(value, dict):
-        result = value.get("id")
-
-    return {"success": True, "result": result}
+    def call(
+        self, op: str, input_value: JsonInput, *, context: AdapterContext | None = ..., timeout: float = ...
+    ) -> AdapterResponse: ...
 
 
 class AdapterClient:
@@ -300,12 +315,13 @@ class AdapterClient:
     def call(
         self,
         op: str,
-        input_value: Any,
-        context: dict[str, Any] | None = None,
+        input_value: JsonInput,
+        context: AdapterContext | None = None,
         timeout: float = 30,
         validate_input: bool = True,
-    ) -> dict[str, Any]:
-        if op not in self.adapter.capabilities:
+    ) -> AdapterResponse:
+        operation = self._capability(op)
+        if operation is None:
             return {
                 "ok": False,
                 "error": {
@@ -314,21 +330,18 @@ class AdapterClient:
                 },
             }
 
-        request: dict[str, Any] = {"schema": 1, "op": op, "input": input_value}
+        request: AdapterRequest = {"schema": 1, "op": operation, "input": input_value}
         if context:
             request["context"] = context
-        request_schema = (
-            "adapter-request.schema.json"
-            if validate_input
-            else "adapter-request-envelope.schema.json"
-        )
+        request_schema = "adapter-request.schema.json" if validate_input else "adapter-request-envelope.schema.json"
         validate_value(request, request_schema, f"{self.adapter.name} request")
 
         stdout = self._exchange(request, timeout)
-        if isinstance(stdout, dict):
+        # _exchange returns stdout or an error response; ty cannot narrow a TypedDict by isinstance(dict).
+        if not isinstance(stdout, str):
             return stdout
         try:
-            response = json.loads(stdout.strip())
+            response: AdapterResponse = json.loads(stdout.strip())
         except json.JSONDecodeError as exc:
             return {
                 "ok": False,
@@ -339,12 +352,13 @@ class AdapterClient:
             }
 
         validate_value(response, "adapter-response.schema.json", f"{self.adapter.name} response")
-        if response.get("ok") is True:
-            success_ref = OPERATIONS[op]["successRef"]
-            validate_value(response["value"], {"$ref": success_ref}, f"{self.adapter.name} {op} value")
-        elif response.get("error", {}).get("type") not in OPERATIONS[op]["errorTypes"]:
-            error_type = response.get("error", {}).get("type")
-            message = response.get("error", {}).get("message", "")
+        spec = OPERATION_REGISTRY.operations[operation]
+        # The schema made ok a boolean, so truthiness tells success from failure.
+        if response["ok"]:
+            validate_value(response["value"], {"$ref": spec.success_ref}, f"{self.adapter.name} {op} value")
+        elif response["error"]["type"] not in spec.error_types:
+            error_type = response["error"]["type"]
+            message = response["error"]["message"]
             return {
                 "ok": False,
                 "error": {
@@ -357,17 +371,18 @@ class AdapterClient:
     def start(
         self,
         op: str,
-        input_value: Any,
-        context: dict[str, Any] | None = None,
+        input_value: JsonInput,
+        context: AdapterContext | None = None,
         timeout: float = 60,
-    ) -> tuple[dict[str, Any], subprocess.Popen[str] | None]:
+    ) -> tuple[AdapterResponse, subprocess.Popen[str] | None]:
         """Start a long-running operation such as http.server.
 
         The adapter writes one response line and keeps running until it is
         terminated. Returns the validated response and, when it is ok, the
         running process; stop it with stop_adapter_process().
         """
-        if op not in self.adapter.capabilities:
+        operation = self._capability(op)
+        if operation is None:
             return {
                 "ok": False,
                 "error": {
@@ -376,7 +391,7 @@ class AdapterClient:
                 },
             }, None
 
-        request: dict[str, Any] = {"schema": 1, "op": op, "input": input_value}
+        request: AdapterRequest = {"schema": 1, "op": operation, "input": input_value}
         if context:
             request["context"] = context
         validate_value(request, "adapter-request.schema.json", f"{self.adapter.name} request")
@@ -408,18 +423,22 @@ class AdapterClient:
                 message = stderr.read().strip() or f"{self.adapter.name} {op} wrote no response"
                 return {"ok": False, "error": {"type": "unknown_error", "message": message}}, None
             try:
-                response = json.loads(line)
+                response: AdapterResponse = json.loads(line)
                 validate_value(response, "adapter-response.schema.json", f"{self.adapter.name} response")
-                if response.get("ok") is True:
-                    success_ref = OPERATIONS[op]["successRef"]
+                if response["ok"]:
+                    success_ref = OPERATION_REGISTRY.operations[operation].success_ref
                     validate_value(response["value"], {"$ref": success_ref}, f"{self.adapter.name} {op} value")
             except Exception as exc:
                 stop_adapter_process(process)
                 return {"ok": False, "error": {"type": "unknown_error", "message": str(exc)}}, None
-        if response.get("ok") is not True:
+        if not response["ok"]:
             stop_adapter_process(process)
             return response, None
         return response, process
+
+    def _capability(self, op: str) -> Operation | None:
+        """The declared capability equal to op, typed as an operation, or None when the adapter lacks it."""
+        return next((capability for capability in self.adapter.capabilities if capability == op), None)
 
     def _env(self) -> dict[str, str]:
         env = os.environ.copy()
@@ -428,7 +447,7 @@ class AdapterClient:
         env.update(self.env)
         return env
 
-    def _exchange(self, request: dict[str, Any], timeout: float) -> str | dict[str, Any]:
+    def _exchange(self, request: AdapterRequest, timeout: float) -> str | AdapterFailure:
         """Run the adapter on one request: its stdout, or an error response."""
         try:
             result = subprocess.run(
@@ -446,25 +465,11 @@ class AdapterClient:
             return {"ok": False, "error": {"type": "unknown_error", "message": str(exc)}}
 
         if result.returncode != 0:
-            message = result.stderr.strip() or result.stdout.strip() or f"Command failed with exit code {result.returncode}"
+            message = (
+                result.stderr.strip() or result.stdout.strip() or f"Command failed with exit code {result.returncode}"
+            )
             return {"ok": False, "error": {"type": "unknown_error", "message": message}}
         return result.stdout
-
-    def run_legacy_command(
-        self,
-        command: str,
-        input_data: str,
-        timeout: float = 30,
-        validate_input: bool = True,
-    ) -> dict[str, Any]:
-        op, input_value = request_input_for_command(command, input_data)
-        response = self.call(
-            op,
-            input_value,
-            timeout=timeout,
-            validate_input=validate_input,
-        )
-        return legacy_response_for_operation(op, response)
 
 
 def _kill_process_group(process: subprocess.Popen[str], timeout: float) -> None:
@@ -473,18 +478,12 @@ def _kill_process_group(process: subprocess.Popen[str], timeout: float) -> None:
     Adapters may run their work in a child, such as uv run's Python, that
     would outlive a signal sent to the leader alone.
     """
-    try:
+    with contextlib.suppress(ProcessLookupError):
         os.killpg(process.pid, signal.SIGTERM)
-    except ProcessLookupError:
-        pass
-    try:
+    with contextlib.suppress(subprocess.TimeoutExpired):
         process.wait(timeout=timeout)
-    except subprocess.TimeoutExpired:
-        pass
-    try:
+    with contextlib.suppress(ProcessLookupError):
         os.killpg(process.pid, signal.SIGKILL)
-    except ProcessLookupError:
-        pass
     process.wait()
 
 
@@ -548,7 +547,7 @@ class AdapterSession(AdapterClient):
         self._process, self._lines, self._reader = process, lines, reader
         return process
 
-    def _exchange(self, request: dict[str, Any], timeout: float) -> str | dict[str, Any]:
+    def _exchange(self, request: AdapterRequest, timeout: float) -> str | AdapterFailure:
         if self.adapter.serve_command is None:
             return super()._exchange(request, timeout)
         process = self._process if self._process and self._process.poll() is None else self._start()
@@ -566,7 +565,10 @@ class AdapterSession(AdapterClient):
         if line is None:
             code = process.wait()
             self._stop(graceful=False)
-            return {"ok": False, "error": {"type": "unknown_error", "message": f"Adapter process exited with code {code}"}}
+            return {
+                "ok": False,
+                "error": {"type": "unknown_error", "message": f"Adapter process exited with code {code}"},
+            }
         return line
 
     def _stop(self, *, graceful: bool) -> None:
@@ -579,15 +581,11 @@ class AdapterSession(AdapterClient):
         if process is None:
             return
         if process.stdin is not None:
-            try:
+            with contextlib.suppress(OSError):
                 process.stdin.close()
-            except OSError:
-                pass
         if graceful:
-            try:
+            with contextlib.suppress(subprocess.TimeoutExpired):
                 process.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                pass
         _kill_process_group(process, timeout=1 if not graceful else 5)
         # The group is gone, so the reader sees EOF; let it finish before closing.
         if reader is not None:

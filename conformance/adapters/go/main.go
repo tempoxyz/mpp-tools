@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -39,9 +40,10 @@ type adapterRequest struct {
 }
 
 type adapterResponse struct {
-	OK    bool          `json:"ok"`
-	Value any           `json:"value,omitempty"`
-	Error *adapterError `json:"error,omitempty"`
+	CredentialCalls *int          `json:"credentialCalls,omitempty"`
+	OK              bool          `json:"ok"`
+	Value           any           `json:"value,omitempty"`
+	Error           *adapterError `json:"error,omitempty"`
 }
 
 const minimumSecretKeyBytes = 32
@@ -74,15 +76,78 @@ type httpPayment struct {
 }
 
 type httpPaymentRequest struct {
-	URL     string            `json:"url"`
-	Method  string            `json:"method"`
-	Headers map[string]string `json:"headers"`
-	Body    *string           `json:"body"`
-	Payment httpPayment       `json:"payment"`
-	Mode    string            `json:"mode"`
+	ObserveCredentialCalls bool              `json:"observeCredentialCalls,omitempty"`
+	URL                    string            `json:"url"`
+	Method                 string            `json:"method"`
+	Headers                map[string]string `json:"headers"`
+	Body                   *string           `json:"body"`
+	Payment                httpPayment       `json:"payment"`
+	Mode                   string            `json:"mode"`
+	// Policy is what the paying client accepts, checked before it creates a
+	// Credential.
+	Policy *httpPaymentPolicy `json:"policy,omitempty"`
+}
+
+// httpPaymentPolicy is a pay step's client spending policy.
+type httpPaymentPolicy struct {
+	MaxAmount          string   `json:"maxAmount,omitempty"`
+	Currencies         []string `json:"currencies,omitempty"`
+	Recipients         []string `json:"recipients,omitempty"`
+	MaxValiditySeconds *int64   `json:"maxValiditySeconds,omitempty"`
+}
+
+// spendingOptions maps a client policy onto mpp-go's spending options, as the
+// TypeScript golden adapter maps it onto mppx's: WithMaxPayment per allowed
+// currency (a payment in any other asset is refused) and a WithAuthorize hook
+// for the rest. Both read only the Challenge's request and expiry, never its
+// description.
+func spendingOptions(policy *httpPaymentPolicy, method string) ([]client.Option, error) {
+	if policy == nil {
+		return nil, nil
+	}
+	var maxAmount *big.Int
+	if policy.MaxAmount != "" {
+		amount, ok := new(big.Int).SetString(policy.MaxAmount, 10)
+		if !ok {
+			return nil, fmt.Errorf("invalid policy maxAmount: %q", policy.MaxAmount)
+		}
+		maxAmount = amount
+	}
+	var options []client.Option
+	if maxAmount != nil && policy.Currencies != nil {
+		limits := make([]client.AssetLimit, 0, len(policy.Currencies))
+		for _, currency := range policy.Currencies {
+			limits = append(limits, client.AssetLimit{Network: method, Asset: currency, Amount: maxAmount})
+		}
+		options = append(options, client.WithMaxPayment(limits...))
+	}
+	options = append(options, client.WithAuthorize(func(_ context.Context, requirement client.Requirement, challenge *mpp.Challenge) error {
+		if maxAmount != nil && requirement.Amount.Cmp(maxAmount) > 0 {
+			return errors.New("amount over the limit")
+		}
+		if policy.Currencies != nil && !slices.Contains(policy.Currencies, requirement.Asset) {
+			return errors.New("currency not allowed")
+		}
+		if policy.Recipients != nil && (requirement.Recipient == "" || !slices.Contains(policy.Recipients, requirement.Recipient)) {
+			return errors.New("recipient not allowed")
+		}
+		if policy.MaxValiditySeconds != nil {
+			// A Challenge without an expiry has an unbounded validity window.
+			if challenge.Expires == "" {
+				return errors.New("validity window too long")
+			}
+			expires, err := time.Parse(time.RFC3339, challenge.Expires)
+			if err != nil || time.Until(expires) > time.Duration(*policy.MaxValiditySeconds)*time.Second {
+				return errors.New("validity window too long")
+			}
+		}
+		return nil
+	}))
+	return options, nil
 }
 
 type conformancePaymentMethod struct {
+	calls   *int
 	payload map[string]any
 	source  string
 }
@@ -96,6 +161,9 @@ func (m conformancePaymentMethod) Intent() string {
 }
 
 func (m conformancePaymentMethod) CreateCredential(_ context.Context, challenge *mpp.Challenge) (*mpp.Credential, error) {
+	if m.calls != nil {
+		(*m.calls)++
+	}
 	return &mpp.Credential{
 		Challenge: challenge.ToEcho(),
 		Payload:   m.payload,
@@ -187,8 +255,14 @@ func handleParseWWWAuthenticate(input string) {
 
 // wireOpaque returns the challenge's opaque auth-param as mpp-go puts it on
 // the wire: the issuer's encoding while it still decodes to the parsed map.
+// It formats a copy whose other free-text auth-params are placeholders, so a
+// value FormatChallenge refuses to write (an id above U+00FF) does not fail a
+// parse that mpp-go accepted. The copy keeps the issuer's opaque encoding.
 func wireOpaque(challenge *mpp.Challenge) (string, error) {
-	header, err := mpp.FormatChallenge(challenge)
+	only := *challenge
+	only.ID, only.Realm, only.Intent = "x", "", "x"
+	only.Description, only.Digest, only.Expires, only.Header = "", "", "", ""
+	header, err := mpp.FormatChallenge(&only)
 	if err != nil {
 		return "", err
 	}
@@ -381,6 +455,14 @@ func handleFormatReceipt(input string) {
 }
 
 func handleBase64URLDecode(input string) {
+	// base64.RawURLEncoding skips embedded CR and LF, so reject every byte
+	// outside the base64url alphabet first, as mpp.B64Decode does.
+	if i := strings.IndexFunc(input, func(r rune) bool {
+		return !(r >= 'A' && r <= 'Z' || r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-' || r == '_')
+	}); i >= 0 {
+		printJSON(commandResponse{Success: false, Error: base64.CorruptInputError(i).Error(), ErrorType: "encoding_error"})
+		return
+	}
 	decoded, err := base64.RawURLEncoding.DecodeString(input)
 	if err != nil {
 		printJSON(commandResponse{Success: false, Error: err.Error(), ErrorType: "encoding_error"})
@@ -461,8 +543,20 @@ func handleAdapterRequest() {
 		printJSON(runTempoProofTypedData(request.Input))
 		return
 	}
+	if request.Op == "stripe.external_id_binding" {
+		printJSON(runStripeExternalIDBinding(request.Input))
+		return
+	}
+	if request.Op == "stripe.charge.verify" {
+		printJSON(runStripeChargeVerify(request.Input))
+		return
+	}
 	if request.Op == "tempo.charge.credential" {
 		printJSON(runTempoChargeCredential(request.Input))
+		return
+	}
+	if request.Op == "tempo.charge.validate_transaction" {
+		printJSON(runTempoChargeValidateTransaction(request.Input))
 		return
 	}
 	if request.Op == "tempo.charge.credential_node" {
@@ -516,17 +610,22 @@ func handleHTTPPaymentRequest(raw json.RawMessage) {
 	printJSON(runHTTPPaymentRequest(raw))
 }
 
-func runHTTPPaymentRequest(raw json.RawMessage) adapterResponse {
+func runHTTPPaymentRequest(raw json.RawMessage) (result adapterResponse) {
 	var input httpPaymentRequest
 	if err := json.Unmarshal(raw, &input); err != nil {
 		return adapterResponse{OK: false, Error: &adapterError{Type: "http_error", Message: err.Error()}}
 	}
 
+	var calls int
+	if input.ObserveCredentialCalls {
+		defer func() { result.CredentialCalls = &calls }()
+	}
 	var methods []client.Method
 	switch input.Mode {
 	case "plain":
 	case "payment", "invalid_payload":
 		methods = []client.Method{conformancePaymentMethod{
+			calls:   &calls,
 			payload: input.Payment.Payload,
 			source:  stringSource(input.Payment.Source),
 		}}
@@ -553,7 +652,11 @@ func runHTTPPaymentRequest(raw json.RawMessage) adapterResponse {
 	if input.Mode == "plain" {
 		response, err = http.DefaultClient.Do(request)
 	} else {
-		response, err = client.New(methods).Do(request)
+		options, policyErr := spendingOptions(input.Policy, "tempo")
+		if policyErr != nil {
+			return adapterResponse{OK: false, Error: &adapterError{Type: "http_error", Message: policyErr.Error()}}
+		}
+		response, err = client.New(methods, options...).Do(request)
 	}
 	if err != nil {
 		message := err.Error()
@@ -1134,7 +1237,7 @@ func runTempoProofVerify(raw json.RawMessage) adapterResponse {
 		case "eth_chainId":
 			result, ok = "0x1079", true
 		case "eth_call":
-			result, ok = answerAccountKeychainGetKey(call.Params, input.AccessKeys)
+			result, ok = answerProofCall(call.Params, input.AccessKeys)
 		}
 		if ok {
 			response["result"] = result
@@ -1170,16 +1273,23 @@ func runTempoProofVerify(raw json.RawMessage) adapterResponse {
 	return adapterResponse{OK: true, Value: map[string]any{"status": receipt.Status, "reference": receipt.Reference}}
 }
 
-// answerAccountKeychainGetKey answers an eth_call of AccountKeychain.getKey
-// with (signatureType, keyId, expiry, enforceLimits, isRevoked) words.
-func answerAccountKeychainGetKey(params []any, keys []tempoAccessKeyFixture) (string, bool) {
+// answerProofCall serves the account state used by proof verification.
+func answerProofCall(params []any, keys []tempoAccessKeyFixture) (string, bool) {
 	if len(params) == 0 {
 		return "", false
 	}
 	tx, _ := params[0].(map[string]any)
 	to, _ := tx["to"].(string)
 	data, _ := tx["data"].(string)
+	if data == "" {
+		data, _ = tx["input"].(string)
+	}
 	data = strings.ToLower(data)
+	// getConfigCommitment(address): proof fixtures use unconfigured accounts.
+	if strings.EqualFold(to, "0xaacc000000000000000000000000000000000000") &&
+		len(data) == 74 && strings.HasPrefix(data, "0x5bd93359"+strings.Repeat("0", 24)) && common.IsHexAddress(data[34:]) {
+		return common.Hash{}.Hex(), true
+	}
 	if !strings.EqualFold(to, "0xaAAAaaAA00000000000000000000000000000000") ||
 		!strings.HasPrefix(data, accountKeychainGetKeySelector) ||
 		len(data) != len(accountKeychainGetKeySelector)+128 {

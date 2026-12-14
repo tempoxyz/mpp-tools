@@ -222,6 +222,9 @@
           "steps": [
             "replayed"
           ],
+          "sdkVersions": {
+            "python": "<=0.27.1"
+          },
           "reason": "pympp answers a replayed credential with 403 verification-failed and no challenge (CredentialReplayedError); the core spec answers 402 invalid-challenge with a fresh challenge."
         },
         {
@@ -326,6 +329,9 @@
           "steps": [
             "expensive_with_cheap_credential"
           ],
+          "sdkVersions": {
+            "python": "<=0.27.1"
+          },
           "reason": "pympp answers a credential it rejects before settlement (bad challenge id, other realm, other route, expired, malformed) with a fresh payment-required challenge and reports the reason only on its payment.failed event; mppx returns the specific problem type: invalid-challenge, payment-expired or malformed-credential."
         },
         {
@@ -394,6 +400,9 @@
           "steps": [
             "other_realm"
           ],
+          "sdkVersions": {
+            "python": "<=0.27.1"
+          },
           "reason": "pympp answers a credential it rejects before settlement (bad challenge id, other realm, other route, expired, malformed) with a fresh payment-required challenge and reports the reason only on its payment.failed event; mppx returns the specific problem type: invalid-challenge, payment-expired or malformed-credential."
         },
         {
@@ -514,6 +523,9 @@
             "pay_issued_expired",
             "rebound_expired"
           ],
+          "sdkVersions": {
+            "python": "<=0.27.1"
+          },
           "reason": "pympp answers a credential it rejects before settlement (bad challenge id, other realm, other route, expired, malformed) with a fresh payment-required challenge and reports the reason only on its payment.failed event; mppx returns the specific problem type: invalid-challenge, payment-expired or malformed-credential."
         },
         {
@@ -645,6 +657,9 @@
             "tampered_id",
             "tampered_amount"
           ],
+          "sdkVersions": {
+            "python": "<=0.27.1"
+          },
           "reason": "pympp answers a credential it rejects before settlement (bad challenge id, other realm, other route, expired, malformed) with a fresh payment-required challenge and reports the reason only on its payment.failed event; mppx returns the specific problem type: invalid-challenge, payment-expired or malformed-credential."
         },
         {
@@ -930,6 +945,9 @@
           "steps": [
             "bob_with_alice_credential"
           ],
+          "sdkVersions": {
+            "python": "<=0.27.1"
+          },
           "reason": "pympp answers a credential it rejects before settlement (bad challenge id, other realm, other route, expired, malformed) with a fresh payment-required challenge and reports the reason only on its payment.failed event; mppx returns the specific problem type: invalid-challenge, payment-expired or malformed-credential."
         },
         {
@@ -1131,6 +1149,9 @@
             "not_base64url",
             "empty_object"
           ],
+          "sdkVersions": {
+            "python": "<=0.27.1"
+          },
           "reason": "pympp answers a credential it rejects before settlement (bad challenge id, other realm, other route, expired, malformed) with a fresh payment-required challenge and reports the reason only on its payment.failed event; mppx returns the specific problem type: invalid-challenge, payment-expired or malformed-credential."
         },
         {
@@ -1469,6 +1490,9 @@
           "fields": [
             "body"
           ],
+          "sdkVersions": {
+            "python": "<=0.27.1"
+          },
           "reason": "pympp answers a credential whose challenge request was changed with payment-required; mppx with invalid-challenge."
         }
       ],
@@ -1697,6 +1721,9 @@
             "pay_expired",
             "pay_expired_accept_payment"
           ],
+          "sdkVersions": {
+            "python": "<=0.27.1"
+          },
           "reason": "pympp's client does not pay an expired challenge either, but returns the 402 it answered (with an empty body) instead of failing; mppx fails with 'Challenge expired'."
         }
       ],
@@ -1783,6 +1810,9 @@
           "fields": [
             "challenges"
           ],
+          "sdkVersions": {
+            "python": "<=0.27.1"
+          },
           "reason": "pympp's server ignores Accept-Payment (only pympp's client sends it) and returns every offer in server order; the core spec says servers SHOULD drop challenges the client gives q=0 and order the rest by its q values, as mppx does."
         },
         {
@@ -2096,18 +2126,10 @@
           "fields": [
             "challenges"
           ],
+          "sdkVersions": {
+            "python": "<=0.27.1"
+          },
           "reason": "pympp's server ignores Accept-Payment (only pympp's client sends it) and returns every offer in server order; the core spec says servers SHOULD filter and order challenges by the client's ranges, as mppx does."
-        },
-        {
-          "client": "*",
-          "server": "go",
-          "steps": [
-            "all_offers",
-            "ranked",
-            "wildcards",
-            "session_excluded"
-          ],
-          "reason": "The Go adapter skips this scenario (unsupported_operation): mpp-go's ChargeMiddleware and ComposeMiddleware serve only the charge intent. Listed so its claims do not count for mpp-go."
         }
       ]
     },
@@ -2375,30 +2397,6 @@
       "expectedFailures": [
         {
           "client": "*",
-          "server": "go",
-          "steps": [
-            "no_auth",
-            "invalid_token",
-            "denied_token",
-            "authenticated",
-            "paid_invalid_token",
-            "paid_denied_token",
-            "paid_resent",
-            "token_in_opaque",
-            "pay"
-          ],
-          "reason": "The Go adapter skips this scenario (unsupported_operation): mpp-go has no route identity verifiers to run other authentication before payment. Listed so its claims do not count for mpp-go."
-        },
-        {
-          "client": "*",
-          "server": "rust",
-          "steps": [
-            "pay"
-          ],
-          "reason": "mpp-rs issues the same challenge (same id) on every 402 of a route, with no per-issuance nonce, so a second payment after one settled reuses a settled challenge and is answered as a replay (403 verification-failed); mppx binds a random _mpp_nonce in opaque, so each 402 has a fresh challenge."
-        },
-        {
-          "client": "*",
           "server": "python",
           "steps": [
             "denied_token",
@@ -2583,7 +2581,10 @@
           "steps": [
             "digest_match"
           ],
-          "reason": "pympp pins a credential's digest to the route's own body option and this route sets none, so it rejects the digest the challenge binds even when the body matches; mppx verifies the digest the challenge binds against the request body."
+          "sdkVersions": {
+            "python": "<0.29.0"
+          },
+          "reason": "pympp 0.28.0 and earlier pin a credential's digest to the route's own body option and this route sets none, so they reject the digest the challenge binds even when the body matches; mppx verifies the digest the challenge binds against the request body, and pympp 0.29.0 binds and verifies it on a digest route."
         },
         {
           "client": "*",
@@ -2594,6 +2595,9 @@
           "fields": [
             "body"
           ],
+          "sdkVersions": {
+            "python": "<=0.27.1"
+          },
           "reason": "pympp rejects the mismatched body with payment-required; mppx with invalid-challenge."
         },
         {
@@ -2635,7 +2639,10 @@
           "fields": [
             "challenges.digestMatchesBody"
           ],
-          "reason": "pympp issues challenges without a digest for a request with a body; the core spec says servers SHOULD bind it, as mppx's digest route option and mpp-go do."
+          "sdkVersions": {
+            "python": "<0.30.0"
+          },
+          "reason": "pympp 0.29.0 and earlier write the challenge digest as sha-256=<base64>, as mppx before 0.22.7 did, without the colons of the RFC 9530 Byte Sequence the core spec formats it with (sha-256=:<base64>:), so no sha-256=: member matches the body; before 0.29.0 it bound no digest at all; pympp 0.30.0 writes the Byte Sequence form."
         },
         {
           "client": "*",
@@ -2647,7 +2654,10 @@
           "fields": [
             "challenges.digestMatchesBody"
           ],
-          "reason": "mpp-rs issues challenges without a digest for a request with a body; the core spec says servers SHOULD bind it, as mppx's digest route option and mpp-go do."
+          "sdkVersions": {
+            "rust": "<0.23.1"
+          },
+          "reason": "mpp-rs 0.23.0 and earlier issue challenges without a digest for a request with a body; the core spec says servers SHOULD bind it, as mppx's digest route option and mpp-go do, and mpp-rs 0.23.1 binds it."
         }
       ]
     },
@@ -2701,14 +2711,6 @@
             "go": "<0.12.0"
           },
           "reason": "mpp-go formats receipt timestamps with milliseconds (2026-01-01T00:00:00.000Z); mppx keeps the method's timestamp as given (2026-01-01T00:00:00Z)."
-        },
-        {
-          "client": "*",
-          "server": "rust",
-          "steps": [
-            "pay_again"
-          ],
-          "reason": "mpp-rs issues the same challenge (same id) on every 402 of a route, with no per-issuance nonce, so a second payment after one settled reuses a settled challenge and is answered as a replay (403 verification-failed); mppx binds a random _mpp_nonce in opaque, so each 402 has a fresh challenge."
         }
       ],
       "requirements": {
@@ -2911,7 +2913,10 @@
             "other_currency",
             "long_validity"
           ],
-          "reason": "pympp's client has no spending options independent of the payment method: its limits (max_atomic_amount, expected_recipients, currencies) belong to its Tempo charge client, so the stand-in method pays whatever the challenge asks."
+          "sdkVersions": {
+            "python": "<0.29.0"
+          },
+          "reason": "pympp 0.28.0 and earlier have no client spending options independent of the payment method: their limits (max_atomic_amount, expected_recipients, currencies) belong to the Tempo charge client, so the stand-in method pays whatever the challenge asks; 0.29.0 adds max_payment and authorize, and the Python adapter maps the policy onto authorize."
         },
         {
           "client": "rust",
@@ -2922,7 +2927,10 @@
             "other_currency",
             "long_validity"
           ],
-          "reason": "mpp-rs's client has no spending options independent of the payment method: its limits belong to its Tempo provider, so the stand-in method pays whatever the challenge asks."
+          "sdkVersions": {
+            "rust": "<0.23.1"
+          },
+          "reason": "mpp-rs 0.23.0 and earlier have no client spending options independent of the payment method: their limits belong to the Tempo provider, so the stand-in method pays whatever the challenge asks; 0.23.1 adds LimitedProvider."
         },
         {
           "client": "go",
@@ -2933,7 +2941,10 @@
             "other_currency",
             "long_validity"
           ],
-          "reason": "mpp-go's client has no spending options independent of the payment method: PaymentPolicy belongs to its Tempo charge method, so the stand-in method pays whatever the challenge asks."
+          "sdkVersions": {
+            "go": "<0.12.0"
+          },
+          "reason": "mpp-go's client before 0.12.0 has no spending options independent of the payment method: PaymentPolicy belongs to its Tempo charge method, so the stand-in method pays whatever the challenge asks. 0.12.0 adds WithMaxPayment and WithAuthorize, which the Go adapter maps the policy onto."
         }
       ],
       "requirements": {
@@ -3058,7 +3069,10 @@
           "steps": [
             "understated"
           ],
-          "reason": "pympp's client has no spending options independent of the payment method: its limits (max_atomic_amount, expected_recipients, currencies) belong to its Tempo charge client, so the stand-in method pays whatever the challenge asks."
+          "sdkVersions": {
+            "python": "<0.29.0"
+          },
+          "reason": "pympp 0.28.0 and earlier have no client spending options independent of the payment method: their limits (max_atomic_amount, expected_recipients, currencies) belong to the Tempo charge client, so the stand-in method pays whatever the challenge asks; 0.29.0 adds max_payment and authorize, and the Python adapter maps the policy onto authorize."
         },
         {
           "client": "rust",
@@ -3066,7 +3080,10 @@
           "steps": [
             "understated"
           ],
-          "reason": "mpp-rs's client has no spending options independent of the payment method: its limits belong to its Tempo provider, so the stand-in method pays whatever the challenge asks."
+          "sdkVersions": {
+            "rust": "<0.23.1"
+          },
+          "reason": "mpp-rs 0.23.0 and earlier have no client spending options independent of the payment method: their limits belong to the Tempo provider, so the stand-in method pays whatever the challenge asks; 0.23.1 adds LimitedProvider."
         },
         {
           "client": "go",
@@ -3074,7 +3091,10 @@
           "steps": [
             "understated"
           ],
-          "reason": "mpp-go's client has no spending options independent of the payment method: PaymentPolicy belongs to its Tempo charge method, so the stand-in method pays whatever the challenge asks."
+          "sdkVersions": {
+            "go": "<0.12.0"
+          },
+          "reason": "mpp-go's client before 0.12.0 has no spending options independent of the payment method: PaymentPolicy belongs to its Tempo charge method, so the stand-in method pays whatever the challenge asks. 0.12.0 adds WithMaxPayment and WithAuthorize, which the Go adapter maps the policy onto."
         }
       ],
       "requirements": {
@@ -3186,7 +3206,10 @@
           "steps": [
             "paid_old_challenge"
           ],
-          "reason": "pympp takes one challenge-binding secret, so after a rotation it rejects a challenge issued under the previous secret."
+          "sdkVersions": {
+            "python": "<0.29.0"
+          },
+          "reason": "pympp 0.28.0 and earlier take one challenge-binding secret, so after a rotation they reject a challenge issued under the previous secret; 0.29.0 accepts previous secrets."
         },
         {
           "client": "*",
@@ -3194,7 +3217,10 @@
           "steps": [
             "paid_old_challenge"
           ],
-          "reason": "mpp-rs takes one challenge-binding secret, so after a rotation it rejects a challenge issued under the previous secret."
+          "sdkVersions": {
+            "rust": "<0.23.1"
+          },
+          "reason": "mpp-rs 0.23.0 and earlier take one challenge-binding secret, so after a rotation they reject a challenge issued under the previous secret; 0.23.1 accepts previous secrets."
         },
         {
           "client": "*",
@@ -3202,7 +3228,10 @@
           "steps": [
             "paid_old_challenge"
           ],
-          "reason": "mpp-go takes one challenge-binding secret, so after a rotation it rejects a challenge issued under the previous secret."
+          "sdkVersions": {
+            "go": "<0.12.0"
+          },
+          "reason": "mpp-go before 0.12.0 takes one challenge-binding secret, so after a rotation it rejects a challenge issued under the previous secret; 0.12.0 adds WithPreviousSecretKeys."
         }
       ],
       "requirements": {
@@ -3335,6 +3364,20 @@
             "go": ">=0.12.0"
           },
           "reason": "mpp-go 0.12.0 and later bind the request body to an unpaid POST's challenge with an RFC 9530 digest; mppx issues that challenge without one."
+        },
+        {
+          "client": "*",
+          "server": "rust",
+          "steps": [
+            "unpaid_post"
+          ],
+          "fields": [
+            "challenges.digestMatchesBody"
+          ],
+          "sdkVersions": {
+            "rust": ">=0.23.1"
+          },
+          "reason": "mpp-rs 0.23.1 and later bind the request body to an unpaid POST's challenge with an RFC 9530 digest; mppx issues that challenge without one."
         }
       ]
     },
@@ -3585,7 +3628,10 @@
           "fields": [
             "challenges.digestMatchesBody"
           ],
-          "reason": "pympp issues challenges without a digest for a request with a body; the core spec says servers SHOULD bind it, as mppx's digest route option and mpp-go do."
+          "sdkVersions": {
+            "python": "<0.30.0"
+          },
+          "reason": "pympp 0.29.0 and earlier write the challenge digest as sha-256=<base64>, as mppx before 0.22.7 did, without the colons of the RFC 9530 Byte Sequence the core spec formats it with (sha-256=:<base64>:), so no sha-256=: member matches the body; before 0.29.0 it bound no digest at all; pympp 0.30.0 writes the Byte Sequence form."
         },
         {
           "client": "*",
@@ -3596,6 +3642,9 @@
           "fields": [
             "body"
           ],
+          "sdkVersions": {
+            "python": "<=0.27.1"
+          },
           "reason": "pympp rejects the mismatched body with payment-required; mppx with invalid-challenge."
         },
         {
@@ -3605,7 +3654,10 @@
             "paid_gone",
             "paid_again"
           ],
-          "reason": "pympp pins a credential's digest to the route's own body option and this route sets none, so it rejects the digest the challenge binds even when the body matches; mppx verifies the digest the challenge binds against the request body."
+          "sdkVersions": {
+            "python": "<0.29.0"
+          },
+          "reason": "pympp 0.28.0 and earlier pin a credential's digest to the route's own body option and this route sets none, so they reject the digest the challenge binds even when the body matches; mppx verifies the digest the challenge binds against the request body, and pympp 0.29.0 binds and verifies it on a digest route."
         },
         {
           "client": "*",
@@ -3617,7 +3669,10 @@
           "fields": [
             "challenges.digestMatchesBody"
           ],
-          "reason": "mpp-rs issues challenges without a digest for a request with a body; the core spec says servers SHOULD bind it, as mppx's digest route option and mpp-go do."
+          "sdkVersions": {
+            "rust": "<0.23.1"
+          },
+          "reason": "mpp-rs 0.23.0 and earlier issue challenges without a digest for a request with a body; the core spec says servers SHOULD bind it, as mppx's digest route option and mpp-go do, and mpp-rs 0.23.1 binds it."
         }
       ]
     },
@@ -3692,7 +3747,10 @@
           "steps": [
             "unpaid"
           ],
-          "reason": "pympp has no HTTPS-only mode: it issues a challenge over plain HTTP to a non-loopback host."
+          "sdkVersions": {
+            "python": "<0.29.0"
+          },
+          "reason": "pympp before 0.29.0 has no HTTPS-only mode: it issues a challenge over plain HTTP to a non-loopback host."
         },
         {
           "client": "*",
@@ -3797,6 +3855,9 @@
           "steps": [
             "pay"
           ],
+          "sdkVersions": {
+            "python": "<=0.27.1"
+          },
           "reason": "pympp has no HTTPS-only mode: its client pays a challenge over plain HTTP to a non-loopback host."
         },
         {

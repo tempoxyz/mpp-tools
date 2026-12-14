@@ -97,6 +97,15 @@ jobs:
       - name: Install runner dependencies
         run: uv sync --locked
 
+      - name: Check formatting
+        run: uv run --locked ruff format --check
+
+      - name: Lint
+        run: uv run --locked ruff check
+
+      - name: Type check
+        run: uv run --locked ty check
+
       - name: Run script tests
         run: uv run --locked python -m unittest discover -s scripts -p "test_*.py"
 
@@ -112,7 +121,7 @@ jobs:
     env:
       # Core rules vectors, flows and pairs must cover, out of the rules that are
       # not in requirements-exclusions.json. Raise it when coverage rises.
-      CORE_COVERAGE_FLOOR: "74"
+      CORE_COVERAGE_FLOOR: "75"
 
     steps:
       - name: Secure runner

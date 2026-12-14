@@ -8,61 +8,61 @@ import json
 import sys
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
 
 from harness import (
-    AdapterConfig,
     AdapterClient,
+    AdapterConfig,
     build_adapter,
     discover_adapters,
-    load_json,
-    validate_value,
+    load_model,
 )
-
+from models import ServerVerificationCase, ServerVerificationFile
+from pydantic import JsonValue
 
 SCRIPT_DIR = Path(__file__).parent
 CONFORMANCE_DIR = SCRIPT_DIR.parent
 CASE_FILE = CONFORMANCE_DIR / "server-verification" / "cases.json"
 
 
-@dataclass
+@dataclass(frozen=True, slots=True)
 class RunResult:
+    """The outcome of one server verification case on one adapter."""
+
     adapter: str
     name: str
     passed: bool
     error: str | None = None
 
 
-def load_cases(path: Path = CASE_FILE) -> list[dict[str, Any]]:
-    document = load_json(path)
-    validate_value(document, "server-verification-cases.schema.json", str(path))
-    cases = document["cases"]
+def load_cases(path: Path = CASE_FILE) -> list[ServerVerificationCase]:
+    """Load the server verification cases, rejecting duplicate names."""
+    cases = load_model(path, "server-verification-cases.schema.json", ServerVerificationFile).cases
     seen: set[str] = set()
     for case in cases:
-        name = case["name"]
+        name = case.name
         if name in seen:
             raise ValueError(f"{path} contains duplicate server verification case name: {name}")
         seen.add(name)
     return cases
 
 
-def compute_diff(expected: Any, actual: Any) -> str:
+def compute_diff(expected: JsonValue, actual: JsonValue) -> str:
     if expected == actual:
         return ""
-    return "\n".join([
-        "result mismatch:",
-        f"  expected: {json.dumps(expected, sort_keys=True, indent=2)}",
-        f"  actual:   {json.dumps(actual, sort_keys=True, indent=2)}",
-    ])
+    return "\n".join(
+        [
+            "result mismatch:",
+            f"  expected: {json.dumps(expected, sort_keys=True, indent=2)}",
+            f"  actual:   {json.dumps(actual, sort_keys=True, indent=2)}",
+        ]
+    )
 
 
 def selected_adapters(name: str, adapters: dict[str, AdapterConfig]) -> list[str]:
     if name != "all":
         return [name]
     selected = [
-        adapter_name
-        for adapter_name, adapter in sorted(adapters.items())
-        if "server.verify" in adapter.capabilities
+        adapter_name for adapter_name, adapter in sorted(adapters.items()) if "server.verify" in adapter.capabilities
     ]
     if not selected:
         raise RuntimeError("No adapters declare server.verify")
@@ -72,15 +72,17 @@ def selected_adapters(name: str, adapters: dict[str, AdapterConfig]) -> list[str
 def guard_no_results(results: list[RunResult], adapter: str) -> None:
     """An empty result set must fail: zero executed checks is not conformance."""
     if not results:
-        results.append(RunResult(
-            adapter=adapter,
-            name="no-checks",
-            passed=False,
-            error="No server verification checks were executed",
-        ))
+        results.append(
+            RunResult(
+                adapter=adapter,
+                name="no-checks",
+                passed=False,
+                error="No server verification checks were executed",
+            )
+        )
 
 
-def run_adapter(adapter: AdapterConfig, cases: list[dict[str, Any]]) -> list[RunResult]:
+def run_adapter(adapter: AdapterConfig, cases: list[ServerVerificationCase]) -> list[RunResult]:
     build_error = build_adapter(adapter)
     if build_error:
         raise RuntimeError(build_error)
@@ -88,36 +90,38 @@ def run_adapter(adapter: AdapterConfig, cases: list[dict[str, Any]]) -> list[Run
     client = AdapterClient(adapter)
     results: list[RunResult] = []
     for case in cases:
-        name = str(case.get("name"))
+        name = case.name
         try:
             response = client.call(
                 "server.verify",
-                case.get("input"),
+                case.input,
                 context={"caseName": name},
             )
         except Exception as exc:
             # Schema-validation failures raise out of call(); keep them scoped
             # to the case instead of aborting the adapter's remaining cases.
-            results.append(RunResult(
-                adapter=adapter.name,
-                name=name,
-                passed=False,
-                error=str(exc),
-            ))
+            results.append(
+                RunResult(
+                    adapter=adapter.name,
+                    name=name,
+                    passed=False,
+                    error=str(exc),
+                )
+            )
             continue
-        if not response.get("ok"):
-            error = response.get("error") or {}
-            results.append(RunResult(
-                adapter=adapter.name,
-                name=name,
-                passed=False,
-                error=str(error.get("message") or error),
-            ))
+        if not response["ok"]:
+            error = response["error"]
+            results.append(
+                RunResult(
+                    adapter=adapter.name,
+                    name=name,
+                    passed=False,
+                    error=str(error["message"] or error),
+                )
+            )
             continue
 
-        expected = case.get("expected")
-        actual = response.get("value")
-        diff = compute_diff(expected, actual)
+        diff = compute_diff(case.expected, response["value"])
         results.append(RunResult(adapter=adapter.name, name=name, passed=diff == "", error=diff or None))
     return results
 

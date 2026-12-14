@@ -44,39 +44,45 @@ import subprocess
 import sys
 import tempfile
 from collections import Counter
-from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Literal, NotRequired, TypedDict, get_args
 
 from abnf.grammars import rfc3339, rfc9110
 from abnf.grammars.misc import load_grammar_rulelist
 from abnf.parser import (
     Alternation,
     Concatenation,
-    Literal,
     Node,
     Option,
     ParseError,
     Repetition,
 )
 from abnf.parser import (
+    Literal as AbnfLiteral,
+)
+from abnf.parser import (
     Rule as AbnfRule,
 )
 from diff_fuzz import (
     ALLOWLIST_PATH,
-    CALL_TIMEOUT,
     REFERENCE,
     AllowlistEntry,
     Divergence,
+    DivergenceKind,
+    FuzzAdapters,
+    FuzzOperation,
+    Outcome,
+    as_choice,
     classify,
     error_message,
     find_allowlisted,
     load_allowlist,
     outcome,
 )
-from harness import AdapterClient, AdapterConfig, AdapterSession, discover_adapters
+from harness import AdapterClient, AdapterConfig, discover_adapters
+from models import AdapterResponse, JsonObject, JsonValue
 
 SPECS_REPOSITORY = "https://github.com/tempoxyz/mpp-specs"
 CORE_DRAFT = "specs/core/draft-httpauth-payment-01.md"
@@ -84,13 +90,17 @@ CORE_DRAFT = "specs/core/draft-httpauth-payment-01.md"
 # authentication rules) without defining them. RFC 5234 core rules (ALPHA,
 # DIGIT, SP, ...) come with every abnf grammar.
 RFC9110_RULES = ("token", "quoted-string", "OWS", "BWS", "RWS", "weight", "qvalue")
-KINDS = ("challenge", "credential", "receipt", "accept-payment")
+HeaderKind = Literal["challenge", "credential", "receipt", "accept-payment"]
+"""A header the fuzzer generates cases for."""
+KINDS: tuple[HeaderKind, ...] = get_args(HeaderKind)
 REQUIRED_CHALLENGE_PARAMS = ("id", "realm", "method", "intent", "request")
 # Parameters a parsed challenge is compared on.
 COMPARED_CHALLENGE_FIELDS = ("id", "realm", "method", "intent", "request", "description", "expires")
 VALID_SHARE = 0.4
 
-ABNF_FENCE = re.compile(r"^(?P<fence>~~~|```)[ \t]*abnf[ \t]*\n(?P<body>.*?)^(?P=fence)[ \t]*$", re.MULTILINE | re.DOTALL)
+ABNF_FENCE = re.compile(
+    r"^(?P<fence>~~~|```)[ \t]*abnf[ \t]*\n(?P<body>.*?)^(?P=fence)[ \t]*$", re.MULTILINE | re.DOTALL
+)
 RULE_START = re.compile(r"^(?P<name>[A-Za-z][A-Za-z0-9-]*)\s*(?P<op>=/|=)(?P<rest>.*)$")
 LIST_RULE = re.compile(r"(?<![%\w\"-])(?P<min>\d*)#(?P<max>\d*)(?P<element>[A-Za-z][A-Za-z0-9-]*)")
 
@@ -183,7 +193,16 @@ class Grammar:
             raise ValueError("no ABNF rules found")
         self.rules = rules
         text = "\n".join(f"{name} = {expand_lists(definition)}" for name, definition in rules.values()) + "\n"
-        imports = [(name, rfc9110.Rule(name)) for name in RFC9110_RULES if name.lower() not in rules]
+        # RFC 9110 §§5.6.1.2 and 11.3: recipients ignore reasonable numbers of empty
+        # #auth-param elements. Keep the draft grammar strict for generation and formatting.
+        if "payment-challenge" in rules and "auth-params" in rules:
+            received = rules["payment-challenge"][1].replace("auth-params", "received-params")
+            text += f"received-challenge = {received}\n"
+            text += "received-params = [ auth-param ] *( OWS list-comma OWS [ auth-param ] )\n"
+            text += 'list-comma = ","\n'
+        imports: list[tuple[str, AbnfRule]] = [
+            (name, rfc9110.Rule(name)) for name in RFC9110_RULES if name.lower() not in rules
+        ]
         rule_class = type("SpecRule", (AbnfRule,), {"grammar": text, "__doc__": "Rules from the MPP draft."})
         self.rule_class: type[AbnfRule] = load_grammar_rulelist(imports)(rule_class)
 
@@ -246,11 +265,11 @@ class Generator:
                 return value
         raise ValueError(f"could not generate {name} between {min_length} and {max_length} characters")
 
-    def _gen(self, parser: Any, depth: int) -> str:
+    def _gen(self, parser: object, depth: int) -> str:
         deep = depth > 24
         if isinstance(parser, AbnfRule):
             return self._gen(parser.definition, depth + 1)
-        if isinstance(parser, Literal):
+        if isinstance(parser, AbnfLiteral):
             value = parser.value
             if isinstance(value, tuple):
                 low, high = ord(value[0]), ord(value[1])
@@ -288,11 +307,13 @@ class Generator:
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Verdict:
+    """Whether a case is valid, why, and the values a valid one parses to."""
+
     accept: bool
     reason: str
-    expected: dict[str, Any] | None = None
+    expected: JsonObject | None = None
 
 
 def _children(node: Node) -> list[Node]:
@@ -345,7 +366,7 @@ def decode_base64url(text: str) -> bytes | None:
     return data if b64url(data) == text else None
 
 
-def decode_json_object(text: str) -> dict[str, Any] | None:
+def decode_json_object(text: str) -> JsonObject | None:
     data = decode_base64url(text)
     if data is None:
         return None
@@ -364,7 +385,7 @@ def _is_rfc3339_date_time(value: str) -> bool:
     return True
 
 
-def _method_reason(grammar: Grammar, method: Any, where: str) -> str | None:
+def _method_reason(grammar: Grammar, method: JsonValue, where: str) -> str | None:
     if not isinstance(method, str) or not grammar.accepts("payment-method-id", method):
         return f"{where} does not match payment-method-id"
     return None
@@ -395,34 +416,44 @@ def challenge_params_verdict(grammar: Grammar, params: list[tuple[str, str]]) ->
     request = decode_json_object(values["request"])
     if request is None:
         return Verdict(False, "request is not a base64url-nopad JSON object")
-    expected: dict[str, Any] = {key: values[key] for key in COMPARED_CHALLENGE_FIELDS if key in values}
+    expected: JsonObject = {key: values[key] for key in COMPARED_CHALLENGE_FIELDS if key in values}
     expected["request"] = request
     return Verdict(True, "accepted", expected)
 
 
 def challenge_verdict(grammar: Grammar, header: str) -> Verdict:
     tree = grammar.parse("payment-challenge", header)
+    if tree is None and "," in header and "auth-params" in grammar.rules:
+        tree = grammar.parse("received-challenge", header)
+        if tree is not None:
+            empty = 1 + len(find_nodes(tree, "list-comma")) - len(find_nodes(tree, "auth-param"))
+            if empty > 16:
+                return Verdict(False, "too many empty auth-param elements")
     if tree is None:
         return Verdict(False, "grammar rejects payment-challenge")
     return challenge_params_verdict(grammar, auth_params(tree))
 
 
-def _echo_reason(grammar: Grammar, challenge: Any) -> str | None:
+def _echo(grammar: Grammar, challenge: JsonValue) -> dict[str, str] | str:
+    """A credential's challenge echo as its required parameters, or the reason it is invalid."""
     if not isinstance(challenge, dict):
         return "challenge is not an object"
+    params: dict[str, str] = {}
     for name in REQUIRED_CHALLENGE_PARAMS:
-        if not isinstance(challenge.get(name), str):
+        value = challenge.get(name)
+        if not isinstance(value, str):
             return f"challenge.{name} missing"
-    if not challenge["id"]:
+        params[name] = value
+    if not params["id"]:
         return "challenge.id is empty"
-    reason = _method_reason(grammar, challenge["method"], "challenge.method")
+    reason = _method_reason(grammar, params["method"], "challenge.method")
     if reason:
         return reason
-    if not grammar.accepts("intent-token", challenge["intent"]):
+    if not grammar.accepts("intent-token", params["intent"]):
         return "challenge.intent does not match intent-token"
-    if decode_json_object(challenge["request"]) is None:
+    if decode_json_object(params["request"]) is None:
         return "challenge.request is not a base64url-nopad JSON object"
-    return None
+    return params
 
 
 def credential_verdict(grammar: Grammar, header: str, *, with_request: bool = False) -> Verdict:
@@ -437,19 +468,16 @@ def credential_verdict(grammar: Grammar, header: str, *, with_request: bool = Fa
     document = decode_json_object(from_octets(find_nodes(tree, "base64url-nopad")[0].value))
     if document is None:
         return Verdict(False, "credential is not a base64url-nopad JSON object")
-    reason = _echo_reason(grammar, document.get("challenge"))
-    if reason:
-        return Verdict(False, reason)
-    if not isinstance(document.get("payload"), dict):
+    challenge = _echo(grammar, document.get("challenge"))
+    if isinstance(challenge, str):
+        return Verdict(False, challenge)
+    payload = document.get("payload")
+    if not isinstance(payload, dict):
         return Verdict(False, "payload is not an object")
-    challenge = document["challenge"]
-    expected = {
-        "challenge": {key: challenge[key] for key in ("id", "realm", "method", "intent")},
-        "payload": document["payload"],
-    }
+    echo: JsonObject = {key: challenge[key] for key in ("id", "realm", "method", "intent")}
     if with_request:
-        expected["challenge"]["request"] = decode_json_object(challenge["request"])
-    return Verdict(True, "accepted", expected)
+        echo["request"] = decode_json_object(challenge["request"])
+    return Verdict(True, "accepted", {"challenge": echo, "payload": payload})
 
 
 def receipt_verdict(grammar: Grammar, header: str) -> Verdict:
@@ -458,26 +486,30 @@ def receipt_verdict(grammar: Grammar, header: str) -> Verdict:
     document = decode_json_object(header)
     if document is None:
         return Verdict(False, "receipt is not a base64url-nopad JSON object")
+    fields: dict[str, str] = {}
     for key in ("status", "method", "timestamp", "reference"):
-        if not isinstance(document.get(key), str):
+        value = document.get(key)
+        if not isinstance(value, str):
             return Verdict(False, f"receipt {key} missing")
-    reason = _method_reason(grammar, document["method"], "receipt method")
+        fields[key] = value
+    reason = _method_reason(grammar, fields["method"], "receipt method")
     if reason:
         return Verdict(False, reason)
-    if document["status"] != "success":
+    if fields["status"] != "success":
         return Verdict(False, "receipt status is not success")
-    if not _is_rfc3339_date_time(document["timestamp"]):
+    if not _is_rfc3339_date_time(fields["timestamp"]):
         return Verdict(False, "receipt timestamp is not an RFC 3339 date-time")
-    expected = {key: document[key] for key in ("status", "method", "reference") if key in document}
+    expected: JsonObject = {key: document[key] for key in ("status", "method", "reference") if key in document}
     return Verdict(True, "accepted", expected)
 
 
-def challenge_object_verdict(grammar: Grammar, challenge: dict[str, Any]) -> Verdict:
+def challenge_object_verdict(grammar: Grammar, challenge: JsonObject) -> Verdict:
     """Whether formatting a Challenge must succeed: its method and intent must fit the grammar."""
     reason = _method_reason(grammar, challenge.get("method"), "method")
     if reason:
         return Verdict(False, reason)
-    if not isinstance(challenge.get("intent"), str) or not grammar.accepts("intent-token", challenge["intent"]):
+    intent = challenge.get("intent")
+    if not isinstance(intent, str) or not grammar.accepts("intent-token", intent):
         return Verdict(False, "intent does not match intent-token")
     expected = {key: challenge[key] for key in COMPARED_CHALLENGE_FIELDS if key in challenge}
     return Verdict(True, "accepted", expected)
@@ -494,34 +526,110 @@ def accept_payment_verdict(grammar: Grammar, header: str) -> Verdict:
 # ---------------------------------------------------------------------------
 
 
-@dataclass
+@dataclass(frozen=True, slots=True)
 class Case:
-    kind: str
-    operation: str | None
+    """One generated input, the operation it goes to (None for Accept-Payment) and its verdict."""
+
+    kind: HeaderKind
+    operation: FuzzOperation | None
     mutation: str
-    input: Any
+    input: JsonObject
     verdict: Verdict
 
 
 REALMS = ("api.example.com", "merchant.example", "Example API", "pay.example.com:8443", "a")
 DESCRIPTIONS = ("Premium API access", "One-time charge, 10 credits", "price: $0.01 / call", "x")
 CHALLENGE_MUTATIONS = (
-    "scheme-case-and-spaces", "token-values", "mixed-whitespace",
-    "method-uppercase", "method-digit", "method-colon", "method-hyphen-underscore", "method-empty",
-    "quoted-pair-unicode-escape", "quoted-pair-any-char", "unterminated-quote", "unescaped-dquote",
-    "trailing-backslash", "ctl-in-quoted-string", "request-padding", "request-standard-alphabet",
-    "request-invalid-char", "scheme-tab", "scheme-no-space", "bws-around-equals", "ows-around-comma",
-    "missing-comma", "trailing-comma", "empty-list-element", "duplicate-param", "duplicate-param-case",
-    "missing-required", "empty-id",
+    "scheme-case-and-spaces",
+    "token-values",
+    "mixed-whitespace",
+    "method-uppercase",
+    "method-digit",
+    "method-colon",
+    "method-hyphen-underscore",
+    "method-empty",
+    "quoted-pair-unicode-escape",
+    "quoted-pair-any-char",
+    "unterminated-quote",
+    "unescaped-dquote",
+    "trailing-backslash",
+    "ctl-in-quoted-string",
+    "request-padding",
+    "request-standard-alphabet",
+    "request-invalid-char",
+    "scheme-tab",
+    "scheme-no-space",
+    "bws-around-equals",
+    "ows-around-comma",
+    "missing-comma",
+    "trailing-comma",
+    "empty-list-element",
+    "duplicate-param",
+    "duplicate-param-case",
+    "missing-required",
+    "empty-id",
 )
 METHOD_MUTATIONS = ("method-uppercase", "method-digit", "method-colon", "method-hyphen-underscore", "method-empty")
 TOKEN_MUTATIONS = ("token-padding", "token-standard-alphabet", "token-invalid-char")
 CREDENTIAL_MUTATIONS = (
-    "method-uppercase", "method-digit", "method-colon", *TOKEN_MUTATIONS,
-    "scheme-tab", "scheme-no-space", "trailing-text", "quoted-token", "not-json",
+    "method-uppercase",
+    "method-digit",
+    "method-colon",
+    *TOKEN_MUTATIONS,
+    "scheme-tab",
+    "scheme-no-space",
+    "trailing-text",
+    "quoted-token",
+    "not-json",
 )
 RECEIPT_MUTATIONS = ("method-uppercase", "method-digit", "method-colon", *TOKEN_MUTATIONS, "inner-space", "not-json")
-ACCEPT_PAYMENT_MUTATIONS = ("method-uppercase", "method-digit", "method-colon", "missing-slash", "bad-weight", "trailing-comma")
+ACCEPT_PAYMENT_MUTATIONS = (
+    "method-uppercase",
+    "method-digit",
+    "method-colon",
+    "missing-slash",
+    "bad-weight",
+    "trailing-comma",
+)
+
+
+class ChallengeFields(TypedDict):
+    """The parameters of a generated challenge, with its request as a JSON object."""
+
+    id: str
+    realm: str
+    method: str
+    intent: str
+    request: JsonObject
+    description: NotRequired[str]
+    expires: NotRequired[str]
+
+
+class ChallengeEcho(TypedDict):
+    """A credential's challenge echo, with its request base64url-encoded."""
+
+    id: str
+    realm: str
+    method: str
+    intent: str
+    request: str
+    expires: NotRequired[str]
+
+
+class CredentialDocument(TypedDict):
+    """The JSON document a Credential header carries."""
+
+    challenge: ChallengeEcho
+    payload: JsonObject
+
+
+class ReceiptDocument(TypedDict):
+    """The JSON document a Payment-Receipt header carries."""
+
+    status: str
+    method: str
+    timestamp: str
+    reference: str
 
 
 class CaseFactory:
@@ -546,16 +654,16 @@ class CaseFactory:
     def ows(self) -> str:
         return self.gen.generate("OWS", max_length=3)
 
-    def request(self) -> dict[str, Any]:
-        document: dict[str, Any] = {"amount": str(self.rng.randint(1, 10**9)), "currency": "usd"}
+    def request(self) -> JsonObject:
+        document: JsonObject = {"amount": str(self.rng.randint(1, 10**9)), "currency": "usd"}
         if self.rng.random() < 0.5:
             document["recipient"] = "0x" + "".join(self.rng.choice("0123456789abcdef") for _ in range(40))
         if self.rng.random() < 0.3:
             document["memo"] = self.rng.choice(["inv_123", "a/b+c", "~?>"])
         return document
 
-    def challenge_fields(self) -> dict[str, Any]:
-        fields: dict[str, Any] = {
+    def challenge_fields(self) -> ChallengeFields:
+        fields: ChallengeFields = {
             "id": self.token(),
             "realm": self.rng.choice(REALMS),
             "method": self.method(),
@@ -621,8 +729,13 @@ class CaseFactory:
         self.rng.shuffle(params)
         styles: dict[str, str] = {}
         scheme = "Payment "
-        separator: Callable[[], str] = lambda: ", "
-        equals: Callable[[], str] = lambda: "="
+
+        def separator() -> str:
+            return ", "
+
+        def equals() -> str:
+            return "="
+
         suffix = ""
 
         def set_param(name: str, value: str, style: str = "quoted") -> None:
@@ -636,8 +749,12 @@ class CaseFactory:
         elif mutation == "token-values":
             styles = {name: "token" for name, _ in params}
         elif mutation == "mixed-whitespace":
-            separator = lambda: self.ows() + "," + self.ows()
-            equals = lambda: self.ows() + "=" + self.ows()
+
+            def separator():
+                return self.ows() + "," + self.ows()
+
+            def equals():
+                return self.ows() + "=" + self.ows()
         elif mutation in METHOD_MUTATIONS:
             set_param("method", self.mutate_method(fields["method"], mutation), self.rng.choice(["quoted", "token"]))
         elif mutation == "quoted-pair-unicode-escape":
@@ -664,15 +781,23 @@ class CaseFactory:
         elif mutation == "scheme-no-space":
             scheme = "Payment"
         elif mutation == "bws-around-equals":
-            equals = lambda: self.rng.choice([" ", "\t", "  "]) + "=" + self.rng.choice([" ", "\t", ""])
+
+            def equals():
+                return self.rng.choice([" ", "\t", "  "]) + "=" + self.rng.choice([" ", "\t", ""])
         elif mutation == "ows-around-comma":
-            separator = lambda: self.rng.choice([" ", "\t", "  ", ""]) + "," + self.rng.choice(["\t", "  ", ""])
+
+            def separator():
+                return self.rng.choice([" ", "\t", "  ", ""]) + "," + self.rng.choice(["\t", "  ", ""])
         elif mutation == "missing-comma":
-            separator = lambda: " "
+
+            def separator():
+                return " "
         elif mutation == "trailing-comma":
             suffix = ","
         elif mutation == "empty-list-element":
-            separator = lambda: ", , "
+
+            def separator():
+                return ", , "
         elif mutation == "duplicate-param":
             name, value = self.rng.choice([param for param in params if param[0] != "request"])
             params.append((name, value if self.rng.random() < 0.5 else value + "x"))
@@ -687,28 +812,38 @@ class CaseFactory:
         else:
             raise ValueError(f"unknown challenge mutation {mutation}")
 
-        rendered = [
-            f"{name}{equals()}{self.render_value(value, styles.get(name, 'quoted'))}"
-            for name, value in params
-        ]
+        rendered = [f"{name}{equals()}{self.render_value(value, styles.get(name, 'quoted'))}" for name, value in params]
         header = scheme + rendered[0]
         for piece in rendered[1:]:
             header += separator() + piece
         header = header[:-1] if suffix == "<drop-last>" else header + suffix
-        return Case("challenge", "challenge.parse", mutation, {"header": header}, challenge_verdict(self.grammar, header))
+        return Case(
+            "challenge", "challenge.parse", mutation, {"header": header}, challenge_verdict(self.grammar, header)
+        )
 
     def challenge_format_case(self, mutation: str) -> Case:
         fields = self.challenge_fields()
         if mutation != "valid":
             fields["method"] = self.mutate_method(fields["method"], mutation)
-        return Case("challenge", "challenge.format", mutation, fields, challenge_object_verdict(self.grammar, fields))
+        challenge: JsonObject = {**fields}
+        return Case(
+            "challenge", "challenge.format", mutation, challenge, challenge_object_verdict(self.grammar, challenge)
+        )
 
     # -- credentials -------------------------------------------------------
 
-    def credential_document(self) -> dict[str, Any]:
+    def credential_document(self) -> CredentialDocument:
         fields = self.challenge_fields()
-        fields.pop("description", None)
-        echo = {**fields, "request": b64url(json.dumps(fields["request"], separators=(",", ":")))}
+        # The echo leaves out description and keeps the parameters' order.
+        echo: ChallengeEcho = {
+            "id": fields["id"],
+            "realm": fields["realm"],
+            "method": fields["method"],
+            "intent": fields["intent"],
+            "request": b64url(json.dumps(fields["request"], separators=(",", ":"))),
+        }
+        if "expires" in fields:
+            echo["expires"] = fields["expires"]
         return {"challenge": echo, "payload": {"signature": "0x" + "ab" * self.rng.randint(1, 8)}}
 
     def credential_case(self, mutation: str) -> Case:
@@ -721,7 +856,7 @@ class CaseFactory:
             document["challenge"]["method"] = self.mutate_method(document["challenge"]["method"], mutation)
         token = b64url(json.dumps(document, separators=(",", ":")))
         if mutation in TOKEN_MUTATIONS:
-            token = self.mutate_token(token, mutation, ".!\" ")
+            token = self.mutate_token(token, mutation, '.!" ')
         elif mutation == "scheme-tab":
             scheme = "Payment\t"
         elif mutation == "scheme-no-space":
@@ -735,21 +870,26 @@ class CaseFactory:
         elif mutation != "valid" and mutation not in METHOD_MUTATIONS:
             raise ValueError(f"unknown credential mutation {mutation}")
         header = scheme + token + suffix
-        return Case("credential", "credential.parse", mutation, {"header": header}, credential_verdict(self.grammar, header))
+        return Case(
+            "credential", "credential.parse", mutation, {"header": header}, credential_verdict(self.grammar, header)
+        )
 
     def credential_format_case(self) -> Case:
         document = self.credential_document()
         echo = document["challenge"]
-        echo["request"] = json.loads(base64.urlsafe_b64decode(echo["request"] + "=" * (-len(echo["request"]) % 4)))
-        expected = {
-            "challenge": {key: echo[key] for key in ("id", "realm", "method", "intent", "request")},
+        request = json.loads(base64.urlsafe_b64decode(echo["request"] + "=" * (-len(echo["request"]) % 4)))
+        # Formatting takes the request as an object; it keeps its place in the echo.
+        challenge: JsonObject = {**echo, "request": request}
+        expected: JsonObject = {
+            "challenge": {key: challenge[key] for key in ("id", "realm", "method", "intent", "request")},
             "payload": document["payload"],
         }
-        return Case("credential", "credential.format", "valid", document, Verdict(True, "accepted", expected))
+        formatted: JsonObject = {"challenge": challenge, "payload": document["payload"]}
+        return Case("credential", "credential.format", "valid", formatted, Verdict(True, "accepted", expected))
 
     # -- receipts ----------------------------------------------------------
 
-    def receipt_document(self) -> dict[str, Any]:
+    def receipt_document(self) -> ReceiptDocument:
         return {
             "status": "success",
             "method": self.method(),
@@ -763,7 +903,7 @@ class CaseFactory:
             document["method"] = self.mutate_method(document["method"], mutation)
         token = b64url(json.dumps(document, separators=(",", ":")))
         if mutation in TOKEN_MUTATIONS:
-            token = self.mutate_token(token, mutation, ".!\",")
+            token = self.mutate_token(token, mutation, '.!",')
         elif mutation == "inner-space":
             at = self.rng.randint(1, len(token) - 1)
             token = token[:at] + " " + token[at:]
@@ -775,8 +915,8 @@ class CaseFactory:
 
     def receipt_format_case(self) -> Case:
         document = self.receipt_document()
-        expected = {key: document[key] for key in ("status", "method", "reference")}
-        return Case("receipt", "receipt.format", "valid", document, Verdict(True, "accepted", expected))
+        expected: JsonObject = {key: document[key] for key in ("status", "method", "reference")}
+        return Case("receipt", "receipt.format", "valid", {**document}, Verdict(True, "accepted", expected))
 
     # -- Accept-Payment ----------------------------------------------------
 
@@ -809,7 +949,7 @@ def _schedule(count: int, mutations: tuple[str, ...]) -> list[str]:
     return ["valid"] * valid + [mutations[index % len(mutations)] for index in range(count - valid)]
 
 
-def generate_cases(grammar: Grammar, *, seed: int, cases: int, kinds: list[str]) -> list[Case]:
+def generate_cases(grammar: Grammar, *, seed: int, cases: int, kinds: Sequence[HeaderKind]) -> list[Case]:
     """Generate about `cases` cases per header kind; the same seed gives the same cases."""
     out: list[Case] = []
     for kind in kinds:
@@ -835,7 +975,7 @@ def generate_cases(grammar: Grammar, *, seed: int, cases: int, kinds: list[str])
 # Comparing adapters with the grammar and with each other
 # ---------------------------------------------------------------------------
 
-FORMAT_OUTPUT_RULES = {
+FORMAT_OUTPUT_RULES: dict[str, str] = {
     "challenge.format": "payment-challenge",
     "credential.format": "payment-credentials",
     "receipt.format": "Payment-Receipt",
@@ -848,7 +988,7 @@ FORMAT_OUTPUT_VERDICTS: dict[str, Callable[[Grammar, str], Verdict]] = {
 }
 
 
-def mismatched_fields(expected: dict[str, Any], actual: Any, prefix: str = "") -> list[str]:
+def mismatched_fields(expected: JsonObject, actual: JsonValue, prefix: str = "") -> list[str]:
     """The expected fields an actual value lacks or holds differently (extra fields are fine)."""
     if not isinstance(actual, dict):
         return [prefix.rstrip(".") or "value"]
@@ -861,7 +1001,13 @@ def mismatched_fields(expected: dict[str, Any], actual: Any, prefix: str = "") -
     return fields
 
 
-def grammar_disagreement(grammar: Grammar, case: Case, response: dict[str, Any]) -> tuple[str, list[str]] | None:
+DisagreementKind = Literal["accepts-invalid", "rejects-valid", "value", "invalid-output", "crash"]
+"""How an adapter response disagrees with the grammar's verdict."""
+
+
+def grammar_disagreement(
+    grammar: Grammar, case: Case, response: AdapterResponse
+) -> tuple[DisagreementKind, list[str]] | None:
     """How one adapter response disagrees with the grammar's verdict, if it does.
 
     Kinds: accepts-invalid, rejects-valid, value (accepted, but parsed to other
@@ -875,10 +1021,11 @@ def grammar_disagreement(grammar: Grammar, case: Case, response: dict[str, Any])
     accepted = result["class"] == "ok"
     if accepted != case.verdict.accept:
         return ("accepts-invalid" if accepted else "rejects-valid"), []
-    if not accepted:
+    # The outcome class is "ok" exactly when the response is.
+    if result["class"] != "ok" or not response["ok"]:
         return None
     if case.operation.endswith(".format"):
-        header = (response.get("value") or {}).get("header")
+        header = (response["value"] or {}).get("header")
         rule = FORMAT_OUTPUT_RULES[case.operation]
         if not isinstance(header, str) or not grammar.accepts(rule, header):
             return "invalid-output", [rule]
@@ -898,29 +1045,47 @@ def grammar_disagreement(grammar: Grammar, case: Case, response: dict[str, Any])
     return None
 
 
-@dataclass
+class FindingReport(TypedDict):
+    """A finding in the JSON report."""
+
+    source: Literal["grammar", "reference"]
+    adapter: str
+    operation: FuzzOperation
+    kind: DisagreementKind | DivergenceKind
+    fields: list[str]
+    mutations: dict[str, int]
+    count: int
+    grammar: str
+    input: JsonObject
+    response: AdapterResponse
+    reference: NotRequired[AdapterResponse]
+    allowlisted: NotRequired[str]
+
+
+@dataclass(slots=True)
 class Finding:
     """A group of identical disagreements, with its first example."""
 
-    source: str  # "grammar" or "reference"
+    source: Literal["grammar", "reference"]
     adapter: str
-    operation: str
-    kind: str
+    operation: FuzzOperation
+    kind: DisagreementKind | DivergenceKind
     fields: tuple[str, ...]
     reason: str
-    input: Any
-    response: dict[str, Any]
-    reference: dict[str, Any] | None = None
+    input: JsonObject
+    response: AdapterResponse
+    reference: AdapterResponse | None = None
     allowlisted: str | None = None
     count: int = 0
     mutations: Counter[str] = field(default_factory=Counter)
 
     def example(self) -> str:
-        value = self.input["header"] if isinstance(self.input, dict) and "header" in self.input else self.input
+        value = self.input.get("header", self.input)
         return _clip(value, 120)
 
-    def to_json(self) -> dict[str, Any]:
-        return {
+    def to_json(self) -> FindingReport:
+        """The finding as the JSON report lists it."""
+        row: FindingReport = {
             "source": self.source,
             "adapter": self.adapter,
             "operation": self.operation,
@@ -931,15 +1096,46 @@ class Finding:
             "grammar": self.reason,
             "input": self.input,
             "response": self.response,
-            **({"reference": self.reference} if self.reference is not None else {}),
-            **({"allowlisted": self.allowlisted} if self.allowlisted else {}),
         }
+        if self.reference is not None:
+            row["reference"] = self.reference
+        if self.allowlisted:
+            row["allowlisted"] = self.allowlisted
+        return row
 
 
-def _clip(value: Any, limit: int) -> str:
+def _clip(value: JsonValue, limit: int) -> str:
     text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, sort_keys=True)
     text = json.dumps(text, ensure_ascii=False)[1:-1].replace("|", "\\|").replace("`", "'")
     return text if len(text) <= limit else text[: limit - 1] + "…"
+
+
+FindingKey = tuple[str, str, str, tuple[str, ...], str]
+"""What groups findings: who, which operation, what diverged, and a mutation or allowlist id."""
+
+
+class RunMeta(TypedDict):
+    """The run's parameters, as the summary and the report state them."""
+
+    seed: int
+    cases: int
+    adapters: list[str]
+    specs: str
+    build_errors: dict[str, str]
+
+
+class Report(TypedDict):
+    """The JSON report --report writes."""
+
+    seed: int
+    casesPerKind: int
+    adapters: list[str]
+    specs: str
+    buildErrors: dict[str, str]
+    cases: dict[str, int]
+    acceptedByGrammar: dict[str, int]
+    grammarDisagreements: list[FindingReport]
+    referenceDivergences: list[FindingReport]
 
 
 class Comparison:
@@ -949,12 +1145,12 @@ class Comparison:
         self.grammar = grammar
         self.allowlist = allowlist
         self.reference = reference
-        self.grammar_findings: dict[tuple[Any, ...], Finding] = {}
-        self.reference_findings: dict[tuple[Any, ...], Finding] = {}
+        self.grammar_findings: dict[FindingKey, Finding] = {}
+        self.reference_findings: dict[FindingKey, Finding] = {}
         self.cases: Counter[str] = Counter()
         self.accepted: Counter[str] = Counter()
 
-    def add(self, case: Case, responses: dict[str, dict[str, Any]]) -> None:
+    def add(self, case: Case, responses: dict[str, AdapterResponse]) -> None:
         label = case.operation or case.kind
         self.cases[label] += 1
         self.accepted[label] += case.verdict.accept
@@ -966,9 +1162,21 @@ class Comparison:
                 kind, fields = disagreement
                 # Verdict disagreements group by mutation, value ones by field.
                 key = (adapter, case.operation, kind, tuple(fields), "" if kind == "value" else case.mutation)
-                self._record(self.grammar_findings, key, case, Finding(
-                    "grammar", adapter, case.operation, kind, tuple(fields), case.verdict.reason, case.input, response,
-                ))
+                self._record(
+                    self.grammar_findings,
+                    key,
+                    case,
+                    Finding(
+                        "grammar",
+                        adapter,
+                        case.operation,
+                        kind,
+                        tuple(fields),
+                        case.verdict.reason,
+                        case.input,
+                        response,
+                    ),
+                )
         reference = responses.get(self.reference)
         if reference is None:
             return
@@ -984,13 +1192,26 @@ class Comparison:
             entry = find_allowlisted(self.allowlist, divergence)
             # Grouped by what diverged, not by error message, which often quotes the input.
             key = (case.operation, adapter, kind, fields, entry.id if entry else "")
-            self._record(self.reference_findings, key, case, Finding(
-                "reference", adapter, case.operation, kind, tuple(fields), case.verdict.reason, case.input, response,
-                reference, entry.id if entry else None,
-            ))
+            self._record(
+                self.reference_findings,
+                key,
+                case,
+                Finding(
+                    "reference",
+                    adapter,
+                    case.operation,
+                    kind,
+                    tuple(fields),
+                    case.verdict.reason,
+                    case.input,
+                    response,
+                    reference,
+                    entry.id if entry else None,
+                ),
+            )
 
     @staticmethod
-    def _comparable(operation: str, response: dict[str, Any]) -> dict[str, Any]:
+    def _comparable(operation: str, response: AdapterResponse) -> Outcome:
         result = outcome(operation, response)
         if operation.endswith(".format") and result["class"] == "ok":
             # Formatted headers differ harmlessly (quoting, parameter order);
@@ -999,7 +1220,7 @@ class Comparison:
         return result
 
     @staticmethod
-    def _record(store: dict[tuple[Any, ...], Finding], key: tuple[Any, ...], case: Case, finding: Finding) -> None:
+    def _record(store: dict[FindingKey, Finding], key: FindingKey, case: Case, finding: Finding) -> None:
         existing = store.setdefault(key, finding)
         existing.count += 1
         existing.mutations[case.mutation] += 1
@@ -1032,7 +1253,9 @@ class Comparison:
                 "| Adapter | Operation | Disagreement | Mutations | Cases | Example | Grammar verdict |",
                 "| --- | --- | --- | --- | --- | --- | --- |",
             ]
-            for finding in sorted(self.grammar_findings.values(), key=lambda f: (f.adapter, f.operation, f.kind, sorted(f.mutations))):
+            for finding in sorted(
+                self.grammar_findings.values(), key=lambda f: (f.adapter, f.operation, f.kind, sorted(f.mutations))
+            ):
                 kind = finding.kind + (f" ({', '.join(finding.fields)})" if finding.fields else "")
                 lines.append(
                     f"| {finding.adapter} | {finding.operation} | {kind} | {', '.join(sorted(finding.mutations))} "
@@ -1043,7 +1266,10 @@ class Comparison:
         if not new:
             lines.append("None.")
         else:
-            lines += ["| Adapter | Operation | Divergence | Mutations | Cases | Example |", "| --- | --- | --- | --- | --- | --- |"]
+            lines += [
+                "| Adapter | Operation | Divergence | Mutations | Cases | Example |",
+                "| --- | --- | --- | --- | --- | --- |",
+            ]
             for finding in sorted(new, key=lambda f: (f.adapter, f.operation, f.kind, sorted(f.mutations))):
                 kind = finding.kind + (f" ({', '.join(finding.fields)})" if finding.fields else "")
                 lines.append(
@@ -1055,11 +1281,14 @@ class Comparison:
             if finding.allowlisted:
                 allowlisted[finding.allowlisted] += finding.count
         if allowlisted:
-            lines += ["", "Allowlisted: " + ", ".join(f"{key} {count}" for key, count in sorted(allowlisted.items())) + "."]
+            lines += [
+                "",
+                "Allowlisted: " + ", ".join(f"{key} {count}" for key, count in sorted(allowlisted.items())) + ".",
+            ]
         lines += ["", f"Reproduce: `cd conformance && make abnf-fuzz ABNF_FUZZ_ARGS='--seed {seed} --cases {cases}'`"]
         return "\n".join(lines) + "\n"
 
-    def report(self, *, seed: int, cases: int, adapters: list[str], specs: str, build_errors: dict[str, str]) -> dict[str, Any]:
+    def report(self, *, seed: int, cases: int, adapters: list[str], specs: str, build_errors: dict[str, str]) -> Report:
         return {
             "seed": seed,
             "casesPerKind": cases,
@@ -1078,38 +1307,11 @@ class Comparison:
 # ---------------------------------------------------------------------------
 
 
-class Runner:
-    """Send each case to every adapter that supports its operation, in parallel."""
+class Runner(FuzzAdapters):
+    """Send each generated case to adapters that support its operation."""
 
-    def __init__(self, adapters: dict[str, AdapterConfig]):
-        self.sessions = {name: AdapterSession(config) for name, config in adapters.items()}
-        self.pool = ThreadPoolExecutor(max_workers=max(1, len(self.sessions)))
-
-    def close(self) -> None:
-        self.pool.shutdown(wait=True)
-        for session in self.sessions.values():
-            session.close()
-
-    def _call(self, name: str, operation: str, input_value: Any) -> dict[str, Any]:
-        response: dict[str, Any] = {}
-        for attempt in range(2):
-            try:
-                response = self.sessions[name].call(operation, input_value, timeout=CALL_TIMEOUT, validate_input=False)
-            except Exception as exc:  # noqa: BLE001 - a response that fails the operation schema.
-                return {"ok": False, "error": {"type": "unknown_error", "message": str(exc)}}
-            message = error_message(response)
-            # One retry on a fresh process, so a loaded machine does not read as a crash.
-            if attempt == 0 and (message == "Timeout" or message.startswith("Adapter process")):
-                continue
-            return response
-        return response
-
-    def run(self, case: Case) -> dict[str, dict[str, Any]]:
-        if case.operation is None:
-            return {}
-        names = [name for name, session in self.sessions.items() if case.operation in session.adapter.capabilities]
-        futures = {name: self.pool.submit(self._call, name, case.operation, case.input) for name in names}
-        return {name: future.result() for name, future in futures.items()}
+    def run(self, case: Case) -> dict[str, AdapterResponse]:
+        return self.responses(case.operation, case.input) if case.operation else {}
 
 
 def clone_specs(destination: Path, ref: str) -> Path:
@@ -1126,7 +1328,10 @@ def load_grammar(specs: Path | None, ref: str) -> tuple[Grammar, str]:
         specs_dir = specs or clone_specs(Path(directory) / "mpp-specs", ref)
         grammar = Grammar.from_specs(specs_dir)
         revision = subprocess.run(
-            ["git", "-C", str(specs_dir), "rev-parse", "--short=12", "HEAD"], capture_output=True, text=True, check=False,
+            ["git", "-C", str(specs_dir), "rev-parse", "--short=12", "HEAD"],
+            capture_output=True,
+            text=True,
+            check=False,
         ).stdout.strip()
     return grammar, f"tempoxyz/mpp-specs@{revision}" if revision else str(specs_dir)
 
@@ -1136,7 +1341,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--specs", type=Path, help="mpp-specs checkout; clones tempoxyz/mpp-specs when omitted")
     parser.add_argument("--specs-ref", default="main", help="Branch or tag to clone without --specs (default: main)")
     parser.add_argument("--adapters", help="Comma-separated adapters (default: all; the reference always runs)")
-    parser.add_argument("--kinds", default=",".join(KINDS), help=f"Comma-separated header kinds (default: {','.join(KINDS)})")
+    parser.add_argument(
+        "--kinds", default=",".join(KINDS), help=f"Comma-separated header kinds (default: {','.join(KINDS)})"
+    )
     parser.add_argument("--seed", type=int, default=0, help="Seed for case generation (default: 0)")
     parser.add_argument("--cases", type=int, default=200, help="Cases per header kind (default: 200)")
     parser.add_argument("--allowlist", type=Path, default=ALLOWLIST_PATH, help="Known differences from the reference")
@@ -1154,11 +1361,12 @@ def main(argv: list[str] | None = None) -> int:
     from harness import build_adapter
 
     args = parse_args(argv)
-    kinds = args.kinds.split(",")
-    unknown = sorted(set(kinds) - set(KINDS))
+    requested = args.kinds.split(",")
+    unknown = sorted(set(requested) - set(KINDS))
     if unknown:
         print(f"Unknown kinds: {', '.join(unknown)}", file=sys.stderr)
         return 2
+    kinds = [kind for name in requested if (kind := as_choice(name, KINDS))]
     discovered = discover_adapters()
     names = args.adapters.split(",") if args.adapters else sorted(discovered)
     unknown = sorted(set(names) - set(discovered))
@@ -1177,7 +1385,7 @@ def main(argv: list[str] | None = None) -> int:
         error = build_adapter(discovered[name]) if args.build else None
         if not error:
             probe = AdapterClient(discovered[name]).call("base64url.encode", {"text": "a"})
-            if probe.get("ok") is not True:
+            if not probe["ok"]:
                 error = f"adapter did not start: {error_message(probe)[:300]}"
         if error:
             build_errors[name] = error
@@ -1187,7 +1395,10 @@ def main(argv: list[str] | None = None) -> int:
     if REFERENCE not in adapters:
         return 1
 
-    print(f"abnf-fuzz seed={args.seed} cases={len(cases)} adapters={','.join(sorted(adapters))} grammar={specs_label}", flush=True)
+    print(
+        f"abnf-fuzz seed={args.seed} cases={len(cases)} adapters={','.join(sorted(adapters))} grammar={specs_label}",
+        flush=True,
+    )
     comparison = Comparison(grammar, load_allowlist(args.allowlist))
     runner = Runner(adapters)
     try:
@@ -1196,13 +1407,21 @@ def main(argv: list[str] | None = None) -> int:
     finally:
         runner.close()
 
-    meta = {"seed": args.seed, "cases": args.cases, "adapters": sorted(adapters), "specs": specs_label, "build_errors": build_errors}
+    meta: RunMeta = {
+        "seed": args.seed,
+        "cases": args.cases,
+        "adapters": sorted(adapters),
+        "specs": specs_label,
+        "build_errors": build_errors,
+    }
     summary = comparison.summary(**meta)
     print("\n" + summary)
     if args.summary:
         args.summary.write_text(summary, encoding="utf-8")
     if args.report:
-        args.report.write_text(json.dumps(comparison.report(**meta), indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        args.report.write_text(
+            json.dumps(comparison.report(**meta), indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+        )
     failed = comparison.disagreements > 0 or bool(build_errors)
     return 0 if args.report_only or not failed else 1
 

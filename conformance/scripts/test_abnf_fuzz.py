@@ -30,9 +30,10 @@ from abnf_fuzz import (
 )
 from diff_fuzz import parse_allowlist
 from harness import CONFORMANCE_DIR
+from models import AdapterFailure, AdapterSuccess, JsonObject
 
 # The "ABNF Collected" appendix of specs/core/draft-httpauth-payment-01.md.
-DRAFT = '''
+DRAFT = """
 # ABNF Collected
 
 ~~~abnf
@@ -64,14 +65,20 @@ intent-token = 1*( ALPHA / DIGIT / "-" )
 ~~~
 not = "abnf"
 ~~~
-'''
+"""
 
 GRAMMAR = Grammar.from_markdown(DRAFT)
 REQUEST = b64url('{"amount":"1"}')
 
 
 def challenge(**params: str) -> str:
-    values = {"id": '"ch_1"', "realm": '"api.example.com"', "method": '"tempo"', "intent": '"charge"', "request": f'"{REQUEST}"'}
+    values = {
+        "id": '"ch_1"',
+        "realm": '"api.example.com"',
+        "method": '"tempo"',
+        "intent": '"charge"',
+        "request": f'"{REQUEST}"',
+    }
     values.update(params)
     return "Payment " + ", ".join(f"{key}={value}" for key, value in values.items())
 
@@ -92,7 +99,7 @@ def receipt_token(**overrides: object) -> str:
 
 class ExtractionTests(unittest.TestCase):
     def test_extracts_only_abnf_blocks(self) -> None:
-        blocks = extract_abnf_blocks(DRAFT + "\n```abnf\nx = \"y\"\n```\n")
+        blocks = extract_abnf_blocks(DRAFT + '\n```abnf\nx = "y"\n```\n')
         self.assertEqual(len(blocks), 2)
         self.assertIn("payment-challenge", blocks[0])
         self.assertEqual(blocks[1].strip(), 'x = "y"')
@@ -142,12 +149,19 @@ class VerdictTests(unittest.TestCase):
             "control character": challenge(realm='"a\x00b"'),
             "padded request": challenge(request=f'"{REQUEST}=="'),
             "duplicate parameter": challenge() + ', Realm="other"',
-            "trailing comma": challenge() + ",",
+            "excessive empty elements": challenge() + "," * 17,
+            "duplicate after empty element": challenge() + ', , Realm="other"',
             "tab after scheme": challenge().replace("Payment ", "Payment\t"),
             "empty id": challenge(id='""'),
         }
         for label, header in rejected.items():
             self.assertFalse(challenge_verdict(GRAMMAR, header).accept, label)
+
+    def test_recipients_ignore_empty_auth_params_but_senders_omit_them(self) -> None:
+        header = challenge(realm='"a,,b"')
+        for value in (header + ",", header.replace(", ", ", , "), header.replace("Payment ", "Payment , ")):
+            self.assertFalse(GRAMMAR.accepts("payment-challenge", value))
+            self.assertEqual(challenge_verdict(GRAMMAR, value), challenge_verdict(GRAMMAR, header))
 
     def test_challenge_whitespace_and_tokens_are_accepted(self) -> None:
         header = challenge(method="tempo", id="ch_1").replace("realm=", "realm \t= ").replace(", intent", "\t,intent")
@@ -168,7 +182,12 @@ class VerdictTests(unittest.TestCase):
 
     def test_receipts(self) -> None:
         self.assertTrue(receipt_verdict(GRAMMAR, receipt_token()).accept)
-        for header in (receipt_token(method="tempo2"), receipt_token(timestamp="yesterday"), receipt_token() + "=", "e30 e30"):
+        for header in (
+            receipt_token(method="tempo2"),
+            receipt_token(timestamp="yesterday"),
+            receipt_token() + "=",
+            "e30 e30",
+        ):
             self.assertFalse(receipt_verdict(GRAMMAR, header).accept, header)
 
     def test_accept_payment_examples_from_the_draft(self) -> None:
@@ -192,7 +211,11 @@ class VerdictTests(unittest.TestCase):
             for scenario in document["scenarios"]:
                 parse = scenario.get("tests", {}).get("parse")
                 # Vectors tagged permissive-parsing pin what SDKs accept beyond the grammar.
-                if not isinstance(scenario.get("wire"), str) or parse is None or "permissive-parsing" in scenario.get("tags", []):
+                if (
+                    not isinstance(scenario.get("wire"), str)
+                    or parse is None
+                    or "permissive-parsing" in scenario.get("tags", [])
+                ):
                     continue
                 expected = parse is True or (isinstance(parse, dict) and parse.get("success", True))
                 with self.subTest(vector=f"{name}:{scenario['name']}"):
@@ -202,7 +225,15 @@ class VerdictTests(unittest.TestCase):
 class GenerationTests(unittest.TestCase):
     def test_generated_strings_match_their_rule(self) -> None:
         generator = Generator(GRAMMAR, random.Random(7))
-        for rule in ("payment-method-id", "intent-token", "token", "quoted-string", "auth-params", "Accept-Payment", "payment-challenge"):
+        for rule in (
+            "payment-method-id",
+            "intent-token",
+            "token",
+            "quoted-string",
+            "auth-params",
+            "Accept-Payment",
+            "payment-challenge",
+        ):
             for _ in range(25):
                 value = generator.generate(rule, max_length=400)
                 self.assertTrue(GRAMMAR.accepts(rule, value), f"{rule}: {value!r}")
@@ -227,53 +258,95 @@ class GenerationTests(unittest.TestCase):
         ):
             for mutation in ("valid", *mutations):
                 self.assertGreater(seen[(operation, mutation)], 0, f"{operation} {mutation}")
-        accepted = {"valid", "scheme-case-and-spaces", "token-values", "mixed-whitespace", "quoted-pair-unicode-escape",
-                    "quoted-pair-any-char", "bws-around-equals", "ows-around-comma"}
+        accepted = {
+            "valid",
+            "scheme-case-and-spaces",
+            "token-values",
+            "mixed-whitespace",
+            "quoted-pair-unicode-escape",
+            "quoted-pair-any-char",
+            "bws-around-equals",
+            "ows-around-comma",
+        }
         for case in cases:
             with self.subTest(case=case.input, mutation=case.mutation):
-                self.assertEqual(case.verdict.accept, case.mutation in accepted, case.verdict.reason)
+                empty_param = case.operation == "challenge.parse" and case.mutation in (
+                    "empty-list-element",
+                    "trailing-comma",
+                )
+                self.assertEqual(case.verdict.accept, case.mutation in accepted or empty_param, case.verdict.reason)
 
 
-def ok(value: object) -> dict:
+def ok(value: JsonObject) -> AdapterSuccess:
     return {"ok": True, "value": value}
 
 
-def parse_error() -> dict:
+def parse_error() -> AdapterFailure:
     return {"ok": False, "error": {"type": "parse_error", "message": "invalid method"}}
 
 
 class ComparisonTests(unittest.TestCase):
     def setUp(self) -> None:
         header = challenge(realm='"merchant\\u2014api"')
-        self.valid = Case("challenge", "challenge.parse", "quoted-pair-unicode-escape", {"header": header}, challenge_verdict(GRAMMAR, header))
+        self.valid = Case(
+            "challenge",
+            "challenge.parse",
+            "quoted-pair-unicode-escape",
+            {"header": header},
+            challenge_verdict(GRAMMAR, header),
+        )
         bad = challenge(method='"Tempo"')
-        self.invalid = Case("challenge", "challenge.parse", "method-uppercase", {"header": bad}, challenge_verdict(GRAMMAR, bad))
-        self.parsed = {"id": "ch_1", "realm": "merchantu2014api", "method": "tempo", "intent": "charge", "request": REQUEST}
+        self.invalid = Case(
+            "challenge", "challenge.parse", "method-uppercase", {"header": bad}, challenge_verdict(GRAMMAR, bad)
+        )
+        self.parsed: JsonObject = {
+            "id": "ch_1",
+            "realm": "merchantu2014api",
+            "method": "tempo",
+            "intent": "charge",
+            "request": REQUEST,
+        }
 
     def test_classifies_grammar_disagreements(self) -> None:
         self.assertIsNone(grammar_disagreement(GRAMMAR, self.valid, ok(self.parsed)))
         self.assertEqual(grammar_disagreement(GRAMMAR, self.valid, parse_error()), ("rejects-valid", []))
         self.assertEqual(
-            grammar_disagreement(GRAMMAR, self.valid, ok({**self.parsed, "realm": "merchant\u2014api"})), ("value", ["realm"]),
+            grammar_disagreement(GRAMMAR, self.valid, ok({**self.parsed, "realm": "merchant\u2014api"})),
+            ("value", ["realm"]),
         )
         self.assertEqual(grammar_disagreement(GRAMMAR, self.invalid, ok(self.parsed)), ("accepts-invalid", []))
         self.assertIsNone(grammar_disagreement(GRAMMAR, self.invalid, parse_error()))
-        crash = {"ok": False, "error": {"type": "unknown_error", "message": "boom"}}
+        crash: AdapterFailure = {"ok": False, "error": {"type": "unknown_error", "message": "boom"}}
         self.assertEqual(grammar_disagreement(GRAMMAR, self.invalid, crash), ("crash", []))
 
     def test_checks_formatted_headers_against_the_grammar(self) -> None:
-        fields = {"id": "ch_1", "realm": "r", "method": "tempo", "intent": "charge", "request": {"amount": "1"}}
+        fields: JsonObject = {
+            "id": "ch_1",
+            "realm": "r",
+            "method": "tempo",
+            "intent": "charge",
+            "request": {"amount": "1"},
+        }
         case = Case("challenge", "challenge.format", "valid", fields, Verdict(True, "accepted", fields))
         good = 'Payment id="ch_1", realm="r", method="tempo", intent="charge", request="' + REQUEST + '"'
         self.assertIsNone(grammar_disagreement(GRAMMAR, case, ok({"header": good})))
-        self.assertEqual(grammar_disagreement(GRAMMAR, case, ok({"header": good + ","})), ("invalid-output", ["payment-challenge"]))
         self.assertEqual(
-            grammar_disagreement(GRAMMAR, case, ok({"header": good.replace('realm="r"', 'realm="s"')})), ("value", ["realm"]),
+            grammar_disagreement(GRAMMAR, case, ok({"header": good + ","})), ("invalid-output", ["payment-challenge"])
+        )
+        self.assertEqual(
+            grammar_disagreement(GRAMMAR, case, ok({"header": good.replace('realm="r"', 'realm="s"')})),
+            ("value", ["realm"]),
         )
 
     def test_checks_formatted_credentials_with_the_full_verdict(self) -> None:
-        echo = {"id": "ch_1", "realm": "r", "method": "tempo", "intent": "charge", "request": {"amount": "1"}}
-        expected = {"challenge": echo, "payload": {"signature": "0xab"}}
+        echo: JsonObject = {
+            "id": "ch_1",
+            "realm": "r",
+            "method": "tempo",
+            "intent": "charge",
+            "request": {"amount": "1"},
+        }
+        expected: JsonObject = {"challenge": echo, "payload": {"signature": "0xab"}}
         case = Case("credential", "credential.format", "valid", expected, Verdict(True, "accepted", expected))
 
         def header(**challenge: object) -> str:
@@ -290,13 +363,22 @@ class ComparisonTests(unittest.TestCase):
             grammar_disagreement(GRAMMAR, case, ok({"header": header(method="Tempo")})),
             ("invalid-output", ["challenge.method does not match payment-method-id"]),
         )
-        self.assertEqual(grammar_disagreement(GRAMMAR, case, ok({"header": header(realm="s")})), ("value", ["challenge.realm"]))
+        self.assertEqual(
+            grammar_disagreement(GRAMMAR, case, ok({"header": header(realm="s")})), ("value", ["challenge.realm"])
+        )
         other_request = header(request=b64url('{"amount":"2"}'))
-        self.assertEqual(grammar_disagreement(GRAMMAR, case, ok({"header": other_request})), ("value", ["challenge.request"]))
+        self.assertEqual(
+            grammar_disagreement(GRAMMAR, case, ok({"header": other_request})), ("value", ["challenge.request"])
+        )
 
     def test_checks_formatted_receipts_with_the_full_verdict(self) -> None:
-        document = {"status": "success", "method": "tempo", "timestamp": "2026-01-29T12:00:30Z", "reference": "0xab"}
-        expected = {"status": "success", "method": "tempo", "reference": "0xab"}
+        document: JsonObject = {
+            "status": "success",
+            "method": "tempo",
+            "timestamp": "2026-01-29T12:00:30Z",
+            "reference": "0xab",
+        }
+        expected: JsonObject = {"status": "success", "method": "tempo", "reference": "0xab"}
         case = Case("receipt", "receipt.format", "valid", document, Verdict(True, "accepted", expected))
         self.assertIsNone(grammar_disagreement(GRAMMAR, case, ok({"header": receipt_token()})))
         self.assertEqual(
@@ -307,7 +389,10 @@ class ComparisonTests(unittest.TestCase):
             grammar_disagreement(GRAMMAR, case, ok({"header": receipt_token(timestamp="yesterday")})),
             ("invalid-output", ["receipt timestamp is not an RFC 3339 date-time"]),
         )
-        self.assertEqual(grammar_disagreement(GRAMMAR, case, ok({"header": receipt_token(reference="0xcd")})), ("value", ["reference"]))
+        self.assertEqual(
+            grammar_disagreement(GRAMMAR, case, ok({"header": receipt_token(reference="0xcd")})),
+            ("value", ["reference"]),
+        )
 
     def test_format_cases_carry_the_values_to_compare(self) -> None:
         cases = generate_cases(GRAMMAR, seed=0, cases=40, kinds=["credential", "receipt"])
@@ -316,20 +401,35 @@ class ComparisonTests(unittest.TestCase):
                 self.assertIsNotNone(case.verdict.expected, case.operation)
 
     def test_reports_grammar_and_reference_disagreements(self) -> None:
-        allowlist = parse_allowlist({"entries": [{
-            "id": "known", "adapters": ["go"], "operations": ["challenge.parse"], "kinds": ["rejects"],
-            "category": "harmless", "reason": "known",
-        }]})
+        allowlist = parse_allowlist(
+            {
+                "entries": [
+                    {
+                        "id": "known",
+                        "adapters": ["go"],
+                        "operations": ["challenge.parse"],
+                        "kinds": ["rejects"],
+                        "category": "harmless",
+                        "reason": "known",
+                    }
+                ]
+            }
+        )
         comparison = Comparison(GRAMMAR, allowlist)
         comparison.add(self.invalid, {"typescript": ok(self.parsed), "python": parse_error(), "go": parse_error()})
         comparison.add(self.valid, {"typescript": ok(self.parsed), "python": ok(self.parsed), "go": ok(self.parsed)})
-        comparison.add(self.valid, {"typescript": ok(self.parsed), "python": ok({**self.parsed, "realm": "x"}), "go": ok(self.parsed)})
+        comparison.add(
+            self.valid,
+            {"typescript": ok(self.parsed), "python": ok({**self.parsed, "realm": "x"}), "go": ok(self.parsed)},
+        )
         grammar = {(f.adapter, f.kind) for f in comparison.grammar_findings.values()}
         self.assertEqual(grammar, {("typescript", "accepts-invalid"), ("python", "value")})
         new = {(f.adapter, f.kind) for f in comparison.new_reference_findings}
         self.assertEqual(new, {("python", "rejects"), ("python", "value")})
         self.assertEqual(comparison.disagreements, 4)
-        summary = comparison.summary(seed=1, cases=3, adapters=["go", "python", "typescript"], specs="specs", build_errors={})
+        summary = comparison.summary(
+            seed=1, cases=3, adapters=["go", "python", "typescript"], specs="specs", build_errors={}
+        )
         self.assertIn("| typescript | challenge.parse | accepts-invalid | method-uppercase | 1 |", summary)
         self.assertIn("Allowlisted: known 1.", summary)
         report = comparison.report(seed=1, cases=3, adapters=[], specs="specs", build_errors={})

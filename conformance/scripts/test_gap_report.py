@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import argparse
 import concurrent.futures
 import contextlib
 import hashlib
@@ -10,50 +11,55 @@ import io
 import json
 import os
 import re
-import sys
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
 import unittest.mock
+from collections.abc import Mapping
 from pathlib import Path
 
 import gap_report
 from gap_report import (
     KRAMDOWN_RFC_VERSION,
-    KramdownRfc,
-    legacy_input_error,
-    charge_request_fits,
-    first_challenge_case,
+    AdapterProfile,
     Claim,
+    KramdownRfc,
+    Report,
     Requirement,
+    UncoveredRule,
     answers_challenge,
     build_report,
+    charge_request_fits,
     claim_applies,
     draft_paths,
     draft_short_name,
     extract_all,
     extract_requirements,
+    first_challenge_case,
     flow_mode,
     flow_operations,
     git_commit,
-    locked_kramdown_rfc_version,
-    requirements_from_xml,
     load_claims,
     load_pair_claims,
     load_profiles,
     load_server_verification_claims,
+    locked_kramdown_rfc_version,
     lookup_path,
     main,
     md_code,
     operation_input_error,
     render_markdown,
+    requirements_from_xml,
     scenario_commands,
     scenario_operations,
+    vector_input_error,
     version_checker,
 )
 from harness import VECTORS_DIR, validate_value
+from models import FlowCase, FlowResult, PairScenario, VectorCommands, VectorFile, VectorScenario
 
 # Every test reads drafts the way the report does, from kramdown-rfc's XML. CI has no
 # kramdown-rfc, so the XML each test's Markdown renders to is stored, keyed by the
@@ -63,6 +69,43 @@ from harness import VECTORS_DIR, validate_value
 # own. To add renders for new or changed tests, run them with GAP_REPORT_REGENERATE=1.
 RENDERS_PATH = Path(__file__).resolve().parent / "testdata" / "gap_report_renders.json"
 REGENERATE = os.environ.get("GAP_REPORT_REGENERATE") == "1"
+
+
+def flow_case(fields: Mapping[str, object]) -> FlowCase:
+    """A flow case from its JSON fields; its name and path default to "case" and "/"."""
+    return FlowCase.model_validate({"name": "case", "path": "/", **fields})
+
+
+def flow_cases(cases: Mapping[str, Mapping[str, object]]) -> dict[str, FlowCase]:
+    """Each flow case from its JSON fields, under the path it is given."""
+    return {path: flow_case(fields) for path, fields in cases.items()}
+
+
+def mode_of(case: Mapping[str, object], cases: Mapping[str, Mapping[str, object]] | None = None) -> str:
+    """flow_mode of a flow case and the cases by path, given as JSON fields."""
+    return flow_mode(flow_case(case), None if cases is None else flow_cases(cases))
+
+
+def answers(case: Mapping[str, object], cases: Mapping[str, Mapping[str, object]]) -> bool:
+    """answers_challenge for a flow case and the cases by path, given as JSON fields."""
+    return answers_challenge(flow_case(case), flow_cases(cases))
+
+
+def golden(fields: Mapping[str, object]) -> FlowResult:
+    """A golden flow result from its JSON fields; its name and outcome default to a 200."""
+    return FlowResult.model_validate({"name": "case", "outcome": {"ok": True, "status": 200}, **fields})
+
+
+def scenario(fields: Mapping[str, object]) -> VectorScenario:
+    """A vector scenario from its JSON fields; its name, description and tags have defaults."""
+    return VectorScenario.model_validate({"name": "s", "description": "d", "tags": [], **fields})
+
+
+def vector_file(commands: Mapping[str, object]) -> VectorFile:
+    """A vector file with these commands and no scenarios."""
+    return VectorFile.model_validate(
+        {"version": "1.0.0", "description": "d", "spec_ref": "s", "commands": commands, "scenarios": []}
+    )
 
 
 def comparable_render(document: str) -> str:
@@ -82,11 +125,9 @@ class StoredRenders:
     def __init__(self) -> None:
         self.renders: dict[str, dict[str, str]] = {}
         if RENDERS_PATH.exists():
-            self.renders = json.loads(RENDERS_PATH.read_text(encoding="utf-8"))[
-                "renders"
-            ]
+            self.renders = json.loads(RENDERS_PATH.read_text(encoding="utf-8"))["renders"]
         self.dirty = False
-        self._kramdown: KramdownRfc | None | bool = False
+        self._kramdown: KramdownRfc | bool | None = False
 
     def kramdown(self) -> KramdownRfc | None:
         """kramdown-rfc at KRAMDOWN_RFC_VERSION, or None when it is not installed."""
@@ -97,7 +138,7 @@ class StoredRenders:
                 self._kramdown = kramdown
             except ValueError:
                 self._kramdown = None
-        return self._kramdown or None
+        return self._kramdown if isinstance(self._kramdown, KramdownRfc) else None
 
     def __call__(self, markdown: bytes) -> str:
         key = hashlib.sha256(markdown).hexdigest()
@@ -241,15 +282,11 @@ class ExtractTests(unittest.TestCase):
     def test_draft_short_names(self) -> None:
         self.assertEqual(draft_short_name("draft-httpauth-payment-01.md"), "core")
         self.assertEqual(draft_short_name("draft-tempo-charge-00.md"), "tempo-charge")
-        self.assertEqual(
-            draft_short_name("draft-payment-intent-charge-00.md"), "intent-charge"
-        )
+        self.assertEqual(draft_short_name("draft-payment-intent-charge-00.md"), "intent-charge")
         self.assertEqual(draft_short_name("draft-payment-discovery-01.md"), "discovery")
 
     def test_extracts_paragraphs_and_list_items(self) -> None:
-        requirements, warnings, table_rows = extract_requirements(
-            self.path, "specs/x.md", RENDER
-        )
+        requirements, warnings, table_rows = extract_requirements(self.path, "specs/x.md", RENDER)
 
         self.assertEqual(warnings, [])
         self.assertEqual(table_rows, 1)
@@ -292,12 +329,7 @@ class ExtractTests(unittest.TestCase):
         requirements, warnings, _, _ = extract_all(specs, RENDER)
         self.assertEqual(len(requirements), 3)
         self.assertTrue(any("already used" in warning for warning in warnings))
-        self.assertTrue(
-            any(
-                "req-core-001 does not use this draft's prefix" in warning
-                for warning in warnings
-            )
-        )
+        self.assertTrue(any("req-core-001 does not use this draft's prefix" in warning for warning in warnings))
 
     def test_drafts_filter_reads_only_the_named_drafts(self) -> None:
         specs = write_specs(
@@ -355,9 +387,7 @@ class ExtractTests(unittest.TestCase):
         )
         requirements, warnings, _ = extract_requirements(self.path, "specs/x.md", RENDER)
         # kramdown holds both for the next block; the later one wins (kramdown-rfc).
-        self.assertEqual(
-            [requirement.req_id for requirement in requirements], [None, "req-tempo-charge-002"]
-        )
+        self.assertEqual([requirement.req_id for requirement in requirements], [None, "req-tempo-charge-002"])
         self.assertEqual(len(warnings), 1)
         self.assertIn(":5: req-tempo-charge-001 is on no element kramdown-rfc renders", warnings[0])
 
@@ -370,9 +400,7 @@ class ExtractTests(unittest.TestCase):
             encoding="utf-8",
         )
         requirements, warnings, _ = extract_requirements(self.path, "specs/x.md", RENDER)
-        self.assertEqual(
-            [r.req_id for r in requirements], ["req-x-001", "req-x-002", "req-x-004"]
-        )
+        self.assertEqual([r.req_id for r in requirements], ["req-x-001", "req-x-002", "req-x-004"])
         # Besides the foreign-prefix warnings (specs/x.md is no draft named x), only the
         # ID that req-x-004 replaced is reported.
         (replaced,) = [w for w in warnings if "prefix" not in w]
@@ -380,8 +408,7 @@ class ExtractTests(unittest.TestCase):
 
     def test_held_ial_on_a_heading_or_list_tags_nothing(self) -> None:
         self.path.write_text(
-            "# A\n\n{: #req-x-001}\n# B\n\nX MUST hold.\n\n{: #req-x-002}\n- Y MUST hold.\n\n"
-            "{: #req-x-003}\n",
+            "# A\n\n{: #req-x-001}\n# B\n\nX MUST hold.\n\n{: #req-x-002}\n- Y MUST hold.\n\n{: #req-x-003}\n",
             encoding="utf-8",
         )
         requirements, warnings, _ = extract_requirements(self.path, "specs/x.md", RENDER)
@@ -408,9 +435,7 @@ class ReportTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "draft-tempo-charge-00.md"
             path.write_text(SPEC, encoding="utf-8")
-            requirements, warnings, table_rows = extract_requirements(
-                path, "specs/x.md", RENDER
-            )
+            requirements, warnings, table_rows = extract_requirements(path, "specs/x.md", RENDER)
         claims = [
             Claim(
                 "vectors/a.json#one",
@@ -424,10 +449,7 @@ class ReportTests(unittest.TestCase):
             ),
         ]
         profiles = {
-            "python": {
-                "profile": ["tempo-charge", "lightning-charge"],
-                "capabilities": ["challenge.parse"],
-            },
+            "python": AdapterProfile(profile=["tempo-charge", "lightning-charge"], capabilities=["challenge.parse"]),
         }
 
         report = build_report(
@@ -448,9 +470,7 @@ class ReportTests(unittest.TestCase):
             report["profiles"]["python"]["drafts"]["tempo-charge"],
             {"rules": 5, "covered": 1},
         )
-        self.assertEqual(
-            report["profiles"]["python"]["unknown_drafts"], ["lightning-charge"]
-        )
+        self.assertEqual(report["profiles"]["python"]["unknown_drafts"], ["lightning-charge"])
         markdown = render_markdown(report)
         self.assertIn("| tempo-charge | 5 | 3 | 2 | 1 |", markdown)
         self.assertIn("req-tempo-charge-999", markdown)
@@ -468,9 +488,7 @@ class ReportTests(unittest.TestCase):
         self.assertFalse(claim_applies(ordinary, "java", ["credential.format"]))
         self.assertFalse(claim_applies(client, "java", ["challenge.parse"]))
         self.assertTrue(claim_applies(client, "go", ["http.payment_request"]))
-        self.assertFalse(
-            claim_applies(server, "go", ["http.payment_request", "http.server"])
-        )
+        self.assertFalse(claim_applies(server, "go", ["http.payment_request", "http.server"]))
 
     def test_flow_claim_with_missing_challenge_path_covers_nothing(self) -> None:
         # flow_runner fails a case whose challenge_path no case's path matches before it
@@ -492,9 +510,7 @@ class ReportTests(unittest.TestCase):
                     "requirements": ["req-core-002"],
                 },
             ]
-            flows.write_text(
-                json.dumps({"version": "1.0.0", "cases": cases}), encoding="utf-8"
-            )
+            flows.write_text(json.dumps({"version": "1.0.0", "cases": cases}), encoding="utf-8")
             vectors = Path(directory) / "vectors"
             vectors.mkdir()
             claims = load_claims(vectors, flows)
@@ -504,8 +520,13 @@ class ReportTests(unittest.TestCase):
         )
         requirements = [
             Requirement(
-                draft="draft-x-00", file="specs/x.md", line=line, section="",
-                text="A MUST b.", req_id=f"req-core-00{line}", keywords=["MUST"],
+                draft="draft-x-00",
+                file="specs/x.md",
+                line=line,
+                section="",
+                text="A MUST b.",
+                req_id=f"req-core-00{line}",
+                keywords=["MUST"],
             )
             for line in (1, 2)
         ]
@@ -531,15 +552,18 @@ class ReportTests(unittest.TestCase):
         ]
         requirements = [
             Requirement(
-                draft="draft-x-00", file="specs/x.md", line=line, section="",
-                text="A MUST b.", req_id=f"req-core-00{line}", keywords=["MUST"],
+                draft="draft-x-00",
+                file="specs/x.md",
+                line=line,
+                section="",
+                text="A MUST b.",
+                req_id=f"req-core-00{line}",
+                keywords=["MUST"],
             )
             for line in (1, 2, 3)
         ]
         warnings: list[str] = []
-        report = build_report(
-            requirements, claims, {}, warnings, {}, adapters={"go": ["challenge.parse"]}
-        )
+        report = build_report(requirements, claims, {}, warnings, {}, adapters={"go": ["challenge.parse"]})
         self.assertEqual(report["coverage"], {"req-core-003": ["flows/f.json#raw"]})
         self.assertEqual(len(warnings), 2)
         report = build_report(
@@ -571,12 +595,17 @@ class ReportTests(unittest.TestCase):
             case = {"name": "r", "path": "/charge/r", "redirect_to": target}
             cases = {"/charge/r": case, "/charge/landing": landing, "/charge/landing/x": landing}
             with self.subTest(target=target):
-                self.assertFalse(answers_challenge(case, cases))
+                self.assertFalse(answers(case, cases))
         ok = {"name": "r", "path": "/charge/r", "redirect_to": "landing"}
-        self.assertTrue(answers_challenge(ok, {"/charge/r": ok, "/charge/landing": landing}))
+        self.assertTrue(answers(ok, {"/charge/r": ok, "/charge/landing": landing}))
 
     def test_operation_expected_the_runner_cannot_compare_voids_the_file(self) -> None:
-        for bad in (True, [1], {"ok": False, "error": "boom"}, {"ok": False, "error": {"type": "parse_error", "messageContains": 5}}):
+        for bad in (
+            True,
+            [1],
+            {"ok": False, "error": "boom"},
+            {"ok": False, "error": {"type": "parse_error", "messageContains": 5}},
+        ):
             with self.subTest(expected=bad), tempfile.TemporaryDirectory() as directory:
                 vectors = Path(directory) / "vectors"
                 vectors.mkdir()
@@ -586,8 +615,21 @@ class ReportTests(unittest.TestCase):
                     "spec_ref": "draft-httpauth-payment",
                     "commands": {"operation": "challenge.parse"},
                     "scenarios": [
-                        {"name": "ok", "description": "d", "tags": ["t"], "input": {"header": "Payment x"}, "expected": {"ok": False, "error": {"type": "parse_error"}}, "requirements": ["req-core-001"]},
-                        {"name": "bad", "description": "d", "tags": ["t"], "input": {"header": "Payment y"}, "expected": bad},
+                        {
+                            "name": "ok",
+                            "description": "d",
+                            "tags": ["t"],
+                            "input": {"header": "Payment x"},
+                            "expected": {"ok": False, "error": {"type": "parse_error"}},
+                            "requirements": ["req-core-001"],
+                        },
+                        {
+                            "name": "bad",
+                            "description": "d",
+                            "tags": ["t"],
+                            "input": {"header": "Payment y"},
+                            "expected": bad,
+                        },
                     ],
                 }
                 (vectors / "v.json").write_text(json.dumps(vector), encoding="utf-8")
@@ -600,26 +642,23 @@ class ReportTests(unittest.TestCase):
                 self.assertIn("cannot compare", claims[0].runner_error or "")
 
     def test_legacy_requests_the_schema_rejects_cover_nothing(self) -> None:
-        commands = {"parse": "parse-www-authenticate", "format": "format-www-authenticate"}
+        commands = VectorCommands.model_validate({"parse": "challenge.parse", "format": "challenge.format"})
         # A format test whose object is not a JSON object cannot form a valid request.
         bad_object = {"name": "o", "object": "not an object", "tests": {"format": True}}
-        self.assertIn(
-            "format-www-authenticate request", legacy_input_error(commands, bad_object) or ""
-        )
+        self.assertIn("challenge.format request", vector_input_error(commands, scenario(bad_object)) or "")
         # The same input expecting failure skips validation and reaches the SDK.
-        negative = {**bad_object, "tests": {"format": {"success": False}}}
-        self.assertIsNone(legacy_input_error(commands, negative))
+        negative = {**bad_object, "tests": {"format": {"success": False, "error_type": "format_error"}}}
+        self.assertIsNone(vector_input_error(commands, scenario(negative)))
         # No wire value: the parse test is skipped, so nothing is checked.
-        self.assertIsNone(legacy_input_error(commands, {"name": "b", "tests": {"parse": True}}))
-        good = {"name": "g", "wire": 'Payment id="a"', "tests": {"parse": True}}
-        self.assertIsNone(legacy_input_error(commands, good))
+        self.assertIsNone(vector_input_error(commands, scenario({"name": "b", "tests": {"parse": True}})))
+        good = scenario({"name": "g", "wire": 'Payment id="a"', "tests": {"parse": True}})
+        self.assertIsNone(vector_input_error(commands, good))
         # A roundtrip test's format call is checked too.
         roundtrip = {**bad_object, "tests": {"roundtrip": True}}
-        self.assertIn("format-www-authenticate request", legacy_input_error(commands, roundtrip) or "")
+        self.assertIn("challenge.format request", vector_input_error(commands, scenario(roundtrip)) or "")
         # An unknown command fails request_input_for_command for every SDK.
-        self.assertIn(
-            "parse-nothing request", legacy_input_error({"parse": "parse-nothing"}, good) or ""
-        )
+        unknown = VectorCommands.model_validate({"parse": "parse-nothing"})
+        self.assertIn("parse-nothing request", vector_input_error(unknown, good) or "")
 
     def test_charge_request_needs_valid_challenge_options(self) -> None:
         base = {"amount": "1", "currency": "0x1", "recipient": "0x2", "expires": "2099-01-01T00:00:00Z"}
@@ -640,47 +679,58 @@ class ReportTests(unittest.TestCase):
                 self.assertEqual(charge_request_fits({**base, **extra}), fits)
 
     def test_bound_resource_replaces_the_case_resource(self) -> None:
-        request = {"amount": "1", "currency": "0x1", "recipient": "0x2", "expires": "2099-01-01T00:00:00Z", "resource": 7}
+        request = {
+            "amount": "1",
+            "currency": "0x1",
+            "recipient": "0x2",
+            "expires": "2099-01-01T00:00:00Z",
+            "resource": 7,
+        }
         case = {"name": "b", "path": "/b", "request": request}
-        self.assertFalse(answers_challenge(case, {"/b": case}))
+        self.assertFalse(answers(case, {"/b": case}))
         bound = {**case, "bind_request_resource": True}
-        self.assertTrue(answers_challenge(bound, {"/b": bound}))
+        self.assertTrue(answers(bound, {"/b": bound}))
 
     def test_unsendable_first_request_headers_never_reach_the_server(self) -> None:
         for key in ("accept_payment", "idempotency_key"):
             for value, sendable in (("tempo/charge", True), ("a\r\nX: y", False), ("a\n", False), ("—", False)):
                 case = {"name": "h", "path": "/h", key: value}
                 with self.subTest(key=key, value=value):
-                    found = first_challenge_case(case, {"/h": case})
+                    found = first_challenge_case(flow_case(case), flow_cases({"/h": case}))
                     self.assertEqual(found is not None, sendable)
 
     def test_unsendable_raw_http_cases_are_unsent(self) -> None:
         bad = {"accept_payment": "a\r\nX: y"}
-        self.assertEqual(flow_mode({"name": "d", "path": "/d", "discovery": True, **bad}), "unsent")
-        self.assertEqual(flow_mode({"name": "p", "path": "/p", "no_payment": True, **bad}), "unsent")
-        self.assertEqual(flow_mode({"name": "p", "path": "/p", "no_payment": True}), "raw_http")
+        self.assertEqual(mode_of({"name": "d", "path": "/d", "discovery": True, **bad}), "unsent")
+        self.assertEqual(mode_of({"name": "p", "path": "/p", "no_payment": True, **bad}), "unsent")
+        self.assertEqual(mode_of({"name": "p", "path": "/p", "no_payment": True}), "raw_http")
         # urllib never sends a URL with a space, control or non-ASCII character.
         for path, query in (("/a b", None), ("/a", "?x=1 2"), ("/a", "?x=\u00e9"), ("/a\x01", "")):
             case = {"name": "u", "path": path, "initial_query": query, "discovery": True}
-            self.assertEqual(flow_mode(case), "unsent", (path, query))
-        self.assertEqual(flow_mode({"name": "q", "path": "/q", "initial_query": "?x=1", "discovery": True}), "raw_http")
+            self.assertEqual(mode_of(case), "unsent", (path, query))
+        self.assertEqual(mode_of({"name": "q", "path": "/q", "initial_query": "?x=1", "discovery": True}), "raw_http")
         # A no_payment case sends the challenge_path case's request.
         target = {"name": "t", "path": "/t", **bad}
         via = {"name": "v", "path": "/v", "no_payment": True, "challenge_path": "/t"}
-        self.assertEqual(flow_mode(via, {"/t": target, "/v": via}), "unsent")
+        self.assertEqual(mode_of(via, {"/t": target, "/v": via}), "unsent")
         # A JSON-RPC case posts a fixed payload, so its own fields never block it.
-        self.assertEqual(flow_mode({"name": "j", "path": "/j", "json_rpc": True, **bad}), "raw_http")
+        self.assertEqual(mode_of({"name": "j", "path": "/j", "json_rpc": True, **bad}), "raw_http")
         # flow_runner dispatches discovery first, so a case with both flags follows
         # the discovery rule, which checks its headers too.
         both = {"name": "b", "path": "/b", "json_rpc": True, "discovery": True, **bad}
-        self.assertEqual(flow_mode(both), "unsent")
+        self.assertEqual(mode_of(both), "unsent")
         # Its path is still sent as written, so one urllib refuses is never sent.
         for path in ("/j k", "/j\x01", "/j\u00e9"):
-            self.assertEqual(flow_mode({"name": "j", "path": path, "json_rpc": True}), "unsent", path)
+            self.assertEqual(mode_of({"name": "j", "path": path, "json_rpc": True}), "unsent", path)
         warnings: list[str] = []
         requirement = Requirement(
-            draft="draft-x-00", file="specs/x.md", line=1, section="",
-            text="A MUST b.", req_id="req-core-001", keywords=["MUST"],
+            draft="draft-x-00",
+            file="specs/x.md",
+            line=1,
+            section="",
+            text="A MUST b.",
+            req_id="req-core-001",
+            keywords=["MUST"],
         )
         claim = Claim(source="flows/f.json#d", requirements=["req-core-001"], flow_mode="unsent")
         report = build_report([requirement], [claim], {}, warnings, {}, adapters={})
@@ -689,15 +739,13 @@ class ReportTests(unittest.TestCase):
 
     def test_unencodable_first_request_body_never_reaches_the_server(self) -> None:
         good = {"name": "g", "path": "/g", "http_method": "POST", "body": "{}"}
-        self.assertEqual(first_challenge_case(good, {"/g": good}), good)
-        for body in ("\ud800", {"a": 1}):
-            case = {"name": "b", "path": "/b", "http_method": "POST", "body": body}
-            with self.subTest(body=body):
-                self.assertIsNone(first_challenge_case(case, {"/b": case}))
-                self.assertEqual(flow_mode(case, {"/b": case}), "unsent")
+        self.assertEqual(first_challenge_case(flow_case(good), flow_cases({"/g": good})), flow_case(good))
+        case = {"name": "b", "path": "/b", "http_method": "POST", "body": "\ud800"}
+        self.assertIsNone(first_challenge_case(flow_case(case), flow_cases({"/b": case})))
+        self.assertEqual(mode_of(case, {"/b": case}), "unsent")
         # A GET sends no body, so its body is never encoded.
         get = {"name": "q", "path": "/q", "body": "\ud800"}
-        self.assertEqual(first_challenge_case(get, {"/q": get}), get)
+        self.assertEqual(first_challenge_case(flow_case(get), flow_cases({"/q": get})), flow_case(get))
 
     def test_flow_modes_from_cases(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -736,9 +784,7 @@ class ReportTests(unittest.TestCase):
                     "requirements": ["req-core-001"],
                 },
             ]
-            flows.write_text(
-                json.dumps({"version": "1.0.0", "cases": cases}), encoding="utf-8"
-            )
+            flows.write_text(json.dumps({"version": "1.0.0", "cases": cases}), encoding="utf-8")
             vectors = Path(directory) / "vectors"
             vectors.mkdir()
             claims = load_claims(vectors, flows)
@@ -765,9 +811,7 @@ class ReportTests(unittest.TestCase):
     def test_unknown_sdk_versions_keys_are_not_coverage(self) -> None:
         warnings: list[str] = []
         applies = version_checker(warnings, resolver=lambda adapter: "1.0.0")
-        claim = Claim(
-            "vectors/a.json#x", ["req-core-001"], sdk_versions={"golang": ">=0.5.0"}
-        )
+        claim = Claim("vectors/a.json#x", ["req-core-001"], sdk_versions={"golang": ">=0.5.0"})
         # The runner refuses the scenario outright, so no SDK gets credit for it.
         self.assertFalse(claim_applies(claim, "go", [], applies))
         self.assertFalse(claim_applies(claim, "python", [], applies))
@@ -776,12 +820,15 @@ class ReportTests(unittest.TestCase):
 
     def test_runner_rejected_claims_are_not_suite_coverage(self) -> None:
         requirement = Requirement(
-            draft="draft-x-00", file="specs/x.md", line=1, section="",
-            text="A MUST b.", req_id="req-core-001", keywords=["MUST"],
+            draft="draft-x-00",
+            file="specs/x.md",
+            line=1,
+            section="",
+            text="A MUST b.",
+            req_id="req-core-001",
+            keywords=["MUST"],
         )
-        claim = Claim(
-            "vectors/a.json#x", ["req-core-001"], sdk_versions={"golang": ">=0.5.0"}
-        )
+        claim = Claim("vectors/a.json#x", ["req-core-001"], sdk_versions={"golang": ">=0.5.0"})
         warnings: list[str] = []
         report = build_report([requirement], [claim], {}, warnings, {})
         self.assertEqual(report["totals"]["covered"], 0)
@@ -807,8 +854,13 @@ class ReportTests(unittest.TestCase):
         self.assertEqual([claim.source for claim in claims], ["vectors/tempo-proof.json#good"])
         self.assertIn("golang", claims[0].runner_error or "")
         requirement = Requirement(
-            draft="draft-x-00", file="specs/x.md", line=1, section="",
-            text="A MUST b.", req_id="req-core-001", keywords=["MUST"],
+            draft="draft-x-00",
+            file="specs/x.md",
+            line=1,
+            section="",
+            text="A MUST b.",
+            req_id="req-core-001",
+            keywords=["MUST"],
         )
         warnings: list[str] = []
         report = build_report([requirement], claims, {}, warnings, {})
@@ -819,11 +871,7 @@ class ReportTests(unittest.TestCase):
         # The runner compares a generate test that is true or missing with
         # scenario["expected"]; without one it raises KeyError and aborts the file.
         source = json.loads((VECTORS_DIR / "challenge-id.json").read_text(encoding="utf-8"))
-        base = {
-            k: v
-            for k, v in source["scenarios"][0].items()
-            if k not in ("expected", "tests", "requirements")
-        }
+        base = {k: v for k, v in source["scenarios"][0].items() if k not in ("expected", "tests", "requirements")}
         good = dict(source["scenarios"][0], name="good", requirements=["req-core-001"])
         for broken in ({"tests": {"generate": True}},):
             with self.subTest(broken=broken):
@@ -834,7 +882,9 @@ class ReportTests(unittest.TestCase):
                     vectors.mkdir()
                     (vectors / "challenge-id.json").write_text(json.dumps(vector), encoding="utf-8")
                     flows = Path(directory) / "flows.json"
-                    flows.write_text(json.dumps({"version": "1.0.0", "cases": [{"name": "a", "path": "/a"}]}), encoding="utf-8")
+                    flows.write_text(
+                        json.dumps({"version": "1.0.0", "cases": [{"name": "a", "path": "/a"}]}), encoding="utf-8"
+                    )
                     claims = load_claims(vectors, flows)
                 self.assertEqual([claim.source for claim in claims], ["vectors/challenge-id.json#good"])
                 self.assertIn("no expected value", claims[0].runner_error or "")
@@ -844,7 +894,9 @@ class ReportTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             vectors = Path(directory) / "vectors"
             vectors.mkdir()
-            (vectors / "challenge-id.json").write_text(json.dumps(dict(source, scenarios=[good, only_go])), encoding="utf-8")
+            (vectors / "challenge-id.json").write_text(
+                json.dumps(dict(source, scenarios=[good, only_go])), encoding="utf-8"
+            )
             flows = Path(directory) / "flows.json"
             flows.write_text(json.dumps({"version": "1.0.0", "cases": [{"name": "a", "path": "/a"}]}), encoding="utf-8")
             claims = load_claims(vectors, flows)
@@ -947,21 +999,22 @@ class ReportTests(unittest.TestCase):
                 draft_paths(root / "checkout")
 
     def test_parse_format_scenarios_need_each_tested_command(self) -> None:
-        vector = {"commands": {"parse": "parse-www-authenticate", "format": "format-www-authenticate"}}
+        vector = vector_file({"parse": "challenge.parse", "format": "challenge.format"})
         # A format test expecting success compares semantically, parsing both wire values.
         self.assertEqual(
-            scenario_operations(vector, {"object": {}, "tests": {"format": True}}),
+            scenario_operations(vector, scenario({"object": {}, "tests": {"format": True}})),
             ("challenge.parse", "challenge.format"),
         )
         self.assertEqual(
-            scenario_operations(vector, {"object": {}, "tests": {"format": "exact"}}), ("challenge.format",)
+            scenario_operations(vector, scenario({"object": {}, "tests": {"format": "exact"}})), ("challenge.format",)
         )
         self.assertEqual(
-            scenario_operations(vector, {"object": {}, "tests": {"roundtrip": True}}),
+            scenario_operations(vector, scenario({"object": {}, "tests": {"roundtrip": True}})),
             ("challenge.parse", "challenge.format"),
         )
-        claim = Claim("vectors/a.json#x", ["req-core-001"], operation="challenge.parse",
-                      operations=("challenge.format",))
+        claim = Claim(
+            "vectors/a.json#x", ["req-core-001"], operation="challenge.parse", operations=("challenge.format",)
+        )
         self.assertFalse(claim_applies(claim, "go", ["challenge.parse"]))
         self.assertTrue(claim_applies(claim, "go", ["challenge.parse", "challenge.format"]))
 
@@ -973,9 +1026,7 @@ class ReportTests(unittest.TestCase):
         applies = version_checker(warnings, resolver=missing)
         # This scenario has no constraint itself, but a sibling pins rust: the runner
         # resolves rust's version for the file and aborts it for rust when it can't.
-        claim = Claim(
-            "vectors/a.json#x", ["req-core-001"], file_constraints={"rust": (">=0.1.0",)}
-        )
+        claim = Claim("vectors/a.json#x", ["req-core-001"], file_constraints={"rust": (">=0.1.0",)})
         self.assertFalse(claim_applies(claim, "rust", [], applies))
         self.assertTrue(claim_applies(claim, "python", [], applies))
         self.assertEqual(len(warnings), 1)
@@ -986,9 +1037,7 @@ class ReportTests(unittest.TestCase):
 
         warnings: list[str] = []
         applies = version_checker(warnings, resolver=missing)
-        claim = Claim(
-            "vectors/a.json#x", ["req-core-001"], sdk_versions={"rust": ">=0.5.0"}
-        )
+        claim = Claim("vectors/a.json#x", ["req-core-001"], sdk_versions={"rust": ">=0.5.0"})
         self.assertFalse(claim_applies(claim, "rust", [], applies))
         self.assertFalse(claim_applies(claim, "rust", [], applies))
         self.assertEqual(len(warnings), 1)
@@ -1006,7 +1055,7 @@ class ReportTests(unittest.TestCase):
                 sdk_versions={"go": ">=9.0.0"},
             )
         ]
-        profiles = {"go": {"profile": ["tempo-charge"], "capabilities": []}}
+        profiles = {"go": AdapterProfile(profile=["tempo-charge"], capabilities=[])}
         report = build_report(
             requirements,
             claims,
@@ -1015,9 +1064,7 @@ class ReportTests(unittest.TestCase):
             {"source": "x", "commit": None},
             version_applies=version_checker(warnings, resolver=lambda adapter: "1.0.0"),
         )
-        self.assertEqual(
-            report["profiles"]["go"]["drafts"]["tempo-charge"]["covered"], 0
-        )
+        self.assertEqual(report["profiles"]["go"]["drafts"]["tempo-charge"]["covered"], 0)
         self.assertEqual(report["drafts"][0]["covered"], 1)
 
     def test_claim_applies(self) -> None:
@@ -1032,9 +1079,7 @@ class ReportTests(unittest.TestCase):
 
 
 class SpecsPathTests(unittest.TestCase):
-    def run_main(
-        self, specs: Path, out: Path, extra: list[str] | None = None
-    ) -> tuple[int, str]:
+    def run_main(self, specs: Path, out: Path, extra: list[str] | None = None) -> tuple[int, str]:
         stderr = io.StringIO()
         with (
             contextlib.redirect_stderr(stderr),
@@ -1080,9 +1125,7 @@ class SpecsPathTests(unittest.TestCase):
     def test_writes_report_for_a_checkout(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             out = Path(directory)
-            write_specs(
-                out / "checkout", {"specs/methods/tempo/draft-tempo-charge-00.md": SPEC}
-            )
+            write_specs(out / "checkout", {"specs/methods/tempo/draft-tempo-charge-00.md": SPEC})
             code, _ = self.run_main(out / "checkout", out)
             self.assertEqual(code, 0)
             report = json.loads((out / "r.json").read_text(encoding="utf-8"))
@@ -1091,13 +1134,9 @@ class SpecsPathTests(unittest.TestCase):
     def test_fail_under_writes_the_report_and_exits_one(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             out = Path(directory)
-            write_specs(
-                out / "checkout", {"specs/methods/tempo/draft-tempo-charge-00.md": SPEC}
-            )
+            write_specs(out / "checkout", {"specs/methods/tempo/draft-tempo-charge-00.md": SPEC})
             exclusions = out / "exclusions.json"
-            exclusions.write_text(
-                json.dumps({"exclusions": [{"id": "req-tempo-charge-999", "reason": "Gone."}]})
-            )
+            exclusions.write_text(json.dumps({"exclusions": [{"id": "req-tempo-charge-999", "reason": "Gone."}]}))
             extra = ["--exclude", str(exclusions), "--fail-under", "tempo-charge=0"]
             code, stderr = self.run_main(out / "checkout", out, extra)
             self.assertEqual(code, 0, stderr)
@@ -1109,9 +1148,7 @@ class SpecsPathTests(unittest.TestCase):
                 report["warnings"],
             )
             (out / "r.json").unlink()
-            code, stderr = self.run_main(
-                out / "checkout", out, ["--fail-under", "tempo-charge=6"]
-            )
+            code, stderr = self.run_main(out / "checkout", out, ["--fail-under", "tempo-charge=6"])
             self.assertEqual(code, 1)
             self.assertIn("coverage fell below --fail-under for tempo-charge", stderr)
             self.assertTrue((out / "r.json").exists())
@@ -1121,15 +1158,9 @@ class SpecsPathTests(unittest.TestCase):
         # fail as an error rather than report the lower count as lost coverage.
         with tempfile.TemporaryDirectory() as directory:
             out = Path(directory)
-            write_specs(
-                out / "checkout", {"specs/methods/tempo/draft-tempo-charge-00.md": SPEC}
-            )
-            with unittest.mock.patch.object(
-                gap_report, "pinned_version", side_effect=RuntimeError("no lockfile")
-            ):
-                code, stderr = self.run_main(
-                    out / "checkout", out, ["--fail-under", "tempo-charge=0"]
-                )
+            write_specs(out / "checkout", {"specs/methods/tempo/draft-tempo-charge-00.md": SPEC})
+            with unittest.mock.patch.object(gap_report, "pinned_version", side_effect=RuntimeError("no lockfile")):
+                code, stderr = self.run_main(out / "checkout", out, ["--fail-under", "tempo-charge=0"])
             self.assertEqual(code, 2, stderr)
             self.assertIn("cannot check --fail-under: pinned SDK version unknown for", stderr)
             report = json.loads((out / "r.json").read_text(encoding="utf-8"))
@@ -1138,9 +1169,7 @@ class SpecsPathTests(unittest.TestCase):
     def test_report_resolves_sdk_versions_from_lockfiles(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             out = Path(directory)
-            write_specs(
-                out / "checkout", {"specs/methods/tempo/draft-tempo-charge-00.md": SPEC}
-            )
+            write_specs(out / "checkout", {"specs/methods/tempo/draft-tempo-charge-00.md": SPEC})
             code, stderr = self.run_main(out / "checkout", out)
             self.assertEqual(code, 0, stderr)
             report = json.loads((out / "r.json").read_text(encoding="utf-8"))
@@ -1157,9 +1186,7 @@ class SpecsPathTests(unittest.TestCase):
     def test_invalid_exclusions_fail_without_report(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             out = Path(directory)
-            write_specs(
-                out / "checkout", {"specs/methods/tempo/draft-tempo-charge-00.md": SPEC}
-            )
+            write_specs(out / "checkout", {"specs/methods/tempo/draft-tempo-charge-00.md": SPEC})
             exclusions = out / "exclusions.json"
             exclusions.write_text(json.dumps({"exclusions": [{"id": "req-tempo-charge-001"}]}))
             code, stderr = self.run_main(out / "checkout", out, ["--exclude", str(exclusions)])
@@ -1169,8 +1196,10 @@ class SpecsPathTests(unittest.TestCase):
 
 
 class ExclusionTests(unittest.TestCase):
-    def report(self) -> dict:
-        rule = {"line": 1, "section": "s", "keywords": ["MAY"], "excerpt": "x"}
+    def report(self) -> Report:
+        def rule(key: str) -> UncoveredRule:
+            return {"key": key, "line": 1, "section": "s", "keywords": ["MAY"], "excerpt": "x"}
+
         return {
             "specs": {"source": "s", "commit": None},
             "totals": {"rules": 4, "tagged": 4, "covered": 1, "table_rows": 0},
@@ -1183,9 +1212,9 @@ class ExclusionTests(unittest.TestCase):
                     "covered": 1,
                     "table_rows": 0,
                     "uncovered": [
-                        {**rule, "key": "req-core-002"},
-                        {**rule, "key": "req-core-003"},
-                        {**rule, "key": "req-core-004", "id_problem": "duplicate"},
+                        rule("req-core-002"),
+                        rule("req-core-003"),
+                        {**rule("req-core-004"), "id_problem": "duplicate"},
                     ],
                 }
             ],
@@ -1220,9 +1249,8 @@ class ExclusionTests(unittest.TestCase):
                     "listed twice",
                 ),
             ]:
-                with self.subTest(message=message):
-                    with self.assertRaisesRegex(ValueError, message):
-                        gap_report.load_exclusions(self.write(directory, data))
+                with self.subTest(message=message), self.assertRaisesRegex(ValueError, message):
+                    gap_report.load_exclusions(self.write(directory, data))
             with self.assertRaisesRegex(ValueError, "cannot read exclusions"):
                 gap_report.load_exclusions(Path(directory) / "missing.json")
 
@@ -1280,13 +1308,9 @@ class ExclusionTests(unittest.TestCase):
         # would pass 2 of 3 rules against a floor just above it.
         report = self.report()
         report["drafts"][0].update({"rules": 3, "covered": 2})
-        _, failures = gap_report.check_fail_under(
-            report, [gap_report.parse_fail_under("core=66.66666666666667%")]
-        )
+        _, failures = gap_report.check_fail_under(report, [gap_report.parse_fail_under("core=66.66666666666667%")])
         self.assertEqual(len(failures), 1)
-        _, failures = gap_report.check_fail_under(
-            report, [gap_report.parse_fail_under("core=66.66666666666666%")]
-        )
+        _, failures = gap_report.check_fail_under(report, [gap_report.parse_fail_under("core=66.66666666666666%")])
         self.assertEqual(failures, [])
 
     def test_check_fail_under_shows_oversized_floors(self) -> None:
@@ -1301,7 +1325,7 @@ class ExclusionTests(unittest.TestCase):
         self.assertEqual(gap_report.parse_fail_under("core=64"), ("core", 64.0, False))
         self.assertEqual(gap_report.parse_fail_under("tempo-charge=80.5%"), ("tempo-charge", 80.5, True))
         for value in ["core", "core=", "core=-1", "Core=1", "core=101%"]:
-            with self.subTest(value=value), self.assertRaises(Exception):
+            with self.subTest(value=value), self.assertRaises(argparse.ArgumentTypeError):
                 gap_report.parse_fail_under(value)
 
 
@@ -1309,7 +1333,7 @@ class FixtureTests(unittest.TestCase):
     def test_checked_in_fixtures_load(self) -> None:
         self.assertIsInstance(load_claims(), list)
         profiles = load_profiles()
-        self.assertIn("core", profiles["go"]["profile"])
+        self.assertIn("core", profiles["go"].profile)
 
     def test_claims_from_vectors_and_flows(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -1320,7 +1344,7 @@ class FixtureTests(unittest.TestCase):
                 "version": "1.0.0",
                 "description": "d",
                 "spec_ref": "s",
-                "commands": {"generate": "generate-challenge-id"},
+                "commands": {"generate": "challenge.id"},
                 "scenarios": [
                     {
                         "name": "one",
@@ -1353,10 +1377,7 @@ class FixtureTests(unittest.TestCase):
             claims = load_claims(vectors, flows)
 
         self.assertEqual(
-            [
-                (claim.source, claim.requirements, claim.operation or claim.flow_mode)
-                for claim in claims
-            ],
+            [(claim.source, claim.requirements, claim.operation or claim.flow_mode) for claim in claims],
             [
                 ("vectors/a.json#one", ["req-core-001"], "challenge.id"),
                 ("flows/flows.json#f", ["req-core-002"], "ordinary"),
@@ -1365,9 +1386,7 @@ class FixtureTests(unittest.TestCase):
 
     def test_schemas_check_requirement_ids(self) -> None:
         case = {"name": "f", "path": "/f", "requirements": ["req-core-001"]}
-        validate_value(
-            {"version": "1.0.0", "cases": [case]}, "flow-cases.schema.json", "flows"
-        )
+        validate_value({"version": "1.0.0", "cases": [case]}, "flow-cases.schema.json", "flows")
         for bad in (["core-001"], ["req-core-1"], [], ["req-core-001", "req-core-001"]):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 validate_value(
@@ -1524,17 +1543,13 @@ def rules_in(body: str) -> list[Requirement]:
 
 class KramdownReadingTests(unittest.TestCase):
     def test_wrapped_two_word_keywords_keep_their_strength(self) -> None:
-        first, second = rules_in(
-            "Clients MUST\nNOT retry.\n\nIt is NOT\nRECOMMENDED; servers SHOULD\nNOT x.\n"
-        )
+        first, second = rules_in("Clients MUST\nNOT retry.\n\nIt is NOT\nRECOMMENDED; servers SHOULD\nNOT x.\n")
         self.assertEqual(first.keywords, ["MUST NOT"])
         self.assertEqual(second.keywords, ["NOT RECOMMENDED", "SHOULD NOT"])
 
     def test_comments_are_removed_where_they_open_and_close(self) -> None:
         # A comment line inside a paragraph stays inside it, so the IAL still tags it.
-        (rule,) = rules_in(
-            "P MUST three\n<!-- hidden MAY x -->\ncontinues here.\n{: #req-tempo-charge-003}\n"
-        )
+        (rule,) = rules_in("P MUST three\n<!-- hidden MAY x -->\ncontinues here.\n{: #req-tempo-charge-003}\n")
         self.assertEqual(
             (rule.text, rule.keywords, rule.req_id),
             ("P MUST three continues here.", ["MUST"], "req-tempo-charge-003"),
@@ -1546,8 +1561,9 @@ class KramdownReadingTests(unittest.TestCase):
             # a comment that opens mid-line hides its keywords
             "Mid <!-- inline OPTIONAL --> text REQUIRED five.\n": [["REQUIRED"]],
             # kramdown {::comment} blocks and spans
-            "{::comment}\nCommented MUST NOT six.\n{:/comment}\n\n"
-            "Inline {::comment}MAY{:/comment} plain SHOULD.\n": [["SHOULD"]],
+            "{::comment}\nCommented MUST NOT six.\n{:/comment}\n\nInline {::comment}MAY{:/comment} plain SHOULD.\n": [
+                ["SHOULD"]
+            ],
             "{::comment}\nGone MUST.\n{:/}\n": [],
             # a '<!--' in a code span opens no comment
             "Quoted \x60<!--\x60 MUST stay.\n\nNext MAY.\n": [["MUST"], ["MAY"]],
@@ -1598,7 +1614,7 @@ class KramdownReadingTests(unittest.TestCase):
             # an unmatched backtick is literal text, so the MUST after it is prose
             "A \x60 MUST b and \x60c\x60 MAY.\n": [["MAY", "MUST"]],
             "Link [x](https://e.com/MUST) ten MAY.\n": [["MAY"]],
-            "Only [x](https://e.com/MUST \"MUST\") and <https://e.com/MUST>.\n": [],
+            'Only [x](https://e.com/MUST "MUST") and <https://e.com/MUST>.\n': [],
         }
         for body, expected in cases.items():
             with self.subTest(body=body):
@@ -1654,9 +1670,7 @@ class KramdownReadingTests(unittest.TestCase):
         )
         # Text between the front matter's closing '---' and the first named section
         # belongs to no section, so kramdown-rfc drops it.
-        requirements, _, _ = read_draft(
-            "", header="---\ntitle: T\n---\n\nLoose MUST.\n\n--- middle\n\nKept MUST.\n"
-        )
+        requirements, _, _ = read_draft("", header="---\ntitle: T\n---\n\nLoose MUST.\n\n--- middle\n\nKept MUST.\n")
         self.assertEqual([r.text for r in requirements], ["Kept MUST."])
 
 
@@ -1672,19 +1686,15 @@ class CoverageCorrectnessTests(unittest.TestCase):
                 },
             )
             requirements, warnings, table_rows, files = extract_all(specs, RENDER)
-        claims = [
-            Claim("vectors/a.json#x", ["req-tempo-charge-001", "req-core-001", "req-tempo-charge-002"])
-        ]
-        profiles = {"go": {"profile": ["tempo-charge"], "capabilities": []}}
-        report = build_report(
-            requirements, claims, profiles, warnings, {}, table_rows, draft_files=files
-        )
+        claims = [Claim("vectors/a.json#x", ["req-tempo-charge-001", "req-core-001", "req-tempo-charge-002"])]
+        profiles = {"go": AdapterProfile(profile=["tempo-charge"], capabilities=[])}
+        report = build_report(requirements, claims, profiles, warnings, {}, table_rows, draft_files=files)
         (draft,) = report["drafts"]
         # Only W's ID is its own: one claim on a shared or foreign ID covers nothing.
         self.assertEqual((draft["rules"], draft["tagged"], draft["covered"]), (4, 4, 1))
         self.assertEqual(report["profiles"]["go"]["drafts"]["tempo-charge"]["covered"], 1)
         self.assertEqual(
-            sorted(rule.get("id_problem") for rule in draft["uncovered"]),
+            sorted(rule.get("id_problem", "") for rule in draft["uncovered"]),
             ["duplicate", "duplicate", "foreign"],
         )
         self.assertIn("[duplicate ID, not credited]", render_markdown(report))
@@ -1701,10 +1711,8 @@ class CoverageCorrectnessTests(unittest.TestCase):
                 },
             )
             requirements, warnings, table_rows, files = extract_all(specs, RENDER)
-        profiles = {"go": {"profile": ["tempo-charge"], "capabilities": []}}
-        report = build_report(
-            requirements, [], profiles, warnings, {}, table_rows, draft_files=files
-        )
+        profiles = {"go": AdapterProfile(profile=["tempo-charge"], capabilities=[])}
+        report = build_report(requirements, [], profiles, warnings, {}, table_rows, draft_files=files)
         entries = {entry["draft"]: entry for entry in report["drafts"]}
         self.assertEqual((entries["tempo-charge"]["rules"], entries["tempo-charge"]["table_rows"]), (0, 1))
         self.assertEqual(report["totals"]["table_rows"], 1)
@@ -1726,9 +1734,7 @@ class CoverageCorrectnessTests(unittest.TestCase):
     def www_authenticate_vector(self, **commands: str) -> dict:
         vector = json.loads((VECTORS_DIR / "www-authenticate.json").read_text(encoding="utf-8"))
         scenario = {
-            key: value
-            for key, value in vector["scenarios"][0].items()
-            if key not in ("adapters", "sdkVersions")
+            key: value for key, value in vector["scenarios"][0].items() if key not in ("adapters", "sdkVersions")
         }
         scenario.update(name="tagged", tests={"parse": True}, requirements=["req-core-001"])
         vector["commands"] = commands or vector["commands"]
@@ -1739,11 +1745,16 @@ class CoverageCorrectnessTests(unittest.TestCase):
         (claim,) = self.load_vector_claims(self.www_authenticate_vector(parse="parse-nonsense"))
         self.assertIn("maps to no adapter operation", claim.runner_error or "")
         requirement = Requirement(
-            draft="core", file="specs/x.md", line=1, section="",
-            text="A MUST b.", req_id="req-core-001", keywords=["MUST"],
+            draft="core",
+            file="specs/x.md",
+            line=1,
+            section="",
+            text="A MUST b.",
+            req_id="req-core-001",
+            keywords=["MUST"],
         )
         warnings: list[str] = []
-        profiles = {"go": {"profile": ["core"], "capabilities": ["challenge.parse"]}}
+        profiles = {"go": AdapterProfile(profile=["core"], capabilities=["challenge.parse"])}
         report = build_report([requirement], [claim], profiles, warnings, {})
         self.assertEqual(report["totals"]["covered"], 0)
         self.assertEqual(report["profiles"]["go"]["drafts"]["core"]["covered"], 0)
@@ -1751,7 +1762,9 @@ class CoverageCorrectnessTests(unittest.TestCase):
     def test_version_resolution_follows_sibling_adapter_selection(self) -> None:
         vector = self.www_authenticate_vector()
         sibling = dict(
-            vector["scenarios"][0], name="sibling", adapters=["go"],
+            vector["scenarios"][0],
+            name="sibling",
+            adapters=["go"],
             sdkVersions={"rust": ">=1.0.0", "go": ">=0.1.0"},
         )
         del sibling["requirements"]
@@ -1770,9 +1783,7 @@ class CoverageCorrectnessTests(unittest.TestCase):
     def test_sibling_constraints_only_need_to_resolve_and_parse(self) -> None:
         # A prerelease SDK fails a sibling's range, but only that sibling is skipped.
         applies = version_checker([], resolver=lambda adapter: "1.0.0-beta.1")
-        claim = Claim(
-            "vectors/a.json#x", ["req-core-001"], file_constraints={"rust": (">=2.0.0",)}
-        )
+        claim = Claim("vectors/a.json#x", ["req-core-001"], file_constraints={"rust": (">=2.0.0",)})
         self.assertTrue(claim_applies(claim, "rust", [], applies))
 
     def test_failing_resolver_runs_once_per_adapter(self) -> None:
@@ -1797,7 +1808,9 @@ class CoverageCorrectnessTests(unittest.TestCase):
             def run(*args: str) -> str:
                 return subprocess.run(
                     ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t", *args],
-                    check=True, capture_output=True, text=True,
+                    check=True,
+                    capture_output=True,
+                    text=True,
                 ).stdout.strip()
 
             run("init", "-q")
@@ -1849,8 +1862,10 @@ class CyclopsFindingTests(unittest.TestCase):
     def test_comments_in_later_table_rows_hide_their_keywords(self) -> None:
         # body: (rule keywords, keyword table rows)
         cases = {
-            "| a | b |\n|---|---|\n| x <!-- MUST --> | y |\n"
-            "| z {::comment}SHOULD{:/comment} | w |\n\nAfter.\n": ([], 0),
+            "| a | b |\n|---|---|\n| x <!-- MUST --> | y |\n| z {::comment}SHOULD{:/comment} | w |\n\nAfter.\n": (
+                [],
+                0,
+            ),
             "| a | b |\n|---|---|\n| x <!-- MUST --> | REQUIRED |\n\nAfter.\n": ([], 1),
             # a comment a row leaves open hides the lines it runs over
             "| a | b |\n| x <!-- open | y |\nMUST hidden -->\n\nAfter.\n": ([], 0),
@@ -1865,8 +1880,13 @@ class CyclopsFindingTests(unittest.TestCase):
     def test_vector_claims_no_adapter_runs_are_not_suite_coverage(self) -> None:
         requirements = [
             Requirement(
-                draft="core", file="specs/x.md", line=n, section="",
-                text=f"A MUST {n}.", req_id=f"req-core-00{n}", keywords=["MUST"],
+                draft="core",
+                file="specs/x.md",
+                line=n,
+                section="",
+                text=f"A MUST {n}.",
+                req_id=f"req-core-00{n}",
+                keywords=["MUST"],
             )
             for n in range(1, 6)
         ]
@@ -1880,7 +1900,9 @@ class CyclopsFindingTests(unittest.TestCase):
             Claim("vectors/a.json#sel", ["req-core-003"], operation="challenge.format", adapters=["go"]),
             # sdkVersions rule out the only adapter with the operation
             Claim(
-                "vectors/a.json#ver", ["req-core-004"], operation="challenge.format",
+                "vectors/a.json#ver",
+                ["req-core-004"],
+                operation="challenge.format",
                 sdk_versions={"rust": ">=9.0.0"},
             ),
             # raw_http flow cases check the reference server without an adapter
@@ -1890,9 +1912,7 @@ class CyclopsFindingTests(unittest.TestCase):
         ]
         warnings: list[str] = []
         applies = version_checker(warnings, resolver=lambda adapter: "1.0.0")
-        report = build_report(
-            requirements, claims, {}, warnings, {}, version_applies=applies, adapters=adapters
-        )
+        report = build_report(requirements, claims, {}, warnings, {}, version_applies=applies, adapters=adapters)
         self.assertEqual(sorted(report["coverage"]), ["req-core-001", "req-core-005"])
         self.assertEqual(report["totals"]["covered"], 2)
         self.assertEqual(
@@ -1903,7 +1923,7 @@ class CyclopsFindingTests(unittest.TestCase):
 
     def test_unknown_ids_reported_on_claims_that_cover_nothing(self) -> None:
         requirements = [
-            Requirement("core", "draft-core.md", "x", 1, "MUST", "req-core-001", None),
+            Requirement("core", "draft-core.md", 1, "x", "MUST", "req-core-001"),
         ]
         claims = [
             # never run, so it covers nothing, but its unknown ID must still be reported
@@ -1912,9 +1932,7 @@ class CyclopsFindingTests(unittest.TestCase):
             Claim("vectors/a.json#op", ["req-core-999"], operation="receipt.parse"),
         ]
         warnings: list[str] = []
-        report = build_report(
-            requirements, claims, {}, warnings, {}, adapters={"go": ["challenge.parse"]}
-        )
+        report = build_report(requirements, claims, {}, warnings, {}, adapters={"go": ["challenge.parse"]})
         self.assertEqual(report["coverage"], {})
         self.assertEqual(report["unknown_references"], ["req-core-998", "req-core-999"])
         self.assertEqual(
@@ -1924,30 +1942,29 @@ class CyclopsFindingTests(unittest.TestCase):
         markdown = render_markdown(report)
         self.assertIn("req-core-998\x60: flows/flows.json\\#s", markdown)
 
+
 class FlowOperationsTest(unittest.TestCase):
     def test_operations_follow_what_flow_runner_calls(self) -> None:
-        receipt = {"receipt": {"status": "success"}}
+        receipt = golden({"receipt": {"status": "success"}})
         # An invalid_www_authenticate case ends at challenge.parse's rejection.
-        self.assertEqual(
-            flow_operations({"invalid_www_authenticate": True}, receipt), ("challenge.parse",)
-        )
+        self.assertEqual(flow_operations(flow_case({"invalid_www_authenticate": True}), receipt), ("challenge.parse",))
         # A successful retry with a Receipt also calls receipt.parse.
         self.assertEqual(
-            flow_operations({}, receipt),
+            flow_operations(flow_case({}), receipt),
             ("challenge.parse", "credential.format", "receipt.parse"),
         )
         self.assertEqual(
-            flow_operations({}, {"receipt": None}), ("challenge.parse", "credential.format")
+            flow_operations(flow_case({}), golden({"receipt": None})), ("challenge.parse", "credential.format")
         )
-        self.assertEqual(flow_operations({}, None), ("challenge.parse", "credential.format"))
+        self.assertEqual(flow_operations(flow_case({}), None), ("challenge.parse", "credential.format"))
 
     def test_the_answering_case_decides_invalid_www_authenticate(self) -> None:
-        receipt = {"receipt": {"status": "success"}}
-        flagged = {"name": "f", "path": "/f", "invalid_www_authenticate": True}
-        valid = {"name": "v", "path": "/v"}
+        receipt = golden({"receipt": {"status": "success"}})
+        flagged = flow_case({"name": "f", "path": "/f", "invalid_www_authenticate": True})
+        valid = flow_case({"name": "v", "path": "/v"})
         # The flag on the claiming case is moot when the challenge comes from a valid case:
         # the parse succeeds and flow_runner goes on to credential.format.
-        via_valid = {**flagged, "challenge_path": "/v"}
+        via_valid = flagged.model_copy(update={"challenge_path": "/v"})
         cases = {"/f": flagged, "/v": valid}
         self.assertEqual(
             flow_operations(via_valid, receipt, first_challenge_case(via_valid, cases)),
@@ -1955,13 +1972,13 @@ class FlowOperationsTest(unittest.TestCase):
         )
         # A claiming case without the flag whose challenge comes from a flagged case
         # ends at the parse's rejection.
-        via_flagged = {"name": "c", "path": "/c", "challenge_path": "/f"}
+        via_flagged = flow_case({"name": "c", "path": "/c", "challenge_path": "/f"})
         self.assertEqual(
             flow_operations(via_flagged, receipt, first_challenge_case(via_flagged, cases)),
             ("challenge.parse",),
         )
         # A redirect lands on the case that answers.
-        redirect = {"name": "r", "path": "/r", "redirect_to": "/f"}
+        redirect = flow_case({"name": "r", "path": "/r", "redirect_to": "/f"})
         self.assertEqual(first_challenge_case(redirect, {**cases, "/r": redirect}), flagged)
 
     def test_profile_credit_needs_every_operation_the_case_calls(self) -> None:
@@ -1984,41 +2001,35 @@ class FlowOperationsTest(unittest.TestCase):
 
     def test_redirect_chains_stop_where_urllib_does(self) -> None:
         def chain(count: int) -> dict[str, dict[str, str]]:
-            cases = {
-                f"/c{i}": {"path": f"/c{i}", "redirect_to": f"/c{i + 1}"} for i in range(count)
-            }
+            cases = {f"/c{i}": {"path": f"/c{i}", "redirect_to": f"/c{i + 1}"} for i in range(count)}
             cases[f"/c{count}"] = {"path": f"/c{count}"}
             return cases
 
         # urllib follows 10 redirects; the 11th 302 is the response flow_runner sees.
         ten = chain(10)
-        self.assertTrue(answers_challenge(ten["/c0"], ten))
+        self.assertTrue(answers(ten["/c0"], ten))
         eleven = chain(11)
-        self.assertFalse(answers_challenge(eleven["/c0"], eleven))
+        self.assertFalse(answers(eleven["/c0"], eleven))
         # A chain longer than the recursion limit ends without RecursionError.
         long = chain(3000)
-        self.assertFalse(answers_challenge(long["/c0"], long))
+        self.assertFalse(answers(long["/c0"], long))
         ten["/c1"]["redirect_to"] = "/c0"
-        self.assertFalse(answers_challenge(ten["/c0"], ten))
+        self.assertFalse(answers(ten["/c0"], ten))
 
 
 class OperationInputErrorTest(unittest.TestCase):
     def test_positive_scenario_with_schema_invalid_input_runs_no_sdk(self) -> None:
         # The runner validates a positive operation scenario's request before starting
         # the adapter, so an input the schema rejects never reaches an SDK.
-        vector = {"commands": {"operation": "challenge.parse"}}
+        vector = vector_file({"operation": "challenge.parse"})
         bad = {"name": "bad", "input": {"header": 1}, "expected": {"ok": True}}
-        self.assertIn(
-            "adapter request schema", operation_input_error(vector, bad, "v") or ""
-        )
+        self.assertIn("adapter request schema", operation_input_error(vector, scenario(bad), "v") or "")
         # A negative scenario skips validation and reaches the SDK.
-        self.assertIsNone(
-            operation_input_error(vector, {**bad, "expected": {"ok": False}}, "v")
-        )
-        good = {"name": "good", "input": {"header": "Payment x"}, "expected": {"ok": True}}
+        self.assertIsNone(operation_input_error(vector, scenario({**bad, "expected": {"ok": False}}), "v"))
+        good = scenario({"name": "good", "input": {"header": "Payment x"}, "expected": {"ok": True}})
         self.assertIsNone(operation_input_error(vector, good, "v"))
         # Legacy command vectors are not checked.
-        self.assertIsNone(operation_input_error({"commands": {"parse": "p"}}, bad, "v"))
+        self.assertIsNone(operation_input_error(vector_file({"parse": "p"}), scenario(bad), "v"))
 
 
 class LookupPathEncodingTest(unittest.TestCase):
@@ -2047,13 +2058,11 @@ class ManifestAndFlowEdgeCasesTest(unittest.TestCase):
             vectors = Path(directory) / "vectors"
             vectors.mkdir()
             claims = load_claims(vectors, flows)
-        self.assertEqual(
-            [claim.runner_error is None for claim in claims], [False, False, True]
-        )
+        self.assertEqual([claim.runner_error is None for claim in claims], [False, False, True])
 
     def test_unparsable_redirect_target_is_not_followed(self) -> None:
         cases = {"/a": {"path": "/a", "redirect_to": "http://["}}
-        self.assertFalse(answers_challenge(cases["/a"], cases))
+        self.assertFalse(answers(cases["/a"], cases))
         self.assertIsNone(lookup_path("//[", ""))
 
     def test_later_manifest_without_profile_drops_earlier_profile(self) -> None:
@@ -2081,7 +2090,7 @@ class MarkdownEscapingTest(unittest.TestCase):
         # and pipes must not add a table row or heading, and a backtick in a key must
         # not close its code span.
         hostile = "evil\n| fake | 1 | 1 | 1 | 1 |\n# Heading"
-        report = {
+        report: Report = {
             "specs": {"source": "s", "commit": "c"},
             "totals": {"rules": 1, "tagged": 0, "covered": 0, "table_rows": 0},
             "drafts": [
@@ -2093,19 +2102,18 @@ class MarkdownEscapingTest(unittest.TestCase):
                     "covered": 0,
                     "table_rows": 0,
                     "uncovered": [
-                        {"key": "a\x60b", "line": 3, "excerpt": "MUST <b>x</b> [l](u)"}
+                        {"key": "a\x60b", "line": 3, "section": "", "keywords": [], "excerpt": "MUST <b>x</b> [l](u)"}
                     ],
                 }
             ],
+            "coverage": {},
             "profiles": {},
             "unknown_references": [],
             "unknown_reference_sources": {},
             "warnings": ["w\n## injected"],
         }
         lines = render_markdown(report).splitlines()
-        self.assertIn(
-            "| evil \\| fake \\| 1 \\| 1 \\| 1 \\| 1 \\| \\# Heading | 1 | 0 | 0 | 0 |", lines
-        )
+        self.assertIn("| evil \\| fake \\| 1 \\| 1 \\| 1 \\| 1 \\| \\# Heading | 1 | 0 | 0 | 0 |", lines)
         self.assertIn("### evil \\| fake \\| 1 \\| 1 \\| 1 \\| 1 \\| \\# Heading (specs/x\\|y.md)", lines)
         self.assertIn("- w \\#\\# injected", lines)
         self.assertIn("- \x60\x60a\x60b\x60\x60 (line 3): MUST \\<b\\>x\\</b\\> \\[l\\](u)", lines)
@@ -2121,104 +2129,105 @@ class MarkdownEscapingTest(unittest.TestCase):
 class FlowModeForcedStatusTest(unittest.TestCase):
     def test_forced_non_402_status_is_server_only_coverage(self) -> None:
         # flow_runner stops at the first non-402 response, before any adapter call.
-        self.assertEqual(flow_mode({"name": "e", "path": "/e", "force_status": 500}), "raw_http")
+        self.assertEqual(mode_of({"name": "e", "path": "/e", "force_status": 500}), "raw_http")
         # A forced 402 carries no WWW-Authenticate either, so the adapter is never called.
-        self.assertEqual(flow_mode({"name": "p", "path": "/p", "force_status": 402}), "raw_http")
+        self.assertEqual(mode_of({"name": "p", "path": "/p", "force_status": 402}), "raw_http")
         # The first request goes to challenge_path's case, so its forced status decides.
         forced = {"name": "f", "path": "/f", "force_status": 500}
         via = {"name": "v", "path": "/v", "challenge_path": "/f"}
-        self.assertEqual(flow_mode(via, {"/f": forced, "/v": via}), "raw_http")
-        self.assertEqual(flow_mode({"name": "o", "path": "/o", "challenge_path": "/v"}, {"/v": via}), "ordinary")
+        self.assertEqual(mode_of(via, {"/f": forced, "/v": via}), "raw_http")
+        self.assertEqual(mode_of({"name": "o", "path": "/o", "challenge_path": "/v"}, {"/v": via}), "ordinary")
         # Nor does a no_payment, discovery or JSON-RPC case answer with a challenge.
         for flag in ("no_payment", "discovery", "json_rpc"):
             target = {"name": "t", "path": "/t", flag: True}
             via_flag = {"name": "w", "path": "/w", "challenge_path": "/t"}
-            self.assertEqual(flow_mode(via_flag, {"/t": target, "/w": via_flag}), "raw_http")
+            self.assertEqual(mode_of(via_flag, {"/t": target, "/w": via_flag}), "raw_http")
         self.assertEqual(
-            flow_mode({"name": "c", "path": "/c", "force_status": 500, "client_flow": True}),
+            mode_of({"name": "c", "path": "/c", "force_status": 500, "client_flow": True}),
             "client_flow",
         )
 
     def test_cases_the_server_never_answers_with_a_challenge(self) -> None:
         # The server looks cases up by pathname, so a query or fragment in path is a 404.
-        self.assertEqual(flow_mode({"name": "q", "path": "/q?x=1"}), "raw_http")
-        self.assertEqual(flow_mode({"name": "h", "path": "/h#f"}), "raw_http")
+        self.assertEqual(mode_of({"name": "q", "path": "/q?x=1"}), "raw_http")
+        self.assertEqual(mode_of({"name": "h", "path": "/h#f"}), "raw_http")
         # A missing challenge_path case fails in flow_runner before any adapter call.
-        self.assertEqual(flow_mode({"name": "m", "path": "/m", "challenge_path": "/none"}, {}), "raw_http")
+        self.assertEqual(mode_of({"name": "m", "path": "/m", "challenge_path": "/none"}, {}), "raw_http")
 
     def test_request_mpp_charge_rejects_never_reaches_the_adapter(self) -> None:
         # compliance-server.ts validates request with zod before it answers 402.
         full = {"amount": "1", "currency": "USD", "recipient": "m", "expires": "2099-01-01T00:00:00Z"}
-        self.assertEqual(flow_mode({"name": "d", "path": "/d"}), "ordinary")
-        self.assertEqual(flow_mode({"name": "f", "path": "/f", "request": full}), "ordinary")
-        self.assertEqual(flow_mode({"name": "r", "path": "/r", "request": {**full, "resource": "/r"}}), "ordinary")
+        self.assertEqual(mode_of({"name": "d", "path": "/d"}), "ordinary")
+        self.assertEqual(mode_of({"name": "f", "path": "/f", "request": full}), "ordinary")
+        self.assertEqual(mode_of({"name": "r", "path": "/r", "request": {**full, "resource": "/r"}}), "ordinary")
         missing = {k: v for k, v in full.items() if k != "expires"}
-        self.assertEqual(flow_mode({"name": "m", "path": "/m", "request": missing}), "raw_http")
-        self.assertEqual(flow_mode({"name": "n", "path": "/n", "request": {**full, "amount": 1}}), "raw_http")
-        self.assertEqual(flow_mode({"name": "x", "path": "/x", "request": {**full, "resource": 2}}), "raw_http")
+        self.assertEqual(mode_of({"name": "m", "path": "/m", "request": missing}), "raw_http")
+        self.assertEqual(mode_of({"name": "n", "path": "/n", "request": {**full, "amount": 1}}), "raw_http")
+        self.assertEqual(mode_of({"name": "x", "path": "/x", "request": {**full, "resource": 2}}), "raw_http")
 
     def test_redirect_reaches_the_adapter_only_through_a_challenge_case(self) -> None:
         paid = {"name": "t", "path": "/t"}
         free = {"name": "n", "path": "/n", "no_payment": True}
         cases = {"/t": paid, "/n": free}
-        self.assertEqual(flow_mode({"name": "r", "path": "/r", "redirect_to": "/t"}, cases), "ordinary")
-        self.assertEqual(flow_mode({"name": "r", "path": "/r", "redirect_to": "/n"}, cases), "raw_http")
-        self.assertEqual(flow_mode({"name": "r", "path": "/r", "redirect_to": "/gone"}, cases), "raw_http")
+        self.assertEqual(mode_of({"name": "r", "path": "/r", "redirect_to": "/t"}, cases), "ordinary")
+        self.assertEqual(mode_of({"name": "r", "path": "/r", "redirect_to": "/n"}, cases), "raw_http")
+        self.assertEqual(mode_of({"name": "r", "path": "/r", "redirect_to": "/gone"}, cases), "raw_http")
         # The server's second listener on port + 1 serves the same cases; no other offset listens.
         self.assertEqual(
-            flow_mode({"name": "r", "path": "/r", "redirect_to": "/t", "redirect_to_port_offset": 1}, cases),
+            mode_of({"name": "r", "path": "/r", "redirect_to": "/t", "redirect_to_port_offset": 1}, cases),
             "ordinary",
         )
         self.assertEqual(
-            flow_mode({"name": "r", "path": "/r", "redirect_to": "/n", "redirect_to_port_offset": 1}, cases),
+            mode_of({"name": "r", "path": "/r", "redirect_to": "/n", "redirect_to_port_offset": 1}, cases),
             "raw_http",
         )
         self.assertEqual(
-            flow_mode({"name": "r", "path": "/r", "redirect_to": "/t", "redirect_to_port_offset": 2}, cases),
+            mode_of({"name": "r", "path": "/r", "redirect_to": "/t", "redirect_to_port_offset": 2}, cases),
             "raw_http",
         )
-        self.assertEqual(
-            flow_mode({"name": "r", "path": "/r", "redirect_to": "/t", "redirect_to_port_offset": True}, cases),
-            "raw_http",
-        )
-        self.assertEqual(flow_mode({"name": "r", "path": "/r", "redirect_to": "http://x/t"}, cases), "raw_http")
+        self.assertEqual(mode_of({"name": "r", "path": "/r", "redirect_to": "http://x/t"}, cases), "raw_http")
         # The server redirects before it looks at no_payment.
         via = {"name": "v", "path": "/v", "challenge_path": "/np"}
         both = {"/np": {"name": "np", "path": "/np", "no_payment": True, "redirect_to": "/t"}, **cases}
-        self.assertEqual(flow_mode(via, both), "ordinary")
-        loop = {"/a": {"name": "a", "path": "/a", "redirect_to": "/b"}, "/b": {"name": "b", "path": "/b", "redirect_to": "/a"}}
-        self.assertEqual(flow_mode(loop["/a"], loop), "raw_http")
+        self.assertEqual(mode_of(via, both), "ordinary")
+        loop = {
+            "/a": {"name": "a", "path": "/a", "redirect_to": "/b"},
+            "/b": {"name": "b", "path": "/b", "redirect_to": "/a"},
+        }
+        self.assertEqual(mode_of(loop["/a"], loop), "raw_http")
         # The first request uses the challenge_path case's own method, not the claiming case's.
         put_redirect = {"/pr": {"name": "pr", "path": "/pr", "redirect_to": "/t", "http_method": "PUT"}, **cases}
-        self.assertEqual(flow_mode({"name": "c", "path": "/c", "challenge_path": "/pr"}, put_redirect), "raw_http")
+        self.assertEqual(mode_of({"name": "c", "path": "/c", "challenge_path": "/pr"}, put_redirect), "raw_http")
         get_redirect = {"/gr": {"name": "gr", "path": "/gr", "redirect_to": "/t"}, **cases}
         self.assertEqual(
-            flow_mode({"name": "c", "path": "/c", "challenge_path": "/gr", "http_method": "PUT"}, get_redirect), "ordinary"
+            mode_of({"name": "c", "path": "/c", "challenge_path": "/gr", "http_method": "PUT"}, get_redirect),
+            "ordinary",
         )
         # urllib follows a 302 only for GET, HEAD and POST.
         for method, mode in [("POST", "ordinary"), ("HEAD", "ordinary"), ("PUT", "raw_http"), ("DELETE", "raw_http")]:
             case = {"name": "r", "path": "/r", "redirect_to": "/t", "http_method": method}
-            self.assertEqual(flow_mode(case, cases), mode, method)
+            self.assertEqual(mode_of(case, cases), mode, method)
 
     def test_flow_case_must_be_found_and_answer_402(self) -> None:
         cases = {"/t": {"name": "t", "path": "/t"}}
         # flow_runner appends initial_query; a query keeps the pathname, a path does not.
-        self.assertEqual(flow_mode({"name": "q", "path": "/q", "initial_query": "?a=1"}, cases), "ordinary")
-        self.assertEqual(flow_mode({"name": "q", "path": "/q", "initial_query": "/missing"}, cases), "raw_http")
+        self.assertEqual(mode_of({"name": "q", "path": "/q", "initial_query": "?a=1"}, cases), "ordinary")
+        self.assertEqual(mode_of({"name": "q", "path": "/q", "initial_query": "/missing"}, cases), "raw_http")
         via = {"name": "v", "path": "/v", "challenge_path": "/c"}
         bad = {"/c": {"name": "c", "path": "/c", "initial_query": "/x"}, **cases}
-        self.assertEqual(flow_mode(via, bad), "raw_http")
+        self.assertEqual(mode_of(via, bad), "raw_http")
         # The server keys cases by the normalized pathname: these never match.
         for path in ["/a/../b", "/a/./b", "/a/%2e%2e/b", "/a\\b"]:
-            self.assertEqual(flow_mode({"name": "u", "path": path}, cases), "raw_http", path)
+            self.assertEqual(mode_of({"name": "u", "path": path}, cases), "raw_http", path)
         # urllib never sends these at all.
         for path in ["/a b", "/caf\u00e9"]:
-            self.assertEqual(flow_mode({"name": "u", "path": path}, cases), "unsent", path)
-        self.assertEqual(flow_mode({"name": "p", "path": "/a%20b"}, cases), "ordinary")
+            self.assertEqual(mode_of({"name": "u", "path": path}, cases), "unsent", path)
+        self.assertEqual(mode_of({"name": "p", "path": "/a%20b"}, cases), "ordinary")
         # A problem-details case answers with its own status; only 402 has a challenge.
         for status, mode in [(402, "ordinary"), (400, "raw_http"), (500, "raw_http")]:
-            case = {"name": "pd", "path": "/pd", "expect_problem_details": {"status": status}}
-            self.assertEqual(flow_mode(case, cases), mode, status)
+            problem = {"type": "about:blank", "title": "t", "status": status}
+            case = {"name": "pd", "path": "/pd", "expect_problem_details": problem}
+            self.assertEqual(mode_of(case, cases), mode, status)
 
     def test_flow_case_without_golden_result_is_not_coverage(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -2239,11 +2248,11 @@ class FlowModeForcedStatusTest(unittest.TestCase):
     def test_empty_redirect_to_is_no_redirect(self) -> None:
         # compliance-server.ts checks if (flowCase.redirect_to), so "" never redirects.
         cases = {"/t": {"name": "t", "path": "/t"}}
-        self.assertEqual(flow_mode({"name": "e", "path": "/e", "redirect_to": ""}, cases), "ordinary")
+        self.assertEqual(mode_of({"name": "e", "path": "/e", "redirect_to": ""}, cases), "ordinary")
         self.assertEqual(
-            flow_mode({"name": "e", "path": "/e", "redirect_to": "", "redirect_to_port_offset": 1}, cases), "ordinary"
+            mode_of({"name": "e", "path": "/e", "redirect_to": "", "redirect_to_port_offset": 1}, cases), "ordinary"
         )
-        self.assertEqual(flow_mode({"name": "e", "path": "/e", "redirect_to": "", "no_payment": True}, cases), "raw_http")
+        self.assertEqual(mode_of({"name": "e", "path": "/e", "redirect_to": "", "no_payment": True}, cases), "raw_http")
 
 
 class GenerateCommitStabilityTest(unittest.TestCase):
@@ -2252,9 +2261,7 @@ class GenerateCommitStabilityTest(unittest.TestCase):
         with (
             unittest.mock.patch.object(gap_report, "git_commit", lambda _p: next(commits)),
             unittest.mock.patch.object(gap_report, "specs_fingerprint", lambda *_: "f"),
-            unittest.mock.patch.object(
-                gap_report, "extract_all", lambda _p, _r, _d=None: ([], [], {}, {})
-            ),
+            unittest.mock.patch.object(gap_report, "extract_all", lambda _p, _r, _d=None: ([], [], {}, {})),
             self.assertRaisesRegex(ValueError, "changed while it was read"),
         ):
             gap_report.generate(Path("."), "x", RENDER)
@@ -2322,17 +2329,13 @@ class ReviewFindingTests(unittest.TestCase):
             )
             requirements, warnings, table_rows, files = extract_all(specs, RENDER)
         claims = [Claim("vectors/a.json#x", ["req-tempo-charge-01", "req-tempo-charge-002"])]
-        profiles = {"go": {"profile": ["tempo-charge"], "capabilities": []}}
-        report = build_report(
-            requirements, claims, profiles, warnings, {}, table_rows, draft_files=files
-        )
+        profiles = {"go": AdapterProfile(profile=["tempo-charge"], capabilities=[])}
+        report = build_report(requirements, claims, profiles, warnings, {}, table_rows, draft_files=files)
         (draft,) = report["drafts"]
         self.assertEqual((draft["rules"], draft["tagged"], draft["covered"]), (2, 1, 1))
         self.assertEqual(report["totals"]["tagged"], 1)
         (uncovered,) = draft["uncovered"]
-        self.assertEqual(
-            (uncovered["key"], uncovered["id_problem"]), ("req-tempo-charge-01", "malformed")
-        )
+        self.assertEqual((uncovered["key"], uncovered["id_problem"]), ("req-tempo-charge-01", "malformed"))
         self.assertEqual(report["unknown_references"], ["req-tempo-charge-01"])
         self.assertTrue(any("does not match req-<draft>-<nnn>" in w for w in warnings))
         self.assertIn("[malformed ID, not credited]", render_markdown(report))
@@ -2345,8 +2348,7 @@ class ReviewFindingTests(unittest.TestCase):
             for args in (
                 ["init", "-q"],
                 ["add", "."],
-                ["-c", "user.name=t", "-c", "user.email=t@e", "-c", "commit.gpgsign=false",
-                 "commit", "-qm", "init"],
+                ["-c", "user.name=t", "-c", "user.email=t@e", "-c", "commit.gpgsign=false", "commit", "-qm", "init"],
             ):
                 subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True)
             draft.write_text("# A\n\nX MUST hold.\n\nY MAY hold.\n", encoding="utf-8")
@@ -2354,7 +2356,9 @@ class ReviewFindingTests(unittest.TestCase):
             self.assertTrue(label and label.endswith("-dirty"))
             extract = gap_report.extract_all
 
-            def extract_then_edit(path: Path, render, drafts=None):  # type: ignore[no-untyped-def]
+            def extract_then_edit(
+                path: Path, render: gap_report.Renderer, drafts: frozenset[str] | None = None
+            ) -> tuple[list[Requirement], list[str], dict[str, int], dict[str, str]]:
                 result = extract(path, render, drafts)
                 draft.write_text("# A\n\nZ SHOULD hold.\n", encoding="utf-8")
                 return result
@@ -2375,8 +2379,7 @@ class LeadingListItemIdTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             draft = Path(directory) / "draft-tempo-charge-00.md"
             draft.write_text(
-                "# Rules\n\n- {: #req-tempo-charge-001} Clients MUST pay.\n"
-                "{: #req-tempo-charge-002}\n",
+                "# Rules\n\n- {: #req-tempo-charge-001} Clients MUST pay.\n{: #req-tempo-charge-002}\n",
                 encoding="utf-8",
             )
             requirements, warnings, _rows = extract_requirements(draft, draft.name, RENDER)
@@ -2387,11 +2390,11 @@ class LeadingListItemIdTest(unittest.TestCase):
 class SkippedTestTest(unittest.TestCase):
     def test_tests_with_null_inputs_call_nothing(self) -> None:
         # vector_runner skips a format test with no object and a parse test with no wire.
-        vector = {"commands": {"parse": "parse-challenge", "format": "format-challenge"}}
-        self.assertEqual(scenario_commands(vector, {"object": None, "tests": {"format": True}}), ())
-        self.assertEqual(scenario_commands(vector, {"wire": None, "tests": {"parse": True}}), ())
+        vector = vector_file({"parse": "parse-challenge", "format": "format-challenge"})
+        self.assertEqual(scenario_commands(vector, scenario({"object": None, "tests": {"format": True}})), ())
+        self.assertEqual(scenario_commands(vector, scenario({"wire": None, "tests": {"parse": True}})), ())
         self.assertEqual(
-            scenario_commands(vector, {"object": {}, "tests": {"format": True}}),
+            scenario_commands(vector, scenario({"object": {}, "tests": {"format": True}})),
             ("parse-challenge", "format-challenge"),
         )
 
@@ -2414,8 +2417,7 @@ class ListBoundaryTest(unittest.TestCase):
         # '- Item.\n{: #id}' puts the ID on the list; indented to the item's text it tags
         # the item (checked with kramdown-rfc).
         requirements, warnings, _ = read_draft(
-            "- Client MUST pay.\n{: #req-tempo-charge-001}\n\n"
-            "- Server MUST charge.\n  {: #req-tempo-charge-002}\n"
+            "- Client MUST pay.\n{: #req-tempo-charge-001}\n\n- Server MUST charge.\n  {: #req-tempo-charge-002}\n"
         )
         self.assertEqual([r.req_id for r in requirements], [None, "req-tempo-charge-002"])
         self.assertTrue(any("req-tempo-charge-001 goes on a list" in w for w in warnings))
@@ -2442,17 +2444,14 @@ class SetextAndEscapeTest(unittest.TestCase):
         # kramdown-rfc renders 'Title MUST x' over '===' as a section heading; after two
         # lines of text the underline is paragraph text instead.
         requirements, _, _ = read_draft(
-            "Para.\n\nHeading MUST x\n==============\n\nText MAY y.\n\n"
-            "Line one MUST\nline two\n===\n"
+            "Para.\n\nHeading MUST x\n==============\n\nText MAY y.\n\nLine one MUST\nline two\n===\n"
         )
-        self.assertEqual([r.section for r in requirements][0], "heading-must-x")
+        self.assertEqual(next(r.section for r in requirements), "heading-must-x")
         self.assertEqual([r.keywords for r in requirements], [["MAY"], ["MUST"]])
 
     def test_held_ial_on_a_setext_heading_tags_nothing(self) -> None:
         # The held ID goes on the heading; the next paragraph's rule gets none.
-        requirements, warnings, _ = read_draft(
-            "{: #req-tempo-charge-001}\nTitle\n=====\n\nX MUST hold.\n"
-        )
+        requirements, warnings, _ = read_draft("{: #req-tempo-charge-001}\nTitle\n=====\n\nX MUST hold.\n")
         self.assertEqual([r.req_id for r in requirements], [None])
         self.assertEqual(len(warnings), 1)
         self.assertIn(":14: req-tempo-charge-001 goes on a heading", warnings[0])
@@ -2550,9 +2549,7 @@ class AttributeListDefinitionTest(unittest.TestCase):
             "Q MUST b.\n    {: #req-tempo-charge-006}\n\n"
             "R MUST c.\n   {:ref2: #req-tempo-charge-004}\nS MUST d.\n{: ref2}\n"
         )
-        self.assertEqual(
-            [r.req_id for r in requirements], [None, None, None, "req-tempo-charge-004"]
-        )
+        self.assertEqual([r.req_id for r in requirements], [None, None, None, "req-tempo-charge-004"])
 
     def test_many_definitions_read_in_linear_time(self) -> None:
         # The hand-written reader parsed attribute list definitions in quadratic time and
@@ -2563,9 +2560,7 @@ class AttributeListDefinitionTest(unittest.TestCase):
         start = time.monotonic()
         requirements, warnings, _ = read_draft(body)
         self.assertLess(time.monotonic() - start, 2)
-        self.assertEqual(
-            [r.req_id for r in requirements], [f"req-tempo-charge-{i:03}" for i in range(1, 400)]
-        )
+        self.assertEqual([r.req_id for r in requirements], [f"req-tempo-charge-{i:03}" for i in range(1, 400)])
         self.assertEqual(warnings, [])
 
     def test_kramdown_failure_is_an_error(self) -> None:
@@ -2574,7 +2569,9 @@ class AttributeListDefinitionTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             specs = write_specs(
                 Path(directory),
-                {"specs/draft-tempo-charge-00.md": "# A\n\nLoop MUST stop.\n{: loop}\n\n{:loop: loop #req-tempo-charge-004}\n"},
+                {
+                    "specs/draft-tempo-charge-00.md": "# A\n\nLoop MUST stop.\n{: loop}\n\n{:loop: loop #req-tempo-charge-004}\n"
+                },
             )
             with self.assertRaisesRegex(ValueError, r"specs/draft-tempo-charge-00\.md: kramdown-rfc failed"):
                 extract_all(specs, RENDER)
@@ -2678,9 +2675,7 @@ class MarkdownConstructTests(unittest.TestCase):
             ["A MUST a.", "B MAY b.", "C SHOULD c.", "D MUST ***"],
         )
         (warning,) = warnings
-        self.assertIn(
-            "req-tempo-charge-002 is on no element kramdown-rfc renders", warning
-        )
+        self.assertIn("req-tempo-charge-002 is on no element kramdown-rfc renders", warning)
 
     def test_comments_inside_list_items(self) -> None:
         requirements, _, _ = read_draft(
@@ -2711,9 +2706,7 @@ class MarkdownConstructTests(unittest.TestCase):
         )
 
     def test_definition_lists_and_quotes(self) -> None:
-        requirements, _, _ = read_draft(
-            "Term\n: Its definition MUST hold.\n\n> Quoted text SHOULD count.\n"
-        )
+        requirements, _, _ = read_draft("Term\n: Its definition MUST hold.\n\n> Quoted text SHOULD count.\n")
         self.assertEqual(
             [r.text for r in requirements],
             ["Its definition MUST hold.", "Quoted text SHOULD count."],
@@ -2740,17 +2733,13 @@ class XmlReadingTests(unittest.TestCase):
             '<t>Clients&nbsp;MUST pay per <xref target="RFC9110"/>.</t></section></middle>'
             "<back><references>&RFC9110;</references></back></rfc>\n"
         )
-        (rule,), warnings, _ = requirements_from_xml(
-            document, "Clients MUST pay\n", "x.md", "x"
-        )
+        (rule,), warnings, _ = requirements_from_xml(document, "Clients MUST pay\n", "x.md", "x")
         self.assertEqual(
             (rule.text, rule.section, warnings),
             ("Clients MUST pay per [RFC9110].", "s", []),
         )
         # A file without front matter renders as a bare fragment of elements.
-        (rule,), _, _ = requirements_from_xml(
-            "<t>A MUST b.</t>\n<t>C.</t>", "A MUST b.\n", "x.md", "x"
-        )
+        (rule,), _, _ = requirements_from_xml("<t>A MUST b.</t>\n<t>C.</t>", "A MUST b.\n", "x.md", "x")
         self.assertEqual(rule.section, "abstract")
 
     def test_garbage_is_an_error(self) -> None:
@@ -2780,29 +2769,21 @@ class RendererTests(unittest.TestCase):
     def test_locked_version_with_shell_characters_is_ignored(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            (root / "Gemfile.lock").write_text(
-                "GEM\n  specs:\n    kramdown-rfc (1.7;touch_x)\n", encoding="utf-8"
-            )
+            (root / "Gemfile.lock").write_text("GEM\n  specs:\n    kramdown-rfc (1.7;touch_x)\n", encoding="utf-8")
             self.assertEqual(locked_kramdown_rfc_version(root), KRAMDOWN_RFC_VERSION)
 
     def test_version_is_checked(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             command = fake_kramdown(Path(directory), "print('kramdown-rfc 1.7.43')\n")
             KramdownRfc(command).require("1.7.43")
-            with self.assertRaisesRegex(
-                ValueError, r"is kramdown-rfc 1\.7\.43, but .* 1\.7\.39"
-            ):
+            with self.assertRaisesRegex(ValueError, r"is kramdown-rfc 1\.7\.43, but .* 1\.7\.39"):
                 KramdownRfc(command).require("1.7.39")
             silent = fake_kramdown(Path(directory), "pass\n")
-            with self.assertRaisesRegex(
-                ValueError, "did not report a kramdown-rfc version"
-            ):
+            with self.assertRaisesRegex(ValueError, "did not report a kramdown-rfc version"):
                 KramdownRfc(silent).require("1.7.39")
 
     def test_missing_command_says_how_to_install(self) -> None:
-        with self.assertRaisesRegex(
-            ValueError, "not found: .*gem install kramdown-rfc"
-        ):
+        with self.assertRaisesRegex(ValueError, "not found: .*gem install kramdown-rfc"):
             KramdownRfc(["kramdown-rfc-that-does-not-exist"]).require("1.7.39")
 
     def test_default_command_selects_the_pinned_gem_version(self) -> None:
@@ -2827,9 +2808,7 @@ class RendererTests(unittest.TestCase):
                 "import os, sys\ndata = sys.stdin.read()\n"
                 "print(os.environ['KRAMDOWN_SAFE'], os.environ['KRAMDOWN_OFFLINE'], data, end='')\n",
             )
-            self.assertEqual(
-                KramdownRfc(command)("# A\u2028\n".encode()), "1 1 # A\u2028\n"
-            )
+            self.assertEqual(KramdownRfc(command)("# A\u2028\n".encode()), "1 1 # A\u2028\n")
 
     def test_locked_version_ignores_a_symlinked_lockfile(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -2839,27 +2818,19 @@ class RendererTests(unittest.TestCase):
             checkout = root / "checkout"
             checkout.mkdir()
             (checkout / "Gemfile.lock").symlink_to(target)
-            self.assertEqual(
-                gap_report.locked_kramdown_rfc_version(checkout), KRAMDOWN_RFC_VERSION
-            )
+            self.assertEqual(gap_report.locked_kramdown_rfc_version(checkout), KRAMDOWN_RFC_VERSION)
             (checkout / "Gemfile.lock").unlink()
-            (checkout / "Gemfile.lock").write_text(
-                "GEM\n    kramdown-rfc (9.9.9)\n", encoding="utf-8"
-            )
+            (checkout / "Gemfile.lock").write_text("GEM\n    kramdown-rfc (9.9.9)\n", encoding="utf-8")
             self.assertEqual(gap_report.locked_kramdown_rfc_version(checkout), "9.9.9")
 
     def test_render_refuses_include_directives(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
-            command = fake_kramdown(
-                Path(directory), "import sys\nprint(sys.stdin.read(), end='')\n"
-            )
+            command = fake_kramdown(Path(directory), "import sys\nprint(sys.stdin.read(), end='')\n")
             for markdown in (b"# A\n{::include rules.md}\n", b"{::include-fold x.md}\n"):
                 with self.assertRaisesRegex(ValueError, "include"):
                     KramdownRfc(command)(markdown)
             # Inside a line it is prose, which kramdown-rfc never expands.
-            self.assertEqual(
-                KramdownRfc(command)(b"see {::include x}\n"), "see {::include x}\n"
-            )
+            self.assertEqual(KramdownRfc(command)(b"see {::include x}\n"), "see {::include x}\n")
 
     def test_render_failure_and_timeout_are_errors(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -2867,9 +2838,7 @@ class RendererTests(unittest.TestCase):
                 Path(directory),
                 "import sys\nprint('trace\\nboom: bad input', file=sys.stderr)\nsys.exit(1)\n",
             )
-            with self.assertRaisesRegex(
-                ValueError, r"kramdown-rfc failed \(exit 1\): boom: bad input"
-            ):
+            with self.assertRaisesRegex(ValueError, r"kramdown-rfc failed \(exit 1\): boom: bad input"):
                 KramdownRfc(failing)(b"x")
             # kramdown resolves nested attribute list definitions in exponential time,
             # so a render that never finishes must stop with an error.
@@ -2943,18 +2912,16 @@ def pair_scenario(**extra: object) -> dict[str, object]:
 def pair_claims(scenarios: list[dict[str, object]], snapshots: dict[str, object] | None = None) -> list[Claim]:
     """The pair claims of scenarios, with a snapshot for each unless snapshots says otherwise."""
     if snapshots is None:
-        snapshots = {scenario["name"]: snapshot_of(scenario) for scenario in scenarios}
+        snapshots = {PairScenario.model_validate(scenario).name: snapshot_of(scenario) for scenario in scenarios}
     with tempfile.TemporaryDirectory() as directory:
         path = Path(directory) / "scenarios.json"
         path.write_text(json.dumps({"scenarios": scenarios}), encoding="utf-8")
-        (Path(directory) / "snapshots.json").write_text(
-            json.dumps({"scenarios": snapshots}), encoding="utf-8"
-        )
+        (Path(directory) / "snapshots.json").write_text(json.dumps({"scenarios": snapshots}), encoding="utf-8")
         return load_pair_claims(path)
 
 
-def snapshot_of(scenario: dict[str, object]) -> list[dict[str, object]]:
-    return [{"name": step["name"], "status": 402} for step in scenario["steps"]]  # type: ignore[index]
+def snapshot_of(scenario: Mapping[str, object]) -> list[dict[str, object]]:
+    return [{"name": step.name, "status": 402} for step in PairScenario.model_validate(scenario).steps]
 
 
 class PairClaimTests(unittest.TestCase):
@@ -3026,8 +2993,20 @@ class PairClaimTests(unittest.TestCase):
     def test_expected_failure_fields_exclude_only_overlapping_claims(self) -> None:
         scenario = pair_scenario(
             expectedFailures=[
-                {"client": "*", "server": "go", "steps": ["unpaid"], "fields": ["body", "contentType"], "reason": "bare 402"},
-                {"client": "*", "server": "go", "steps": ["pay"], "fields": ["receipt.timestamp"], "reason": "milliseconds"},
+                {
+                    "client": "*",
+                    "server": "go",
+                    "steps": ["unpaid"],
+                    "fields": ["body", "contentType"],
+                    "reason": "bare 402",
+                },
+                {
+                    "client": "*",
+                    "server": "go",
+                    "steps": ["pay"],
+                    "fields": ["receipt.timestamp"],
+                    "reason": "milliseconds",
+                },
             ],
             requirements={
                 "server": [
@@ -3058,7 +3037,13 @@ class PairClaimTests(unittest.TestCase):
     def test_version_gated_expected_failure_follows_installed_versions(self) -> None:
         scenario = pair_scenario(
             expectedFailures=[
-                {"client": "go", "server": "*", "steps": ["pay"], "sdkVersions": {"go": "<0.8.0"}, "reason": "fixed in 0.8.0"}
+                {
+                    "client": "go",
+                    "server": "*",
+                    "steps": ["pay"],
+                    "sdkVersions": {"go": "<0.8.0"},
+                    "reason": "fixed in 0.8.0",
+                }
             ],
             requirements={"client": [{"ids": ["req-core-036"], "steps": ["pay"]}]},
         )
@@ -3066,7 +3051,7 @@ class PairClaimTests(unittest.TestCase):
         for version, counted in (("0.7.0", False), ("0.8.0", True)):
             with self.subTest(version=version):
                 warnings: list[str] = []
-                applies = version_checker(warnings, resolver=lambda adapter: version)
+                applies = version_checker(warnings, resolver=lambda _, version=version: version)
                 self.assertEqual(claim_applies(claim, "go", PAIR_CLIENT, applies), counted)
                 self.assertEqual(warnings, [])
         # Without installed versions the entry is taken to apply.
@@ -3078,7 +3063,13 @@ class PairClaimTests(unittest.TestCase):
         # entry names, failing the pair.
         scenario = pair_scenario(
             expectedFailures=[
-                {"client": "go", "server": "*", "steps": ["pay"], "sdkVersions": {"go": "<0.8.0"}, "reason": "fixed in 0.8.0"}
+                {
+                    "client": "go",
+                    "server": "*",
+                    "steps": ["pay"],
+                    "sdkVersions": {"go": "<0.8.0"},
+                    "reason": "fixed in 0.8.0",
+                }
             ],
             requirements={"client": [{"ids": ["req-core-036"], "steps": ["pay"]}]},
         )
@@ -3109,8 +3100,15 @@ class PairClaimTests(unittest.TestCase):
             (unread,) = load_pair_claims(path)
         self.assertIn("cannot read snapshots.json", str(unread.runner_error))
         requirements = [
-            Requirement(draft="draft-x-00", file="specs/x.md", line=1, section="", text="A MUST b.",
-                        req_id="req-core-088", keywords=["MUST"])
+            Requirement(
+                draft="draft-x-00",
+                file="specs/x.md",
+                line=1,
+                section="",
+                text="A MUST b.",
+                req_id="req-core-088",
+                keywords=["MUST"],
+            )
         ]
         warnings: list[str] = []
         report = build_report(requirements, [unrecorded], {}, warnings, {}, adapters={"go": PAIR_SERVER})
@@ -3124,12 +3122,23 @@ class PairClaimTests(unittest.TestCase):
         )
         claims = pair_claims([scenario])
         requirements = [
-            Requirement(draft="draft-x-00", file="specs/x.md", line=1, section="", text="A SHOULD b.",
-                        req_id="req-core-099", keywords=["SHOULD"])
+            Requirement(
+                draft="draft-x-00",
+                file="specs/x.md",
+                line=1,
+                section="",
+                text="A SHOULD b.",
+                req_id="req-core-099",
+                keywords=["SHOULD"],
+            )
         ]
         warnings: list[str] = []
         report = build_report(
-            requirements, claims, {"go": {"profile": ["x"], "capabilities": PAIR_SERVER}}, warnings, {},
+            requirements,
+            claims,
+            {"go": AdapterProfile(profile=["x"], capabilities=PAIR_SERVER)},
+            warnings,
+            {},
             adapters={"go": PAIR_SERVER, "typescript": PAIR_SERVER},
         )
         self.assertEqual(report["coverage"], {})
@@ -3155,7 +3164,7 @@ class PairClaimTests(unittest.TestCase):
 
 
 class ServerVerificationClaimTests(unittest.TestCase):
-    CASE = {
+    CASE: dict[str, object] = {
         "name": "tampered",
         "description": "d",
         "requirements": ["req-core-030"],
@@ -3166,7 +3175,13 @@ class ServerVerificationClaimTests(unittest.TestCase):
             "intent": "charge",
             "request": {"amount": "1"},
             "credential": {
-                "challenge": {"id": "x", "realm": "r", "method": "tempo", "intent": "charge", "request": {"amount": "1"}},
+                "challenge": {
+                    "id": "x",
+                    "realm": "r",
+                    "method": "tempo",
+                    "intent": "charge",
+                    "request": {"amount": "1"},
+                },
                 "payload": {"type": "hash", "hash": "0x1"},
             },
         },
@@ -3210,14 +3225,18 @@ class StoredRenderTest(unittest.TestCase):
         entries = list(RENDER.renders.items())
         with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
             results = list(pool.map(check, [entry for _, entry in entries]))
-        for (key, entry), (xml, error) in zip(entries, results):
+        for (key, entry), (xml, error) in zip(entries, results, strict=False):
             with self.subTest(markdown=entry["markdown"][:60]):
-                self.assertEqual(
-                    hashlib.sha256(entry["markdown"].encode("utf-8")).hexdigest(), key
-                )
-                self.assertEqual(
-                    (xml or None, error), (entry.get("xml"), entry.get("error"))
-                )
+                self.assertEqual(hashlib.sha256(entry["markdown"].encode("utf-8")).hexdigest(), key)
+                self.assertEqual((xml or None, error), (entry.get("xml"), entry.get("error")))
+
+
+class RawCasesTest(unittest.TestCase):
+    def test_raw_cases_lists_entries_of_a_file_with_a_duplicate_key(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "scenarios.json"
+            path.write_text('{"scenarios": [{"name": "a", "name": "b — c"}]}', encoding="utf-8")
+            self.assertEqual(gap_report.raw_cases(path, "scenarios"), [{"name": "b — c"}])
 
 
 if __name__ == "__main__":

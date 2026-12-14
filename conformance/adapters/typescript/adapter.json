@@ -34,6 +34,7 @@
     "stripe.charge.verify",
     "tempo.proof.typed_data",
     "tempo.charge.credential",
+    "tempo.charge.validate_transaction",
     "tempo.charge.credential_node",
     "tempo.receipt.verify",
     "tempo.receipt.verify_sequence",

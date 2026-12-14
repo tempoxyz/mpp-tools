@@ -3,8 +3,8 @@
   "spec_ref": "draft-tempo-charge request schema (JCS request encoding)",
   "description": "Formatting a Tempo charge challenge serializes its request as JSON Canonicalization Scheme (RFC 8785) JSON before base64url encoding: object keys sorted by code point at every level, no insignificant whitespace, and non-ASCII characters as UTF-8 rather than escapes.",
   "commands": {
-    "parse": "parse-www-authenticate",
-    "format": "format-www-authenticate"
+    "parse": "challenge.parse",
+    "format": "challenge.format"
   },
   "scenarios": [
     {

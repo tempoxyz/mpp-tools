@@ -8,28 +8,33 @@ import base64
 import binascii
 import json
 import os
+import re
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.request
+from collections.abc import Mapping
 from dataclasses import dataclass
+from email.message import Message
 from pathlib import Path
-from typing import Any
-
-from deepdiff import DeepDiff
+from typing import Literal, NotRequired, Required, TypedDict, cast, overload
 
 from conformance_checks import make_check
+from deepdiff import DeepDiff
 from harness import (
     AdapterClient,
     AdapterConfig,
     build_adapter,
     discover_adapters,
-    load_flow_cases as load_validated_flow_cases,
-    load_flow_results,
+    load_flow_case_file,
+    load_flow_result_file,
+    load_json,
     write_flow_results,
 )
-
+from models import AdapterResponse, FlowCase, FlowResult, JsonInput, JsonObject
+from pydantic import JsonValue, TypeAdapter
 
 SCRIPT_DIR = Path(__file__).parent
 CONFORMANCE_DIR = SCRIPT_DIR.parent
@@ -37,18 +42,120 @@ FLOW_DIR = CONFORMANCE_DIR / "flows"
 FLOW_CASES = FLOW_DIR / "flows.json"
 FLOW_RESULTS = FLOW_DIR / "golden-results.json"
 
+OutputFormat = Literal["text", "json"]
+"""How the runner reports: text for people, json for CI."""
 
+
+class FlowOutcomeRecord(TypedDict):
+    """How a flow case ended (flow-results.schema.json#/$defs/Outcome)."""
+
+    ok: bool
+    status: int
+    error_type: NotRequired[str]
+    content_type: NotRequired[str]
+    skipped: NotRequired[bool]
+    requires: NotRequired[str]
+
+
+class ChallengeRecord(TypedDict):
+    """The challenge fields a flow result records, as the credential sent them."""
+
+    id: JsonValue
+    method: JsonValue
+    intent: JsonValue
+    realm: JsonValue
+    request: JsonValue
+
+
+class CredentialRecord(TypedDict):
+    """The credential payload a flow result records."""
+
+    payload: JsonObject | None
+
+
+class ProblemDetailsRecord(TypedDict):
+    """The problem details members of an error response, as the server sent them."""
+
+    type: JsonValue
+    title: JsonValue
+    status: JsonValue
+    detail: NotRequired[JsonValue]
+
+
+class FlowResultRecord(TypedDict, total=False):
+    """One flow case's result, written to golden-results.json and compared with it.
+
+    Fields copied from a response body keep the body's JSON values; the
+    golden file's schema checks them when it is written.
+    """
+
+    name: Required[str]
+    outcome: Required[FlowOutcomeRecord]
+    challenge: ChallengeRecord
+    credential: CredentialRecord
+    receipt: JsonObject | None
+    problem_details: ProblemDetailsRecord | None
+    concurrent_statuses: list[int]
+    accept_payment_observed: JsonValue
+    authorization_observed: JsonValue
+    body_preserved: bool
+    discovery_valid: bool
+    idempotency_key_observed: JsonValue
+    initial_cache_control: str | None
+    json_rpc_receipt: bool
+    ok: JsonValue
+    payment_receipt_observed: bool
+    receipt_on_error: bool
+    response_name: JsonValue
+    retry_after: str | None
+    retry_cache_control: str | None
+    side_effect_count: JsonValue
+
+
+class HttpResponseValue(TypedDict):
+    """The value of a successful http.payment_request (protocol.schema.json#/$defs/HttpResponse)."""
+
+    status: int
+    headers: dict[str, str]
+    body: str
+
+
+class HeaderValue(TypedDict):
+    """The value of a successful credential.format (protocol.schema.json#/$defs/HeaderOutput)."""
+
+    header: str
+
+
+# AdapterClient.call checked these values against their schemas, so validating them only types them.
+HTTP_RESPONSE = TypeAdapter(HttpResponseValue)
+HEADER = TypeAdapter(HeaderValue)
+
+
+@dataclass(frozen=True, slots=True)
+class GoldenResult:
+    """One golden flow result: its model, and its document, whose key order the diff output follows."""
+
+    result: FlowResult
+    document: JsonObject
+
+
+@overload
+def normalize_error_type(value: str) -> str: ...
+@overload
+def normalize_error_type(value: None) -> None: ...
 def normalize_error_type(value: str | None) -> str | None:
     if value is None:
         return None
     return value.split(":", 1)[0].strip()
 
 
-def normalize_result(entry: dict[str, Any]) -> dict[str, Any]:
-    normalized = json.loads(json.dumps(entry))
+def normalize_result(entry: Mapping[str, object]) -> JsonObject:
+    normalized: JsonObject = json.loads(json.dumps(entry))
     outcome = normalized.get("outcome")
     if isinstance(outcome, dict):
-        outcome["error_type"] = normalize_error_type(outcome.get("error_type"))
+        # Golden outcomes are schema-checked and the runner builds its own, so error_type is a string or absent.
+        error_type = outcome.get("error_type")
+        outcome["error_type"] = normalize_error_type(error_type) if isinstance(error_type, str) else None
         outcome.pop("content_type", None)
     challenge = normalized.get("challenge")
     if isinstance(challenge, dict):
@@ -57,21 +164,21 @@ def normalize_result(entry: dict[str, Any]) -> dict[str, Any]:
     return normalized
 
 
-def compute_diff(expected: Any, actual: Any) -> str:
+def compute_diff(expected: JsonValue, actual: JsonValue) -> str:
     diff = DeepDiff(expected, actual, ignore_order=True, verbose_level=2)
     if not diff:
         return ""
     return json.dumps(diff, indent=2, default=str)
 
 
-@dataclass
+@dataclass(frozen=True, slots=True)
 class RunResult:
     adapter: str
     name: str
     passed: bool
     error: str | None = None
 
-    def to_check(self) -> dict[str, Any]:
+    def to_check(self) -> Mapping[str, object]:
         return make_check(
             id_parts=["flow", self.name, self.adapter],
             name=f"{self.adapter} flow {self.name}",
@@ -90,17 +197,44 @@ def start_server(
     cmd: list[str],
     env: dict[str, str],
     verbose: bool,
-    output_format: str,
+    output_format: OutputFormat,
+    base_url: str,
 ) -> subprocess.Popen[str]:
     output = sys.stderr if output_format == "json" else None
-    return subprocess.Popen(
-        cmd,
-        stdout=output if verbose else subprocess.DEVNULL,
-        stderr=output if verbose else subprocess.DEVNULL,
-        text=True,
-        cwd=CONFORMANCE_DIR,
-        env=env,
-    )
+    # Use a file rather than a pipe so a noisy child cannot block before it listens.
+    with tempfile.TemporaryFile() as startup:
+        server = subprocess.Popen(
+            cmd,
+            stdout=output if verbose else subprocess.DEVNULL,
+            stderr=output if verbose else startup,
+            text=True,
+            cwd=CONFORMANCE_DIR,
+            env=env,
+        )
+        try:
+            wait_for_server(base_url, process=server)
+        except BaseException as exc:
+            stop_server(server)
+            # The monitor copies failures into public issues. Never include raw stderr.
+            startup.seek(0)
+            diagnostic = re.search(
+                rb"\b(EADDRINUSE|EACCES|ENOENT|ERR_MODULE_NOT_FOUND|MODULE_NOT_FOUND|"
+                rb"ERR_PACKAGE_PATH_NOT_EXPORTED|SyntaxError|TypeError|RangeError|ReferenceError)\b",
+                startup.read(16384),
+            )
+            if diagnostic:
+                exc.add_note(f"Flow server startup: {diagnostic[0].decode()}")
+            raise
+        return server
+
+
+def stop_server(server: subprocess.Popen[str]) -> None:
+    server.terminate()
+    try:
+        server.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        server.kill()
+        server.wait()
 
 
 def wait_for_server(
@@ -108,7 +242,7 @@ def wait_for_server(
     timeout: int = 60,
     process: subprocess.Popen[str] | None = None,
 ) -> None:
-    # npx tsx starts the compliance server cold; on a busy runner (the Java
+    # Node starts the compliance server cold; on a busy runner (the Java
     # job builds with Gradle first) that has taken longer than 15 seconds.
     deadline = time.time() + timeout
     while time.time() < deadline:
@@ -123,71 +257,75 @@ def wait_for_server(
     raise RuntimeError("Server did not start")
 
 
-def load_flow_cases() -> list[dict[str, Any]]:
-    return load_validated_flow_cases(FLOW_CASES)
+def load_flow_cases() -> list[FlowCase]:
+    return load_flow_case_file(FLOW_CASES).cases
 
 
-def flow_case_url(base_url: str, flow_case: dict[str, Any], *, retry: bool = False) -> str:
-    query_key = "retry_query" if retry else "initial_query"
-    query = flow_case.get(query_key)
+def flow_case_url(base_url: str, flow_case: FlowCase, *, retry: bool = False) -> str:
+    query = flow_case.retry_query if retry else flow_case.initial_query
     if retry and query is None:
-        query = flow_case.get("initial_query")
+        query = flow_case.initial_query
     if query is None:
         query = ""
-    return f"{base_url}{flow_case.get('path', '/')}{query}"
+    return f"{base_url}{flow_case.path}{query}"
 
 
-def load_golden_results() -> list[dict[str, Any]]:
+def load_golden_results() -> list[GoldenResult]:
     if not FLOW_RESULTS.exists():
         raise RuntimeError(
-            f"Missing flow golden file: {FLOW_RESULTS}. "
-            "Run scripts/flow_runner.py --update-golden to create it."
+            f"Missing flow golden file: {FLOW_RESULTS}. Run scripts/flow_runner.py --update-golden to create it."
         )
-    return load_flow_results(FLOW_RESULTS)
+    results = load_flow_result_file(FLOW_RESULTS).results
+    # The models order keys by field, so the diffs read the documents as written.
+    documents: list[JsonObject] = load_json(FLOW_RESULTS)["results"]
+    return [GoldenResult(result, document) for result, document in zip(results, documents, strict=True)]
 
 
-def parse_problem_details(headers: Any, body_bytes: bytes) -> tuple[dict[str, Any] | None, str | None]:
+def json_member(value: JsonValue, key: str, default: JsonValue = None) -> JsonValue:
+    """value[key] of a JSON object, or default; any other value fails as dict.get on it would."""
+    if not isinstance(value, dict):
+        raise AttributeError(f"{type(value).__name__!r} object has no attribute 'get'")
+    return value.get(key, default)
+
+
+def parse_problem_details(headers: Message, body_bytes: bytes) -> tuple[ProblemDetailsRecord | None, str | None]:
     content_type = headers.get("Content-Type") or headers.get("content-type")
     if not content_type or "application/problem+json" not in content_type:
         return None, None
 
     try:
-        body = json.loads(body_bytes.decode("utf-8"))
+        body: JsonValue = json.loads(body_bytes.decode("utf-8"))
     except Exception:
         return None, content_type
 
-    problem = {
-        "type": body.get("type"),
-        "title": body.get("title"),
-        "status": body.get("status"),
+    problem: ProblemDetailsRecord = {
+        "type": json_member(body, "type"),
+        "title": json_member(body, "title"),
+        "status": json_member(body, "status"),
     }
-    if body.get("detail") is not None:
-        problem["detail"] = body.get("detail")
+    if json_member(body, "detail") is not None:
+        problem["detail"] = json_member(body, "detail")
     return problem, content_type
 
 
 def perform_request(
     url: str,
-    flow_case: dict[str, Any],
+    flow_case: FlowCase,
     auth_header: str | None = None,
     retry: bool = False,
     client_name: str = "python",
-) -> tuple[int, Any, bytes]:
-    method = flow_case.get("http_method", "GET")
-    body = flow_case.get("retry_body", flow_case.get("body")) if retry else flow_case.get("body")
-    data = (
-        body.encode("utf-8")
-        if body is not None and method in {"POST", "PUT", "PATCH"}
-        else None
-    )
+) -> tuple[int, Message, bytes]:
+    method = flow_case.http_method or "GET"
+    body = (flow_case.retry_body if flow_case.retry_body is not None else flow_case.body) if retry else flow_case.body
+    data = body.encode("utf-8") if body is not None and method in {"POST", "PUT", "PATCH"} else None
     request = urllib.request.Request(url, data=data, method=method)
     request.add_header("X-Flow-Client", client_name)
     if data is not None:
         request.add_header("Content-Type", "application/json")
-    if flow_case.get("accept_payment"):
-        request.add_header("Accept-Payment", str(flow_case["accept_payment"]))
-    if flow_case.get("idempotency_key"):
-        request.add_header("Idempotency-Key", str(flow_case["idempotency_key"]))
+    if flow_case.accept_payment:
+        request.add_header("Accept-Payment", flow_case.accept_payment)
+    if flow_case.idempotency_key:
+        request.add_header("Idempotency-Key", flow_case.idempotency_key)
     if auth_header is not None:
         request.add_header("Authorization", auth_header)
 
@@ -198,7 +336,7 @@ def perform_request(
         return exc.code, exc.headers, exc.read()
 
 
-def perform_json_request(url: str, payload: dict[str, Any]) -> tuple[int, Any, bytes]:
+def perform_json_request(url: str, payload: JsonInput) -> tuple[int, Message, bytes]:
     data = json.dumps(payload).encode("utf-8")
     request = urllib.request.Request(url, data=data, method="POST")
     request.add_header("Content-Type", "application/json")
@@ -209,21 +347,20 @@ def perform_json_request(url: str, payload: dict[str, Any]) -> tuple[int, Any, b
         return exc.code, exc.headers, exc.read()
 
 
-def adapter_error_message(response: dict[str, Any], fallback: str) -> str:
-    error = response.get("error") or {}
-    if isinstance(error, dict):
-        return str(error.get("message") or fallback)
-    return fallback
+def adapter_error_message(response: AdapterResponse, fallback: str) -> str:
+    if response["ok"]:
+        return fallback
+    return response["error"]["message"] or fallback
 
 
-def flow_error(name: str, status: int, error_type: str) -> dict[str, Any]:
+def flow_error(name: str, status: int, error_type: str) -> FlowResultRecord:
     return {
         "name": name,
         "outcome": {"ok": False, "status": status, "error_type": error_type},
     }
 
 
-def skipped_flow(name: str, capability: str) -> dict[str, Any]:
+def skipped_flow(name: str, capability: str) -> FlowResultRecord:
     return {
         "name": name,
         "outcome": {"ok": True, "status": 0, "skipped": True, "requires": capability},
@@ -238,18 +375,30 @@ ISSUANCE_NONCE_KEYS = frozenset({"_mpp_nonce", "_mppx_nonce"})
 NONCE_BOUND_ID = "<nonce-bound>"
 
 
-def has_issuance_nonce(challenge: dict[str, Any]) -> bool:
+def has_issuance_nonce(challenge: Mapping[str, JsonValue]) -> bool:
     opaque = challenge.get("opaque")
     if not isinstance(opaque, str):
         return False
     try:
-        meta = json.loads(base64.urlsafe_b64decode(opaque + "=" * (-len(opaque) % 4)))
+        meta: JsonValue = json.loads(base64.urlsafe_b64decode(opaque + "=" * (-len(opaque) % 4)))
     except (binascii.Error, ValueError):
         return False
     return isinstance(meta, dict) and not ISSUANCE_NONCE_KEYS.isdisjoint(meta)
 
 
-def challenge_result(challenge: dict[str, Any], *, nonce_bound: bool = False) -> dict[str, Any]:
+def mask_nonce_bound_detail(
+    problem: ProblemDetailsRecord | None, challenge_id: JsonValue
+) -> ProblemDetailsRecord | None:
+    """Replace a nonce-bound challenge id quoted in a problem detail, which differs on every run."""
+    if not problem or not isinstance(challenge_id, str) or not challenge_id:
+        return problem
+    detail = problem.get("detail")
+    if not isinstance(detail, str):
+        return problem
+    return {**problem, "detail": detail.replace(challenge_id, NONCE_BOUND_ID)}
+
+
+def challenge_result(challenge: Mapping[str, JsonValue], *, nonce_bound: bool = False) -> ChallengeRecord:
     return {
         "id": NONCE_BOUND_ID if nonce_bound else challenge.get("id"),
         "method": challenge.get("method"),
@@ -259,57 +408,48 @@ def challenge_result(challenge: dict[str, Any], *, nonce_bound: bool = False) ->
     }
 
 
-def credential_result(payload: Any) -> dict[str, Any]:
+def credential_result(payload: JsonObject | None) -> CredentialRecord:
     return {"payload": payload if payload is not None else None}
 
 
-def parse_receipt(client: AdapterClient, header: str | None) -> Any:
+def parse_receipt(client: AdapterClient, header: str | None) -> JsonObject | None:
     if not header:
         return None
     response = client.call("receipt.parse", {"header": header})
-    if not response.get("ok"):
+    if not response["ok"]:
         return None
-    receipt = response.get("value")
-    if not isinstance(receipt, dict):
-        return receipt
-    ordered = {key: receipt[key] for key in ["status", "reference", "method", "timestamp"] if key in receipt}
+    receipt = response["value"]
+    ordered: JsonObject = {
+        key: receipt[key] for key in ["status", "reference", "method", "timestamp"] if key in receipt
+    }
     for key, value in receipt.items():
         if key not in ordered:
             ordered[key] = value
     return ordered
 
 
-def header_value(headers: dict[str, Any], name: str) -> Any:
+def header_value(headers: Mapping[str, str], name: str) -> str | None:
     lowered = name.lower()
     for key, value in headers.items():
-        if str(key).lower() == lowered:
+        if key.lower() == lowered:
             return value
     return None
 
 
-def parse_json_body(body_bytes: bytes) -> Any:
+def parse_json_body(body_bytes: bytes) -> JsonValue:
     try:
         return json.loads(body_bytes.decode("utf-8"))
     except Exception:
         return None
 
 
-def normalize_http_headers(headers: dict[str, Any]) -> dict[str, str]:
-    normalized: dict[str, str] = {}
-    for key, value in headers.items():
-        if value is None:
-            continue
-        normalized[str(key)] = str(value)
-    return normalized
-
-
 def run_client_http_flow_case(
     client: AdapterClient,
     base_url: str,
-    flow_case: dict[str, Any],
+    flow_case: FlowCase,
     verbose: bool,
-) -> dict[str, Any]:
-    name = str(flow_case.get("name"))
+) -> FlowResultRecord:
+    name = flow_case.name
     capability = "http.payment_request"
     if capability not in client.adapter.capabilities:
         return skipped_flow(name, capability)
@@ -322,25 +462,25 @@ def run_client_http_flow_case(
         capability,
         {
             "url": url,
-            "method": flow_case.get("http_method", "GET"),
-            "headers": normalize_http_headers(flow_case.get("headers", {})),
-            "body": flow_case.get("body"),
+            "method": flow_case.http_method or "GET",
+            "headers": dict(flow_case.headers or {}),
+            "body": flow_case.body,
             "payment": {
-                "payload": flow_case.get("payload") or {},
-                "source": flow_case.get("source"),
+                "payload": flow_case.payload or {},
+                "source": flow_case.source,
             },
-            "mode": flow_case.get("mode", "payment"),
+            "mode": flow_case.mode or "payment",
         },
         context={"caseName": name, "timeoutMs": 10000},
         timeout=15,
     )
-    if not response.get("ok"):
-        if flow_case.get("expect_no_authorization"):
-            expected_error = flow_case.get("expect_error_type")
-            actual_error = normalize_error_type(response.get("error", {}).get("type"))
-            actual_message = str(response.get("error", {}).get("message", ""))
-            expected_message = flow_case.get("expect_error_message_contains")
-            expected_response_name = flow_case.get("expect_response_name")
+    if not response["ok"]:
+        if flow_case.expect_no_authorization:
+            expected_error = flow_case.expect_error_type
+            actual_error = normalize_error_type(response["error"]["type"])
+            actual_message = response["error"]["message"]
+            expected_message = flow_case.expect_error_message_contains
+            expected_response_name = flow_case.expect_response_name
             if expected_error and actual_error != expected_error:
                 return {
                     "name": name,
@@ -351,7 +491,7 @@ def run_client_http_flow_case(
                     },
                     "authorization_observed": False,
                 }
-            if expected_message and str(expected_message) not in actual_message:
+            if expected_message and expected_message not in actual_message:
                 return {
                     "name": name,
                     "outcome": {
@@ -381,50 +521,41 @@ def run_client_http_flow_case(
             "outcome": {
                 "ok": False,
                 "status": 0,
-                "error_type": normalize_error_type(response.get("error", {}).get("type")),
+                "error_type": normalize_error_type(response["error"]["type"]),
             },
         }
 
-    value = response.get("value")
-    if not isinstance(value, dict):
-        return flow_error(name, 0, "invalid_http_response")
-
-    status = int(value.get("status", 0))
-    body = parse_json_body(str(value.get("body", "")).encode("utf-8"))
-    result = {
-        "name": name,
-        "outcome": {"ok": 200 <= status < 300, "status": status},
-    }
-    headers = value.get("headers")
-    if flow_case.get("expect_payment_receipt"):
-        result["payment_receipt_observed"] = bool(
-            isinstance(headers, dict) and header_value(headers, "payment-receipt")
-        )
-        result["outcome"]["ok"] = bool(result["outcome"]["ok"] and result["payment_receipt_observed"])
+    value = HTTP_RESPONSE.validate_python(response["value"])
+    status = value["status"]
+    body = parse_json_body(value["body"].encode("utf-8"))
+    outcome: FlowOutcomeRecord = {"ok": 200 <= status < 300, "status": status}
+    result: FlowResultRecord = {"name": name, "outcome": outcome}
+    if flow_case.expect_payment_receipt:
+        receipt_observed = bool(header_value(value["headers"], "payment-receipt"))
+        result["payment_receipt_observed"] = receipt_observed
+        outcome["ok"] = bool(outcome["ok"] and receipt_observed)
     if isinstance(body, dict):
-        for key in ["authorization_observed", "ok"]:
-            if key in body:
-                result[key] = body[key]
+        if "authorization_observed" in body:
+            result["authorization_observed"] = body["authorization_observed"]
+        if "ok" in body:
+            result["ok"] = body["ok"]
         if "name" in body:
             result["response_name"] = body["name"]
-    if flow_case.get("verify_body_preserved"):
-        result["body_preserved"] = bool(
-            isinstance(body, dict) and body.get("received_body") == flow_case.get("body")
-        )
-        result["outcome"]["ok"] = bool(result["outcome"]["ok"] and result["body_preserved"])
-    if flow_case.get("expect_no_authorization"):
-        expected_response_name = flow_case.get("expect_response_name")
+    if flow_case.verify_body_preserved:
+        body_preserved = bool(isinstance(body, dict) and body.get("received_body") == flow_case.body)
+        result["body_preserved"] = body_preserved
+        outcome["ok"] = bool(outcome["ok"] and body_preserved)
+    if flow_case.expect_no_authorization:
+        expected_response_name = flow_case.expect_response_name
         if expected_response_name and result.get("response_name") != expected_response_name:
-            result["outcome"]["ok"] = False
+            outcome["ok"] = False
             result.setdefault("authorization_observed", False)
             return result
         explicit_error_expected = bool(
-            flow_case.get("expect_error_type")
-            or flow_case.get("expect_error_message_contains")
-            or expected_response_name
+            flow_case.expect_error_type or flow_case.expect_error_message_contains or expected_response_name
         )
         if status == 402 and not result.get("authorization_observed") and not explicit_error_expected:
-            expected_result = {
+            expected_result: FlowResultRecord = {
                 "name": name,
                 "outcome": {"ok": True, "status": 0},
                 "authorization_observed": False,
@@ -432,24 +563,24 @@ def run_client_http_flow_case(
             if expected_response_name:
                 expected_result["response_name"] = expected_response_name
             return expected_result
-        result["outcome"]["ok"] = False
+        outcome["ok"] = False
         result.setdefault("authorization_observed", False)
     return result
 
 
-def run_discovery_flow_case(base_url: str, flow_case: dict[str, Any]) -> dict[str, Any]:
-    name = str(flow_case.get("name"))
-    status, _headers, body_bytes = perform_request(f"{base_url}{flow_case.get('path', '/')}", flow_case)
+def run_discovery_flow_case(base_url: str, flow_case: FlowCase) -> FlowResultRecord:
+    name = flow_case.name
+    status, _headers, body_bytes = perform_request(f"{base_url}{flow_case.path}", flow_case)
     body = parse_json_body(body_bytes) or {}
-    operation = body.get("paths", {}).get("/charge/success", {}).get("get", {})
-    payment_info = operation.get("x-payment-info", {})
-    offers = payment_info.get("offers")
+    operation = json_member(json_member(json_member(body, "paths", {}), "/charge/success", {}), "get", {})
+    payment_info = json_member(operation, "x-payment-info", {})
+    offers = json_member(payment_info, "offers")
     return {
         "name": name,
         "outcome": {"ok": 200 <= status < 300, "status": status},
         "discovery_valid": (
-            body.get("openapi") == "3.1.0"
-            and bool(body.get("x-service-info"))
+            json_member(body, "openapi") == "3.1.0"
+            and bool(json_member(body, "x-service-info"))
             and isinstance(offers, list)
             and len(offers) > 0
             and any(isinstance(offer, dict) and offer.get("amount") is None for offer in offers)
@@ -457,60 +588,61 @@ def run_discovery_flow_case(base_url: str, flow_case: dict[str, Any]) -> dict[st
     }
 
 
-def run_json_rpc_flow_case(base_url: str, flow_case: dict[str, Any]) -> dict[str, Any]:
-    name = str(flow_case.get("name"))
-    url = f"{base_url}{flow_case.get('path', '/')}"
-    initial_payload = {
+def run_json_rpc_flow_case(base_url: str, flow_case: FlowCase) -> FlowResultRecord:
+    name = flow_case.name
+    url = f"{base_url}{flow_case.path}"
+    initial_payload: JsonObject = {
         "jsonrpc": "2.0",
         "id": 1,
         "method": "tools/call",
         "params": {"name": "paid"},
     }
-    status, _headers, body_bytes = perform_json_request(url, initial_payload)
+    _status, _headers, body_bytes = perform_json_request(url, initial_payload)
     body = parse_json_body(body_bytes) or {}
-    challenges = body.get("error", {}).get("data", {}).get("challenges", [])
-    challenge = challenges[0] if challenges else {}
-    retry_payload = {
+    challenges = json_member(json_member(json_member(body, "error", {}), "data", {}), "challenges", [])
+    # Any truthy value is indexed: a malformed one fails here, and a string passes its first character.
+    challenge: JsonValue = cast(list[JsonValue], challenges)[0] if challenges else {}
+    retry_payload: JsonObject = {
         **initial_payload,
         "_meta": {
             "org.paymentauth/credential": {
                 "challenge": challenge,
-                "payload": flow_case.get("payload") or {},
+                "payload": flow_case.payload or {},
             }
         },
     }
     retry_status, _retry_headers, retry_body = perform_json_request(url, retry_payload)
     retry_json = parse_json_body(retry_body) or {}
+    receipt = json_member(json_member(json_member(retry_json, "result", {}), "_meta", {}), "org.paymentauth/receipt")
     return {
         "name": name,
         "outcome": {"ok": 200 <= retry_status < 300, "status": retry_status},
-        "json_rpc_receipt": bool(
-            retry_json.get("result", {}).get("_meta", {}).get("org.paymentauth/receipt")
-        ),
+        "json_rpc_receipt": bool(receipt),
     }
 
 
 def run_flow_case(
     client: AdapterClient,
     base_url: str,
-    flow_case: dict[str, Any],
-    cases_by_path: dict[str, dict[str, Any]],
+    flow_case: FlowCase,
+    cases_by_path: Mapping[str, FlowCase],
     verbose: bool,
-) -> dict[str, Any]:
-    name = str(flow_case.get("name"))
+) -> FlowResultRecord:
+    name = flow_case.name
     url = flow_case_url(base_url, flow_case)
     challenge_case = flow_case
-    challenge_path = flow_case.get("challenge_path")
+    challenge_path = flow_case.challenge_path
     if challenge_path:
-        challenge_case = cases_by_path.get(str(challenge_path))
-        if challenge_case is None:
+        found = cases_by_path.get(challenge_path)
+        if found is None:
             return flow_error(name, 0, f"missing_challenge_case:{challenge_path}")
+        challenge_case = found
         url = flow_case_url(base_url, challenge_case)
-    if flow_case.get("discovery"):
+    if flow_case.discovery:
         return run_discovery_flow_case(base_url, flow_case)
-    if flow_case.get("json_rpc"):
+    if flow_case.json_rpc:
         return run_json_rpc_flow_case(base_url, flow_case)
-    if flow_case.get("client_flow"):
+    if flow_case.client_flow:
         return run_client_http_flow_case(client, base_url, flow_case, verbose)
     if verbose:
         print(f"[{client.adapter.name}] {name}: initial request {url}", file=sys.stderr)
@@ -520,7 +652,7 @@ def run_flow_case(
     if verbose:
         print(f"[{client.adapter.name}] {name}: initial status {status}", file=sys.stderr)
 
-    if flow_case.get("no_payment"):
+    if flow_case.no_payment:
         return {"name": name, "outcome": {"ok": status < 400, "status": status}}
 
     if status != 402:
@@ -532,11 +664,11 @@ def run_flow_case(
         return flow_error(name, status, "missing_challenge")
 
     parsed = client.call("challenge.parse", {"header": www_auth})
-    if not parsed.get("ok"):
+    if not parsed["ok"]:
         message = adapter_error_message(parsed, "challenge parse failed")
-        if flow_case.get("invalid_www_authenticate"):
+        if flow_case.invalid_www_authenticate:
             message = "Missing request parameter."
-        outcome = {
+        outcome: FlowOutcomeRecord = {
             "ok": False,
             "status": status,
             "error_type": f"challenge_parse_error: {message}",
@@ -545,32 +677,34 @@ def run_flow_case(
             outcome["content_type"] = initial_content_type
         return {"name": name, "outcome": outcome, "problem_details": initial_problem}
 
-    challenge = dict(parsed.get("value") or {})
+    challenge = dict(parsed["value"])
     request = challenge.get("request")
-    if flow_case.get("mismatch_request") and isinstance(request, dict):
+    if flow_case.mismatch_request and isinstance(request, dict):
         challenge["request"] = {**request, "amount": "1"}
-    if flow_case.get("invalid_challenge_id"):
+    if flow_case.invalid_challenge_id:
         challenge["id"] = "invalid-challenge-id"
-    if flow_case.get("omit_challenge_expires"):
+    if flow_case.omit_challenge_expires:
         challenge.pop("expires", None)
 
-    payload = flow_case.get("payload")
-    credential = {"challenge": challenge, "payload": payload if payload is not None else {}}
+    payload = flow_case.payload
+    credential: JsonObject = {"challenge": challenge, "payload": payload if payload is not None else {}}
     formatted = client.call("credential.format", credential)
-    if not formatted.get("ok"):
-        return flow_error(name, status, f"credential_format: {adapter_error_message(formatted, 'credential format failed')}")
+    if not formatted["ok"]:
+        return flow_error(
+            name, status, f"credential_format: {adapter_error_message(formatted, 'credential format failed')}"
+        )
 
-    retry_auth = None if flow_case.get("skip_authorization") else formatted.get("value", {}).get("header")
+    retry_auth = None if flow_case.skip_authorization else HEADER.validate_python(formatted["value"])["header"]
     if verbose:
         print(f"[{client.adapter.name}] {name}: retry request", file=sys.stderr)
     # A deliberately replaced id is fixed, so it is still compared.
     challenge_payload = challenge_result(
         challenge,
-        nonce_bound=has_issuance_nonce(challenge) and not flow_case.get("invalid_challenge_id"),
+        nonce_bound=has_issuance_nonce(challenge) and not flow_case.invalid_challenge_id,
     )
     credential_payload = credential_result(payload)
 
-    if flow_case.get("concurrent_replay"):
+    if flow_case.concurrent_replay:
         retry_url = flow_case_url(base_url, flow_case, retry=True)
         first_status, _first_headers, _first_body = perform_request(
             retry_url,
@@ -607,17 +741,19 @@ def run_flow_case(
 
     if retry_status == 402:
         retry_problem, retry_content_type = parse_problem_details(retry_headers, retry_body)
-        outcome = {"ok": False, "status": retry_status, "error_type": "payment_required"}
+        if challenge_payload["id"] == NONCE_BOUND_ID:
+            retry_problem = mask_nonce_bound_detail(retry_problem, challenge.get("id"))
+        outcome: FlowOutcomeRecord = {"ok": False, "status": retry_status, "error_type": "payment_required"}
         if retry_content_type:
             outcome["content_type"] = retry_content_type
-        result = {
+        result: FlowResultRecord = {
             "name": name,
             "outcome": outcome,
             "challenge": challenge_payload,
             "credential": credential_payload,
             "problem_details": retry_problem,
         }
-        if flow_case.get("check_cache_headers"):
+        if flow_case.check_cache_headers:
             result["initial_cache_control"] = initial_cache_control
             result["retry_cache_control"] = retry_headers.get("Cache-Control") or retry_headers.get("cache-control")
             result["retry_after"] = retry_headers.get("Retry-After") or retry_headers.get("retry-after")
@@ -627,7 +763,7 @@ def run_flow_case(
         return result
 
     response_json = parse_json_body(retry_body)
-    result = {
+    result: FlowResultRecord = {
         "name": name,
         "outcome": {"ok": retry_status < 400, "status": retry_status},
         "challenge": challenge_payload,
@@ -637,34 +773,37 @@ def run_flow_case(
             retry_headers.get("Payment-Receipt") or retry_headers.get("payment-receipt"),
         ),
     }
-    if flow_case.get("verify_body_preserved") and flow_case.get("body"):
+    if flow_case.verify_body_preserved and flow_case.body:
         result["body_preserved"] = (
-            isinstance(response_json, dict) and response_json.get("received_body") == flow_case.get("body")
+            isinstance(response_json, dict) and response_json.get("received_body") == flow_case.body
         )
-    if flow_case.get("check_cache_headers"):
+    if flow_case.check_cache_headers:
         result["initial_cache_control"] = initial_cache_control
         result["retry_cache_control"] = retry_headers.get("Cache-Control") or retry_headers.get("cache-control")
     if isinstance(response_json, dict):
-        for key in ["accept_payment_observed", "side_effect_count", "idempotency_key_observed"]:
-            if key in response_json:
-                result[key] = response_json[key]
+        if "accept_payment_observed" in response_json:
+            result["accept_payment_observed"] = response_json["accept_payment_observed"]
+        if "side_effect_count" in response_json:
+            result["side_effect_count"] = response_json["side_effect_count"]
+        if "idempotency_key_observed" in response_json:
+            result["idempotency_key_observed"] = response_json["idempotency_key_observed"]
     return result
 
 
 def run_flow_case_safely(
     client: AdapterClient,
     base_url: str,
-    flow_case: dict[str, Any],
-    cases_by_path: dict[str, dict[str, Any]],
+    flow_case: FlowCase,
+    cases_by_path: Mapping[str, FlowCase],
     verbose: bool,
-) -> dict[str, Any]:
+) -> FlowResultRecord:
     """Contain per-case crashes so one bad response cannot void the whole suite.
 
     AdapterClient.call raises (rather than returning an error response) when an
     adapter's output fails schema validation; without this boundary that single
     case would abort every remaining flow for the adapter.
     """
-    name = str(flow_case.get("name"))
+    name = flow_case.name
     try:
         return run_flow_case(client, base_url, flow_case, cases_by_path, verbose)
     except Exception as exc:
@@ -673,21 +812,21 @@ def run_flow_case_safely(
         return flow_error(name, 0, f"case_error: {exc}")
 
 
-def run_adapter_flows(adapter: AdapterConfig, base_url: str, verbose: bool) -> list[dict[str, Any]]:
+def run_adapter_flows(adapter: AdapterConfig, base_url: str, verbose: bool) -> list[FlowResultRecord]:
     build_error = build_adapter(adapter)
     if build_error:
         raise RuntimeError(build_error)
     client = AdapterClient(adapter)
     flow_cases = load_flow_cases()
-    cases_by_path = {str(flow_case.get("path", "/")): flow_case for flow_case in flow_cases}
+    cases_by_path = {flow_case.path: flow_case for flow_case in flow_cases}
     return [
         run_flow_case_safely(client, base_url, flow_case, cases_by_path, verbose)
         for flow_case in flow_cases
-        if not flow_case.get("server_only")
+        if not flow_case.server_only
     ]
 
 
-def update_golden_results(adapters: dict[str, AdapterConfig], base_url: str, verbose: bool) -> list[dict[str, Any]]:
+def update_golden_results(adapters: dict[str, AdapterConfig], base_url: str, verbose: bool) -> list[FlowResultRecord]:
     results = run_adapter_flows(adapters["typescript"], base_url, verbose)
     write_flow_results(results, FLOW_RESULTS)
     return results
@@ -708,21 +847,21 @@ def guard_no_results(results: list[RunResult], adapter: str) -> None:
 
 
 def compare_results(
-    expected: list[dict[str, Any]],
-    actual: list[dict[str, Any]],
+    expected: list[GoldenResult],
+    actual: list[FlowResultRecord],
     adapter: str,
 ) -> list[RunResult]:
-    expected_map = {entry["name"]: entry for entry in expected}
+    expected_map = {entry.result.name: entry for entry in expected}
     results: list[RunResult] = []
     unmatched = set(expected_map.keys())
     for entry in actual:
-        name = entry.get("name")
+        name = entry["name"]
         if name not in expected_map:
             results.append(RunResult(adapter=adapter, name=str(name), passed=False, error="missing golden case"))
             continue
         golden = expected_map[name]
-        if entry.get("outcome", {}).get("skipped") and not golden.get("outcome", {}).get("skipped"):
-            requires = entry.get("outcome", {}).get("requires")
+        if entry["outcome"].get("skipped") and not golden.result.outcome.skipped:
+            requires = entry["outcome"].get("requires")
             # Temporarily keep the cross-SDK HTTP client rollout non-blocking.
             # Remove this exemption when https://github.com/tempoxyz/mpp-tools/issues/93 closes.
             if requires == "http.payment_request":
@@ -731,20 +870,25 @@ def compare_results(
                 continue
 
             # Other required capabilities remain hard conformance failures.
-            results.append(RunResult(
-                adapter=adapter,
-                name=str(name),
-                passed=False,
-                error=f"adapter skipped a case the golden reference did not skip "
-                f"(missing required capability: {requires})",
-            ))
+            results.append(
+                RunResult(
+                    adapter=adapter,
+                    name=str(name),
+                    passed=False,
+                    error=f"adapter skipped a case the golden reference did not skip "
+                    f"(missing required capability: {requires})",
+                )
+            )
             unmatched.discard(name)
             continue
-        expected, actual = normalize_result(golden), normalize_result(entry)
-        if (actual.get("challenge") or {}).get("id") == NONCE_BOUND_ID:
-            for side in (expected, actual):
-                (side.get("challenge") or {}).pop("id", None)
-        diff = compute_diff(expected, actual)
+        want, got = normalize_result(golden.document), normalize_result(entry)
+        got_challenge = got.get("challenge")
+        if isinstance(got_challenge, dict) and got_challenge.get("id") == NONCE_BOUND_ID:
+            for side in (want, got):
+                side_challenge = side.get("challenge")
+                if isinstance(side_challenge, dict):
+                    side_challenge.pop("id", None)
+        diff = compute_diff(want, got)
         results.append(RunResult(adapter=adapter, name=str(name), passed=diff == "", error=diff or None))
         unmatched.discard(name)
     for name in sorted(unmatched):
@@ -758,8 +902,8 @@ def selected_adapters(name: str, adapters: dict[str, AdapterConfig]) -> list[str
     return [name]
 
 
-def log(message: str = "", output_format: str = "text", **kwargs: Any) -> None:
-    print(message, file=sys.stderr if output_format == "json" else sys.stdout, **kwargs)
+def log(message: str = "", output_format: OutputFormat = "text", *, end: str = "\n", flush: bool = False) -> None:
+    print(message, file=sys.stderr if output_format == "json" else sys.stdout, end=end, flush=flush)
 
 
 def output_json(results: list[RunResult], passed: int, failed: int, total: int) -> None:
@@ -823,15 +967,15 @@ def main() -> int:
     env["MPP_FLOW_PORT"] = str(args.port)
     env["MPP_FLOW_CASES"] = str(FLOW_CASES)
 
+    log("Waiting for flow server...", args.output)
     server = start_server(
-        ["npx", "tsx", str(FLOW_DIR / "compliance-server.ts")],
+        ["node", "--import", "tsx", str(FLOW_DIR / "compliance-server.ts")],
         env,
         args.verbose,
         args.output,
+        base_url,
     )
     try:
-        log("Waiting for flow server...", args.output)
-        wait_for_server(base_url, process=server)
         if args.update_golden:
             log("Updating TypeScript flow golden...", args.output)
             update_golden_results(adapters, base_url, args.verbose)
@@ -849,7 +993,9 @@ def main() -> int:
                 continue
             log(f"Running {adapter_name} flow...", args.output, end="", flush=True)
             try:
-                adapter_results = compare_results(golden, run_adapter_flows(adapter, base_url, args.verbose), adapter_name)
+                adapter_results = compare_results(
+                    golden, run_adapter_flows(adapter, base_url, args.verbose), adapter_name
+                )
                 results.extend(adapter_results)
                 failed = sum(1 for result in adapter_results if not result.passed)
                 log(" ok" if failed == 0 else " failed", args.output)
@@ -889,12 +1035,7 @@ def main() -> int:
         print(f"PASSED: {passed} passed, {total} total")
         return 0
     finally:
-        server.terminate()
-        try:
-            server.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            server.kill()
-            server.wait()
+        stop_server(server)
 
 
 if __name__ == "__main__":

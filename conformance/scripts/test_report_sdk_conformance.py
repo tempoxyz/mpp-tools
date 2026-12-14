@@ -16,7 +16,7 @@ def needs(**results: tuple[str, str]) -> str:
 
 
 class FakeGh:
-    def __init__(self, open_issues: list[dict], seen: str = "") -> None:
+    def __init__(self, open_issues: list[report.Issue], seen: str = "") -> None:
         self.open_issues = open_issues
         self.seen = seen
         self.calls: list[tuple[str, ...]] = []
@@ -41,7 +41,7 @@ class FakeGh:
         return ""
 
     def verbs(self) -> list[tuple[str, str]]:
-        return [call[:2] for call in self.calls if call[0] != "api"]
+        return [(call[0], call[1]) for call in self.calls if call[0] != "api"]
 
 
 ENV = {"GH_REPO": "tempoxyz/mpp-tools", "RUN_ID": "1", "TOOLS_SHA": "f" * 40}
