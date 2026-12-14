@@ -37,6 +37,8 @@ jobs:
       !github.event.pull_request.draft
     runs-on: ubuntu-latest
     permissions:
+      # gh pr checks requests checkSuite.workflowRun to identify its own workflow.
+      actions: read
       checks: read
       contents: read
       id-token: write
