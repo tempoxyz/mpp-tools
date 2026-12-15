@@ -474,8 +474,9 @@
       "reason": "RFC 9110 qdtext excludes control characters, so mpp-go refuses to format a parameter holding one. mppx writes it unchanged."
     },
     {
-      "id": "python-rejects-ctl-in-quoted-string-on-parse",
+      "id": "rejects-ctl-in-quoted-string-on-parse",
       "adapters": [
+        "go",
         "python"
       ],
       "operations": [
@@ -484,9 +485,9 @@
       "kinds": [
         "rejects"
       ],
-      "messagePattern": "Invalid quoted-string value: control character",
+      "messagePattern": "[Ii]nvalid quoted-string value: control character",
       "category": "harmless",
-      "reason": "RFC 9110 qdtext excludes control characters, so pympp refuses a challenge whose quoted parameter holds one. mppx accepts it."
+      "reason": "RFC 9110 qdtext excludes control characters, so mpp-go and pympp refuse a challenge whose quoted parameter holds one. mppx accepts it."
     },
     {
       "id": "rust-validates-digest",
