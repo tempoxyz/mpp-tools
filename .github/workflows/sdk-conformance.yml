@@ -164,11 +164,11 @@ jobs:
               ;;
             rust)
               cd adapters/rust
-              # The adapter's Cargo.lock is resolved against the pinned mpp
-              # release. An SDK checkout can need newer transitive versions
-              # (for example an alloy bump), which the locked ones block, so
-              # re-resolve the lockfile for the checkout before fetching.
-              cargo update --quiet
+              # Start from the versions the SDK tests, not the released adapter's
+              # older pins or every crate's newest release.
+              if [ -f "$SDK_PATH/Cargo.lock" ]; then
+                cp "$SDK_PATH/Cargo.lock" Cargo.lock
+              fi
               cargo fetch
               ;;
             typescript)
