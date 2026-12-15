@@ -444,6 +444,36 @@
       "reason": "RFC 9110 qdtext excludes control characters, so mpp-rs refuses to format a parameter holding one. mppx writes it unchanged."
     },
     {
+      "id": "python-rejects-ctl-in-quoted-string",
+      "adapters": [
+        "python"
+      ],
+      "operations": [
+        "challenge.format"
+      ],
+      "kinds": [
+        "rejects"
+      ],
+      "messagePattern": "invalid (control|CRLF) characters",
+      "category": "harmless",
+      "reason": "RFC 9110 qdtext excludes control characters, so pympp refuses to format a parameter holding one. mppx writes it unchanged."
+    },
+    {
+      "id": "rust-validates-digest",
+      "adapters": [
+        "rust"
+      ],
+      "operations": [
+        "challenge.parse"
+      ],
+      "kinds": [
+        "rejects"
+      ],
+      "messagePattern": "Invalid digest format",
+      "category": "harmless",
+      "reason": "mpp-rs refuses a challenge whose digest is not an RFC 9530 Content-Digest value, so it never pays for a body it cannot bind. mppx accepts any string."
+    },
+    {
       "id": "rust-escapes-non-ascii-in-quoted-string",
       "adapters": [
         "rust"
