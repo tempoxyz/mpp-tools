@@ -370,6 +370,34 @@ def _decoded_json(token: str) -> JsonValue:
         return None
 
 
+def _rejected_credential(header: JsonValue) -> JsonValue:
+    """Compare invalid-method echoes by value, not JSON key order or escape spelling."""
+    raw: JsonObject = {"unparseable": header}
+    if not isinstance(header, str) or not (match := re.fullmatch(r"Payment ([A-Za-z0-9_-]+)", header)):
+        return raw
+    token = match[1]
+    try:
+        data = base64.urlsafe_b64decode(token + "=" * (-len(token) % 4)).decode()
+        if b64url(data) != token:
+            return raw
+        document = json.loads(data)
+    except (ValueError, RecursionError):
+        return raw
+    if not isinstance(document, dict) or not isinstance(echo := document.get("challenge"), dict):
+        return raw
+    method = echo.get("method")
+    if not isinstance(method, str) or re.fullmatch("[a-z]+", method):
+        return raw
+    request = echo.get("request")
+    if not isinstance(request, str) or not re.fullmatch(r"[A-Za-z0-9_-]+", request):
+        return raw
+    # Preserve parse failure while keeping field paths such as challenge.description.
+    normalized = normalize_value("credential.parse", document)
+    if not isinstance(normalized, dict) or "unparseable" in normalized:
+        return raw
+    return {**normalized, "unparseable": True}
+
+
 def _compact(value: JsonValue) -> str:
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
 
@@ -1101,6 +1129,8 @@ class Fuzzer(FuzzAdapters):
             # Formatted headers compare by what the reference parses them to.
             unparseable: JsonValue = {"unparseable": response["value"]["header"]}
             parsed = outcome(parse_op, self._call(self.reference, parse_op, response["value"]))
+            if parsed["class"] == "error" and operation == "credential.format":
+                unparseable = _rejected_credential(response["value"]["header"])
             return {"class": "ok", "value": parsed["value"] if parsed["class"] == "ok" else unparseable}
         return result
 

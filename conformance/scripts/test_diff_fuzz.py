@@ -15,6 +15,7 @@ from diff_fuzz import (
     Outcome,
     Scenario,
     _numbers,
+    _rejected_credential,
     b64url,
     classify,
     diff_fields,
@@ -393,6 +394,28 @@ class AllowlistTests(unittest.TestCase):
 
 
 class FuzzAdaptersTest(unittest.TestCase):
+    def test_invalid_method_format_compares_decoded_requests(self) -> None:
+        def header(request: str, method: str = "a0") -> str:
+            echo = {"method": method, "request": b64url(request)}
+            return "Payment " + b64url(json.dumps({"challenge": echo, "payload": {}}))
+
+        first = header('{"amount":null,"":null}')
+        second = header('{"":null,"amount":null}')
+        self.assertNotEqual(first, second)
+        self.assertEqual(_rejected_credential(first), _rejected_credential(second))
+        self.assertEqual(
+            diff_fields(_rejected_credential(first), _rejected_credential(header('{"amount":1,"":null}'))),
+            ("challenge.request",),
+        )
+        self.assertNotEqual(_rejected_credential(first), _rejected_credential(header("{}", "b1")))
+        for raw in (first + "=", "Payment !", header("{}", "tempo"), "Payment " + b64url("[]")):
+            self.assertEqual(_rejected_credential(raw), {"unparseable": raw})
+
+    def test_rejected_format_stays_distinct_from_success(self) -> None:
+        doc: JsonObject = {"challenge": {"method": "a0", "request": "e30"}, "payload": {}}
+        result = _rejected_credential("Payment " + b64url(json.dumps(doc)))
+        self.assertEqual(diff_fields(result, normalize_value("credential.parse", doc)), ("unparseable",))
+
     def test_only_process_errors_retry_and_unsupported_adapters_are_skipped(self) -> None:
         config = mock.Mock(capabilities=["challenge.parse"])
         other = mock.Mock(capabilities=[])
