@@ -36,37 +36,6 @@
           "path": "/paid"
         }
       ],
-      "expectedFailures": [
-        {
-          "client": "*",
-          "server": "go",
-          "steps": [
-            "unpaid"
-          ],
-          "fields": [
-            "body",
-            "contentType"
-          ],
-          "sdkVersions": {
-            "go": "<0.12.0"
-          },
-          "reason": "mpp-go answers an unpaid request with a bare 402 (WWW-Authenticate and Cache-Control only, no body); mppx adds an application/problem+json payment-required body."
-        },
-        {
-          "client": "*",
-          "server": "go",
-          "steps": [
-            "pay"
-          ],
-          "fields": [
-            "receipt.timestamp"
-          ],
-          "sdkVersions": {
-            "go": "<0.12.0"
-          },
-          "reason": "mpp-go formats receipt timestamps with milliseconds (2026-01-01T00:00:00.000Z); mppx keeps the method's timestamp as given (2026-01-01T00:00:00Z)."
-        }
-      ],
       "requirements": {
         "server": [
           {
@@ -214,59 +183,6 @@
           "path": "/paid",
           "replay": "paid"
         }
-      ],
-      "expectedFailures": [
-        {
-          "client": "*",
-          "server": "python",
-          "steps": [
-            "replayed"
-          ],
-          "sdkVersions": {
-            "python": "<=0.27.1"
-          },
-          "reason": "pympp answers a replayed credential with 403 verification-failed and no challenge (CredentialReplayedError); the core spec answers 402 invalid-challenge with a fresh challenge."
-        },
-        {
-          "client": "*",
-          "server": "go",
-          "steps": [
-            "unpaid"
-          ],
-          "fields": [
-            "body",
-            "contentType"
-          ],
-          "sdkVersions": {
-            "go": "<0.12.0"
-          },
-          "reason": "mpp-go answers an unpaid request with a bare 402 (WWW-Authenticate and Cache-Control only, no body); mppx adds an application/problem+json payment-required body."
-        },
-        {
-          "client": "*",
-          "server": "go",
-          "steps": [
-            "paid"
-          ],
-          "fields": [
-            "receipt.timestamp"
-          ],
-          "sdkVersions": {
-            "go": "<0.12.0"
-          },
-          "reason": "mpp-go formats receipt timestamps with milliseconds (2026-01-01T00:00:00.000Z); mppx keeps the method's timestamp as given (2026-01-01T00:00:00Z)."
-        },
-        {
-          "client": "*",
-          "server": "rust",
-          "steps": [
-            "replayed"
-          ],
-          "sdkVersions": {
-            "rust": "<0.23.0"
-          },
-          "reason": "mpp-rs answers a replayed credential with 403 verification-failed and no challenge (ErrorCode::CredentialReplayed); the core spec answers 402 invalid-challenge with a fresh challenge."
-        }
       ]
     },
     {
@@ -321,34 +237,6 @@
             "from": "cheap_challenge"
           }
         }
-      ],
-      "expectedFailures": [
-        {
-          "client": "*",
-          "server": "python",
-          "steps": [
-            "expensive_with_cheap_credential"
-          ],
-          "sdkVersions": {
-            "python": "<=0.27.1"
-          },
-          "reason": "pympp answers a credential it rejects before settlement (bad challenge id, other realm, other route, expired, malformed) with a fresh payment-required challenge and reports the reason only on its payment.failed event; mppx returns the specific problem type: invalid-challenge, payment-expired or malformed-credential."
-        },
-        {
-          "client": "*",
-          "server": "go",
-          "steps": [
-            "cheap_challenge"
-          ],
-          "fields": [
-            "body",
-            "contentType"
-          ],
-          "sdkVersions": {
-            "go": "<0.12.0"
-          },
-          "reason": "mpp-go answers an unpaid request with a bare 402 (WWW-Authenticate and Cache-Control only, no body); mppx adds an application/problem+json payment-required body."
-        }
       ]
     },
     {
@@ -391,34 +279,6 @@
             },
             "rebind": true
           }
-        }
-      ],
-      "expectedFailures": [
-        {
-          "client": "*",
-          "server": "python",
-          "steps": [
-            "other_realm"
-          ],
-          "sdkVersions": {
-            "python": "<=0.27.1"
-          },
-          "reason": "pympp answers a credential it rejects before settlement (bad challenge id, other realm, other route, expired, malformed) with a fresh payment-required challenge and reports the reason only on its payment.failed event; mppx returns the specific problem type: invalid-challenge, payment-expired or malformed-credential."
-        },
-        {
-          "client": "*",
-          "server": "go",
-          "steps": [
-            "unpaid"
-          ],
-          "fields": [
-            "body",
-            "contentType"
-          ],
-          "sdkVersions": {
-            "go": "<0.12.0"
-          },
-          "reason": "mpp-go answers an unpaid request with a bare 402 (WWW-Authenticate and Cache-Control only, no body); mppx adds an application/problem+json payment-required body."
         }
       ],
       "requirements": {
@@ -513,36 +373,6 @@
             },
             "rebind": true
           }
-        }
-      ],
-      "expectedFailures": [
-        {
-          "client": "*",
-          "server": "python",
-          "steps": [
-            "pay_issued_expired",
-            "rebound_expired"
-          ],
-          "sdkVersions": {
-            "python": "<=0.27.1"
-          },
-          "reason": "pympp answers a credential it rejects before settlement (bad challenge id, other realm, other route, expired, malformed) with a fresh payment-required challenge and reports the reason only on its payment.failed event; mppx returns the specific problem type: invalid-challenge, payment-expired or malformed-credential."
-        },
-        {
-          "client": "*",
-          "server": "go",
-          "steps": [
-            "issued_expired",
-            "unpaid"
-          ],
-          "fields": [
-            "body",
-            "contentType"
-          ],
-          "sdkVersions": {
-            "go": "<0.12.0"
-          },
-          "reason": "mpp-go answers an unpaid request with a bare 402 (WWW-Authenticate and Cache-Control only, no body); mppx adds an application/problem+json payment-required body."
         }
       ],
       "requirements": {
@@ -647,35 +477,6 @@
               }
             }
           }
-        }
-      ],
-      "expectedFailures": [
-        {
-          "client": "*",
-          "server": "python",
-          "steps": [
-            "tampered_id",
-            "tampered_amount"
-          ],
-          "sdkVersions": {
-            "python": "<=0.27.1"
-          },
-          "reason": "pympp answers a credential it rejects before settlement (bad challenge id, other realm, other route, expired, malformed) with a fresh payment-required challenge and reports the reason only on its payment.failed event; mppx returns the specific problem type: invalid-challenge, payment-expired or malformed-credential."
-        },
-        {
-          "client": "*",
-          "server": "go",
-          "steps": [
-            "unpaid"
-          ],
-          "fields": [
-            "body",
-            "contentType"
-          ],
-          "sdkVersions": {
-            "go": "<0.12.0"
-          },
-          "reason": "mpp-go answers an unpaid request with a bare 402 (WWW-Authenticate and Cache-Control only, no body); mppx adds an application/problem+json payment-required body."
         }
       ],
       "requirements": {
@@ -786,38 +587,6 @@
             "from": "unpaid",
             "header": "Authorization"
           }
-        }
-      ],
-      "expectedFailures": [
-        {
-          "client": "*",
-          "server": "go",
-          "steps": [
-            "unpaid",
-            "credential_in_authorization"
-          ],
-          "fields": [
-            "body",
-            "contentType"
-          ],
-          "sdkVersions": {
-            "go": "<0.12.0"
-          },
-          "reason": "mpp-go answers an unpaid request with a bare 402 (WWW-Authenticate and Cache-Control only, no body); mppx adds an application/problem+json payment-required body."
-        },
-        {
-          "client": "*",
-          "server": "go",
-          "steps": [
-            "pay"
-          ],
-          "fields": [
-            "receipt.timestamp"
-          ],
-          "sdkVersions": {
-            "go": "<0.12.0"
-          },
-          "reason": "mpp-go formats receipt timestamps with milliseconds (2026-01-01T00:00:00.000Z); mppx keeps the method's timestamp as given (2026-01-01T00:00:00Z)."
         }
       ],
       "requirements": {
@@ -938,48 +707,6 @@
           }
         }
       ],
-      "expectedFailures": [
-        {
-          "client": "*",
-          "server": "python",
-          "steps": [
-            "bob_with_alice_credential"
-          ],
-          "sdkVersions": {
-            "python": "<=0.27.1"
-          },
-          "reason": "pympp answers a credential it rejects before settlement (bad challenge id, other realm, other route, expired, malformed) with a fresh payment-required challenge and reports the reason only on its payment.failed event; mppx returns the specific problem type: invalid-challenge, payment-expired or malformed-credential."
-        },
-        {
-          "client": "*",
-          "server": "go",
-          "steps": [
-            "pay_alice"
-          ],
-          "fields": [
-            "receipt.timestamp"
-          ],
-          "sdkVersions": {
-            "go": "<0.12.0"
-          },
-          "reason": "mpp-go formats receipt timestamps with milliseconds (2026-01-01T00:00:00.000Z); mppx keeps the method's timestamp as given (2026-01-01T00:00:00Z)."
-        },
-        {
-          "client": "*",
-          "server": "go",
-          "steps": [
-            "alice_challenge"
-          ],
-          "fields": [
-            "body",
-            "contentType"
-          ],
-          "sdkVersions": {
-            "go": "<0.12.0"
-          },
-          "reason": "mpp-go answers an unpaid request with a bare 402 (WWW-Authenticate and Cache-Control only, no body); mppx adds an application/problem+json payment-required body."
-        }
-      ],
       "requirements": {
         "server": [
           {
@@ -1048,37 +775,6 @@
           "path": "/multi"
         }
       ],
-      "expectedFailures": [
-        {
-          "client": "*",
-          "server": "go",
-          "steps": [
-            "unpaid"
-          ],
-          "fields": [
-            "body",
-            "contentType"
-          ],
-          "sdkVersions": {
-            "go": "<0.12.0"
-          },
-          "reason": "mpp-go answers an unpaid request with a bare 402 (WWW-Authenticate and Cache-Control only, no body); mppx adds an application/problem+json payment-required body."
-        },
-        {
-          "client": "*",
-          "server": "go",
-          "steps": [
-            "pay"
-          ],
-          "fields": [
-            "receipt.timestamp"
-          ],
-          "sdkVersions": {
-            "go": "<0.12.0"
-          },
-          "reason": "mpp-go formats receipt timestamps with milliseconds (2026-01-01T00:00:00.000Z); mppx keeps the method's timestamp as given (2026-01-01T00:00:00Z)."
-        }
-      ],
       "requirements": {
         "client": [
           {
@@ -1139,36 +835,6 @@
           "kind": "request",
           "path": "/paid",
           "authorization": "Bearer app-token"
-        }
-      ],
-      "expectedFailures": [
-        {
-          "client": "*",
-          "server": "python",
-          "steps": [
-            "not_base64url",
-            "empty_object"
-          ],
-          "sdkVersions": {
-            "python": "<=0.27.1"
-          },
-          "reason": "pympp answers a credential it rejects before settlement (bad challenge id, other realm, other route, expired, malformed) with a fresh payment-required challenge and reports the reason only on its payment.failed event; mppx returns the specific problem type: invalid-challenge, payment-expired or malformed-credential."
-        },
-        {
-          "client": "*",
-          "server": "go",
-          "steps": [
-            "empty_payment",
-            "other_scheme"
-          ],
-          "fields": [
-            "body",
-            "contentType"
-          ],
-          "sdkVersions": {
-            "go": "<0.12.0"
-          },
-          "reason": "mpp-go answers an unpaid request with a bare 402 (WWW-Authenticate and Cache-Control only, no body); mppx adds an application/problem+json payment-required body."
         }
       ],
       "requirements": {
@@ -1258,47 +924,6 @@
           "kind": "request",
           "path": "/paid",
           "authorization": "Payment eyJjaGFsbGVuZ2UiOnsiaWQiOiJmaXJzdC1jaGFsbGVuZ2UiLCJyZWFsbSI6InBhaXJzLmNvbmZvcm1hbmNlIiwibWV0aG9kIjoidGVtcG8iLCJpbnRlbnQiOiJjaGFyZ2UiLCJyZXF1ZXN0IjoiZTMwIn0sInBheWxvYWQiOnsidHlwZSI6InRyYW5zYWN0aW9uIiwic2lnbmF0dXJlIjoiMHhhYmMxMjMifX0, Payment eyJjaGFsbGVuZ2UiOnsiaWQiOiJzZWNvbmQtY2hhbGxlbmdlIiwicmVhbG0iOiJwYWlycy5jb25mb3JtYW5jZSIsIm1ldGhvZCI6InRlbXBvIiwiaW50ZW50IjoiY2hhcmdlIiwicmVxdWVzdCI6ImUzMCJ9LCJwYXlsb2FkIjp7InR5cGUiOiJ0cmFuc2FjdGlvbiIsInNpZ25hdHVyZSI6IjB4YWJjMTIzIn19"
-        }
-      ],
-      "expectedFailures": [
-        {
-          "client": "*",
-          "server": "python",
-          "steps": [
-            "both_fields",
-            "comma_joined"
-          ],
-          "sdkVersions": {
-            "python": "<=0.27.1"
-          },
-          "reason": "pympp 0.27.1 and earlier do not count Payment credentials (tempoxyz/pympp#480 adds it); the core spec answers a request with more than one Payment credential with 400 bad-request and no challenge."
-        },
-        {
-          "client": "*",
-          "server": "rust",
-          "steps": [
-            "both_fields",
-            "comma_joined"
-          ],
-          "sdkVersions": {
-            "rust": "<0.23.0"
-          },
-          "reason": "mpp-rs does not count Payment credentials yet; the core spec answers a request with more than one Payment credential with 400 bad-request and no challenge."
-        },
-        {
-          "client": "*",
-          "server": "go",
-          "steps": [
-            "unpaid"
-          ],
-          "fields": [
-            "body",
-            "contentType"
-          ],
-          "sdkVersions": {
-            "go": "<0.12.0"
-          },
-          "reason": "mpp-go answers an unpaid request with a bare 402 (WWW-Authenticate and Cache-Control only, no body); mppx adds an application/problem+json payment-required body."
         }
       ],
       "requirements": {
@@ -1451,51 +1076,6 @@
           }
         }
       ],
-      "expectedFailures": [
-        {
-          "client": "*",
-          "server": "go",
-          "steps": [
-            "unpaid"
-          ],
-          "fields": [
-            "body",
-            "contentType"
-          ],
-          "sdkVersions": {
-            "go": "<0.12.0"
-          },
-          "reason": "mpp-go answers an unpaid request with a bare 402 (WWW-Authenticate and Cache-Control only, no body); mppx adds an application/problem+json payment-required body."
-        },
-        {
-          "client": "*",
-          "server": "go",
-          "steps": [
-            "paid"
-          ],
-          "fields": [
-            "receipt.timestamp"
-          ],
-          "sdkVersions": {
-            "go": "<0.12.0"
-          },
-          "reason": "mpp-go formats receipt timestamps with milliseconds (2026-01-01T00:00:00.000Z); mppx keeps the method's timestamp as given (2026-01-01T00:00:00Z)."
-        },
-        {
-          "client": "*",
-          "server": "python",
-          "steps": [
-            "changed_request"
-          ],
-          "fields": [
-            "body"
-          ],
-          "sdkVersions": {
-            "python": "<=0.27.1"
-          },
-          "reason": "pympp answers a credential whose challenge request was changed with payment-required; mppx with invalid-challenge."
-        }
-      ],
       "requirements": {
         "server": [
           {
@@ -1549,45 +1129,6 @@
           "kind": "pay",
           "path": "/other"
         }
-      ],
-      "expectedFailures": [
-        {
-          "client": "go",
-          "server": "*",
-          "steps": [
-            "pay_unpayable"
-          ],
-          "sdkVersions": {
-            "go": "<0.8.0"
-          },
-          "reason": "mpp-go before 0.8.0 returns the first 402 unchanged when no challenge matches its methods; mppx (and mpp-go 0.8.0, tempoxyz/mpp-go#280) fails with 'No method found for challenges: ... Available: ...' and returns a 402 only after a paid retry."
-        },
-        {
-          "client": "python",
-          "server": "*",
-          "steps": [
-            "pay_unpayable"
-          ],
-          "sdkVersions": {
-            "python": "<0.19.0"
-          },
-          "reason": "pympp before 0.19 returns the first 402 unchanged when no challenge matches its methods; mppx (and pympp 0.19, tempoxyz/pympp#368) fails with 'No method found for challenges: ... Available: ...' and returns a 402 only after a paid retry."
-        },
-        {
-          "client": "*",
-          "server": "go",
-          "steps": [
-            "unpaid"
-          ],
-          "fields": [
-            "body",
-            "contentType"
-          ],
-          "sdkVersions": {
-            "go": "<0.12.0"
-          },
-          "reason": "mpp-go answers an unpaid request with a bare 402 (WWW-Authenticate and Cache-Control only, no body); mppx adds an application/problem+json payment-required body."
-        }
       ]
     },
     {
@@ -1627,24 +1168,6 @@
             "from": "unpaid",
             "header": "Payment-Authorization"
           }
-        }
-      ],
-      "expectedFailures": [
-        {
-          "client": "*",
-          "server": "go",
-          "steps": [
-            "unpaid",
-            "credential_in_payment_authorization"
-          ],
-          "fields": [
-            "body",
-            "contentType"
-          ],
-          "sdkVersions": {
-            "go": "<0.12.0"
-          },
-          "reason": "mpp-go answers an unpaid request with a bare 402 (WWW-Authenticate and Cache-Control only, no body); mppx adds an application/problem+json payment-required body."
         }
       ],
       "requirements": {
@@ -1711,20 +1234,6 @@
           "headers": {
             "Accept-Payment": "tempo/charge"
           }
-        }
-      ],
-      "expectedFailures": [
-        {
-          "client": "python",
-          "server": "*",
-          "steps": [
-            "pay_expired",
-            "pay_expired_accept_payment"
-          ],
-          "sdkVersions": {
-            "python": "<=0.27.1"
-          },
-          "reason": "pympp's client does not pay an expired challenge either, but returns the 402 it answered (with an empty body) instead of failing; mppx fails with 'Challenge expired'."
         }
       ],
       "requirements": {
@@ -1797,54 +1306,6 @@
           "headers": {
             "Accept-Payment": "tempo/charge, conformance/charge;q=0"
           }
-        }
-      ],
-      "expectedFailures": [
-        {
-          "client": "*",
-          "server": "python",
-          "steps": [
-            "ordered_by_q",
-            "q_zero_excluded"
-          ],
-          "fields": [
-            "challenges"
-          ],
-          "sdkVersions": {
-            "python": "<=0.27.1"
-          },
-          "reason": "pympp's server ignores Accept-Payment (only pympp's client sends it) and returns every offer in server order; the core spec says servers SHOULD drop challenges the client gives q=0 and order the rest by its q values, as mppx does."
-        },
-        {
-          "client": "*",
-          "server": "go",
-          "steps": [
-            "ordered_by_q",
-            "q_zero_excluded"
-          ],
-          "fields": [
-            "challenges"
-          ],
-          "sdkVersions": {
-            "go": "<0.12.0"
-          },
-          "reason": "mpp-go's server ignores Accept-Payment (only mpp-go's client sends it) and returns every offer in server order; the core spec says servers SHOULD drop challenges the client gives q=0 and order the rest by its q values, as mppx does."
-        },
-        {
-          "client": "*",
-          "server": "go",
-          "steps": [
-            "ordered_by_q",
-            "q_zero_excluded"
-          ],
-          "fields": [
-            "body",
-            "contentType"
-          ],
-          "sdkVersions": {
-            "go": "<0.12.0"
-          },
-          "reason": "mpp-go answers an unpaid request with a bare 402 (WWW-Authenticate and Cache-Control only, no body); mppx adds an application/problem+json payment-required body."
         }
       ],
       "requirements": {
@@ -1958,26 +1419,7 @@
             ]
           }
         ]
-      },
-      "expectedFailures": [
-        {
-          "client": "*",
-          "server": "go",
-          "fields": [
-            "body",
-            "contentType"
-          ],
-          "sdkVersions": {
-            "go": "<0.12.0"
-          },
-          "reason": "mpp-go answers an unpaid request with a bare 402 (WWW-Authenticate and Cache-Control only, no body); mppx adds an application/problem+json payment-required body.",
-          "steps": [
-            "absent",
-            "malformed",
-            "no_match"
-          ]
-        }
-      ]
+      }
     },
     {
       "name": "accept_payment_examples",
@@ -2113,25 +1555,7 @@
             ]
           }
         ]
-      },
-      "expectedFailures": [
-        {
-          "client": "*",
-          "server": "python",
-          "steps": [
-            "ranked",
-            "wildcards",
-            "session_excluded"
-          ],
-          "fields": [
-            "challenges"
-          ],
-          "sdkVersions": {
-            "python": "<=0.27.1"
-          },
-          "reason": "pympp's server ignores Accept-Payment (only pympp's client sends it) and returns every offer in server order; the core spec says servers SHOULD filter and order challenges by the client's ranges, as mppx does."
-        }
-      ]
+      }
     },
     {
       "name": "unknown_intent",
@@ -2393,57 +1817,7 @@
             ]
           }
         ]
-      },
-      "expectedFailures": [
-        {
-          "client": "*",
-          "server": "python",
-          "steps": [
-            "denied_token",
-            "paid_denied_token"
-          ],
-          "fields": [
-            "contentType",
-            "body"
-          ],
-          "sdkVersions": {
-            "python": "<=0.27.1"
-          },
-          "reason": "pympp 0.27.1 and earlier answer a request their route identity verifier forbids with a 403 whose reason is plain text; mppx 0.22.4 and later (wevm/mppx#1409, and tempoxyz/pympp#482 once released) answer with an application/problem+json access-denied Problem Details body."
-        },
-        {
-          "client": "*",
-          "server": "rust",
-          "steps": [
-            "denied_token",
-            "paid_denied_token"
-          ],
-          "fields": [
-            "contentType",
-            "body"
-          ],
-          "sdkVersions": {
-            "rust": "<=0.22.0"
-          },
-          "reason": "mpp-rs 0.22.0 and earlier answer a request their route identity verifier forbids with a 403 whose reason is plain text; mppx 0.22.4 and later (wevm/mppx#1409, and tempoxyz/mpp-rs#780 once released) answer with an application/problem+json access-denied Problem Details body."
-        },
-        {
-          "client": "*",
-          "server": "typescript",
-          "steps": [
-            "denied_token",
-            "paid_denied_token"
-          ],
-          "fields": [
-            "contentType",
-            "body"
-          ],
-          "sdkVersions": {
-            "typescript": "<0.22.4"
-          },
-          "reason": "mppx before 0.22.4 answers a request its route identity verifier forbids with a 403 whose reason is plain text; from 0.22.4 (wevm/mppx#1409) it answers with an application/problem+json access-denied Problem Details body, as the snapshot records."
-        }
-      ]
+      }
     },
     {
       "name": "body_digest",
@@ -2543,123 +1917,7 @@
             ]
           }
         ]
-      },
-      "expectedFailures": [
-        {
-          "client": "*",
-          "server": "typescript",
-          "steps": [
-            "unpaid",
-            "digest_mismatch"
-          ],
-          "fields": [
-            "challenges.digestMatchesBody"
-          ],
-          "sdkVersions": {
-            "typescript": "<0.22.7"
-          },
-          "reason": "mppx writes the challenge digest as sha-256=<base64>, without the colons of the RFC 9530 Byte Sequence the core spec formats it with (sha-256=:<base64>:), so no sha-256=: member matches the body; the snapshot holds the spec's answer."
-        },
-        {
-          "client": "*",
-          "server": "go",
-          "steps": [
-            "unpaid",
-            "digest_mismatch"
-          ],
-          "fields": [
-            "challenges.digestMatchesBody"
-          ],
-          "sdkVersions": {
-            "go": "<0.12.0"
-          },
-          "reason": "mpp-go writes the challenge digest as sha-256=<base64>, as mppx does, without the colons of the RFC 9530 Byte Sequence the core spec formats it with (sha-256=:<base64>:), so no sha-256=: member matches the body."
-        },
-        {
-          "client": "*",
-          "server": "python",
-          "steps": [
-            "digest_match"
-          ],
-          "sdkVersions": {
-            "python": "<0.29.0"
-          },
-          "reason": "pympp 0.28.0 and earlier pin a credential's digest to the route's own body option and this route sets none, so they reject the digest the challenge binds even when the body matches; mppx verifies the digest the challenge binds against the request body, and pympp 0.29.0 binds and verifies it on a digest route."
-        },
-        {
-          "client": "*",
-          "server": "python",
-          "steps": [
-            "digest_mismatch"
-          ],
-          "fields": [
-            "body"
-          ],
-          "sdkVersions": {
-            "python": "<=0.27.1"
-          },
-          "reason": "pympp rejects the mismatched body with payment-required; mppx with invalid-challenge."
-        },
-        {
-          "client": "*",
-          "server": "go",
-          "steps": [
-            "unpaid"
-          ],
-          "fields": [
-            "body",
-            "contentType"
-          ],
-          "sdkVersions": {
-            "go": "<0.12.0"
-          },
-          "reason": "mpp-go answers an unpaid request with a bare 402 (WWW-Authenticate and Cache-Control only, no body); mppx adds an application/problem+json payment-required body."
-        },
-        {
-          "client": "*",
-          "server": "go",
-          "steps": [
-            "digest_match"
-          ],
-          "fields": [
-            "receipt.timestamp"
-          ],
-          "sdkVersions": {
-            "go": "<0.12.0"
-          },
-          "reason": "mpp-go formats receipt timestamps with milliseconds (2026-01-01T00:00:00.000Z); mppx keeps the method's timestamp as given (2026-01-01T00:00:00Z)."
-        },
-        {
-          "client": "*",
-          "server": "python",
-          "steps": [
-            "unpaid",
-            "digest_mismatch"
-          ],
-          "fields": [
-            "challenges.digestMatchesBody"
-          ],
-          "sdkVersions": {
-            "python": "<0.30.0"
-          },
-          "reason": "pympp 0.29.0 and earlier write the challenge digest as sha-256=<base64>, as mppx before 0.22.7 did, without the colons of the RFC 9530 Byte Sequence the core spec formats it with (sha-256=:<base64>:), so no sha-256=: member matches the body; before 0.29.0 it bound no digest at all; pympp 0.30.0 writes the Byte Sequence form."
-        },
-        {
-          "client": "*",
-          "server": "rust",
-          "steps": [
-            "unpaid",
-            "digest_mismatch"
-          ],
-          "fields": [
-            "challenges.digestMatchesBody"
-          ],
-          "sdkVersions": {
-            "rust": "<0.23.1"
-          },
-          "reason": "mpp-rs 0.23.0 and earlier issue challenges without a digest for a request with a body; the core spec says servers SHOULD bind it, as mppx's digest route option and mpp-go do, and mpp-rs 0.23.1 binds it."
-        }
-      ]
+      }
     },
     {
       "name": "denied_after_payment",
@@ -2695,22 +1953,6 @@
           "name": "pay_again",
           "kind": "pay",
           "path": "/guarded"
-        }
-      ],
-      "expectedFailures": [
-        {
-          "client": "*",
-          "server": "go",
-          "steps": [
-            "pay_again"
-          ],
-          "fields": [
-            "receipt.timestamp"
-          ],
-          "sdkVersions": {
-            "go": "<0.12.0"
-          },
-          "reason": "mpp-go formats receipt timestamps with milliseconds (2026-01-01T00:00:00.000Z); mppx keeps the method's timestamp as given (2026-01-01T00:00:00Z)."
         }
       ],
       "requirements": {
@@ -2889,64 +2131,6 @@
           }
         }
       ],
-      "expectedFailures": [
-        {
-          "client": "*",
-          "server": "go",
-          "steps": [
-            "within"
-          ],
-          "fields": [
-            "receipt.timestamp"
-          ],
-          "sdkVersions": {
-            "go": "<0.12.0"
-          },
-          "reason": "mpp-go formats receipt timestamps with milliseconds (2026-01-01T00:00:00.000Z); mppx keeps the method's timestamp as given (2026-01-01T00:00:00Z)."
-        },
-        {
-          "client": "python",
-          "server": "*",
-          "steps": [
-            "over_amount",
-            "other_recipient",
-            "other_currency",
-            "long_validity"
-          ],
-          "sdkVersions": {
-            "python": "<0.29.0"
-          },
-          "reason": "pympp 0.28.0 and earlier have no client spending options independent of the payment method: their limits (max_atomic_amount, expected_recipients, currencies) belong to the Tempo charge client, so the stand-in method pays whatever the challenge asks; 0.29.0 adds max_payment and authorize, and the Python adapter maps the policy onto authorize."
-        },
-        {
-          "client": "rust",
-          "server": "*",
-          "steps": [
-            "over_amount",
-            "other_recipient",
-            "other_currency",
-            "long_validity"
-          ],
-          "sdkVersions": {
-            "rust": "<0.23.1"
-          },
-          "reason": "mpp-rs 0.23.0 and earlier have no client spending options independent of the payment method: their limits belong to the Tempo provider, so the stand-in method pays whatever the challenge asks; 0.23.1 adds LimitedProvider."
-        },
-        {
-          "client": "go",
-          "server": "*",
-          "steps": [
-            "over_amount",
-            "other_recipient",
-            "other_currency",
-            "long_validity"
-          ],
-          "sdkVersions": {
-            "go": "<0.12.0"
-          },
-          "reason": "mpp-go's client before 0.12.0 has no spending options independent of the payment method: PaymentPolicy belongs to its Tempo charge method, so the stand-in method pays whatever the challenge asks. 0.12.0 adds WithMaxPayment and WithAuthorize, which the Go adapter maps the policy onto."
-        }
-      ],
       "requirements": {
         "client": [
           {
@@ -3033,70 +2217,6 @@
           }
         }
       ],
-      "expectedFailures": [
-        {
-          "client": "*",
-          "server": "go",
-          "steps": [
-            "unpaid"
-          ],
-          "fields": [
-            "body",
-            "contentType"
-          ],
-          "sdkVersions": {
-            "go": "<0.12.0"
-          },
-          "reason": "mpp-go answers an unpaid request with a bare 402 (WWW-Authenticate and Cache-Control only, no body); mppx adds an application/problem+json payment-required body."
-        },
-        {
-          "client": "*",
-          "server": "go",
-          "steps": [
-            "overstated"
-          ],
-          "fields": [
-            "receipt.timestamp"
-          ],
-          "sdkVersions": {
-            "go": "<0.12.0"
-          },
-          "reason": "mpp-go formats receipt timestamps with milliseconds (2026-01-01T00:00:00.000Z); mppx keeps the method's timestamp as given (2026-01-01T00:00:00Z)."
-        },
-        {
-          "client": "python",
-          "server": "*",
-          "steps": [
-            "understated"
-          ],
-          "sdkVersions": {
-            "python": "<0.29.0"
-          },
-          "reason": "pympp 0.28.0 and earlier have no client spending options independent of the payment method: their limits (max_atomic_amount, expected_recipients, currencies) belong to the Tempo charge client, so the stand-in method pays whatever the challenge asks; 0.29.0 adds max_payment and authorize, and the Python adapter maps the policy onto authorize."
-        },
-        {
-          "client": "rust",
-          "server": "*",
-          "steps": [
-            "understated"
-          ],
-          "sdkVersions": {
-            "rust": "<0.23.1"
-          },
-          "reason": "mpp-rs 0.23.0 and earlier have no client spending options independent of the payment method: their limits belong to the Tempo provider, so the stand-in method pays whatever the challenge asks; 0.23.1 adds LimitedProvider."
-        },
-        {
-          "client": "go",
-          "server": "*",
-          "steps": [
-            "understated"
-          ],
-          "sdkVersions": {
-            "go": "<0.12.0"
-          },
-          "reason": "mpp-go's client before 0.12.0 has no spending options independent of the payment method: PaymentPolicy belongs to its Tempo charge method, so the stand-in method pays whatever the challenge asks. 0.12.0 adds WithMaxPayment and WithAuthorize, which the Go adapter maps the policy onto."
-        }
-      ],
       "requirements": {
         "client": [
           {
@@ -3156,82 +2276,6 @@
           "name": "pay",
           "kind": "pay",
           "path": "/paid"
-        }
-      ],
-      "expectedFailures": [
-        {
-          "client": "*",
-          "server": "go",
-          "steps": [
-            "unpaid"
-          ],
-          "fields": [
-            "body",
-            "contentType"
-          ],
-          "sdkVersions": {
-            "go": "<0.12.0"
-          },
-          "reason": "mpp-go answers an unpaid request with a bare 402 (WWW-Authenticate and Cache-Control only, no body); mppx adds an application/problem+json payment-required body."
-        },
-        {
-          "client": "*",
-          "server": "go",
-          "steps": [
-            "pay"
-          ],
-          "fields": [
-            "receipt.timestamp"
-          ],
-          "sdkVersions": {
-            "go": "<0.12.0"
-          },
-          "reason": "mpp-go formats receipt timestamps with milliseconds (2026-01-01T00:00:00.000Z); mppx keeps the method's timestamp as given (2026-01-01T00:00:00Z)."
-        },
-        {
-          "client": "*",
-          "server": "typescript",
-          "steps": [
-            "restart",
-            "paid_old_challenge"
-          ],
-          "sdkVersions": {
-            "typescript": "<0.22.4"
-          },
-          "reason": "mppx takes several challenge-binding secrets (secretKey: [current, ...previous]) from 0.22.4; earlier releases take one, so a challenge issued before the rotation no longer verifies."
-        },
-        {
-          "client": "*",
-          "server": "python",
-          "steps": [
-            "paid_old_challenge"
-          ],
-          "sdkVersions": {
-            "python": "<0.29.0"
-          },
-          "reason": "pympp 0.28.0 and earlier take one challenge-binding secret, so after a rotation they reject a challenge issued under the previous secret; 0.29.0 accepts previous secrets."
-        },
-        {
-          "client": "*",
-          "server": "rust",
-          "steps": [
-            "paid_old_challenge"
-          ],
-          "sdkVersions": {
-            "rust": "<0.23.1"
-          },
-          "reason": "mpp-rs 0.23.0 and earlier take one challenge-binding secret, so after a rotation they reject a challenge issued under the previous secret; 0.23.1 accepts previous secrets."
-        },
-        {
-          "client": "*",
-          "server": "go",
-          "steps": [
-            "paid_old_challenge"
-          ],
-          "sdkVersions": {
-            "go": "<0.12.0"
-          },
-          "reason": "mpp-go before 0.12.0 takes one challenge-binding secret, so after a rotation it rejects a challenge issued under the previous secret; 0.12.0 adds WithPreviousSecretKeys."
         }
       ],
       "requirements": {
@@ -3321,36 +2365,6 @@
         ]
       },
       "expectedFailures": [
-        {
-          "client": "*",
-          "server": "go",
-          "steps": [
-            "unpaid",
-            "unpaid_post"
-          ],
-          "fields": [
-            "body",
-            "contentType"
-          ],
-          "sdkVersions": {
-            "go": "<0.12.0"
-          },
-          "reason": "mpp-go answers an unpaid request with a bare 402 (WWW-Authenticate and Cache-Control only, no body); mppx adds an application/problem+json payment-required body."
-        },
-        {
-          "client": "*",
-          "server": "go",
-          "steps": [
-            "paid"
-          ],
-          "fields": [
-            "receipt.timestamp"
-          ],
-          "sdkVersions": {
-            "go": "<0.12.0"
-          },
-          "reason": "mpp-go formats receipt timestamps with milliseconds (2026-01-01T00:00:00.000Z); mppx keeps the method's timestamp as given (2026-01-01T00:00:00Z)."
-        },
         {
           "client": "*",
           "server": "go",
@@ -3445,38 +2459,7 @@
             ]
           }
         ]
-      },
-      "expectedFailures": [
-        {
-          "client": "*",
-          "server": "go",
-          "steps": [
-            "unpaid"
-          ],
-          "fields": [
-            "body",
-            "contentType"
-          ],
-          "sdkVersions": {
-            "go": "<0.12.0"
-          },
-          "reason": "mpp-go answers an unpaid request with a bare 402 (WWW-Authenticate and Cache-Control only, no body); mppx adds an application/problem+json payment-required body."
-        },
-        {
-          "client": "*",
-          "server": "go",
-          "steps": [
-            "paid_again"
-          ],
-          "fields": [
-            "receipt.timestamp"
-          ],
-          "sdkVersions": {
-            "go": "<0.12.0"
-          },
-          "reason": "mpp-go formats receipt timestamps with milliseconds (2026-01-01T00:00:00.000Z); mppx keeps the method's timestamp as given (2026-01-01T00:00:00Z)."
-        }
-      ]
+      }
     },
     {
       "name": "gone_digest_mismatch",
@@ -3557,124 +2540,7 @@
             ]
           }
         ]
-      },
-      "expectedFailures": [
-        {
-          "client": "*",
-          "server": "typescript",
-          "steps": [
-            "unpaid",
-            "digest_mismatch"
-          ],
-          "fields": [
-            "challenges.digestMatchesBody"
-          ],
-          "sdkVersions": {
-            "typescript": "<0.22.7"
-          },
-          "reason": "mppx writes the challenge digest as sha-256=<base64>, without the colons of the RFC 9530 Byte Sequence the core spec formats it with (sha-256=:<base64>:), so no sha-256=: member matches the body; the snapshot holds the spec's answer."
-        },
-        {
-          "client": "*",
-          "server": "go",
-          "steps": [
-            "unpaid",
-            "digest_mismatch"
-          ],
-          "fields": [
-            "challenges.digestMatchesBody"
-          ],
-          "sdkVersions": {
-            "go": "<0.12.0"
-          },
-          "reason": "mpp-go writes the challenge digest as sha-256=<base64>, as mppx does, without the colons of the RFC 9530 Byte Sequence the core spec formats it with (sha-256=:<base64>:), so no sha-256=: member matches the body."
-        },
-        {
-          "client": "*",
-          "server": "go",
-          "steps": [
-            "unpaid"
-          ],
-          "fields": [
-            "body",
-            "contentType"
-          ],
-          "sdkVersions": {
-            "go": "<0.12.0"
-          },
-          "reason": "mpp-go answers an unpaid request with a bare 402 (WWW-Authenticate and Cache-Control only, no body); mppx adds an application/problem+json payment-required body."
-        },
-        {
-          "client": "*",
-          "server": "go",
-          "steps": [
-            "paid_again"
-          ],
-          "fields": [
-            "receipt.timestamp"
-          ],
-          "sdkVersions": {
-            "go": "<0.12.0"
-          },
-          "reason": "mpp-go formats receipt timestamps with milliseconds (2026-01-01T00:00:00.000Z); mppx keeps the method's timestamp as given (2026-01-01T00:00:00Z)."
-        },
-        {
-          "client": "*",
-          "server": "python",
-          "steps": [
-            "unpaid",
-            "digest_mismatch"
-          ],
-          "fields": [
-            "challenges.digestMatchesBody"
-          ],
-          "sdkVersions": {
-            "python": "<0.30.0"
-          },
-          "reason": "pympp 0.29.0 and earlier write the challenge digest as sha-256=<base64>, as mppx before 0.22.7 did, without the colons of the RFC 9530 Byte Sequence the core spec formats it with (sha-256=:<base64>:), so no sha-256=: member matches the body; before 0.29.0 it bound no digest at all; pympp 0.30.0 writes the Byte Sequence form."
-        },
-        {
-          "client": "*",
-          "server": "python",
-          "steps": [
-            "digest_mismatch"
-          ],
-          "fields": [
-            "body"
-          ],
-          "sdkVersions": {
-            "python": "<=0.27.1"
-          },
-          "reason": "pympp rejects the mismatched body with payment-required; mppx with invalid-challenge."
-        },
-        {
-          "client": "*",
-          "server": "python",
-          "steps": [
-            "paid_gone",
-            "paid_again"
-          ],
-          "sdkVersions": {
-            "python": "<0.29.0"
-          },
-          "reason": "pympp 0.28.0 and earlier pin a credential's digest to the route's own body option and this route sets none, so they reject the digest the challenge binds even when the body matches; mppx verifies the digest the challenge binds against the request body, and pympp 0.29.0 binds and verifies it on a digest route."
-        },
-        {
-          "client": "*",
-          "server": "rust",
-          "steps": [
-            "unpaid",
-            "digest_mismatch"
-          ],
-          "fields": [
-            "challenges.digestMatchesBody"
-          ],
-          "sdkVersions": {
-            "rust": "<0.23.1"
-          },
-          "reason": "mpp-rs 0.23.0 and earlier issue challenges without a digest for a request with a body; the core spec says servers SHOULD bind it, as mppx's digest route option and mpp-go do, and mpp-rs 0.23.1 binds it."
-        }
-      ]
+      }
     },
     {
       "name": "https_only_plain_http_server",
@@ -3713,28 +2579,6 @@
       "expectedFailures": [
         {
           "client": "*",
-          "server": "typescript",
-          "steps": [
-            "unpaid"
-          ],
-          "sdkVersions": {
-            "typescript": "<0.22.4"
-          },
-          "reason": "mppx before 0.22.4 has no HTTPS-only mode (requireHttps, MPP_REQUIRE_HTTPS): it issues a challenge over plain HTTP to a non-loopback host."
-        },
-        {
-          "client": "*",
-          "server": "go",
-          "steps": [
-            "unpaid"
-          ],
-          "sdkVersions": {
-            "go": "<0.12.0"
-          },
-          "reason": "mpp-go has no HTTPS-only mode: it issues a challenge over plain HTTP to a non-loopback host."
-        },
-        {
-          "client": "*",
           "server": "java",
           "steps": [
             "unpaid"
@@ -3743,33 +2587,11 @@
         },
         {
           "client": "*",
-          "server": "python",
-          "steps": [
-            "unpaid"
-          ],
-          "sdkVersions": {
-            "python": "<0.29.0"
-          },
-          "reason": "pympp before 0.29.0 has no HTTPS-only mode: it issues a challenge over plain HTTP to a non-loopback host."
-        },
-        {
-          "client": "*",
           "server": "ruby",
           "steps": [
             "unpaid"
           ],
           "reason": "mpp-rb has no HTTPS-only mode: it issues a challenge over plain HTTP to a non-loopback host."
-        },
-        {
-          "client": "*",
-          "server": "rust",
-          "steps": [
-            "unpaid"
-          ],
-          "sdkVersions": {
-            "rust": "<0.23.0"
-          },
-          "reason": "mpp-rs has no HTTPS-only mode: it issues a challenge over plain HTTP to a non-loopback host."
         }
       ],
       "requirements": {
@@ -3826,52 +2648,6 @@
           "path": "/paid"
         }
       ],
-      "expectedFailures": [
-        {
-          "client": "typescript",
-          "server": "*",
-          "steps": [
-            "pay"
-          ],
-          "sdkVersions": {
-            "typescript": "<0.22.4"
-          },
-          "reason": "mppx before 0.22.4 has no HTTPS-only mode (requireHttps, MPP_REQUIRE_HTTPS): its client pays a challenge over plain HTTP to a non-loopback host."
-        },
-        {
-          "client": "go",
-          "server": "*",
-          "steps": [
-            "pay"
-          ],
-          "sdkVersions": {
-            "go": "<0.12.0"
-          },
-          "reason": "mpp-go has no HTTPS-only mode: its client pays a challenge over plain HTTP to a non-loopback host."
-        },
-        {
-          "client": "python",
-          "server": "*",
-          "steps": [
-            "pay"
-          ],
-          "sdkVersions": {
-            "python": "<=0.27.1"
-          },
-          "reason": "pympp has no HTTPS-only mode: its client pays a challenge over plain HTTP to a non-loopback host."
-        },
-        {
-          "client": "rust",
-          "server": "*",
-          "steps": [
-            "pay"
-          ],
-          "sdkVersions": {
-            "rust": "<0.23.0"
-          },
-          "reason": "mpp-rs has no HTTPS-only mode: its client pays a challenge over plain HTTP to a non-loopback host."
-        }
-      ],
       "requirements": {
         "client": [
           {
@@ -3926,37 +2702,6 @@
           "kind": "pay",
           "path": "/paid"
         }
-      ],
-      "expectedFailures": [
-        {
-          "client": "*",
-          "server": "go",
-          "steps": [
-            "unpaid"
-          ],
-          "fields": [
-            "body",
-            "contentType"
-          ],
-          "sdkVersions": {
-            "go": "<0.12.0"
-          },
-          "reason": "mpp-go answers an unpaid request with a bare 402 (WWW-Authenticate and Cache-Control only, no body); mppx adds an application/problem+json payment-required body."
-        },
-        {
-          "client": "*",
-          "server": "go",
-          "steps": [
-            "pay"
-          ],
-          "fields": [
-            "receipt.timestamp"
-          ],
-          "sdkVersions": {
-            "go": "<0.12.0"
-          },
-          "reason": "mpp-go formats receipt timestamps with milliseconds (2026-01-01T00:00:00.000Z); mppx keeps the method's timestamp as given (2026-01-01T00:00:00Z)."
-        }
       ]
     },
     {
@@ -3996,37 +2741,6 @@
           "name": "pay",
           "kind": "pay",
           "path": "/paid"
-        }
-      ],
-      "expectedFailures": [
-        {
-          "client": "*",
-          "server": "go",
-          "steps": [
-            "unpaid"
-          ],
-          "fields": [
-            "body",
-            "contentType"
-          ],
-          "sdkVersions": {
-            "go": "<0.12.0"
-          },
-          "reason": "mpp-go answers an unpaid request with a bare 402 (WWW-Authenticate and Cache-Control only, no body); mppx adds an application/problem+json payment-required body."
-        },
-        {
-          "client": "*",
-          "server": "go",
-          "steps": [
-            "pay"
-          ],
-          "fields": [
-            "receipt.timestamp"
-          ],
-          "sdkVersions": {
-            "go": "<0.12.0"
-          },
-          "reason": "mpp-go formats receipt timestamps with milliseconds (2026-01-01T00:00:00.000Z); mppx keeps the method's timestamp as given (2026-01-01T00:00:00Z)."
         }
       ]
     }
