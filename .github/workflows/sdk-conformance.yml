@@ -164,12 +164,15 @@ jobs:
               ;;
             rust)
               cd adapters/rust
-              # The adapter's Cargo.lock is resolved against the pinned mpp
-              # release. An SDK checkout can need newer transitive versions
-              # (for example an alloy bump), which the locked ones block, so
-              # re-resolve the lockfile for the checkout before fetching.
-              cargo update --quiet
-              cargo fetch
+              # Keep compatible pins instead of pulling every newly published crate.
+              # If the checkout needs conflicting versions (for example alloy),
+              # resolve from the SDK's lockfile. Never retry a download failure.
+              if ! cargo fetch 2>fetch.log; then
+                cat fetch.log >&2
+                grep -q '^error: failed to select a version for' fetch.log || exit 1
+                cp "$SDK_PATH/Cargo.lock" Cargo.lock
+                cargo fetch
+              fi
               ;;
             typescript)
               npm install
