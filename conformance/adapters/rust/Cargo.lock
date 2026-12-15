@@ -3215,9 +3215,9 @@ dependencies = [
 
 [[package]]
 name = "mpp"
-version = "0.24.4"
+version = "0.24.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9ac3cf338bb4530ceb1c12a7f0b106c3e8935870bbf1aae27311742ca3e440cc"
+checksum = "3a66bd4ca6ed96922c3fc7b1b59a9288c1bc1dce0096d49d3f3711f29854371b"
 dependencies = [
  "alloy",
  "async-stream",
