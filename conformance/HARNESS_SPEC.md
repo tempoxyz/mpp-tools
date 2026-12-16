@@ -301,7 +301,9 @@ receipt fixture verification, not full signed Tempo transaction verification.
 
 `tempo.session.sequence` starts one funded v2 channel with zero spend. The SDK
 verifies locally signed vouchers against a supplied deposit. `wrongSigner` uses
-another account and `closing` supplies a pending close for that read. A `race`
+another account. With `delegated: true`, set a distinct authorized signer in
+the descriptor and stored state. That signer signs vouchers and the payer
+signs `wrongSigner` attempts. `closing` supplies a pending close for that read. A `race`
 starts two equal deductions together; compare their success count, not order.
 With a `key`, both attempts use the same idempotency key. Count replays
 separately from new deductions and check persisted spend and units.

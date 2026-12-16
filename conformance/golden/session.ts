@@ -15,16 +15,18 @@ type Step =
 	| { action: 'charge' | 'failCharge' | 'loseChargeAck' | 'race'; amount: string; key?: string }
 
 /** Run signed voucher updates and deductions against one in-memory SDK channel. */
-export async function sessionSequence(input: { deposit: string; steps: Step[] }) {
+export async function sessionSequence(input: { delegated?: boolean; deposit: string; steps: Step[] }) {
 	const { Channel, Constants, Voucher } = Session.Precompile
-	const signer = privateKeyToAccount(generatePrivateKey())
+	const payer = privateKeyToAccount(generatePrivateKey())
+	const signer = input.delegated ? privateKeyToAccount(generatePrivateKey()) : payer
 	const other = privateKeyToAccount(generatePrivateKey())
+	const invalidSigner = input.delegated ? payer : other
 	const chainId = 42431
 	const escrowContract = Constants.tip20ChannelEscrow
 	const descriptor = {
-		payer: signer.address, payee: other.address, operator: zeroAddress,
+		payer: payer.address, payee: other.address, operator: zeroAddress,
 		token: '0x20c0000000000000000000006a37DA5C996874BE',
-		salt: `0x${'11'.repeat(32)}` as Hex, authorizedSigner: zeroAddress,
+		salt: `0x${'11'.repeat(32)}` as Hex, authorizedSigner: input.delegated ? signer.address : zeroAddress,
 		expiringNonceHash: `0x${'22'.repeat(32)}` as Hex,
 	} as const
 	const channelId = Channel.computeId({ ...descriptor, chainId, escrow: escrowContract })
@@ -55,7 +57,7 @@ export async function sessionSequence(input: { deposit: string; steps: Step[] })
 	}))
 	async function submit(amount: bigint, action: string) {
 		const message = { channelId, cumulativeAmount: amount }
-		const signature = await (action === 'wrongSigner' ? other : signer).signTypedData({
+		const signature = await (action === 'wrongSigner' ? invalidSigner : signer).signTypedData({
 			domain: Voucher.getVoucherDomain(escrowContract, chainId), types: Voucher.voucherTypes,
 			primaryType: 'Voucher', message,
 		})
@@ -210,7 +212,7 @@ export async function sessionSequence(input: { deposit: string; steps: Step[] })
 			if (change === 'salt' || change === 'expiringNonceHash')
 				Object.assign(candidate, { [change]: `0x${'33'.repeat(32)}` })
 			else if (change && change !== 'chainId' && change !== 'escrow')
-				Object.assign(candidate, { [change]: change === 'operator' || change === 'authorizedSigner' ? signer.address : zeroAddress })
+				Object.assign(candidate, { [change]: change === 'operator' || change === 'authorizedSigner' ? payer.address : zeroAddress })
 			try {
 				await ChannelStore.loadPrecompileChannel({
 					store, channelId, descriptor: candidate, validateDescriptor: true,

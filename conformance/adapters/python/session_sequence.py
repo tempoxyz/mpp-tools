@@ -15,11 +15,13 @@ from pydantic import ValidationError
 async def session_sequence(data: dict) -> dict:
     """Run each action against one SDK channel and read back the stored accounting."""
     payer, other = Account.create(), Account.create()
+    signer = Account.create() if data.get("delegated") else payer
+    invalid_signer = payer if data.get("delegated") else other
     zero = "0x" + "00" * 20
     descriptor = protocol.ChannelDescriptor(
         payer=payer.address,
         payee=other.address,
-        authorized_signer=zero,
+        authorized_signer=signer.address if data.get("delegated") else zero,
         operator=zero,
         token="0x20c0000000000000000000006a37DA5C996874BE",
         salt="0x" + "11" * 32,
@@ -51,7 +53,7 @@ async def session_sequence(data: dict) -> dict:
         channel_id,
         lambda _: channel_store.ChannelState(
             channel_id=channel_id,
-            authorized_signer=payer.address,
+            authorized_signer=signer.address,
             chain_id=42431,
             escrow_contract=protocol.ESCROW_ADDRESS,
             payer=payer.address,
@@ -208,7 +210,7 @@ async def session_sequence(data: dict) -> dict:
         else:
             try:
                 receipt = await submit(
-                    int(step["amount"]), other if action == "wrongSigner" else payer, int(action == "closing")
+                    int(step["amount"]), invalid_signer if action == "wrongSigner" else signer, int(action == "closing")
                 )
                 outcome = f"accepted:{receipt.accepted_cumulative}"
             except WriteFailure:
