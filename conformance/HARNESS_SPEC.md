@@ -196,6 +196,7 @@ Optional discovery vector:
 
 | Operation | Input | Output |
 |---|---|---|
+| `evm.charge.authorization` | EVM Charge scenario | signing call count and verified or refused outcome |
 | `discovery.pricing` | advertised price, live prices and client limit | published offer and ordered Challenge, authorization, Credential and Receipt events |
 | `discovery.operations` | OpenAPI document | `valid` and the SDK’s normalized `operations` |
 
@@ -207,6 +208,14 @@ For `discovery.pricing`, generate a document from an SDK route and use the
 listed path and method. Retain the same client as the live price changes.
 Only the current Challenge supplies terms to the spending policy. Both the
 payment method and HTTP transport are local stand-ins.
+
+For `evm.charge.authorization`, use a fresh local signer, Base (8453), a
+single allowed token and an atomic limit of 9007199254740993. At the limit,
+check the Credential fields and recover the signer from the EIP-3009 message
+using the configured domain, recipient, exact amount, zero start, Challenge
+expiry and returned nonce. Do not return signing material. Refuse a different
+chain or token, one unit over the limit, splits or a hash-only offer before
+signing. No RPC or settlement is involved.
 
 Required for vector conformance:
 

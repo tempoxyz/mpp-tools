@@ -19,6 +19,7 @@
     "stripe-charge"
   ],
   "capabilities": [
+    "evm.charge.authorization",
     "discovery.pricing",
     "discovery.operations",
     "challenge.parse",
