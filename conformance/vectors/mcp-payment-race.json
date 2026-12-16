@@ -1,0 +1,85 @@
+{
+  "version": "1.0.0",
+  "spec_ref": "draft-payment-transport-mcp-00: Replay Protection and Payment Receipt",
+  "description": "Exercise MCP replay protection with the Stripe method and a local PaymentIntent stand-in.",
+  "commands": {
+    "operation": "mcp.payment.race"
+  },
+  "scenarios": [
+    {
+      "name": "tools_call",
+      "description": "Race two copies and replay the same payment on tools/call.",
+      "tags": [
+        "mcp"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "method": "tools/call"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "race": [
+            "paid",
+            "refused"
+          ],
+          "replay": "refused",
+          "handled": 1,
+          "settlements": 1
+        }
+      }
+    },
+    {
+      "name": "resources_read",
+      "description": "Race two copies and replay the same payment on resources/read.",
+      "tags": [
+        "mcp"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "method": "resources/read"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "race": [
+            "paid",
+            "refused"
+          ],
+          "replay": "refused",
+          "handled": 1,
+          "settlements": 1
+        }
+      }
+    },
+    {
+      "name": "prompts_get",
+      "description": "Race two copies and replay the same payment on prompts/get.",
+      "tags": [
+        "mcp"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "method": "prompts/get"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "race": [
+            "paid",
+            "refused"
+          ],
+          "replay": "refused",
+          "handled": 1,
+          "settlements": 1
+        }
+      }
+    }
+  ]
+}

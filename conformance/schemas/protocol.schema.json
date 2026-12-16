@@ -14,6 +14,7 @@
         "credential.parse",
         "credential.format",
         "mcp.payment.sequence",
+        "mcp.payment.race",
         "mcp.credential.format",
         "mcp.payment.choice",
         "receipt.parse",
@@ -128,6 +129,15 @@
         "errors": { "type": "array", "items": { "$ref": "#/$defs/JsonObject" } },
         "response": { "$ref": "#/$defs/JsonObject" },
         "verified": { "type": "array", "items": { "type": "boolean" } }
+      }
+    },
+    "McpRaceOutput": {
+      "type": "object", "required": ["race", "replay", "handled", "settlements"], "additionalProperties": false,
+      "properties": {
+        "race": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "enum": ["paid", "refused"] } },
+        "replay": { "enum": ["paid", "refused"] },
+        "handled": { "type": "integer", "minimum": 0 },
+        "settlements": { "type": "integer", "minimum": 0 }
       }
     },
     "McpCredential": {

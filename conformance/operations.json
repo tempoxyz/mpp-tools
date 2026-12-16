@@ -66,6 +66,14 @@
       "comparison": "exact",
       "description": "Challenge, decline and retry an MCP operation with a synthetic settlement method."
     },
+    "mcp.payment.race": {
+      "category": "vector",
+      "inputRef": "protocol.schema.json#/$defs/McpSequenceInput",
+      "successRef": "protocol.schema.json#/$defs/McpRaceOutput",
+      "errorTypes": ["verification_error"],
+      "comparison": "exact",
+      "description": "Race duplicate MCP requests and replay the same Credential after settlement."
+    },
     "mcp.credential.format": {
       "category": "vector",
       "inputRef": "protocol.schema.json#/$defs/McpCredential",
