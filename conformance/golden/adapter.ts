@@ -1139,6 +1139,53 @@ const httpPaymentMethod = Method.toClient(
 
 let currentHttpPayment: { calls: number; payment: HttpPaymentRequest['payment']; source?: string } | undefined
 
+type PaymentRedirect = {
+	start: 'http' | 'https'
+	redirect?: 'http' | 'https'
+	status?: 301 | 302 | 303 | 307 | 308
+}
+
+// Exercise the SDK redirect loop, not the runtime's network stack.
+async function runPaymentRedirect(input: PaymentRedirect): Promise<AdapterResponse> {
+	const requests: string[] = []
+	const state = { calls: 0, payment: { payload: { type: 'transaction', signature: 'synthetic' } } }
+	const offer = Buffer.from(JSON.stringify({ amount: '1', currency: 'USD', recipient: 'shop' })).toString('base64url')
+	const client = Client.Mppx.create({
+		methods: [httpPaymentMethod],
+		polyfill: false,
+		requireHttps: true,
+		acceptPaymentPolicy: 'always',
+		fetch: async (url, init) => {
+			const request = new Request(url, init)
+			const paid = request.headers.has('Authorization') || request.headers.has('Payment-Authorization')
+			requests.push((paid ? 'paid ' : 'unpaid ') + request.url)
+			if (paid) return new Response(null, { status: 200 })
+			if (input.redirect && requests.length === 1)
+				return Response.redirect(input.redirect + '://shop.example/paid', input.status)
+			return new Response(null, {
+				status: 402,
+				headers: { 'WWW-Authenticate': 'Payment id="offer", realm="shop.example", method="tempo", intent="charge", request="' + offer + '"' },
+			})
+		},
+	})
+	currentHttpPayment = state
+	try {
+		const prepared = await client.prepareRequest(input.start + '://shop.example/start')
+		if (!prepared.payment || (await prepared.payment.pay()).status !== 200)
+			return adapterError('Expected paid retry', 'http_error')
+		return adapterSuccess({ outcome: 'paid', requests, credentialCalls: state.calls })
+	} catch (err) {
+		const message = err instanceof Error ? err.message : ''
+		if (message.startsWith('Payment request refused HTTPS downgrade redirect to http://'))
+			return adapterSuccess({ outcome: 'downgrade', requests, credentialCalls: state.calls })
+		if (message.startsWith('Refusing to send a payment credential to http://'))
+			return adapterSuccess({ outcome: 'refused', requests, credentialCalls: state.calls })
+		return adapterError('Unexpected payment request failure', 'http_error')
+	} finally {
+		currentHttpPayment = undefined
+	}
+}
+
 async function runHttpPaymentRequest(input: HttpPaymentRequest): Promise<AdapterResponse & { credentialCalls?: number }> {
 	const observe = (response: AdapterResponse) =>
 		input.observeCredentialCalls ? { ...response, credentialCalls: currentHttpPayment?.calls ?? 0 } : response
@@ -1512,6 +1559,7 @@ async function runAdapterRequest(request: { op: string; input: unknown }): Promi
 			return adapterError('Cannot run session sequence', 'verification_error')
 		}
 	}
+	if (request.op === 'http.payment_redirect') return runPaymentRedirect(request.input as PaymentRedirect)
 	if (request.op === 'http.payment_request') return runHttpPaymentRequest(request.input as HttpPaymentRequest)
 	if (request.op === 'mcp.credential.format') {
 		try {

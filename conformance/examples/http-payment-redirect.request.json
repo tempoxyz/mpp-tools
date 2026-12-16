@@ -1,0 +1,9 @@
+{
+  "schema": 1,
+  "op": "http.payment_redirect",
+  "input": {
+    "start": "https",
+    "redirect": "http",
+    "status": 301
+  }
+}

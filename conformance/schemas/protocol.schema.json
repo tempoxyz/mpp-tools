@@ -25,6 +25,7 @@
         "tempo.receipt.verify_sequence",
         "tempo.proof.typed_data",
         "tempo.proof.verify",
+        "http.payment_redirect",
         "http.payment_request",
         "http.server",
         "tempo.subscription.renew_sequence",
@@ -469,6 +470,23 @@
             "realm": { "type": "string" }
           }
         }
+      }
+    },
+    "PaymentRedirectInput": {
+      "type": "object", "required": ["start"], "additionalProperties": false,
+      "properties": {
+        "start": { "enum": ["http", "https"] },
+        "redirect": { "enum": ["http", "https"] },
+        "status": { "enum": [301, 302, 303, 307, 308] }
+      },
+      "dependentRequired": { "redirect": ["status"], "status": ["redirect"] }
+    },
+    "PaymentRedirectOutput": {
+      "type": "object", "required": ["outcome", "credentialCalls", "requests"], "additionalProperties": false,
+      "properties": {
+        "outcome": { "enum": ["paid", "refused", "downgrade"] },
+        "credentialCalls": { "type": "integer", "minimum": 0 },
+        "requests": { "type": "array", "items": { "type": "string" } }
       }
     },
     "HttpPaymentMode": {

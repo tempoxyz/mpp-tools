@@ -85,6 +85,7 @@ against `schemas/adapter-manifest.schema.json`.
     "base64url.encode",
     "base64url.decode",
     "challenge.id",
+    "http.payment_redirect",
     "http.payment_request",
     "stripe.external_id_binding",
     "server.verify"
@@ -371,6 +372,7 @@ Required for flow conformance:
 
 | Operation | Input | Output |
 |---|---|---|
+| `http.payment_redirect` | initial scheme and optional redirect scheme and status | ordered synthetic requests, credential calls and outcome with HTTPS enforcement enabled |
 | `http.payment_request` | normalized HTTP request plus payment config | normalized HTTP response |
 
 The built-in flow runner owns the end-to-end 402 state machine and calls the vector operations above to parse challenges, format credentials, and parse receipts.

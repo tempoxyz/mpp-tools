@@ -146,6 +146,14 @@
       "comparison": "exact",
       "description": "Generate the EIP-712 typed-data shape for a zero-amount Tempo proof credential."
     },
+    "http.payment_redirect": {
+      "category": "vector",
+      "inputRef": "protocol.schema.json#/$defs/PaymentRedirectInput",
+      "successRef": "protocol.schema.json#/$defs/PaymentRedirectOutput",
+      "errorTypes": ["http_error"],
+      "comparison": "exact",
+      "description": "Enable HTTPS enforcement and observe a synthetic redirect, challenge and paid retry without network access."
+    },
     "http.payment_request": {
       "category": "flow",
       "inputRef": "protocol.schema.json#/$defs/HttpPaymentRequest",

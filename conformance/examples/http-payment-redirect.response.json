@@ -1,0 +1,10 @@
+{
+  "ok": true,
+  "value": {
+    "outcome": "downgrade",
+    "requests": [
+      "unpaid https://shop.example/start"
+    ],
+    "credentialCalls": 0
+  }
+}
