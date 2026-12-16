@@ -21,6 +21,15 @@ from mpp.store import MemoryStore
 from pydantic import ValidationError
 
 
+def _high_s_twin(good: str) -> str:
+    order = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141
+    s, v = int(good[66:130], 16), int(good[130:], 16)
+    if len(good) != 132 or not 0 < s <= order // 2 or v not in (0, 1, 27, 28):
+        raise ValueError("Expected canonical signature")
+    flipped = 1 - v if v < 2 else 55 - v
+    return good[:66] + f"{order - s:064x}{flipped:02x}"
+
+
 async def session_sequence(data: dict) -> dict:
     """Run each action against one SDK channel and read back the stored accounting."""
     payer, other = Account.create(), Account.create()
@@ -85,8 +94,13 @@ async def session_sequence(data: dict) -> dict:
         ),
     )
 
-    async def submit(amount, signer, close):
+    async def submit(amount, signer, close, high_s):
         sig = _voucher.sign_voucher(signer, channel_id=channel_id, cumulative_amount=amount, chain_id=42431)
+        if high_s:
+            sig = _high_s_twin(sig)
+            digest = _voucher.voucher_digest(channel_id=channel_id, cumulative_amount=amount, chain_id=42431)
+            if Account._recover_hash(digest, signature=sig).lower() != signer.address.lower():
+                raise ValueError("Invalid high-s control")
         return await verification.verify_and_accept_voucher(
             store=store,
             challenge_id="test",
@@ -225,7 +239,10 @@ async def session_sequence(data: dict) -> dict:
         else:
             try:
                 receipt = await submit(
-                    int(step["amount"]), invalid_signer if action == "wrongSigner" else signer, int(action == "closing")
+                    int(step["amount"]),
+                    invalid_signer if action == "wrongSigner" else signer,
+                    int(action == "closing"),
+                    action == "highS",
                 )
                 outcome = f"accepted:{receipt.accepted_cumulative}"
             except WriteFailure:
@@ -581,8 +598,23 @@ async def _funded_session(data: dict, key: str):
         first = await challenge()
         header = await buyer.create_credential(CredentialParams(challenge=first))
         payload = Credential.from_authorization(header).payload
-        if payload["action"] != "open" or (await route(request(header))).status != 200:
+        result = await route(request(header))
+        if payload["action"] != "open" or result.status != 200:
             raise ValueError("Expected a successful open")
+        response = result.with_receipt(Response(body=b"paid content"))
+        receipt = protocol.deserialize_session_receipt(response.headers["Payment-Receipt"])
+        if (
+            response.status != 200
+            or response.body != b"paid content"
+            or receipt.status != "success"
+            or receipt.challenge_id != first.id
+            or receipt.channel_id != payload["channelId"]
+            or receipt.reference != payload["channelId"]
+            or receipt.spent != "10"
+            or receipt.accepted_cumulative != "10"
+            or receipt.units != 1
+        ):
+            raise ValueError("Unexpected paid open response")
         yield buyer, client, url, payload, route, request, challenge, first
 
 
@@ -734,12 +766,7 @@ async def session_settle(data: dict, key: str) -> list[str]:
             return _voucher.sign_voucher(signer, channel_id=cid, cumulative_amount=12, chain_id=chain_id, escrow=escrow)
 
         good = sign()
-        order = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141
-        s, v = int(good[66:130], 16), int(good[130:], 16)
-        if len(good) != 132 or not 0 < s <= order // 2 or v not in (0, 1, 27, 28):
-            raise ValueError("Expected canonical signature")
-        flipped = 1 - v if v < 2 else 55 - v
-        twin = good[:66] + f"{order - s:064x}{flipped:02x}"
+        twin = _high_s_twin(good)
         digest = _voucher.voucher_digest(channel_id=cid, cumulative_amount=12, chain_id=1337)
         if Account._recover_hash(digest, signature=twin).lower() != account.address.lower():
             raise ValueError("Invalid high-s control")
@@ -818,23 +845,48 @@ async def session_access(data: dict, key: str) -> dict:
         }
         callers = [descriptor.payer, descriptor.payee, Account.create().address]
         before = await _chain.get_channel_state(url, cid, client=client)
-        results = {}
-        for name, calldata in calls.items():
+
+        async def check(calldata, timestamp=None):
             row = []
             for caller in callers:
                 call = {"to": protocol.ESCROW_ADDRESS, "from": caller, "data": calldata}
+                params = [call, "latest"]
+                if timestamp is not None:
+                    params.extend([{}, {"time": hex(timestamp)}])
                 response = await client.post(
-                    url, json={"method": "eth_call", "params": [call, "latest"], "jsonrpc": "2.0", "id": 1}
+                    url, json={"method": "eth_call", "params": params, "jsonrpc": "2.0", "id": 1}
                 )
                 response.raise_for_status()
                 body = response.json()
                 if body.get("result") == "0x" and "error" not in body:
                     row.append("accepted")
                 elif "result" not in body and body["error"]["code"] == 3:
-                    row.append({"0x1435e357": "notPayer", "0x626a2a3d": "notPayeeOrOperator"}[body["error"]["data"]])
+                    row.append(
+                        {"0x02b81e29": "closeNotReady", "0x1435e357": "notPayer", "0x626a2a3d": "notPayeeOrOperator"}[
+                            body["error"]["data"]
+                        ]
+                    )
                 else:
                     raise ValueError("Unexpected channel refusal")
-            results[name] = row
+            return row
+
+        results = {name: await check(calldata) for name, calldata in calls.items()}
         if await _chain.get_channel_state(url, cid, client=client) != before:
             raise ValueError("Simulation changed channel")
+        grace_call = {"to": protocol.ESCROW_ADDRESS, "data": "0x" + _abi.SELECTORS["CLOSE_GRACE_PERIOD"].hex()}
+        grace = int(await _chain._rpc(url, "eth_call", [grace_call, "latest"], client), 16)
+        tx = await _chain.request_close_on_chain(
+            url, TempoAccount.from_key(key), descriptor, fee_token=descriptor.token, client=client
+        )
+        await _chain.wait_for_successful_receipt(url, tx, client=client)
+        pending = await _chain.get_channel_state(url, cid, client=client)
+        if pending.close_requested_at <= 0 or grace <= 0:
+            raise ValueError("Expected a pending close")
+        deadline = pending.close_requested_at + grace
+        # Both functions take just the descriptor. Replace the selector, not the arguments.
+        withdraw = "0x" + _abi.SELECTORS["withdraw"].hex() + calls["requestClose"][10:]
+        for name, offset in [("withdrawBefore", -1), ("withdrawAt", 0), ("withdrawAfter", 1)]:
+            results[name] = await check(withdraw, deadline + offset)
+        if await _chain.get_channel_state(url, cid, client=client) != pending:
+            raise ValueError("Withdrawal simulation changed channel")
         return results

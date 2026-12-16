@@ -5,9 +5,21 @@ import { Methods, Session } from 'mppx/tempo'
 import { ChannelStore, Sse } from 'mppx/tempo/server'
 import { createClient, custom, encodeAbiParameters, fromRlp, hashTypedData, http, parseAbi, ContractFunctionRevertedError, isHex, keccak256, recoverAddress, toEventSelector, toRlp, type Hex, zeroAddress } from 'viem'
 import { Actions } from 'viem/tempo'
-import { simulateContract } from 'viem/actions'
+import { readContract, simulateContract } from 'viem/actions'
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
 import { tempo as tempoChain, tempoModerato } from 'viem/chains'
+
+function highSTwin(good: Hex): Hex {
+	const order = 0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141n
+	const s = BigInt('0x' + good.slice(66, 130))
+	const v = Number.parseInt(good.slice(130), 16)
+	if (good.length !== 132 || s === 0n || s > order / 2n || ![0, 1, 27, 28].includes(v))
+		throw new Error('Expected a canonical signature')
+	// Reflect s and invert the recovery bit so the twin still recovers the signer.
+	const flipped = v < 2 ? 1 - v : 55 - v
+	return (good.slice(0, 66) + (order - s).toString(16).padStart(64, '0') +
+		flipped.toString(16).padStart(2, '0')) as Hex
+}
 
 type Step =
 	| { action: 'invalidPayloads'; escrow?: Hex }
@@ -17,7 +29,7 @@ type Step =
 	| { action: 'extensions' }
 	| { action: 'quoteClose'; amount: string; settled: string; deposit: string }
 	| { action: 'load'; change?: 'payer' | 'payee' | 'operator' | 'token' | 'authorizedSigner' | 'salt' | 'expiringNonceHash' | 'chainId' | 'escrow' }
-	| { action: 'voucher' | 'failVoucher' | 'wrongSigner' | 'closing'; amount: string }
+	| { action: 'voucher' | 'failVoucher' | 'wrongSigner' | 'highS' | 'closing'; amount: string }
 	| { action: 'needVoucher'; amount: string }
 	| { action: 'credit' | 'raceCredit'; amount: string; key: string }
 	| { action: 'charge' | 'failCharge' | 'loseChargeAck' | 'race'; amount: string; key?: string }
@@ -65,10 +77,18 @@ export async function sessionSequence(input: { delegated?: boolean; deposit: str
 	}))
 	async function submit(amount: bigint, action: string) {
 		const message = { channelId, cumulativeAmount: amount }
-		const signature = await (action === 'wrongSigner' ? invalidSigner : signer).signTypedData({
+		const canonical = await (action === 'wrongSigner' ? invalidSigner : signer).signTypedData({
 			domain: Voucher.getVoucherDomain(escrowContract, chainId), types: Voucher.voucherTypes,
 			primaryType: 'Voucher', message,
 		})
+		const signature = action === 'highS' ? highSTwin(canonical) : canonical
+		if (action === 'highS') {
+			const hash = hashTypedData({
+				domain: Voucher.getVoucherDomain(escrowContract, chainId), types: Voucher.voucherTypes,
+				primaryType: 'Voucher', message,
+			})
+			if ((await recoverAddress({ hash, signature })) !== signer.address) throw new Error('Invalid high-s control')
+		}
 		const channel = await store.getChannel(channelId)
 		if (!channel) throw new Error('Missing session channel')
 		return ChannelStore.verifyAndAcceptVoucher({
@@ -525,8 +545,16 @@ async function fundedSession(rpcUrl: string, key: Hex) {
 	const first = await challenge()
 	const header = await buyer.createCredential({ challenge: first, context: {} })
 	const open = Methods.session.schema.credential.payload.parse(Credential.deserialize(header).payload)
-	if (open.action !== 'open' || !open.descriptor || (await route(request(header))).status !== 200)
+	const result = await route(request(header))
+	if (open.action !== 'open' || !open.descriptor || result.status !== 200)
 		throw new Error('Expected a successful open')
+	const response = await result.withReceipt(new Response('paid content'))
+	const receipt = Session.Precompile.Protocol.deserializeSessionReceipt(response.headers.get('Payment-Receipt') ?? '')
+	if (response.status !== 200 || await response.text() !== 'paid content' ||
+		receipt.status !== 'success' || receipt.challengeId !== first.id ||
+		receipt.channelId !== open.channelId || receipt.reference !== open.channelId ||
+		receipt.spent !== '10' || receipt.acceptedCumulative !== '10' || receipt.units !== 1)
+		throw new Error('Unexpected paid open response')
 	return { client, account, recipient, buyer, route, request, challenge, first, open: { ...open, descriptor: open.descriptor } }
 }
 
@@ -620,15 +648,7 @@ export async function sessionSettle({ rpcUrl, action }: { rpcUrl: string; action
 	const sign = (who = account, chainId: number = client.chain.id, domain: Hex = escrow) =>
 		Voucher.signVoucher(client, who, message, domain, chainId)
 	const good = await sign()
-	const order = 0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141n
-	const s = BigInt('0x' + good.slice(66, 130))
-	const v = Number.parseInt(good.slice(130), 16)
-	if (good.length !== 132 || s === 0n || s > order / 2n || ![0, 1, 27, 28].includes(v))
-		throw new Error('Expected a canonical payer signature')
-	// Reflect s and invert the recovery bit so the twin still recovers the payer.
-	const flipped = v < 2 ? 1 - v : 55 - v
-	const twin = (good.slice(0, 66) + (order - s).toString(16).padStart(64, '0') +
-		flipped.toString(16).padStart(2, '0')) as Hex
+	const twin = highSTwin(good)
 	const hash = hashTypedData({
 		domain: Voucher.getVoucherDomain(escrow, client.chain.id), types: Voucher.voucherTypes,
 		primaryType: 'Voucher', message,
@@ -698,6 +718,9 @@ export async function sessionAccess({ rpcUrl }: { rpcUrl: string }, key: Hex) {
 		'function close(Channel descriptor,uint96 cumulativeAmount,uint96 captureAmount,bytes signature)',
 		'function topUp(Channel descriptor,uint96 additionalDeposit)',
 		'function requestClose(Channel descriptor)',
+		'function withdraw(Channel descriptor)',
+		'function CLOSE_GRACE_PERIOD() view returns (uint64)',
+		'error CloseNotReady()',
 		'error NotPayer()',
 		'error NotPayeeOrOperator()',
 	])
@@ -712,7 +735,8 @@ export async function sessionAccess({ rpcUrl }: { rpcUrl: string }, key: Hex) {
 				if (!(error instanceof Error && error.cause instanceof ContractFunctionRevertedError))
 					throw new Error('Expected a contract revert')
 				const name = error.cause.data?.errorName
-				if (name === 'NotPayer') results.push('notPayer')
+				if (name === 'CloseNotReady') results.push('closeNotReady')
+				else if (name === 'NotPayer') results.push('notPayer')
 				else if (name === 'NotPayeeOrOperator') results.push('notPayeeOrOperator')
 				else throw new Error('Unexpected channel refusal')
 			}
@@ -729,5 +753,21 @@ export async function sessionAccess({ rpcUrl }: { rpcUrl: string }, key: Hex) {
 	const after = await Chain.getChannelState(client, channelId)
 	if (after.settled !== before.settled || after.deposit !== before.deposit || after.closeRequestedAt !== before.closeRequestedAt)
 		throw new Error('Simulation changed channel')
-	return results
+	const grace = await readContract(client, { address, abi, functionName: 'CLOSE_GRACE_PERIOD' })
+	const tx = await Chain.requestCloseOnChain(client, descriptor, address, { account, feeToken: descriptor.token })
+	await Chain.waitForSuccessfulReceipt(client, tx)
+	const pending = await Chain.getChannelState(client, channelId)
+	if (pending.closeRequestedAt <= 0 || grace <= 0n) throw new Error('Expected a pending close')
+	const deadline = BigInt(pending.closeRequestedAt) + grace
+	// Override time only for each eth_call; never advance the shared dev chain.
+	const withdraw = (time: bigint) => check(caller => simulateContract(client, {
+		account: caller, address, abi, functionName: 'withdraw', args: [descriptor], blockOverrides: { time },
+	}))
+	const withdrawBefore = await withdraw(deadline - 1n)
+	const withdrawAt = await withdraw(deadline)
+	const withdrawAfter = await withdraw(deadline + 1n)
+	const final = await Chain.getChannelState(client, channelId)
+	if (final.deposit !== pending.deposit || final.settled !== pending.settled || final.closeRequestedAt !== pending.closeRequestedAt)
+		throw new Error('Withdrawal simulation changed channel')
+	return { ...results, withdrawBefore, withdrawAt, withdrawAfter }
 }

@@ -8,7 +8,7 @@
   "scenarios": [
     {
       "name": "channel_caller_roles",
-      "description": "Try payer, payee and an unrelated account in that order. Require the specific access error, not just a failed call.",
+      "description": "Try payer, payee and an unrelated account in that order. Require the specific access error, not just a failed call. Request close and simulate withdrawal one second before, at and one second after the grace deadline.",
       "tags": [
         "tempo",
         "session"
@@ -37,6 +37,21 @@
             "notPayer"
           ],
           "requestClose": [
+            "accepted",
+            "notPayer",
+            "notPayer"
+          ],
+          "withdrawBefore": [
+            "closeNotReady",
+            "notPayer",
+            "notPayer"
+          ],
+          "withdrawAt": [
+            "accepted",
+            "notPayer",
+            "notPayer"
+          ],
+          "withdrawAfter": [
             "accepted",
             "notPayer",
             "notPayer"

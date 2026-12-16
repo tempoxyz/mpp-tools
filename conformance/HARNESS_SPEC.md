@@ -299,9 +299,15 @@ synthetic; this does not check on-chain settlement.
 not advertise it are skipped; passing it demonstrates conformance for supplied
 receipt fixture verification, not full signed Tempo transaction verification.
 
+The top-up, settlement and access vectors open a channel through a paid HTTP
+request. Check the 200 response body and its Payment-Receipt before the next
+step. The Receipt must identify the opening Challenge and channel, with one
+unit spent at a cost of 10 base units and 10 accepted.
+
 `tempo.session.sequence` starts one funded v2 channel with zero spend. The SDK
 verifies locally signed vouchers against a supplied deposit. `wrongSigner` uses
-another account. With `delegated: true`, set a distinct authorized signer in
+another account. `highS` reflects the signature and flips the recovery bit,
+then checks that the same signer still recovers. With `delegated: true`, set a distinct authorized signer in
 the descriptor and stored state. That signer signs vouchers and the payer
 signs `wrongSigner` attempts. `closing` supplies a pending close for that read. A `race`
 starts two equal deductions together; compare their success count, not order.
@@ -401,7 +407,7 @@ Optional local node vectors:
 
 | Operation | Input | Output |
 |---|---|---|
-| `tempo.session.access_node` | loopback `rpcUrl` on chain 1337 | simulated settle, close, top-up and close-request outcomes for payer, payee and unrelated caller, with no operator |
+| `tempo.session.access_node` | loopback `rpcUrl` on chain 1337 | simulated settle, close, top-up and close-request outcomes for payer, payee and unrelated caller, with no operator; withdrawals before, at and after the close deadline using per-call time overrides |
 | `tempo.session.settle_node` | loopback `rpcUrl` on chain 1337, optional `action` (`settle` by default or `close`) | simulated outcomes for the valid voucher, high-s twin, other signer, other chain and other contract; then payer and delegate with a zero signer and with the delegate authorized |
 | `tempo.session.top_up_node` | loopback `rpcUrl` on chain 1337 | deposits after opening, refusal and top-up; management status, replacement Challenge freshness and sponsored top-up sender matches (canonical, wrong domain, absent placeholder, nonempty fee token); deposit after cancelling a pending close with a separate top-up |
 | `tempo.session.open_node` | loopback `rpcUrl` on chain 1337, optional operator and feePayer | descriptor and signed open call operators, channel ID binding and fee token, without broadcast |
