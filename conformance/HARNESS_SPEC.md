@@ -305,6 +305,10 @@ another account and `closing` supplies a pending close for that read. A `race`
 starts two equal deductions together; compare their success count, not order.
 With a `key`, both attempts use the same idempotency key. Count replays
 separately from new deductions and check persisted spend and units.
+For `failVoucher` or `failCharge`, reject the backing store write before it
+commits. Report `writeFailed` only for that injected failure. Read back the
+same channel and restore writes for the next normal step. No restart or
+external database is required.
 `load` invokes the server channel loader with descriptor validation enabled.
 Keep the stored channel and ID fixed; `change` varies one supplied descriptor
 field or the chain or escrow used to rederive the ID. Without it, load the
