@@ -1,10 +1,11 @@
 import { Store } from 'mppx'
 import { Session } from 'mppx/tempo'
-import { ChannelStore } from 'mppx/tempo/server'
+import { ChannelStore, Sse } from 'mppx/tempo/server'
 import { type Hex, zeroAddress } from 'viem'
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
 
 type Step =
+	| { action: 'stream'; amount: string }
 	| { action: 'quoteClose'; amount: string; settled: string; deposit: string }
 	| { action: 'load'; change?: 'payer' | 'payee' | 'operator' | 'token' | 'authorizedSigner' | 'salt' | 'expiringNonceHash' | 'chainId' | 'escrow' }
 	| { action: 'voucher' | 'failVoucher' | 'wrongSigner' | 'closing'; amount: string }
@@ -51,13 +52,76 @@ export async function sessionSequence(input: { deposit: string; steps: Step[] })
 		highestVoucherAmount: 0n, spent: 0n, units: 0, closeRequestedAt: 0n, finalized: false,
 		createdAt: '2026-01-01T00:00:00Z',
 	}))
+	async function submit(amount: bigint, action: string) {
+		const message = { channelId, cumulativeAmount: amount }
+		const signature = await (action === 'wrongSigner' ? other : signer).signTypedData({
+			domain: Voucher.getVoucherDomain(escrowContract, chainId), types: Voucher.voucherTypes,
+			primaryType: 'Voucher', message,
+		})
+		const channel = await store.getChannel(channelId)
+		if (!channel) throw new Error('Missing session channel')
+		return ChannelStore.verifyAndAcceptVoucher({
+			store, challenge: { id: 'test', method: 'tempo', intent: 'session', realm: 'example.com', request: {} },
+			channel, voucher: { ...message, signature }, minVoucherDelta: 1n,
+			channelState: { deposit, settled: 0n, closeRequestedAt: action === 'closing' ? 1 : 0 },
+			methodDetails: { chainId, escrowContract },
+		})
+	}
 	const results = []
 	for (const step of input.steps) {
 		const { action } = step
 		failWrite = action === 'failVoucher' || action === 'failCharge'
 		loseAck = action === 'loseChargeAck'
 		let outcome: string
-		if (action === 'quoteClose') {
+		if (action === 'stream') {
+			const cost = BigInt(step.amount)
+			const events: string[] = []
+			let waits = 0
+			const stream = Sse.serve({
+				channelId, challengeId: 'test', tickCost: cost,
+				signal: AbortSignal.timeout(10_000), pollIntervalMs: 15_000,
+				store: {
+					...store,
+					// Wake the SDK once with an equal voucher, then with a real advance.
+					async waitForUpdate() {
+						const current = await store.getChannel(channelId)
+						if (current?.spent !== cost || current.units !== 1 || ++waits > 2)
+							throw new Error('Unexpected paused accounting')
+						await submit(waits === 1 ? cost : cost * 2n, 'voucher')
+					},
+				},
+				async *generate(session) {
+					for (const item of ['first', 'second']) {
+						await session.charge()
+						const state = await store.getChannel(channelId)
+						const count = item === 'first' ? 1 : 2
+						if (state?.spent !== cost * BigInt(count) || state.units !== count ||
+							state.highestVoucherAmount !== state.spent || (count === 2 && waits !== 2))
+							throw new Error('Uncommitted stream delivery')
+						yield item
+					}
+				},
+			})
+			const body = await new Response(stream).text()
+			for (const block of body.trimEnd().split(/\r?\n\r?\n/)) {
+				const event = Sse.parseEvent(block)
+				if (!event || events.length >= 4) throw new Error('Unexpected stream event')
+				if (event.type === 'message') events.push(event.data)
+				else if (event.type === 'payment-need-voucher') {
+					const data = event.data
+					if (data.channelId !== channelId || data.deposit !== input.deposit)
+						throw new Error('Invalid voucher request')
+					events.push('need:' + data.acceptedCumulative + ':' + data.requiredCumulative)
+				} else {
+					const data = event.data
+					if (data.channelId !== channelId || data.challengeId !== 'test' || data.status !== 'success' ||
+						data.acceptedCumulative !== data.spent || data.method !== 'tempo' || data.intent !== 'session')
+						throw new Error('Invalid final Receipt')
+					events.push('receipt:' + data.spent + ':' + data.units)
+				}
+			}
+			outcome = events.join(';')
+		} else if (action === 'quoteClose') {
 			const channel = await store.getChannel(channelId)
 			if (!channel) throw new Error('Missing session channel')
 			try {
@@ -147,20 +211,8 @@ export async function sessionSequence(input: { deposit: string; steps: Step[] })
 				else throw error
 			}
 		} else {
-			const message = { channelId, cumulativeAmount: BigInt(step.amount) }
-			const signature = await (action === 'wrongSigner' ? other : signer).signTypedData({
-				domain: Voucher.getVoucherDomain(escrowContract, chainId), types: Voucher.voucherTypes,
-				primaryType: 'Voucher', message,
-			})
-			const channel = await store.getChannel(channelId)
-			if (!channel) throw new Error('Missing session channel')
 			try {
-				const receipt = await ChannelStore.verifyAndAcceptVoucher({
-					store, challenge: { id: 'test', method: 'tempo', intent: 'session', realm: 'example.com', request: {} },
-					channel, voucher: { ...message, signature }, minVoucherDelta: 1n,
-					channelState: { deposit, settled: 0n, closeRequestedAt: action === 'closing' ? 1 : 0 },
-					methodDetails: { chainId, escrowContract },
-				})
+				const receipt = await submit(BigInt(step.amount), action)
 				outcome = 'accepted:' + receipt.acceptedCumulative
 			} catch (error) {
 				if (!(error instanceof Error)) throw error

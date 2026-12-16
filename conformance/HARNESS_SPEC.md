@@ -323,6 +323,11 @@ For `loseChargeAck`, commit a keyed charge, then throw from the backing
 store instead of returning the successful write result. Report `ackLost`
 only for this injected error. Reopen the SDK channel adapter over the same
 store before reading state or retrying. The retry must count as a replay.
+For `stream`, start with exactly one tick funded and deliver two metered
+items. Check stored spend before each delivery. At exhaustion, return an
+equal voucher first; the stream must still wait. Advance to twice the tick
+cost and compare the ordered messages, voucher request and final Receipt.
+The outcome encodes `need:accepted:required` and `receipt:spent:units`.
 `load` invokes the server channel loader with descriptor validation enabled.
 Keep the stored channel and ID fixed; `change` varies one supplied descriptor
 field or the chain or escrow used to rederive the ID. Without it, load the
