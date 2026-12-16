@@ -54,6 +54,7 @@ Operation = Literal[
     "http.server",
     "tempo.subscription.renew_sequence",
     "stripe.external_id_binding",
+    "stripe.charge.authorize",
     "stripe.charge.verify",
     "tempo.session.voucher_digest",
     "tempo.session.channel_id",

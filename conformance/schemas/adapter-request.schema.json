@@ -53,6 +53,10 @@
       "then": { "properties": { "input": { "$ref": "protocol.schema.json#/$defs/StripeExternalIdBindingInput" } } }
     },
     {
+      "if": { "properties": { "op": { "const": "stripe.charge.authorize" } }, "required": ["op"] },
+      "then": { "properties": { "input": { "$ref": "protocol.schema.json#/$defs/StripeAuthorizeInput" } } }
+    },
+    {
       "if": { "properties": { "op": { "const": "stripe.charge.verify" } }, "required": ["op"] },
       "then": { "properties": { "input": { "$ref": "protocol.schema.json#/$defs/StripeChargeVerifyInput" } } }
     },

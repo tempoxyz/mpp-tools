@@ -1,0 +1,8 @@
+{
+  "schema": 1,
+  "op": "stripe.charge.authorize",
+  "input": {
+    "expected": "100",
+    "offered": "100"
+  }
+}

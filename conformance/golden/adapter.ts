@@ -323,6 +323,54 @@ function normalizePaymentIntentCreate(
 	return call
 }
 
+type StripeAuthorizeInput = { expected: string; offered: string }
+
+// Only the app knows the intended price. The SDK must run its policy before
+// handing the offer to the token provider, including for a lower price.
+async function authorizeStripeCharge(input: StripeAuthorizeInput): Promise<AdapterResponse> {
+	const events: string[] = []
+	const refusal = new Error('Unexpected amount')
+	const method = Client.stripe.charge({
+		paymentMethod: 'pm_test',
+		async createToken({ amount, currency }) {
+			events.push(`token:${amount}:${currency}`)
+			return 'spt_test'
+		},
+	})
+	const offer = Buffer.from(JSON.stringify({
+		amount: input.offered, currency: 'usd',
+		methodDetails: { networkId: 'network_test', paymentMethodTypes: ['card'] },
+	})).toString('base64url')
+	const client = Client.Mppx.create({
+		methods: [method],
+		polyfill: false,
+		authorize(plan) {
+			events.push(`authorize:${plan.requirement.amount}`)
+			if (plan.requirement.amount !== BigInt(input.expected)) throw refusal
+		},
+		fetch: async (url, init) => {
+			const request = new Request(url, init)
+			if (request.headers.has('Authorization') || request.headers.has('Payment-Authorization')) {
+				events.push('retry')
+				return new Response(null, { status: 200 })
+			}
+			events.push('challenge')
+			return new Response(null, {
+				status: 402,
+				headers: { 'WWW-Authenticate': 'Payment id="offer", realm="shop.example", method="stripe", intent="charge", request="' + offer + '"' },
+			})
+		},
+	})
+	try {
+		const prepared = await client.prepareRequest('https://shop.example/start')
+		if (prepared.payment && (await prepared.payment.pay()).status === 200)
+			return adapterSuccess({ outcome: 'paid', events })
+	} catch (err) {
+		if (err === refusal) return adapterSuccess({ outcome: 'refused', events })
+	}
+	return adapterError('Unexpected Stripe payment outcome', 'verification_error')
+}
+
 // Verifies a Stripe charge credential through mppx's stripe/charge route
 // handler, the server path a request takes, against a stand-in Stripe client.
 // The route issues its challenge first; the credential answers that challenge,
@@ -1565,6 +1613,7 @@ async function runAdapterRequest(request: { op: string; input: unknown }): Promi
 	if (request.op === 'tempo.charge.credential_node')
 		return createTempoChargeCredentialNode(request.input as TempoChargeCredentialNodeInput)
 	if (request.op === 'tempo.subscription.renew_sequence') return renewalSequence(request.input as RenewalInput)
+	if (request.op === 'stripe.charge.authorize') return authorizeStripeCharge(request.input as StripeAuthorizeInput)
 	if (request.op === 'stripe.charge.verify') return verifyStripeCharge(request.input as StripeChargeVerifyInput)
 	const command = OP_TO_COMMAND[request.op]
 	if (!command) return adapterError(`Unknown operation: ${request.op}`, 'unsupported_operation')

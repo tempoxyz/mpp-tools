@@ -33,6 +33,7 @@
     "http.server",
     "tempo.subscription.renew_sequence",
     "stripe.external_id_binding",
+    "stripe.charge.authorize",
     "stripe.charge.verify",
     "tempo.proof.typed_data",
     "tempo.session.voucher_digest",

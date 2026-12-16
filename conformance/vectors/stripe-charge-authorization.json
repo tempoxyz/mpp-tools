@@ -1,0 +1,93 @@
+{
+  "version": "1.0.0",
+  "spec_ref": "draft-stripe-charge: amount verification before SPT creation",
+  "description": "Exercise the real Stripe client with an exact-amount policy, synthetic token provider and offline HTTP exchange.",
+  "commands": {
+    "operation": "stripe.charge.authorize"
+  },
+  "scenarios": [
+    {
+      "name": "matching",
+      "requirements": [
+        "req-stripe-charge-014"
+      ],
+      "description": "Observe token creation and retry with a matching offer.",
+      "tags": [
+        "stripe"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "expected": "100",
+        "offered": "100"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "outcome": "paid",
+          "events": [
+            "challenge",
+            "authorize:100",
+            "token:100:usd",
+            "retry"
+          ]
+        }
+      }
+    },
+    {
+      "name": "higher",
+      "requirements": [
+        "req-stripe-charge-014"
+      ],
+      "description": "Observe token creation and retry with a higher offer.",
+      "tags": [
+        "stripe"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "expected": "100",
+        "offered": "101"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "outcome": "refused",
+          "events": [
+            "challenge",
+            "authorize:101"
+          ]
+        }
+      }
+    },
+    {
+      "name": "lower",
+      "requirements": [
+        "req-stripe-charge-014"
+      ],
+      "description": "Observe token creation and retry with a lower offer.",
+      "tags": [
+        "stripe"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "expected": "100",
+        "offered": "99"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "outcome": "refused",
+          "events": [
+            "challenge",
+            "authorize:99"
+          ]
+        }
+      }
+    }
+  ]
+}
