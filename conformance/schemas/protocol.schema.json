@@ -36,6 +36,7 @@
         "tempo.session.voucher_digest",
         "tempo.session.channel_id",
         "tempo.charge.credential",
+        "tempo.charge.sponsored_node",
         "tempo.charge.credential_node"
       ]
     },
@@ -430,6 +431,21 @@
       "properties": {
         "challenge": { "$ref": "#/$defs/Challenge" }
       }
+    },
+    "SponsoredNodeInput": {
+      "type": "object", "required": ["rpcUrl"], "additionalProperties": false,
+      "properties": { "rpcUrl": { "type": "string" } }
+    },
+    "SponsoredNodeOutput": {
+      "type": "object", "required": ["rounds"], "additionalProperties": false,
+      "properties": { "rounds": { "type": "array", "items": {
+        "type": "object", "required": ["amounts", "transfers", "sponsored"], "additionalProperties": false,
+        "properties": {
+          "amounts": { "type": "array", "items": { "type": "string" } },
+          "transfers": { "type": "integer" },
+          "sponsored": { "type": "boolean" }
+        }
+      } } }
     },
     "TempoChargeCredentialNodeInput": {
       "type": "object",

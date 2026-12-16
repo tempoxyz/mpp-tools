@@ -27,7 +27,7 @@ from models import JsonObject
 from pydantic import JsonValue
 
 # Operations whose scenarios need a node.
-NODE_OPERATIONS = frozenset({"tempo.charge.credential_node"})
+NODE_OPERATIONS = frozenset({"tempo.charge.credential_node", "tempo.charge.sponsored_node"})
 # The dev chain's ID (`--chain dev`); challenges in node vectors name it.
 DEV_CHAIN_ID = 1337
 DEFAULT_IMAGE = os.environ.get("TEMPO_IMAGE", "ghcr.io/tempoxyz/tempo:1.17.0")
@@ -349,7 +349,7 @@ def compare_fee_token(node: TempoNode, transaction: JsonObject) -> None:
 def normalize_credential(
     node: TempoNode, value: Mapping[str, JsonValue], expires: str | None = None, check_valid_before: bool = False
 ) -> JsonObject:
-    """Turn a tempo.charge.credential_node result into its comparable view.
+    """Turn a validated node result into its comparable view.
 
     validBeforeWithinExpires is reported only with check_valid_before, which
     the runner sets for scenarios whose expected view lists it.
@@ -358,6 +358,10 @@ def normalize_credential(
     broadcast, as a server would, and settled reports whether it succeeded. A
     "hash" credential's transaction is read from the node with its receipt.
     """
+    # The two success schemas are disjoint. Sponsored rounds already contain
+    # on-chain observations; only a client Credential needs decoding.
+    if "rounds" in value and "payload" not in value:
+        return {"rounds": value["rounds"]}
     # The adapter client checked value against TempoChargeCredentialOutput: payload is an object.
     payload = cast(JsonObject, value.get("payload") or {})
     kind = payload.get("type")

@@ -146,6 +146,14 @@
       "comparison": "exact",
       "description": "Build the credential the SDK's client Tempo charge sends for a challenge, as a fixed payer, against a node that answers only eth_chainId. An optional staged capability; it covers credentials that need no chain access (zero-amount proofs)."
     },
+    "tempo.charge.sponsored_node": {
+      "category": "vector",
+      "inputRef": "protocol.schema.json#/$defs/SponsoredNodeInput",
+      "successRef": "protocol.schema.json#/$defs/SponsoredNodeOutput",
+      "errorTypes": ["verification_error"],
+      "comparison": "exact",
+      "description": "Settle a sequence of sponsored split charges on the local Tempo dev node."
+    },
     "tempo.charge.credential_node": {
       "category": "vector",
       "inputRef": "protocol.schema.json#/$defs/TempoChargeCredentialNodeInput",

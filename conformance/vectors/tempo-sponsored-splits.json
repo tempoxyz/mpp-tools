@@ -1,0 +1,76 @@
+{
+  "version": "1.0.0",
+  "spec_ref": "draft-tempo-charge: Gas Overhead",
+  "description": "Verify sponsored split settlement as the number of recipients grows.",
+  "commands": {
+    "operation": "tempo.charge.sponsored_node"
+  },
+  "scenarios": [
+    {
+      "name": "growing_recipient_set",
+      "description": "Check the sponsor and each recipient amount after 0, 3, 6 and 10 splits.",
+      "tags": [
+        "tempo",
+        "fee-payer"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {},
+      "expected": {
+        "ok": true,
+        "value": {
+          "rounds": [
+            {
+              "amounts": [
+                "1100000"
+              ],
+              "transfers": 1,
+              "sponsored": true
+            },
+            {
+              "amounts": [
+                "1070003",
+                "10000",
+                "10000",
+                "10000"
+              ],
+              "transfers": 4,
+              "sponsored": true
+            },
+            {
+              "amounts": [
+                "1040006",
+                "10000",
+                "10000",
+                "10000",
+                "10000",
+                "10000",
+                "10000"
+              ],
+              "transfers": 7,
+              "sponsored": true
+            },
+            {
+              "amounts": [
+                "1000010",
+                "10000",
+                "10000",
+                "10000",
+                "10000",
+                "10000",
+                "10000",
+                "10000",
+                "10000",
+                "10000",
+                "10000"
+              ],
+              "transfers": 11,
+              "sponsored": true
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

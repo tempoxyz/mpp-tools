@@ -286,6 +286,17 @@ with `unsupported_operation` rather than reaching a network. The result is the c
 source's address in lowercase and a 65-byte signature's last byte as 27 or 28,
 so SDKs that differ only in those encodings compare equal.
 
+Optional sponsored settlement vector:
+
+| Operation | Input | Output |
+|---|---|---|
+| `tempo.charge.sponsored_node` | runner-supplied loopback `rpcUrl` on chain 1337 | `rounds` with sponsor match, transfer count and amounts in recipient order |
+
+Fund an ephemeral sponsor with dev tokens. Settle payments with 0, 3, 6 and
+10 splits, reusing earlier recipients. Compare successful on-chain transfers
+from the payer, not fee transfers. This checks a growing recipient set, not
+the gas required to initialize ten new recipients in one payment.
+
 `tempo.charge.credential_node` is optional and staged. It covers what the
 client builds when it pays a non-zero challenge, which needs a chain. The
 adapter configures its SDK's client Tempo charge with the same fixed payer key

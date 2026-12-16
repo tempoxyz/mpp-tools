@@ -151,7 +151,7 @@
     },
     {
       "id": "req-tempo-charge-041",
-      "reason": "Operational guidance on gas budgeting for sponsored fees."
+      "reason": "tempo.charge.sponsored_node covers settlement with a growing set of recipients. It does not establish a sufficient budget for every recipient state or deployment."
     },
     {
       "id": "req-tempo-charge-043",
