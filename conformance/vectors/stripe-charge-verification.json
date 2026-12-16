@@ -117,6 +117,7 @@
     },
     {
       "name": "concurrent_credential_settles_once",
+      "adapters": ["typescript", "python", "rust", "go"],
       "requirements": ["req-core-077"],
       "description": "Race two copies of one Credential on the same Stripe route. Exactly one request receives a receipt and both together create one distinct PaymentIntent.",
       "tags": ["error", "stripe", "replay"],

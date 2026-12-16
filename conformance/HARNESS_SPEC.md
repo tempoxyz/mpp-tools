@@ -319,6 +319,8 @@ verifications together against one server and one shared Stripe stand-in.
 Report successes first without dropping either result. This checks settlement
 and permission to serve the resource, not delivery by the application.
 Without this option, preserve sequential execution and presentation order.
+Only TypeScript, Python, Rust and Go implement concurrent verification;
+restrict concurrent scenarios to those adapters.
 The stand-in answers each PaymentIntent create with the vector's
 `paymentIntent` id and status, and with `idempotent-replayed: true` when the
 fixture sets `replayed` or the create repeats an earlier idempotency key, as
