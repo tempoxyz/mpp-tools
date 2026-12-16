@@ -141,6 +141,25 @@ class VersionTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             pins.pick_release(releases, now - timedelta(days=60))
 
+    def test_go_releases_read_back_past_a_burst_of_new_releases(self) -> None:
+        now = datetime(2026, 12, 16, tzinfo=UTC)
+        times = {f"v0.13.{n}": now - timedelta(hours=12 - n) for n in range(4, 10)}
+        times["v0.13.3"] = now - timedelta(days=2)
+        times["v0.13.2"] = now - timedelta(days=3)
+        requested: list[str] = []
+
+        def fetch(url: str) -> bytes:
+            requested.append(url)
+            if url.endswith("/list"):
+                return "\n".join([*times, "v0.14.0-rc.1"]).encode()
+            version = url.rsplit("/", 1)[1].removesuffix(".info")
+            return f'{{"Version": "{version}", "Time": "{times[version].isoformat()}"}}'.encode()
+
+        with mock.patch.object(pins, "fetch", fetch), mock.patch.object(pins, "cutoff", now - timedelta(days=1)):
+            releases = pins.go_releases("github.com/tempoxyz/mpp-go")
+            self.assertEqual(pins.pick_release(releases, pins.cutoff), ("v0.13.3", "v0.13.9"))
+        self.assertFalse(any("v0.13.2" in url for url in requested))
+
     def test_go_style_versions_compare_numerically(self) -> None:
         now = datetime(2026, 11, 21, tzinfo=UTC)
         self.assertEqual(pins.pick_release([("v0.10.0", now), ("v0.9.1", now)], now), ("v0.10.0", "v0.10.0"))

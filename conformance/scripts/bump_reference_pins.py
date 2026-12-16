@@ -176,13 +176,21 @@ def crates_releases(package: str) -> list[Release]:
 
 
 def go_releases(module: str, newest: int = 5) -> list[Release]:
+    """Return the newest stable releases, newest first, through the first one published before the cutoff.
+
+    The proxy dates each version only through a request of its own, so this reads at least
+    newest versions and keeps going back until one is old enough: a burst of releases inside
+    the cutoff must not leave nothing to pin.
+    """
     base = f"https://proxy.golang.org/{module.lower()}/@v"
     versions = [line for line in fetch(f"{base}/list").decode().split() if _is_stable(line)]
-    versions = sorted(versions, key=_version_tuple)[-newest:]
     releases: list[Release] = []
-    for version in versions:
+    for version in sorted(versions, key=_version_tuple, reverse=True):
         info: GoVersionInfo = json.loads(fetch(f"{base}/{version}.info"))
-        releases.append((version, _parse_time(info["Time"])))
+        published = _parse_time(info["Time"])
+        releases.append((version, published))
+        if len(releases) >= newest and published <= cutoff:
+            break
     return releases
 
 
