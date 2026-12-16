@@ -745,7 +745,8 @@ async def session_settle(data: dict, key: str) -> list[str]:
             raise ValueError("Invalid high-s control")
         before = await _chain.get_channel_state(url, cid, client=client)
         outcomes = []
-        for sig in [good, twin, sign(Account.create()), sign(chain_id=1338), sign(escrow=descriptor.payee)]:
+
+        async def simulate(descriptor, sig):
             call = {
                 "to": protocol.ESCROW_ADDRESS,
                 "from": descriptor.payee,
@@ -762,7 +763,36 @@ async def session_settle(data: dict, key: str) -> list[str]:
                 outcomes.append("invalidSignature")
             else:
                 raise ValueError("Unexpected settlement failure")
+
+        for sig in [good, twin, sign(Account.create()), sign(chain_id=1338), sign(escrow=descriptor.payee)]:
+            await simulate(descriptor, sig)
         after = await _chain.get_channel_state(url, cid, client=client)
         if before != after:
             raise ValueError("Simulation changed channel")
+        delegate = Account.create()
+        for authorized in ["0x" + "00" * 20, delegate.address]:
+            raw, channel, channel_id = await _chain.build_open_transaction(
+                TempoAccount.from_key(key),
+                rpc_url=url,
+                payee=descriptor.payee,
+                token=descriptor.token,
+                fee_token=descriptor.token,
+                deposit=100,
+                chain_id=1337,
+                authorized_signer=authorized,
+                client=client,
+            )
+            if (
+                channel.authorized_signer.lower() != authorized.lower()
+                or channel.payer.lower() != account.address.lower()
+            ):
+                raise ValueError("Unexpected channel signer")
+            tx = await _chain.send_raw_transaction(url, raw, client=client)
+            await _chain.wait_for_successful_receipt(url, tx, client=client)
+            for signer in [account, delegate]:
+                sig = _voucher.sign_voucher(signer, channel_id=channel_id, cumulative_amount=12, chain_id=1337)
+                await simulate(channel, sig)
+            state = await _chain.get_channel_state(url, channel_id, client=client)
+            if state.deposit != 100 or state.settled != 0:
+                raise ValueError("Unexpected channel state")
         return outcomes

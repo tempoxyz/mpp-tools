@@ -8,7 +8,7 @@
   "scenarios": [
     {
       "name": "settle_signature_controls",
-      "description": "Accept the payer signature. Reject its high-s twin, another signer, a different chain and a different verifying contract.",
+      "description": "Accept the payer signature. Reject its high-s twin, another signer, a different chain and a different verifying contract. Try payer then delegate with the signer unset, then with the delegate authorized.",
       "tags": [
         "tempo",
         "session"
@@ -25,7 +25,11 @@
           "invalidSignature",
           "invalidSignature",
           "invalidSignature",
-          "invalidSignature"
+          "invalidSignature",
+          "accepted",
+          "invalidSignature",
+          "invalidSignature",
+          "accepted"
         ]
       }
     }
