@@ -312,6 +312,11 @@ voucher and request one more unit. Supply the channel balance through a local
 RPC stub. Change the salt, replace the ID, or derive the ID with a different
 chain or escrow. Each mismatch must fail before lookup or signing. The intact
 snapshot must produce one voucher without advancing server state.
+With an intact snapshot, vary only the RPC result. For `empty`, return
+zero deposit. For `exhausted`, set the deposit and settlement to the
+accepted voucher. For `exact`, add one unit to the deposit. For `closing`,
+also set a pending close. Require a channel read in each case and a
+signature only for `exact`.
 For `negotiate`, offer a v2-only buyer v1 and an unknown version first.
 Neither may select a payment, read channel state or sign. Append a v2
 offer with the same terms and require a single valid recovered voucher

@@ -1091,7 +1091,7 @@
                 "type": "object", "required": ["action"], "additionalProperties": false,
                 "properties": {
                   "action": { "const": "recover" },
-                  "change": { "enum": ["salt", "channelId", "chainId", "escrow"] }
+                  "change": { "enum": ["salt", "channelId", "chainId", "escrow", "empty", "exhausted", "closing", "exact"] }
                 }
               },
               {
