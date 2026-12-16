@@ -1,0 +1,492 @@
+{
+  "version": "1.0.0",
+  "spec_ref": "draft-tempo-subscription-00: Request Fields, Method Details and Authorization Scope Verification",
+  "description": "Exercise period grammar and binding of individual subscription terms without submitting a payment.",
+  "commands": {
+    "operation": "tempo.subscription.terms"
+  },
+  "scenarios": [
+    {
+      "name": "day",
+      "description": "Map the billing interval to exact elapsed seconds and verify the grant.",
+      "tags": [
+        "subscription",
+        "tempo"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "periodUnit": "day",
+        "periodCount": "1"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "status": "verified",
+          "periodSeconds": 86400
+        }
+      }
+    },
+    {
+      "name": "week",
+      "description": "Map the billing interval to exact elapsed seconds and verify the grant.",
+      "tags": [
+        "subscription",
+        "tempo"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "periodUnit": "week",
+        "periodCount": "2"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "status": "verified",
+          "periodSeconds": 1209600
+        }
+      }
+    },
+    {
+      "name": "zero",
+      "description": "Reject the invalid day count before signing: zero.",
+      "tags": [
+        "subscription",
+        "tempo"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "periodUnit": "day",
+        "periodCount": "0"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "status": "invalidPeriod"
+        }
+      }
+    },
+    {
+      "name": "negative",
+      "description": "Reject the invalid day count before signing: negative.",
+      "tags": [
+        "subscription",
+        "tempo"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "periodUnit": "day",
+        "periodCount": "-1"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "status": "invalidPeriod"
+        }
+      }
+    },
+    {
+      "name": "plus",
+      "description": "Reject the invalid day count before signing: plus.",
+      "tags": [
+        "subscription",
+        "tempo"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "periodUnit": "day",
+        "periodCount": "+1"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "status": "invalidPeriod"
+        }
+      }
+    },
+    {
+      "name": "decimal",
+      "description": "Reject the invalid day count before signing: decimal.",
+      "tags": [
+        "subscription",
+        "tempo"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "periodUnit": "day",
+        "periodCount": "1.0"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "status": "invalidPeriod"
+        }
+      }
+    },
+    {
+      "name": "exponent",
+      "description": "Reject the invalid day count before signing: exponent.",
+      "tags": [
+        "subscription",
+        "tempo"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "periodUnit": "day",
+        "periodCount": "1e2"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "status": "invalidPeriod"
+        }
+      }
+    },
+    {
+      "name": "leading_zero",
+      "description": "Reject the invalid day count before signing: leading zero.",
+      "tags": [
+        "subscription",
+        "tempo"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "periodUnit": "day",
+        "periodCount": "01"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "status": "invalidPeriod"
+        }
+      }
+    },
+    {
+      "name": "leading_space",
+      "description": "Reject the invalid day count before signing: leading space.",
+      "tags": [
+        "subscription",
+        "tempo"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "periodUnit": "day",
+        "periodCount": " 1"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "status": "invalidPeriod"
+        }
+      }
+    },
+    {
+      "name": "trailing_space",
+      "description": "Reject the invalid day count before signing: trailing space.",
+      "tags": [
+        "subscription",
+        "tempo"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "periodUnit": "day",
+        "periodCount": "1 "
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "status": "invalidPeriod"
+        }
+      }
+    },
+    {
+      "name": "empty",
+      "description": "Reject the invalid day count before signing: empty.",
+      "tags": [
+        "subscription",
+        "tempo"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "periodUnit": "day",
+        "periodCount": ""
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "status": "invalidPeriod"
+        }
+      }
+    },
+    {
+      "name": "mapped_overflow",
+      "description": "Reject the invalid day count before signing: mapped overflow.",
+      "tags": [
+        "subscription",
+        "tempo"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "periodUnit": "day",
+        "periodCount": "213503982334602"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "status": "invalidPeriod"
+        }
+      }
+    },
+    {
+      "name": "month",
+      "description": "Reject calendar months for fixed elapsed-time billing.",
+      "tags": [
+        "subscription",
+        "tempo"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "periodUnit": "month",
+        "periodCount": "1"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "status": "invalidPeriod"
+        }
+      }
+    },
+    {
+      "name": "changed_amount",
+      "description": "Verify the original grant, then reject a mismatch in amount.",
+      "tags": [
+        "subscription",
+        "tempo"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "periodUnit": "day",
+        "periodCount": "1",
+        "change": "amount"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "status": "rejected",
+          "periodSeconds": 86400
+        }
+      }
+    },
+    {
+      "name": "changed_currency",
+      "description": "Verify the original grant, then reject a mismatch in currency.",
+      "tags": [
+        "subscription",
+        "tempo"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "periodUnit": "day",
+        "periodCount": "1",
+        "change": "currency"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "status": "rejected",
+          "periodSeconds": 86400
+        }
+      }
+    },
+    {
+      "name": "changed_recipient",
+      "description": "Verify the original grant, then reject a mismatch in recipient.",
+      "tags": [
+        "subscription",
+        "tempo"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "periodUnit": "day",
+        "periodCount": "1",
+        "change": "recipient"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "status": "rejected",
+          "periodSeconds": 86400
+        }
+      }
+    },
+    {
+      "name": "changed_period",
+      "description": "Verify the original grant, then reject a mismatch in period.",
+      "tags": [
+        "subscription",
+        "tempo"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "periodUnit": "day",
+        "periodCount": "1",
+        "change": "period"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "status": "rejected",
+          "periodSeconds": 86400
+        }
+      }
+    },
+    {
+      "name": "changed_expiry",
+      "description": "Verify the original grant, then reject a mismatch in expiry.",
+      "tags": [
+        "subscription",
+        "tempo"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "periodUnit": "day",
+        "periodCount": "1",
+        "change": "expiry"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "status": "rejected",
+          "periodSeconds": 86400
+        }
+      }
+    },
+    {
+      "name": "changed_chain",
+      "description": "Verify the original grant, then reject a mismatch in chain.",
+      "tags": [
+        "subscription",
+        "tempo"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "periodUnit": "day",
+        "periodCount": "1",
+        "change": "chain"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "status": "rejected",
+          "periodSeconds": 86400
+        }
+      }
+    },
+    {
+      "name": "changed_address",
+      "description": "Verify the original grant, then reject a mismatch in address.",
+      "tags": [
+        "subscription",
+        "tempo"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "periodUnit": "day",
+        "periodCount": "1",
+        "change": "address"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "status": "rejected",
+          "periodSeconds": 86400
+        }
+      }
+    },
+    {
+      "name": "changed_keytype",
+      "description": "Verify the original grant, then reject a mismatch in keyType.",
+      "tags": [
+        "subscription",
+        "tempo"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "periodUnit": "day",
+        "periodCount": "1",
+        "change": "keyType"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "status": "rejected",
+          "periodSeconds": 86400
+        }
+      }
+    },
+    {
+      "name": "changed_challenge",
+      "description": "Verify the original grant, then reject a mismatch in challenge.",
+      "tags": [
+        "subscription",
+        "tempo"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "periodUnit": "day",
+        "periodCount": "1",
+        "change": "challenge"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "status": "rejected",
+          "periodSeconds": 86400
+        }
+      }
+    }
+  ]
+}

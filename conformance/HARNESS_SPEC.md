@@ -207,6 +207,7 @@ Required for vector conformance:
 | `challenge.id` | challenge id params | `{ "id": string }` |
 | `tempo.fee_payer.cosign` | fee-payer transaction params plus sponsor config | cosigned transaction summary |
 | `tempo.charge.validate_transaction` | fee-payer transaction params, sponsor config, challenge and request | `{ "mode": "pull", "payer": string }` |
+| `tempo.subscription.terms` | billing period and optional changed verification field | period rejection or mapped seconds and verification outcome for an SDK-issued grant |
 | `tempo.receipt.verify` | Tempo credential plus receipt fixture | `{ "status": "success", "reference": string }` |
 | `tempo.session.sequence` | deposit and ordered voucher or charge steps | outcome, highest voucher, spend and units after each step |
 | `tempo.receipt.verify_sequence` | ordered `steps`, each a `tempo.receipt.verify` input | `{ "results": StepResult[] }` |

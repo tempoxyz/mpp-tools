@@ -1,0 +1,8 @@
+{
+  "schema": 1,
+  "op": "tempo.subscription.terms",
+  "input": {
+    "periodUnit": "day",
+    "periodCount": "1"
+  }
+}

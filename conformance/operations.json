@@ -178,6 +178,14 @@
       "comparison": "exact",
       "description": "Co-sign a Tempo fee-payer envelope with a sponsor and enforce sponsor policy."
     },
+    "tempo.subscription.terms": {
+      "category": "vector",
+      "inputRef": "protocol.schema.json#/$defs/SubscriptionTermsInput",
+      "successRef": "protocol.schema.json#/$defs/SubscriptionTermsOutput",
+      "errorTypes": ["verification_error"],
+      "comparison": "exact",
+      "description": "Parse a subscription period, sign a local authorization, verify the original, then optionally change one expected term and verify again."
+    },
     "tempo.receipt.verify": {
       "category": "vector",
       "inputRef": "protocol.schema.json#/$defs/TempoReceiptVerificationInput",

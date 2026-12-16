@@ -19,6 +19,7 @@
         "server.verify",
         "tempo.fee_payer.cosign",
         "tempo.charge.validate_transaction",
+        "tempo.subscription.terms",
         "tempo.receipt.verify",
         "tempo.session.sequence",
         "tempo.receipt.verify_sequence",
@@ -864,6 +865,24 @@
         "mode": { "type": "string", "const": "pull" },
         "payer": { "$ref": "#/$defs/HexValue" }
       }
+    },
+    "SubscriptionTermsInput": {
+      "type": "object", "required": ["periodUnit", "periodCount"], "additionalProperties": false,
+      "properties": {
+        "periodUnit": { "type": "string", "maxLength": 16 },
+        "periodCount": { "type": "string", "maxLength": 32 },
+        "change": { "enum": ["amount", "currency", "recipient", "period", "expiry", "chain", "address", "keyType", "challenge"] }
+      }
+    },
+    "SubscriptionTermsOutput": {
+      "type": "object", "required": ["status"], "additionalProperties": false,
+      "properties": {
+        "status": { "enum": ["verified", "rejected", "invalidPeriod"] },
+        "periodSeconds": { "type": "integer", "minimum": 1 }
+      },
+      "if": { "properties": { "status": { "const": "invalidPeriod" } } },
+      "then": { "not": { "required": ["periodSeconds"] } },
+      "else": { "required": ["periodSeconds"] }
     },
     "TempoReceiptVerificationInput": {
       "type": "object",

@@ -39,6 +39,7 @@
     "tempo.charge.credential",
     "tempo.charge.validate_transaction",
     "tempo.charge.credential_node",
+    "tempo.subscription.terms",
     "tempo.receipt.verify",
     "tempo.session.sequence",
     "tempo.receipt.verify_sequence",
