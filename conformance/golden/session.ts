@@ -551,5 +551,39 @@ export async function sessionTopUp({ rpcUrl }: { rpcUrl: string }, key: Hex) {
 	if (receipt.status !== 'success' || receipt.channelId !== open.channelId || receipt.challengeId !== next.id)
 		throw new Error('Unexpected top-up receipt')
 	deposits.push(await read())
-	return { deposits, status: response.status, freshChallenge: replacement.id !== next.id }
+	// Inspect a new sponsored offer locally. Never submit its signed envelope.
+	const offer = await challenge()
+	const sponsored = await buyer.createCredential({
+		challenge: { ...offer, request: { ...offer.request, methodDetails: { ...offer.request.methodDetails, feePayer: true } } },
+		context: { action: 'topUp', channelId: open.channelId as Hex, descriptor: open.descriptor, additionalDepositRaw: '17' },
+	})
+	const payload = Methods.session.schema.credential.payload.parse(Credential.deserialize(sponsored).payload)
+	if (payload.action !== 'topUp' || payload.channelId !== open.channelId || payload.additionalDeposit !== '17' ||
+		!payload.transaction.startsWith('0x78')) throw new Error('Expected sponsored top-up')
+	const fields = fromRlp(`0x${payload.transaction.slice(4)}`)
+	if (!Array.isArray(fields) || fields[0] !== '0x0539' || fields[11] !== account.address.toLowerCase())
+		throw new Error('Unexpected top-up sender or chain')
+	const calls = fields[4]
+	if (!Array.isArray(calls) || calls.length !== 1 || !Array.isArray(calls[0])) throw new Error('Expected one call')
+	const [to, value, data] = calls[0]
+	if (to !== Session.Precompile.Constants.tip20ChannelEscrow.toLowerCase() || value !== '0x' ||
+		typeof data !== 'string' || !data.startsWith('0xdc48471e') || data.length !== 522 ||
+		BigInt('0x' + data.slice(-64)) !== 17n) throw new Error('Unexpected top-up call')
+	const signature = fields.pop()
+	if (!isHex(signature) || signature.length !== 132) throw new Error('Expected sender signature')
+	const matches = async (domain: Hex, token: Hex, payer: Hex) => {
+		const inputs = fields.slice()
+		inputs[10] = token
+		inputs[11] = payer
+		const hash = keccak256(`${domain}${toRlp(inputs).slice(2)}`)
+		return (await recoverAddress({ hash, signature })).toLowerCase() === account.address.toLowerCase()
+	}
+	const senderMatches = await Promise.all([
+		matches('0x76', '0x', '0x00'),
+		matches('0x78', '0x', '0x00'),
+		matches('0x76', '0x', '0x'),
+		matches('0x76', '0x20c0000000000000000000000000000000000000', '0x00'),
+	])
+	if (await read() !== deposits[2]) throw new Error('Unexpected deposit change')
+	return { deposits, senderMatches, status: response.status, freshChallenge: replacement.id !== next.id }
 }
