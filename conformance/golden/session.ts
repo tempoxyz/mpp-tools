@@ -610,8 +610,8 @@ export async function sessionTopUp({ rpcUrl }: { rpcUrl: string }, key: Hex) {
 	return { deposits, senderMatches, reopenedDeposit: String(after.deposit), status: response.status, freshChallenge: replacement.id !== next.id }
 }
 
-/** Simulate settlement with a funded channel; only the contract's signature error counts as rejection. */
-export async function sessionSettle({ rpcUrl }: { rpcUrl: string }, key: Hex) {
+/** Simulate settlement or closure with a funded channel; only the contract's signature error counts as rejection. */
+export async function sessionSettle({ rpcUrl, action }: { rpcUrl: string; action?: 'settle' | 'close' }, key: Hex) {
 	const { client, account, recipient, open } = await fundedSession(rpcUrl, key)
 	const { Chain, Constants, Protocol, Voucher } = Session.Precompile
 	const escrow = Constants.tip20ChannelEscrow
@@ -636,16 +636,20 @@ export async function sessionSettle({ rpcUrl }: { rpcUrl: string }, key: Hex) {
 	if ((await recoverAddress({ hash, signature: twin })) !== account.address)
 		throw new Error('Invalid high-s control')
 	const abi = parseAbi([
-		'function settle((address payer,address payee,address operator,address token,bytes32 salt,address authorizedSigner,bytes32 expiringNonceHash) descriptor,uint96 cumulativeAmount,bytes signature)',
+		'struct Channel { address payer; address payee; address operator; address token; bytes32 salt; address authorizedSigner; bytes32 expiringNonceHash; }',
+		'function settle(Channel descriptor,uint96 cumulativeAmount,bytes signature)',
+		'function close(Channel descriptor,uint96 cumulativeAmount,uint96 captureAmount,bytes signature)',
 		'error InvalidSignature()',
 	])
 	const outcomes: string[] = []
 	async function simulate(descriptor: typeof open.descriptor, signature: Hex) {
 		try {
-			await simulateContract(client, {
-				account: recipient.address, address: escrow, abi, functionName: 'settle',
-				args: [descriptor, message.cumulativeAmount, signature],
-			})
+			const common = { account: recipient.address, address: escrow, abi } as const
+			const amount = message.cumulativeAmount
+			if (action === 'close')
+				await simulateContract(client, { ...common, functionName: 'close', args: [descriptor, amount, amount, signature] })
+			else
+				await simulateContract(client, { ...common, functionName: 'settle', args: [descriptor, amount, signature] })
 			outcomes.push('accepted')
 		} catch (error) {
 			if (!(error instanceof Error && error.cause instanceof ContractFunctionRevertedError &&
@@ -676,4 +680,54 @@ export async function sessionSettle({ rpcUrl }: { rpcUrl: string }, key: Hex) {
 		if (state.deposit !== 100n || state.settled !== 0n) throw new Error('Unexpected channel state')
 	}
 	return outcomes
+}
+
+/** Keep the calldata fixed while changing the caller on a channel without an operator. */
+export async function sessionAccess({ rpcUrl }: { rpcUrl: string }, key: Hex) {
+	const { client, account, recipient, open } = await fundedSession(rpcUrl, key)
+	const { Chain, Constants, Protocol, Voucher } = Session.Precompile
+	const address = Constants.tip20ChannelEscrow
+	const descriptor = open.descriptor
+	if (descriptor.operator !== zeroAddress) throw new Error('Expected a channel without an operator')
+	const channelId = open.channelId as Hex
+	const amount = Protocol.uint96(12n)
+	const signature = await Voucher.signVoucher(client, account, { channelId, cumulativeAmount: amount }, address, client.chain.id)
+	const abi = parseAbi([
+		'struct Channel { address payer; address payee; address operator; address token; bytes32 salt; address authorizedSigner; bytes32 expiringNonceHash; }',
+		'function settle(Channel descriptor,uint96 cumulativeAmount,bytes signature)',
+		'function close(Channel descriptor,uint96 cumulativeAmount,uint96 captureAmount,bytes signature)',
+		'function topUp(Channel descriptor,uint96 additionalDeposit)',
+		'function requestClose(Channel descriptor)',
+		'error NotPayer()',
+		'error NotPayeeOrOperator()',
+	])
+	const callers = [account.address, recipient.address, privateKeyToAccount(generatePrivateKey()).address]
+	async function check(call: (caller: Hex) => Promise<unknown>) {
+		const results = []
+		for (const caller of callers) {
+			try {
+				await call(caller)
+				results.push('accepted')
+			} catch (error) {
+				if (!(error instanceof Error && error.cause instanceof ContractFunctionRevertedError))
+					throw new Error('Expected a contract revert')
+				const name = error.cause.data?.errorName
+				if (name === 'NotPayer') results.push('notPayer')
+				else if (name === 'NotPayeeOrOperator') results.push('notPayeeOrOperator')
+				else throw new Error('Unexpected channel refusal')
+			}
+		}
+		return results
+	}
+	const before = await Chain.getChannelState(client, channelId)
+	const results = {
+		settle: await check(account => simulateContract(client, { account, address, abi, functionName: 'settle', args: [descriptor, amount, signature] })),
+		close: await check(account => simulateContract(client, { account, address, abi, functionName: 'close', args: [descriptor, amount, amount, signature] })),
+		topUp: await check(account => simulateContract(client, { account, address, abi, functionName: 'topUp', args: [descriptor, 19n] })),
+		requestClose: await check(account => simulateContract(client, { account, address, abi, functionName: 'requestClose', args: [descriptor] })),
+	}
+	const after = await Chain.getChannelState(client, channelId)
+	if (after.settled !== before.settled || after.deposit !== before.deposit || after.closeRequestedAt !== before.closeRequestedAt)
+		throw new Error('Simulation changed channel')
+	return results
 }

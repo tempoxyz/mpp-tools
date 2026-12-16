@@ -1,0 +1,48 @@
+{
+  "version": "1.0.0",
+  "spec_ref": "draft-tempo-session-00: Access Control",
+  "description": "Simulate calls on a funded channel with no operator. Only the caller changes within each row.",
+  "commands": {
+    "operation": "tempo.session.access_node"
+  },
+  "scenarios": [
+    {
+      "name": "channel_caller_roles",
+      "description": "Try payer, payee and an unrelated account in that order. Require the specific access error, not just a failed call.",
+      "tags": [
+        "tempo",
+        "session"
+      ],
+      "adapters": [
+        "typescript",
+        "python"
+      ],
+      "input": {},
+      "expected": {
+        "ok": true,
+        "value": {
+          "settle": [
+            "notPayeeOrOperator",
+            "accepted",
+            "notPayeeOrOperator"
+          ],
+          "close": [
+            "notPayeeOrOperator",
+            "accepted",
+            "notPayeeOrOperator"
+          ],
+          "topUp": [
+            "accepted",
+            "notPayer",
+            "notPayer"
+          ],
+          "requestClose": [
+            "accepted",
+            "notPayer",
+            "notPayer"
+          ]
+        }
+      }
+    }
+  ]
+}

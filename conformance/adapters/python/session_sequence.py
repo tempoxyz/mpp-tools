@@ -750,7 +750,9 @@ async def session_settle(data: dict, key: str) -> list[str]:
             call = {
                 "to": protocol.ESCROW_ADDRESS,
                 "from": descriptor.payee,
-                "data": _abi.encode_settle(descriptor, 12, sig),
+                "data": _abi.encode_close(descriptor, 12, 12, sig)
+                if data.get("action") == "close"
+                else _abi.encode_settle(descriptor, 12, sig),
             }
             response = await client.post(
                 url, json={"method": "eth_call", "params": [call, "latest"], "jsonrpc": "2.0", "id": 1}
@@ -796,3 +798,43 @@ async def session_settle(data: dict, key: str) -> list[str]:
             if state.deposit != 100 or state.settled != 0:
                 raise ValueError("Unexpected channel state")
         return outcomes
+
+
+async def session_access(data: dict, key: str) -> dict:
+    """Keep calldata fixed while varying the caller on a channel without an operator."""
+    from mpp.methods.tempo.session import _abi
+
+    async with _funded_session(data, key) as (_, client, url, payload, *_rest):
+        cid = payload["channelId"]
+        descriptor = protocol.ChannelDescriptor.from_wire(payload["descriptor"])
+        if descriptor.operator != "0x" + "00" * 20:
+            raise ValueError("Expected a channel without an operator")
+        sig = _voucher.sign_voucher(Account.from_key(key), channel_id=cid, cumulative_amount=12, chain_id=1337)
+        calls = {
+            "settle": _abi.encode_settle(descriptor, 12, sig),
+            "close": _abi.encode_close(descriptor, 12, 12, sig),
+            "topUp": _abi.encode_top_up(descriptor, 19),
+            "requestClose": _abi.encode_request_close(descriptor),
+        }
+        callers = [descriptor.payer, descriptor.payee, Account.create().address]
+        before = await _chain.get_channel_state(url, cid, client=client)
+        results = {}
+        for name, calldata in calls.items():
+            row = []
+            for caller in callers:
+                call = {"to": protocol.ESCROW_ADDRESS, "from": caller, "data": calldata}
+                response = await client.post(
+                    url, json={"method": "eth_call", "params": [call, "latest"], "jsonrpc": "2.0", "id": 1}
+                )
+                response.raise_for_status()
+                body = response.json()
+                if body.get("result") == "0x" and "error" not in body:
+                    row.append("accepted")
+                elif "result" not in body and body["error"]["code"] == 3:
+                    row.append({"0x1435e357": "notPayer", "0x626a2a3d": "notPayeeOrOperator"}[body["error"]["data"]])
+                else:
+                    raise ValueError("Unexpected channel refusal")
+            results[name] = row
+        if await _chain.get_channel_state(url, cid, client=client) != before:
+            raise ValueError("Simulation changed channel")
+        return results

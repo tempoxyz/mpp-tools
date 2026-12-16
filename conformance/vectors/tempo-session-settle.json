@@ -1,7 +1,7 @@
 {
   "version": "1.0.0",
   "spec_ref": "draft-tempo-session-00: Signature Verification",
-  "description": "Simulate settlement against the local channel contract without moving the settled balance.",
+  "description": "Simulate settlement and closure on funded local channels without changing the balance.",
   "commands": {
     "operation": "tempo.session.settle_node"
   },
@@ -18,6 +18,35 @@
         "python"
       ],
       "input": {},
+      "expected": {
+        "ok": true,
+        "value": [
+          "accepted",
+          "invalidSignature",
+          "invalidSignature",
+          "invalidSignature",
+          "invalidSignature",
+          "accepted",
+          "invalidSignature",
+          "invalidSignature",
+          "accepted"
+        ]
+      }
+    },
+    {
+      "name": "close_signature_controls",
+      "description": "Accept the payer signature. Reject its high-s twin, another signer, a different chain and a different verifying contract. Try payer then delegate with the signer unset, then with the delegate authorized.",
+      "tags": [
+        "tempo",
+        "session"
+      ],
+      "adapters": [
+        "typescript",
+        "python"
+      ],
+      "input": {
+        "action": "close"
+      },
       "expected": {
         "ok": true,
         "value": [

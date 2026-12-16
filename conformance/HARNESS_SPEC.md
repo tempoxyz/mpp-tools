@@ -401,7 +401,8 @@ Optional local node vectors:
 
 | Operation | Input | Output |
 |---|---|---|
-| `tempo.session.settle_node` | loopback `rpcUrl` on chain 1337 | simulated settlement outcomes for the valid voucher, high-s twin, other signer, other chain and other contract; then payer and delegate with a zero signer and with the delegate authorized |
+| `tempo.session.access_node` | loopback `rpcUrl` on chain 1337 | simulated settle, close, top-up and close-request outcomes for payer, payee and unrelated caller, with no operator |
+| `tempo.session.settle_node` | loopback `rpcUrl` on chain 1337, optional `action` (`settle` by default or `close`) | simulated outcomes for the valid voucher, high-s twin, other signer, other chain and other contract; then payer and delegate with a zero signer and with the delegate authorized |
 | `tempo.session.top_up_node` | loopback `rpcUrl` on chain 1337 | deposits after opening, refusal and top-up; management status, replacement Challenge freshness and sponsored top-up sender matches (canonical, wrong domain, absent placeholder, nonempty fee token); deposit after cancelling a pending close with a separate top-up |
 | `tempo.session.open_node` | loopback `rpcUrl` on chain 1337, optional operator and feePayer | descriptor and signed open call operators, channel ID binding and fee token, without broadcast |
 | `tempo.charge.sponsored_node` | runner-supplied loopback `rpcUrl` on chain 1337 | `refused` and `rounds` with sponsor match, transfer count and amounts in recipient order |
