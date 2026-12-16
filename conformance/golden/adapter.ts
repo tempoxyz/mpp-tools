@@ -1351,6 +1351,88 @@ async function matchesBodyDigest(request: Request, header: string): Promise<bool
 const COUNTERS_PATH = '/.counters'
 
 
+type RenewalInput = {
+	state: 'due' | 'current' | 'expired' | 'revoked' | 'canceled'
+	failFirst: boolean
+}
+
+// The billing hook is the only settlement boundary. No payment leaves the process.
+async function renewalSequence(input: RenewalInput): Promise<AdapterResponse> {
+	try {
+		const { Subscription } = await import('mppx/tempo')
+		const { renewSubscription } = await import('mppx/tempo/server')
+		const store = Store.memory()
+		const records = Subscription.fromStore(store)
+		const subscriptionId = 'sub-test'
+		const now = Date.now()
+		const at = (days: number) => new Date(now + days * 86_400_000).toISOString()
+		// Halfway through period 3, well away from either boundary.
+		await records.put({
+			amount: '1000000',
+			billingAnchor: at(-3.5),
+			chainId: 42431,
+			currency: '0x20c0000000000000000000000000000000000000',
+			lastChargedPeriod: input.state === 'current' ? 3 : 0,
+			lookupKey: 'test',
+			periodCount: '1',
+			periodUnit: 'day',
+			recipient: '0x1111111111111111111111111111111111111111',
+			reference: '0x' + '22'.repeat(32),
+			subscriptionExpires: at(input.state === 'expired' ? -1 : 3),
+			subscriptionId,
+			timestamp: input.state === 'current' ? at(-0.5) : at(-3.5),
+			...(input.state === 'revoked' ? { revokedAt: at(-1) } : {}),
+			...(input.state === 'canceled' ? { canceledAt: at(-1) } : {}),
+		})
+
+		const attempts: { period: number; reserved: boolean; previous: number }[] = []
+		const declined = new Error('Synthetic refusal before submission')
+		const run = (fail = false) => renewSubscription({
+			store,
+			subscriptionId,
+			async renew({ subscription, periodIndex, inFlightReference }) {
+				const record = await records.get(subscriptionId)
+				if (!record) throw new Error('Missing subscription')
+				attempts.push({
+					period: periodIndex,
+					reserved: record.inFlightPeriod === periodIndex && Boolean(inFlightReference)
+						&& record.inFlightReference === inFlightReference,
+					previous: record.lastChargedPeriod,
+				})
+				if (fail) throw declined
+				const next = {
+					...subscription, lastChargedPeriod: periodIndex, reference: '0x' + '33'.repeat(32), timestamp: at(0),
+				}
+				return { subscription: next, receipt: Subscription.fromRecord(next) }
+			},
+		})
+		let afterFailure: number | null = null
+		if (input.failFirst) {
+			try {
+				await run(true)
+				return adapterError('Expected billing refusal', 'verification_error')
+			} catch (error) {
+				if (error !== declined) throw error
+				afterFailure = (await records.get(subscriptionId))?.lastChargedPeriod ?? null
+			}
+		}
+		const race = await Promise.all([run(), run()])
+		const retry = await run()
+		const record = await records.get(subscriptionId)
+		if (!record) throw new Error('Missing subscription')
+		return adapterSuccess({
+			afterFailure,
+			attempts,
+			inFlight: record.inFlightPeriod !== undefined,
+			lastChargedPeriod: record.lastChargedPeriod,
+			receiptIds: race.flatMap((result) => result ? [result.receipt.subscriptionId] : []),
+			retryCharged: retry !== null,
+		})
+	} catch {
+		return adapterError('Cannot run subscription renewal', 'verification_error')
+	}
+}
+
 async function runAdapterRequest(request: { op: string; input: unknown }): Promise<AdapterResponse> {
 	if (request.op === 'tempo.session.sequence') {
 		try {
@@ -1390,6 +1472,7 @@ async function runAdapterRequest(request: { op: string; input: unknown }): Promi
 		return createTempoChargeCredential(request.input as TempoChargeCredentialInput)
 	if (request.op === 'tempo.charge.credential_node')
 		return createTempoChargeCredentialNode(request.input as TempoChargeCredentialNodeInput)
+	if (request.op === 'tempo.subscription.renew_sequence') return renewalSequence(request.input as RenewalInput)
 	if (request.op === 'stripe.charge.verify') return verifyStripeCharge(request.input as StripeChargeVerifyInput)
 	const command = OP_TO_COMMAND[request.op]
 	if (!command) return adapterError(`Unknown operation: ${request.op}`, 'unsupported_operation')

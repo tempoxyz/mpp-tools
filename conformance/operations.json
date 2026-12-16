@@ -82,6 +82,14 @@
       "comparison": "exact",
       "description": "Generate a deterministic challenge id from canonical challenge id parameters."
     },
+    "tempo.subscription.renew_sequence": {
+      "category": "vector",
+      "inputRef": "protocol.schema.json#/$defs/SubscriptionRenewalInput",
+      "successRef": "protocol.schema.json#/$defs/SubscriptionRenewalOutput",
+      "errorTypes": ["verification_error"],
+      "comparison": "exact",
+      "description": "Race two renewal calls and retry against the same subscription in period 3. Observe the SDK store inside the synthetic billing hook and after completion."
+    },
     "stripe.external_id_binding": {
       "category": "vector",
       "inputRef": "protocol.schema.json#/$defs/StripeExternalIdBindingInput",

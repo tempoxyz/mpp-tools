@@ -1,0 +1,187 @@
+{
+  "version": "1.0.0",
+  "spec_ref": "draft-tempo-subscription-00: Billing Anchor and Subscription State, Renewal",
+  "description": "Race renewals and retry midway through zero-based period 3 of a daily subscription, with synthetic billing and a shared SDK store.",
+  "commands": {
+    "operation": "tempo.subscription.renew_sequence"
+  },
+  "scenarios": [
+    {
+      "name": "due",
+      "description": "Bill only period 3, not missed periods, and preserve the subscription ID.",
+      "adapters": [
+        "typescript"
+      ],
+      "tags": [
+        "subscription",
+        "tempo"
+      ],
+      "input": {
+        "state": "due",
+        "failFirst": false
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "afterFailure": null,
+          "attempts": [
+            {
+              "period": 3,
+              "reserved": true,
+              "previous": 0
+            }
+          ],
+          "inFlight": false,
+          "lastChargedPeriod": 3,
+          "receiptIds": [
+            "sub-test"
+          ],
+          "retryCharged": false
+        }
+      }
+    },
+    {
+      "name": "current",
+      "description": "No renewal callback or new receipt for a current subscription.",
+      "adapters": [
+        "typescript"
+      ],
+      "tags": [
+        "subscription",
+        "tempo"
+      ],
+      "input": {
+        "state": "current",
+        "failFirst": false
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "afterFailure": null,
+          "attempts": [],
+          "inFlight": false,
+          "lastChargedPeriod": 3,
+          "receiptIds": [],
+          "retryCharged": false
+        }
+      }
+    },
+    {
+      "name": "expired",
+      "description": "No renewal callback or new receipt for an expired subscription.",
+      "adapters": [
+        "typescript"
+      ],
+      "tags": [
+        "subscription",
+        "tempo"
+      ],
+      "input": {
+        "state": "expired",
+        "failFirst": false
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "afterFailure": null,
+          "attempts": [],
+          "inFlight": false,
+          "lastChargedPeriod": 0,
+          "receiptIds": [],
+          "retryCharged": false
+        }
+      }
+    },
+    {
+      "name": "revoked",
+      "description": "No renewal callback or new receipt for a revoked subscription.",
+      "adapters": [
+        "typescript"
+      ],
+      "tags": [
+        "subscription",
+        "tempo"
+      ],
+      "input": {
+        "state": "revoked",
+        "failFirst": false
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "afterFailure": null,
+          "attempts": [],
+          "inFlight": false,
+          "lastChargedPeriod": 0,
+          "receiptIds": [],
+          "retryCharged": false
+        }
+      }
+    },
+    {
+      "name": "canceled",
+      "description": "No renewal callback or new receipt for a canceled subscription.",
+      "adapters": [
+        "typescript"
+      ],
+      "tags": [
+        "subscription",
+        "tempo"
+      ],
+      "input": {
+        "state": "canceled",
+        "failFirst": false
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "afterFailure": null,
+          "attempts": [],
+          "inFlight": false,
+          "lastChargedPeriod": 0,
+          "receiptIds": [],
+          "retryCharged": false
+        }
+      }
+    },
+    {
+      "name": "retry_after_decline",
+      "description": "An explicit refusal before submission must leave period 3 collectible exactly once.",
+      "adapters": [
+        "typescript"
+      ],
+      "tags": [
+        "subscription",
+        "tempo"
+      ],
+      "input": {
+        "state": "due",
+        "failFirst": true
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "afterFailure": 0,
+          "attempts": [
+            {
+              "period": 3,
+              "reserved": true,
+              "previous": 0
+            },
+            {
+              "period": 3,
+              "reserved": true,
+              "previous": 0
+            }
+          ],
+          "inFlight": false,
+          "lastChargedPeriod": 3,
+          "receiptIds": [
+            "sub-test"
+          ],
+          "retryCharged": false
+        }
+      }
+    }
+  ]
+}

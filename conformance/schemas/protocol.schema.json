@@ -26,6 +26,7 @@
         "tempo.proof.verify",
         "http.payment_request",
         "http.server",
+        "tempo.subscription.renew_sequence",
         "stripe.external_id_binding",
         "stripe.charge.verify",
         "tempo.session.channel_id",
@@ -161,6 +162,37 @@
       "additionalProperties": false,
       "properties": {
         "id": { "type": "string", "minLength": 1 }
+      }
+    },
+    "SubscriptionRenewalInput": {
+      "type": "object", "additionalProperties": false, "required": ["state", "failFirst"],
+      "properties": {
+        "state": { "enum": ["due", "current", "expired", "revoked", "canceled"] },
+        "failFirst": { "type": "boolean" }
+      },
+      "if": { "properties": { "failFirst": { "const": true } } },
+      "then": { "properties": { "state": { "const": "due" } } }
+    },
+    "SubscriptionRenewalOutput": {
+      "type": "object", "additionalProperties": false,
+      "required": ["afterFailure", "attempts", "inFlight", "lastChargedPeriod", "receiptIds", "retryCharged"],
+      "properties": {
+        "afterFailure": { "type": ["integer", "null"] },
+        "attempts": {
+          "type": "array",
+          "items": {
+            "type": "object", "additionalProperties": false, "required": ["period", "reserved", "previous"],
+            "properties": {
+              "period": { "type": "integer" },
+              "reserved": { "type": "boolean" },
+              "previous": { "type": "integer" }
+            }
+          }
+        },
+        "inFlight": { "type": "boolean" },
+        "lastChargedPeriod": { "type": "integer" },
+        "receiptIds": { "type": "array", "items": { "type": "string" } },
+        "retryCharged": { "type": "boolean" }
       }
     },
     "StripeExternalIdBindingInput": {
