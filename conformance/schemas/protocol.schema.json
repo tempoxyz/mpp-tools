@@ -1082,7 +1082,7 @@
       }
     },
     "SessionSettleNodeOutput": {
-      "type": "array", "minItems": 5, "maxItems": 5,
+      "type": "array", "minItems": 9, "maxItems": 9,
       "items": { "enum": ["accepted", "invalidSignature"] }
     },
     "SessionTopUpNodeOutput": {

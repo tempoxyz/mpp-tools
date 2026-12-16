@@ -4,6 +4,7 @@ import { Mppx as Client, tempo } from 'mppx/client'
 import { Methods, Session } from 'mppx/tempo'
 import { ChannelStore, Sse } from 'mppx/tempo/server'
 import { createClient, custom, encodeAbiParameters, fromRlp, hashTypedData, http, parseAbi, ContractFunctionRevertedError, isHex, keccak256, recoverAddress, toEventSelector, toRlp, type Hex, zeroAddress } from 'viem'
+import { Actions } from 'viem/tempo'
 import { simulateContract } from 'viem/actions'
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
 import { tempo as tempoChain, tempoModerato } from 'viem/chains'
@@ -638,13 +639,12 @@ export async function sessionSettle({ rpcUrl }: { rpcUrl: string }, key: Hex) {
 		'function settle((address payer,address payee,address operator,address token,bytes32 salt,address authorizedSigner,bytes32 expiringNonceHash) descriptor,uint96 cumulativeAmount,bytes signature)',
 		'error InvalidSignature()',
 	])
-	const outcomes = []
-	const before = await Chain.getChannelState(client, channelId)
-	for (const signature of [good, twin, await sign(recipient), await sign(account, 1338), await sign(account, client.chain.id, recipient.address)]) {
+	const outcomes: string[] = []
+	async function simulate(descriptor: typeof open.descriptor, signature: Hex) {
 		try {
 			await simulateContract(client, {
 				account: recipient.address, address: escrow, abi, functionName: 'settle',
-				args: [open.descriptor, message.cumulativeAmount, signature],
+				args: [descriptor, message.cumulativeAmount, signature],
 			})
 			outcomes.push('accepted')
 		} catch (error) {
@@ -653,7 +653,27 @@ export async function sessionSettle({ rpcUrl }: { rpcUrl: string }, key: Hex) {
 			outcomes.push('invalidSignature')
 		}
 	}
+	const before = await Chain.getChannelState(client, channelId)
+	for (const signature of [good, twin, await sign(recipient), await sign(account, 1338), await sign(account, client.chain.id, recipient.address)])
+		await simulate(open.descriptor, signature)
 	const after = await Chain.getChannelState(client, channelId)
 	if (before.settled !== after.settled || before.deposit !== after.deposit) throw new Error('Simulation changed channel')
+	// Use the same two signing keys in both roles. Only the authorized signer changes.
+	const delegate = privateKeyToAccount(generatePrivateKey())
+	for (const authorizedSigner of [zeroAddress, delegate.address]) {
+		const channel = await Actions.channel.openSync(client, {
+			account, chain: client.chain, payee: recipient.address, authorizedSigner, deposit: 100n,
+			token: open.descriptor.token, feeToken: open.descriptor.token, nonceKey: 'expiring',
+		})
+		if (channel.authorizedSigner.toLowerCase() !== authorizedSigner.toLowerCase() ||
+			channel.payer.toLowerCase() !== account.address.toLowerCase()) throw new Error('Unexpected channel signer')
+		for (const signer of [account, delegate]) {
+			const signature = await Voucher.signVoucher(client, signer,
+				{ ...message, channelId: channel.channelId }, escrow, client.chain.id)
+			await simulate(channel, signature)
+		}
+		const state = await Chain.getChannelState(client, channel.channelId)
+		if (state.deposit !== 100n || state.settled !== 0n) throw new Error('Unexpected channel state')
+	}
 	return outcomes
 }
