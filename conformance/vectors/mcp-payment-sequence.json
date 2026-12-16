@@ -1,0 +1,226 @@
+{
+  "version": "1.0.0",
+  "spec_ref": "draft-payment-transport-mcp-00: Payment Receipt, Error Code Mapping and Payment Verification Failure",
+  "description": "Verify a paid MCP exchange with a synthetic method and the SDK server transport.",
+  "commands": {
+    "operation": "mcp.payment.sequence"
+  },
+  "scenarios": [
+    {
+      "name": "tools_call",
+      "description": "Decline a proof, then fulfill the returned Challenge for tools/call.",
+      "tags": [
+        "mcp"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "method": "tools/call"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "errors": [
+            {
+              "id": 1,
+              "code": -32042,
+              "httpStatus": 402,
+              "hasReceipt": false,
+              "offer": {
+                "realm": "shop.example",
+                "method": "tempo",
+                "intent": "charge",
+                "request": {
+                  "amount": "1",
+                  "currency": "USD"
+                }
+              }
+            },
+            {
+              "id": 2,
+              "code": -32043,
+              "httpStatus": 402,
+              "hasReceipt": false,
+              "hasDetails": true,
+              "offer": {
+                "realm": "shop.example",
+                "method": "tempo",
+                "intent": "charge",
+                "request": {
+                  "amount": "1",
+                  "currency": "USD"
+                }
+              }
+            }
+          ],
+          "response": {
+            "jsonrpc": "2.0",
+            "id": 3,
+            "result": {
+              "content": [],
+              "_meta": {
+                "trace": "kept",
+                "org.paymentauth/receipt": {
+                  "status": "success",
+                  "method": "tempo",
+                  "timestamp": "2026-01-01T00:00:00Z",
+                  "reference": "sample",
+                  "challengeId": true
+                }
+              }
+            }
+          },
+          "verified": [
+            false,
+            true
+          ]
+        }
+      }
+    },
+    {
+      "name": "resources_read",
+      "description": "Decline a proof, then fulfill the returned Challenge for resources/read.",
+      "tags": [
+        "mcp"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "method": "resources/read"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "errors": [
+            {
+              "id": 1,
+              "code": -32042,
+              "httpStatus": 402,
+              "hasReceipt": false,
+              "offer": {
+                "realm": "shop.example",
+                "method": "tempo",
+                "intent": "charge",
+                "request": {
+                  "amount": "1",
+                  "currency": "USD"
+                }
+              }
+            },
+            {
+              "id": 2,
+              "code": -32043,
+              "httpStatus": 402,
+              "hasReceipt": false,
+              "hasDetails": true,
+              "offer": {
+                "realm": "shop.example",
+                "method": "tempo",
+                "intent": "charge",
+                "request": {
+                  "amount": "1",
+                  "currency": "USD"
+                }
+              }
+            }
+          ],
+          "response": {
+            "jsonrpc": "2.0",
+            "id": 3,
+            "result": {
+              "contents": [],
+              "_meta": {
+                "trace": "kept",
+                "org.paymentauth/receipt": {
+                  "status": "success",
+                  "method": "tempo",
+                  "timestamp": "2026-01-01T00:00:00Z",
+                  "reference": "sample",
+                  "challengeId": true
+                }
+              }
+            }
+          },
+          "verified": [
+            false,
+            true
+          ]
+        }
+      }
+    },
+    {
+      "name": "prompts_get",
+      "description": "Decline a proof, then fulfill the returned Challenge for prompts/get.",
+      "tags": [
+        "mcp"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "method": "prompts/get"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "errors": [
+            {
+              "id": 1,
+              "code": -32042,
+              "httpStatus": 402,
+              "hasReceipt": false,
+              "offer": {
+                "realm": "shop.example",
+                "method": "tempo",
+                "intent": "charge",
+                "request": {
+                  "amount": "1",
+                  "currency": "USD"
+                }
+              }
+            },
+            {
+              "id": 2,
+              "code": -32043,
+              "httpStatus": 402,
+              "hasReceipt": false,
+              "hasDetails": true,
+              "offer": {
+                "realm": "shop.example",
+                "method": "tempo",
+                "intent": "charge",
+                "request": {
+                  "amount": "1",
+                  "currency": "USD"
+                }
+              }
+            }
+          ],
+          "response": {
+            "jsonrpc": "2.0",
+            "id": 3,
+            "result": {
+              "messages": [],
+              "_meta": {
+                "trace": "kept",
+                "org.paymentauth/receipt": {
+                  "status": "success",
+                  "method": "tempo",
+                  "timestamp": "2026-01-01T00:00:00Z",
+                  "reference": "sample",
+                  "challengeId": true
+                }
+              }
+            }
+          },
+          "verified": [
+            false,
+            true
+          ]
+        }
+      }
+    }
+  ]
+}

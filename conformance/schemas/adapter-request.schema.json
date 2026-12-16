@@ -21,6 +21,10 @@
       "then": { "properties": { "input": { "$ref": "protocol.schema.json#/$defs/Credential" } } }
     },
     {
+      "if": { "properties": { "op": { "const": "mcp.payment.sequence" } }, "required": ["op"] },
+      "then": { "properties": { "input": { "$ref": "protocol.schema.json#/$defs/McpSequenceInput" } } }
+    },
+    {
       "if": { "properties": { "op": { "const": "mcp.credential.format" } }, "required": ["op"] },
       "then": { "properties": { "input": { "$ref": "protocol.schema.json#/$defs/McpCredential" } } }
     },

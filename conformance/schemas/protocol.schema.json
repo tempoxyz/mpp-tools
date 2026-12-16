@@ -10,6 +10,7 @@
         "challenge.format",
         "credential.parse",
         "credential.format",
+        "mcp.payment.sequence",
         "mcp.credential.format",
         "receipt.parse",
         "receipt.format",
@@ -75,6 +76,18 @@
         "digest": { "type": "string" },
         "header": { "type": "string", "minLength": 1 },
         "opaque": { "type": "string" }
+      }
+    },
+    "McpSequenceInput": {
+      "type": "object", "required": ["method"], "additionalProperties": false,
+      "properties": { "method": { "enum": ["tools/call", "resources/read", "prompts/get"] } }
+    },
+    "McpSequenceOutput": {
+      "type": "object", "required": ["errors", "response", "verified"], "additionalProperties": false,
+      "properties": {
+        "errors": { "type": "array", "items": { "$ref": "#/$defs/JsonObject" } },
+        "response": { "$ref": "#/$defs/JsonObject" },
+        "verified": { "type": "array", "items": { "type": "boolean" } }
       }
     },
     "McpCredential": {

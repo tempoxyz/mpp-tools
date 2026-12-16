@@ -32,7 +32,7 @@ import { createInterface } from 'node:readline'
 import { BodyDigest, Challenge, Credential, Errors, Method, Receipt, z } from 'mppx'
 import * as Client from 'mppx/client'
 import { Proof } from 'mppx/tempo'
-import { Mppx, Request as ServerRequest, Store, stripe, tempo } from 'mppx/server'
+import { Mppx, Request as ServerRequest, Store, Transport, stripe, tempo } from 'mppx/server'
 import {
 	type Hex,
 	createClient,
@@ -1598,6 +1598,80 @@ async function renewalSequence(input: RenewalInput): Promise<AdapterResponse> {
 	}
 }
 
+async function mcpSequence({ method }: { method: string }): Promise<AdapterResponse> {
+	const verified: boolean[] = []
+	const payment = Method.toServer(
+		Method.from({
+			name: 'tempo',
+			intent: 'charge',
+			schema: {
+				credential: { payload: z.object({ approved: z.boolean() }) },
+				request: z.object({ amount: z.string(), currency: z.string() }),
+			},
+		}),
+		{
+			async verify({ credential }) {
+				verified.push(credential.payload.approved)
+				if (!credential.payload.approved) throw new Errors.VerificationFailedError({ reason: 'declined' })
+				return Receipt.from({
+					method: 'tempo', status: 'success', reference: 'sample', timestamp: '2026-01-01T00:00:00Z',
+				})
+			},
+		},
+	)
+	const server = Mppx.create({
+		methods: [payment], realm: 'shop.example', secretKey: 'synthetic-conformance-local-test-only', transport: Transport.mcp(),
+	})
+	const route = server.tempo.charge({ amount: '1', currency: 'USD' })
+	const params = method === 'resources/read' ? { uri: 'file:///sample' } : { name: 'lookup' }
+	const input = { jsonrpc: '2.0' as const, method, params }
+	const errors = []
+	let attempt = await route({ ...input, id: 1 })
+	for (const approved of [false, true]) {
+		if (attempt.status !== 402) throw new Error('Expected payment challenge')
+		const reply = attempt.challenge
+		const data = reply.error?.data
+		const challenge = data?.challenges[0]
+		if (!challenge?.id || !data) throw new Error('Missing challenge')
+		errors.push({
+			id: reply.id, code: reply.error?.code, httpStatus: data.httpStatus,
+			offer: {
+				realm: challenge.realm, method: challenge.method, intent: challenge.intent,
+				request: challenge.request,
+			},
+			hasReceipt: JSON.stringify(reply).includes('"org.paymentauth/receipt"'),
+			...(approved ? { hasDetails: Boolean(data.problem?.detail) } : {}),
+		})
+		// A refusal can refresh the challenge. Always answer the one just received.
+		const credential = { challenge, payload: { approved } }
+		attempt = await route({
+			...input, id: approved ? 3 : 2, params: { ...params, _meta: { 'org.paymentauth/credential': credential } },
+		})
+		if (!approved) continue
+		if (attempt.status !== 200) throw new Error('Expected successful retry')
+		const content = method === 'tools/call' ? { content: [] } : method === 'resources/read' ? { contents: [] } : { messages: [] }
+		const response = await attempt.withReceipt({
+			jsonrpc: '2.0', id: 3, result: { ...content, _meta: { trace: 'kept' } },
+		})
+		const receipt = response.result?._meta?.['org.paymentauth/receipt']
+		if (!receipt) throw new Error('Missing receipt')
+		return adapterSuccess({
+			errors, verified,
+			response: {
+				...response,
+				result: {
+					...response.result,
+					_meta: {
+						...response.result?._meta,
+						'org.paymentauth/receipt': { ...receipt, challengeId: receipt.challengeId === challenge.id },
+					},
+				},
+			},
+		})
+	}
+	throw new Error('Missing retry')
+}
+
 async function runAdapterRequest(request: { op: string; input: unknown }): Promise<AdapterResponse> {
 	if (request.op === 'tempo.session.sequence') {
 		try {
@@ -1609,6 +1683,13 @@ async function runAdapterRequest(request: { op: string; input: unknown }): Promi
 	}
 	if (request.op === 'http.payment_redirect') return runPaymentRedirect(request.input as PaymentRedirect)
 	if (request.op === 'http.payment_request') return runHttpPaymentRequest(request.input as HttpPaymentRequest)
+	if (request.op === 'mcp.payment.sequence') {
+		try {
+			return await mcpSequence(request.input as { method: string })
+		} catch {
+			return adapterError('Unexpected MCP payment sequence', 'verification_error')
+		}
+	}
 	if (request.op === 'mcp.credential.format') {
 		try {
 			const header = Credential.serialize(request.input as Credential.Credential)

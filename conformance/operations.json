@@ -34,6 +34,14 @@
       "comparison": "semantic",
       "description": "Format a canonical credential object as an Authorization Payment header."
     },
+    "mcp.payment.sequence": {
+      "category": "vector",
+      "inputRef": "protocol.schema.json#/$defs/McpSequenceInput",
+      "successRef": "protocol.schema.json#/$defs/McpSequenceOutput",
+      "errorTypes": ["verification_error"],
+      "comparison": "exact",
+      "description": "Challenge, decline and retry an MCP operation with a synthetic settlement method."
+    },
     "mcp.credential.format": {
       "category": "vector",
       "inputRef": "protocol.schema.json#/$defs/McpCredential",
