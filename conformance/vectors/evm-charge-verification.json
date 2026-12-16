@@ -13,6 +13,7 @@
         "evm"
       ],
       "adapters": [
+        "python",
         "typescript"
       ],
       "input": {},
