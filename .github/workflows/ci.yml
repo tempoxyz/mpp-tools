@@ -121,7 +121,7 @@ jobs:
     env:
       # Core rules vectors, flows and pairs must cover, out of the rules that are
       # not in requirements-exclusions.json. Raise it when coverage rises.
-      CORE_COVERAGE_FLOOR: "75"
+      CORE_COVERAGE_FLOOR: "76"
 
     steps:
       - name: Secure runner

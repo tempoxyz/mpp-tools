@@ -192,6 +192,8 @@
     "StripeChargeVerifyInput": {
       "type": "object",
       "required": ["request", "payload", "paymentIntent"],
+      "if": { "required": ["concurrent"], "properties": { "concurrent": { "const": true } } },
+      "then": { "required": ["attempts"], "properties": { "attempts": { "const": 2 } } },
       "additionalProperties": false,
       "properties": {
         "request": {
@@ -255,6 +257,10 @@
             "expires": { "type": "string" },
             "request": { "$ref": "#/$defs/JsonObject" }
           }
+        },
+        "concurrent": {
+          "type": "boolean",
+          "description": "Present two copies together and report the successful result first, if any."
         },
         "attempts": {
           "type": "integer",

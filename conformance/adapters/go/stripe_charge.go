@@ -107,6 +107,7 @@ func (f *fakeStripe) recorded() []stripeCreate {
 }
 
 type stripeVectorInput struct {
+	Concurrent    bool            `json:"concurrent"`
 	Attempts      int             `json:"attempts"`
 	Challenge     stripeChanges   `json:"challenge"`
 	Connect       json.RawMessage `json:"connect"`
@@ -405,20 +406,33 @@ func runStripeChargeVerify(raw json.RawMessage) adapterResponse {
 		return stripeFailure(err.Error())
 	}
 
-	results := []any{}
-	for range attempts {
-		params.Authorization = authorization
+	params.Authorization = authorization
+	present := func() map[string]any {
 		attemptCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
 		result, err := payments.Charge(attemptCtx, params)
-		cancel()
-		if call := fake.unexpectedCall(); call != "" {
-			return stripeFailure("fake Stripe received " + call)
-		}
 		if err != nil || result == nil || result.Receipt == nil {
-			results = append(results, map[string]any{"ok": false})
-			continue
+			return map[string]any{"ok": false}
 		}
-		results = append(results, map[string]any{"ok": true, "receipt": stripeReceipt(result.Receipt)})
+		return map[string]any{"ok": true, "receipt": stripeReceipt(result.Receipt)}
+	}
+	results := []any{}
+	if input.Concurrent {
+		done := make(chan map[string]any, 2)
+		go func() { done <- present() }()
+		go func() { done <- present() }()
+		first, second := <-done, <-done
+		if second["ok"] == true {
+			first, second = second, first
+		}
+		results = append(results, first, second)
+	} else {
+		for range attempts {
+			results = append(results, present())
+		}
+	}
+	if call := fake.unexpectedCall(); call != "" {
+		return stripeFailure("fake Stripe received " + call)
 	}
 
 	// A repeated create with the same parameters and idempotency key is one

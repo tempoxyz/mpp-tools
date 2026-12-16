@@ -10,6 +10,7 @@ import json
 import base64
 import subprocess
 import asyncio
+import threading
 from importlib.metadata import version as _package_version
 
 from mpp import (
@@ -860,6 +861,7 @@ class RecordingStripePaymentIntents:
         self.calls: list[tuple[dict, dict]] = []
         self.faults: list[str] = []
         self._seen_keys: set[str] = set()
+        self._lock = threading.Lock()
 
     def __getattr__(self, name: str):
         # pympp probes for create_async and falls back to create; anything else
@@ -870,11 +872,13 @@ class RecordingStripePaymentIntents:
 
     def create(self, params: dict, options: dict | None = None):
         options = dict(options or {})
-        self.calls.append((params, options))
-        key = options.get("idempotency_key")
-        repeated = key is not None and key in self._seen_keys
-        if key is not None:
-            self._seen_keys.add(key)
+        # pympp runs synchronous Stripe clients on worker threads.
+        with self._lock:
+            self.calls.append((params, options))
+            key = options.get("idempotency_key")
+            repeated = key is not None and key in self._seen_keys
+            if key is not None:
+                self._seen_keys.add(key)
         replayed = bool(self._payment_intent.get("replayed")) or repeated
 
         class _LastResponse:
@@ -987,20 +991,22 @@ async def verify_stripe_charge(input_value: dict):
         echo = dataclasses.replace(echo, id=changes["id"])
     authorization = Credential(challenge=echo, payload=input_value["payload"]).to_authorization()
 
-    results = []
-    for _ in range(input_value.get("attempts", 1)):
+    async def present():
         try:
-            verified = await verify_or_challenge(authorization=authorization, **route)
+            return await verify_or_challenge(authorization=authorization, **route)
         except PaymentError:
-            # Any pympp payment error (expired, failed, action required, outcome
-            # unknown, replayed) rejects the credential.
-            if fault := stub_fault():
-                return fault
-            results.append({"ok": False})
-            continue
-        if fault := stub_fault():
-            return fault
-        if isinstance(verified, Challenge):
+            return None
+
+    if input_value.get("concurrent"):
+        responses = list(await asyncio.gather(present(), present()))
+        responses.sort(key=lambda value: value is None or isinstance(value, Challenge))
+    else:
+        responses = [await present() for _ in range(input_value.get("attempts", 1))]
+    if fault := stub_fault():
+        return fault
+    results = []
+    for verified in responses:
+        if verified is None or isinstance(verified, Challenge):
             results.append({"ok": False})
             continue
         _credential, receipt = verified
@@ -1151,7 +1157,6 @@ def serve_http(input_value: dict) -> None:
     Mpp.validate_credential checks a credential without settling it; broadcast
     settles. Writes the adapter response, then serves until SIGTERM.
     """
-    import threading
     from datetime import UTC, datetime
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
     from typing import Literal
