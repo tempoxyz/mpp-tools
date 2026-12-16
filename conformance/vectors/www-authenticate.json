@@ -851,6 +851,134 @@
       }
     },
     {
+      "name": "error_tab_scheme_separator",
+      "description": "Rejects a horizontal tab between the Payment scheme and its auth-params (the separator is 1*SP)",
+      "tags": ["error", "whitespace"],
+      "adapters": ["typescript", "rust", "python", "go"],
+      "sdkVersions": { "typescript": ">=0.22.15", "rust": ">=0.24.6", "python": ">=0.31.4", "go": ">=0.13.2" },
+      "wire": "Payment\tid=\"ch_tab\", realm=\"api.example.com\", method=\"tempo\", intent=\"charge\", request=\"e30\"",
+      "tests": {
+        "parse": {
+          "success": false,
+          "error_type": "parse_error"
+        }
+      }
+    },
+    {
+      "name": "error_space_then_tab_scheme_separator",
+      "description": "Rejects a horizontal tab after the space that follows the Payment scheme",
+      "tags": ["error", "whitespace"],
+      "adapters": ["typescript", "rust", "python", "go"],
+      "sdkVersions": { "typescript": ">=0.22.15", "rust": ">=0.24.6", "python": ">=0.31.4", "go": ">=0.13.2" },
+      "wire": "Payment \tid=\"ch_space_tab\", realm=\"api.example.com\", method=\"tempo\", intent=\"charge\", request=\"e30\"",
+      "tests": {
+        "parse": {
+          "success": false,
+          "error_type": "parse_error"
+        }
+      }
+    },
+    {
+      "name": "error_padded_request",
+      "requirements": ["req-core-022"],
+      "description": "Rejects a request parameter with base64 padding (request is base64url without padding)",
+      "tags": ["error", "invalid-encoding"],
+      "adapters": ["typescript", "rust", "python", "go"],
+      "sdkVersions": { "typescript": ">=0.22.15", "rust": ">=0.25.0", "python": ">=0.31.6" },
+      "wire": "Payment id=\"ch_padded\", realm=\"api.example.com\", method=\"tempo\", intent=\"charge\", request=\"e30=\"",
+      "tests": {
+        "parse": {
+          "success": false,
+          "error_type": "parse_error"
+        }
+      }
+    },
+    {
+      "name": "error_escape_in_quoted_realm",
+      "description": "Rejects a control character (ESC) inside a quoted-string value",
+      "tags": ["error", "quoted-string"],
+      "adapters": ["typescript", "rust", "python", "go"],
+      "sdkVersions": { "typescript": ">=0.22.15", "rust": ">=0.24.6", "python": ">=0.31.4", "go": ">=0.13.2" },
+      "wire": "Payment id=\"ch_esc\", realm=\"api\u001bexample\", method=\"tempo\", intent=\"charge\", request=\"e30\"",
+      "tests": {
+        "parse": {
+          "success": false,
+          "error_type": "parse_error"
+        }
+      }
+    },
+    {
+      "name": "error_delete_in_quoted_pair",
+      "description": "Rejects DEL escaped as a quoted-pair inside a quoted-string value",
+      "tags": ["error", "quoted-string"],
+      "adapters": ["typescript", "rust", "python", "go"],
+      "sdkVersions": { "typescript": ">=0.22.15", "rust": ">=0.24.6", "python": ">=0.31.4", "go": ">=0.13.2" },
+      "wire": "Payment id=\"ch_del\", realm=\"api\\\u007fexample\", method=\"tempo\", intent=\"charge\", request=\"e30\"",
+      "tests": {
+        "parse": {
+          "success": false,
+          "error_type": "parse_error"
+        }
+      }
+    },
+    {
+      "name": "tab_in_quoted_value_and_around_commas",
+      "description": "Accepts a horizontal tab inside a quoted-string value and as optional whitespace after a comma",
+      "tags": ["happy-path", "edge-case", "whitespace"],
+      "adapters": ["typescript", "rust", "python", "go"],
+      "sdkVersions": { "typescript": ">=0.22.15", "rust": ">=0.24.6", "python": ">=0.31.4", "go": ">=0.13.2" },
+      "object": {
+        "id": "ch_htab",
+        "intent": "charge",
+        "method": "tempo",
+        "realm": "api\texample",
+        "request": {}
+      },
+      "wire": "Payment  id=\"ch_htab\",\trealm=\"api\texample\", method=\"tempo\", intent=\"charge\", request=\"e30\"",
+      "tests": {
+        "parse": true
+      }
+    },
+    {
+      "name": "ows_before_empty_leading_list_element",
+      "description": "Accepts optional whitespace, including a tab, before an empty leading list element",
+      "tags": ["happy-path", "edge-case", "whitespace"],
+      "adapters": ["typescript", "rust", "python", "go"],
+      "sdkVersions": { "typescript": ">=0.22.15", "rust": ">=0.24.6", "python": ">=0.31.4", "go": ">=0.13.2" },
+      "object": {
+        "id": "ch_leading_ows",
+        "intent": "charge",
+        "method": "tempo",
+        "realm": "api.example.com",
+        "request": {}
+      },
+      "wire": "Payment \t , id=\"ch_leading_ows\", realm=\"api.example.com\", method=\"tempo\", intent=\"charge\", request=\"e30\"",
+      "tests": {
+        "parse": true
+      }
+    },
+    {
+      "name": "error_escape_in_description_format",
+      "description": "Rejects a control character (ESC) in a quoted-string value during formatting",
+      "tags": ["error", "quoted-string"],
+      "adapters": ["typescript", "rust", "python", "go"],
+      "sdkVersions": { "typescript": ">=0.22.15", "rust": ">=0.24.6", "python": ">=0.31.4", "go": ">=0.13.2" },
+      "object": {
+        "description": "Line one\u001bLine two",
+        "id": "ch_esc_format",
+        "intent": "charge",
+        "method": "tempo",
+        "realm": "api.example.com",
+        "request": {}
+      },
+      "tests": {
+        "format": {
+          "success": false,
+          "error_type": "format_error"
+        }
+      }
+    },
+    {
       "name": "error_unquoted_value_without_comma",
       "description": "Rejects an unquoted (token) extension value followed by another auth-param without a comma",
       "tags": ["error", "auth-param-list"],
