@@ -1,13 +1,15 @@
 """Controls for the shared charge binding oracle."""
 
 import io
+import threading
 import unittest
+from email.message import Message
 from typing import TypedDict
 from unittest.mock import patch
 
 from charge_binding import check, main, scenario
 from models import PairScenario
-from pair_runner import ScenarioSkipped, StepFailed, StepSnapshot
+from pair_runner import RaceFailure, ScenarioSkipped, StepFailed, StepSnapshot, race_credential
 from pydantic import JsonValue
 
 
@@ -23,19 +25,49 @@ class RowChange(TypedDict, total=False):
 def passing_rows(case: PairScenario) -> list[StepSnapshot]:
     """Rows of a server that refuses every changed term and settles both controls once."""
     rows: list[StepSnapshot] = [{"name": step.name, "status": 402, "handled": 0, "settled": 0} for step in case.steps]
-    for row in rows[-2:]:
+    for row in (rows[-3], rows[-1]):
         row.update(status=200, handled=1, settled=1)
     return rows
 
 
 class BindingTest(unittest.TestCase):
+    def test_race_overlaps_identical_requests_and_preserves_winner(self) -> None:
+        entered = threading.Barrier(2, timeout=3)
+        headers = {"Authorization": "Payment synthetic-test-value"}
+
+        def respond(url, sent, method, body, context):
+            self.assertEqual(sent, headers)
+            status = 402 if entered.wait() else 200
+            return status, Message(), b""
+
+        with patch("pair_runner.http_request", side_effect=respond) as send:
+            self.assertEqual(race_credential("url", headers, "GET", None, None)[0], 200)
+            self.assertEqual(send.call_count, 2)
+
+    def test_duplicate_must_be_refused_without_receipt_or_credential(self) -> None:
+        receipt = Message()
+        receipt["Payment-Receipt"] = "unexpected"
+        headers = {"Authorization": "Payment synthetic-test-value"}
+        for duplicate in [
+            (200, Message(), b""),
+            (500, Message(), b""),
+            (402, receipt, b""),
+            (402, Message(), b"synthetic-test-value"),
+        ]:
+            with (
+                self.subTest(status=duplicate[0]),
+                patch("pair_runner.http_request", side_effect=[duplicate, (200, Message(), b"")]),
+                self.assertRaises(RaceFailure),
+            ):
+                race_credential("url", headers, "GET", None, None)
+
     def test_single_field_changes_with_and_without_rebinding(self):
         case = scenario(10, 12)
         self.assertEqual(case, scenario(10, 12))
         # A plain JSON copy, to reach into the offers the routes pass through as they are.
         document = case.model_dump(mode="json", exclude_unset=True)
         terms = document["server"]["routes"][0]["offers"][0]["request"]
-        changes = document["steps"][1:-3]
+        changes = document["steps"][1:-4]
         self.assertEqual(len(changes), 32)
         for first, second in zip(changes[::2], changes[1::2], strict=True):
             a, b = first["credential"], second["credential"]
@@ -44,10 +76,11 @@ class BindingTest(unittest.TestCase):
             [(key, value)] = a["mutate"]["request"].items()
             self.assertNotEqual(value, terms[key])
         self.assertEqual(
-            [(step["name"], step.get("credential")) for step in document["steps"][-3:]],
+            [(step["name"], step.get("credential")) for step in document["steps"][-4:]],
             [
                 ("offer_echo", None),
-                ("control_original", {"from": "offer_echo"}),
+                ("control_original", {"from": "offer_echo", "race": True}),
+                ("after_race", None),
                 ("control", {"from": "offer", "rebind": True}),
             ],
         )
@@ -61,8 +94,12 @@ class BindingTest(unittest.TestCase):
             (2, {"settled": 1}),
             (3, {"receipt": {}}),
             (-1, {"status": 402, "handled": 0, "settled": 0}),
-            (-2, {"status": 402, "handled": 0, "settled": 0}),
-            (-3, {"handled": 1}),
+            (-3, {"status": 402, "handled": 0, "settled": 0}),
+            (-3, {"handled": 2}),
+            (-3, {"settled": 2}),
+            (-2, {"handled": 1}),
+            (-2, {"settled": 1}),
+            (-4, {"handled": 1}),
         ]
         for index, change in changes:
             rows = results.copy()
@@ -100,6 +137,21 @@ class BindingTest(unittest.TestCase):
                 "go: ScenarioSkipped",
                 f"rust: {len(rows)} steps passed",
             ],
+        )
+
+    def test_safe_race_diagnostic_does_not_print_other_errors(self):
+        failure = StepFailed("control_original", [], ValueError("raw stderr"))
+        failure.__cause__ = RaceFailure("refused duplicate received a receipt")
+        with (
+            patch("sys.argv", ["charge_binding", "--seed", "0", "--adapters", "go"]),
+            patch("sys.stdout", new_callable=io.StringIO) as output,
+            patch("charge_binding.run_scenario", side_effect=failure),
+            self.assertRaises(SystemExit),
+        ):
+            main()
+        self.assertEqual(
+            output.getvalue().splitlines()[1:],
+            ["go: StepFailed at control_original: refused duplicate received a receipt"],
         )
 
     def test_startup_errors_do_not_stop_later_servers_or_print_stderr(self):

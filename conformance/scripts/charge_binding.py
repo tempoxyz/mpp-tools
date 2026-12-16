@@ -6,7 +6,7 @@ import secrets
 
 from harness import AdapterClient, discover_adapters
 from models import JsonObject, PairScenario
-from pair_runner import StepFailed, StepSnapshot, run_scenario
+from pair_runner import RaceFailure, StepFailed, StepSnapshot, run_scenario
 
 
 def scenario(seed: int, examples: int) -> PairScenario:
@@ -66,8 +66,9 @@ def scenario(seed: int, examples: int) -> PairScenario:
             "kind": "request",
             "path": echo["path"],
             "name": "control_original",
-            "credential": {"from": "offer_echo"},
+            "credential": {"from": "offer_echo", "race": True},
         },
+        {"kind": "request", "name": "after_race", "path": echo["path"], "replay": "control_original"},
         {**request, "name": "control", "credential": {"from": "offer", "rebind": True}},
     ]
     return PairScenario.model_validate(
@@ -132,7 +133,8 @@ def main() -> None:
         except Exception as exc:  # report each server, then fail
             # Adapter errors, including startup stderr, may contain raw request data.
             step = f" at {exc.step}" if isinstance(exc, StepFailed) else ""
-            print(f"{name}: {type(exc).__name__}{step}", flush=True)
+            detail = f": {exc.__cause__}" if isinstance(exc.__cause__, RaceFailure) else ""
+            print(f"{name}: {type(exc).__name__}{step}{detail}", flush=True)
             if isinstance(exc, StepFailed):
                 # Side effects of the steps that ran show whether a refusal leaked first.
                 for row in exc.completed:

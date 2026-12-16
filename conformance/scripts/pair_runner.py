@@ -472,6 +472,32 @@ def http_request(
         return exc.code, exc.headers, exc.read()
 
 
+class RaceFailure(AssertionError):
+    """A safe diagnostic containing only fixed labels and HTTP status codes."""
+
+
+def race_credential(
+    url: str, headers: dict[str, str], method: str, body: str | None, context: ssl.SSLContext | None
+) -> tuple[int, Message, bytes]:
+    """Race identical requests, retaining the successful response for subsequent steps."""
+    start = threading.Barrier(2, timeout=10)
+
+    def present() -> tuple[int, Message, bytes]:
+        start.wait()
+        return http_request(url, headers, method, body, context)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        attempts = [pool.submit(present) for _ in range(2)]
+        first, second = sorted((attempt.result() for attempt in attempts), key=lambda result: result[0])
+    if (first[0], second[0]) != (200, 402):
+        raise RaceFailure(f"expected one success and one refusal, got {first[0]} and {second[0]}")
+    if header_values(second[1], "Payment-Receipt"):
+        raise RaceFailure("refused duplicate received a receipt")
+    if exposed_secrets(*second, sent_credential(headers)):
+        raise RaceFailure("refused duplicate exposed sensitive data")
+    return first
+
+
 def adapter_value(response: AdapterResponse, label: str) -> JsonObject:
     """The value of a successful adapter response; a failed one raises with its error."""
     if not response["ok"]:
@@ -585,7 +611,8 @@ class ScenarioRun:
             name, value = self.build_credential(step.credential)
             headers[name] = value  # ty: ignore[invalid-assignment]  # a mutate may make the header member any JSON; the request then fails
         self.sent[step.name] = headers
-        status, response_headers, body = http_request(url, headers, step.method or "GET", step.body, self.context)
+        send = race_credential if step.credential and step.credential.race else http_request
+        status, response_headers, body = send(url, headers, step.method or "GET", step.body, self.context)
         self.responses[step.name] = (status, response_headers, body)
         snapshot = normalize_response(status, response_headers, body, step.body)
         exposed = exposed_secrets(status, response_headers, body, sent_credential(headers))
