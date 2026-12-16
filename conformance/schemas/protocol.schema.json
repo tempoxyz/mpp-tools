@@ -1112,7 +1112,7 @@
               {
                 "type": "object", "required": ["action", "amount", "key"], "additionalProperties": false,
                 "properties": {
-                  "action": { "const": "loseChargeAck" },
+                  "action": { "enum": ["loseChargeAck", "credit", "raceCredit"] },
                   "key": { "type": "string", "minLength": 1, "maxLength": 64 },
                   "amount": { "type": "string", "pattern": "^[1-9][0-9]{0,27}$" }
                 }

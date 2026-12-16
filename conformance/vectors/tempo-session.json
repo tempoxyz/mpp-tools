@@ -195,6 +195,150 @@
       }
     },
     {
+      "name": "race_credit_across_channel_id_case",
+      "description": "Race one credit across channel ID spellings. Reuse keys after conflicts and check that a refused credit stays refused.",
+      "tags": [
+        "tempo",
+        "session"
+      ],
+      "adapters": [
+        "typescript",
+        "python"
+      ],
+      "input": {
+        "deposit": "100",
+        "steps": [
+          {
+            "action": "voucher",
+            "amount": "100"
+          },
+          {
+            "action": "charge",
+            "amount": "30",
+            "key": "item"
+          },
+          {
+            "action": "charge",
+            "amount": "31",
+            "key": "item"
+          },
+          {
+            "action": "credit",
+            "amount": "40",
+            "key": "blocked"
+          },
+          {
+            "action": "charge",
+            "amount": "40",
+            "key": "second"
+          },
+          {
+            "action": "credit",
+            "amount": "40",
+            "key": "blocked"
+          },
+          {
+            "action": "raceCredit",
+            "amount": "30",
+            "key": "item"
+          },
+          {
+            "action": "credit",
+            "amount": "31",
+            "key": "item"
+          },
+          {
+            "action": "credit",
+            "amount": "30",
+            "key": "item"
+          },
+          {
+            "action": "charge",
+            "amount": "30",
+            "key": "item"
+          },
+          {
+            "action": "charge",
+            "amount": "60",
+            "key": "last"
+          }
+        ]
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "results": [
+            {
+              "outcome": "accepted:100",
+              "highest": "100",
+              "spent": "0",
+              "units": 0
+            },
+            {
+              "outcome": "charged:1;replayed:0",
+              "highest": "100",
+              "spent": "30",
+              "units": 1
+            },
+            {
+              "outcome": "conflict",
+              "highest": "100",
+              "spent": "30",
+              "units": 1
+            },
+            {
+              "outcome": "declined",
+              "highest": "100",
+              "spent": "30",
+              "units": 1
+            },
+            {
+              "outcome": "charged:1;replayed:0",
+              "highest": "100",
+              "spent": "70",
+              "units": 2
+            },
+            {
+              "outcome": "declined:replayed",
+              "highest": "100",
+              "spent": "70",
+              "units": 2
+            },
+            {
+              "outcome": "credited;credited:replayed",
+              "highest": "100",
+              "spent": "40",
+              "units": 1
+            },
+            {
+              "outcome": "conflict",
+              "highest": "100",
+              "spent": "40",
+              "units": 1
+            },
+            {
+              "outcome": "credited:replayed",
+              "highest": "100",
+              "spent": "40",
+              "units": 1
+            },
+            {
+              "outcome": "charged:0;replayed:1",
+              "highest": "100",
+              "spent": "40",
+              "units": 1
+            },
+            {
+              "outcome": "charged:1;replayed:0",
+              "highest": "100",
+              "spent": "100",
+              "units": 2
+            }
+          ]
+        }
+      }
+    },
+    {
       "name": "descriptor_binding",
       "description": "Load a funded channel before and after varying each credential descriptor field and verification domain independently. Rejections preserve spend and allow the next valid advance.",
       "tags": [

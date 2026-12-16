@@ -84,6 +84,11 @@ async def session_sequence(data: dict) -> dict:
             min_voucher_delta=1,
         )
 
+    def credit(identifier, terms):
+        return channel_store.credit_channel(
+            store, identifier, int(terms["amount"]), idempotency_key=terms["key"], units=1
+        )
+
     results = []
     for step in data["steps"]:
         action = step["action"]
@@ -126,6 +131,17 @@ async def session_sequence(data: dict) -> dict:
                 outcome = "loaded"
             except verification.VerificationFailedError as exc:
                 outcome = type(exc).__name__
+        elif action in ("credit", "raceCredit"):
+            try:
+                upper = "0x" + channel_id[2:].upper()
+                attempts = (
+                    await asyncio.gather(credit(channel_id, step), credit(upper, step))
+                    if action == "raceCredit"
+                    else [await credit(channel_id, step)]
+                )
+                outcome = ";".join(sorted(r.status + (":replayed" if r.replayed else "") for r in attempts))
+            except channel_store.IdempotencyKeyConflictError:
+                outcome = "conflict"
         elif action in ("charge", "race", "failCharge", "loseChargeAck"):
             amount = int(step["amount"])
             try:
@@ -138,6 +154,8 @@ async def session_sequence(data: dict) -> dict:
                 outcome = f"charged:{sum(r.ok and not r.replayed for r in attempts)}"
                 if "key" in step:
                     outcome += f";replayed:{sum(r.ok and r.replayed for r in attempts)}"
+            except channel_store.IdempotencyKeyConflictError:
+                outcome = "conflict"
             except LostAck:
                 store = channel_store.StoreChannelStore(memory)
                 outcome = "ackLost"
