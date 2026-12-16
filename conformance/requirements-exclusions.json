@@ -159,7 +159,7 @@
     },
     {
       "id": "req-tempo-charge-044",
-      "reason": "Operational: monitoring the fee payer's balance needs a sponsor balance harness."
+      "reason": "tempo.charge.sponsored_node checks refusal without a transfer and recovery after funding. Proactive balance monitoring remains a deployment concern."
     },
     {
       "id": "req-tempo-charge-054",

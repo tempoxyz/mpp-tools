@@ -437,8 +437,8 @@
       "properties": { "rpcUrl": { "type": "string" } }
     },
     "SponsoredNodeOutput": {
-      "type": "object", "required": ["rounds"], "additionalProperties": false,
-      "properties": { "rounds": { "type": "array", "items": {
+      "type": "object", "required": ["refused", "rounds"], "additionalProperties": false,
+      "properties": { "refused": { "type": "boolean" }, "rounds": { "type": "array", "items": {
         "type": "object", "required": ["amounts", "transfers", "sponsored"], "additionalProperties": false,
         "properties": {
           "amounts": { "type": "array", "items": { "type": "string" } },

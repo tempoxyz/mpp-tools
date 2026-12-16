@@ -49,6 +49,7 @@
         "transfers": 11,
         "sponsored": true
       }
-    ]
+    ],
+    "refused": true
   }
 }

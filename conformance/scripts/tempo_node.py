@@ -361,7 +361,7 @@ def normalize_credential(
     # The two success schemas are disjoint. Sponsored rounds already contain
     # on-chain observations; only a client Credential needs decoding.
     if "rounds" in value and "payload" not in value:
-        return {"rounds": value["rounds"]}
+        return dict(value)
     # The adapter client checked value against TempoChargeCredentialOutput: payload is an object.
     payload = cast(JsonObject, value.get("payload") or {})
     kind = payload.get("type")

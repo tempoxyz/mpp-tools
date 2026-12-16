@@ -1,7 +1,7 @@
 {
   "version": "1.0.0",
   "spec_ref": "draft-tempo-charge: Gas Overhead",
-  "description": "Verify sponsored split settlement as the number of recipients grows.",
+  "description": "Check refusal with an empty sponsor, then fund it and settle new payments with a growing recipient set.",
   "commands": {
     "operation": "tempo.charge.sponsored_node"
   },
@@ -68,7 +68,8 @@
               "transfers": 11,
               "sponsored": true
             }
-          ]
+          ],
+          "refused": true
         }
       }
     }
