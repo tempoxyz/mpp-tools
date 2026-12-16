@@ -474,6 +474,24 @@ fn handle_adapter_request() {
         return;
     }
 
+    if op == "mcp.credential.format" {
+        let Ok(challenge) = challenge_from_json(&input_value["challenge"]) else {
+            print_adapter_error("Cannot encode MCP challenge", "format_error");
+            return;
+        };
+        let credential = PaymentCredential {
+            challenge,
+            payload: input_value["payload"].clone(),
+            source: opt_str_field(&input_value, "source"),
+        };
+        let mut params = json!({});
+        match mpp::mcp::try_attach_credential(&mut params, &credential) {
+            Ok(()) => print_adapter_success(params["_meta"].take()),
+            Err(_) => print_adapter_error("Cannot encode MCP Credential", "format_error"),
+        }
+        return;
+    }
+
     if op == "tempo.receipt.verify_sequence" {
         match run_tempo_receipt_verify_sequence(&input_value) {
             Ok(value) => print_adapter_success(value),

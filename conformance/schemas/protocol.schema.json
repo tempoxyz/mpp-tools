@@ -10,6 +10,7 @@
         "challenge.format",
         "credential.parse",
         "credential.format",
+        "mcp.credential.format",
         "receipt.parse",
         "receipt.format",
         "base64url.encode",
@@ -68,6 +69,18 @@
         "header": { "type": "string", "minLength": 1 },
         "opaque": { "type": "string" }
       }
+    },
+    "McpCredential": {
+      "allOf": [
+        { "$ref": "#/$defs/Credential" },
+        { "properties": { "source": { "type": "string" } } }
+      ]
+    },
+    "McpCredentialMeta": {
+      "type": "object",
+      "required": ["org.paymentauth/credential"],
+      "additionalProperties": false,
+      "properties": { "org.paymentauth/credential": { "$ref": "#/$defs/McpCredential" } }
     },
     "Credential": {
       "type": "object",

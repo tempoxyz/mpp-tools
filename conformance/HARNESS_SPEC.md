@@ -199,6 +199,7 @@ Required for vector conformance:
 | `challenge.format` | challenge object | `{ "header": string }` |
 | `credential.parse` | `{ "header": string }` | credential object |
 | `credential.format` | credential object | `{ "header": string }` |
+| `mcp.credential.format` | Credential with optional string source | `{ "org.paymentauth/credential": Credential }` |
 | `receipt.parse` | `{ "header": string }` | receipt object |
 | `receipt.format` | receipt object | `{ "header": string }` |
 | `base64url.encode` | `{ "text": string }` | `{ "text": string }` |
@@ -213,6 +214,11 @@ Required for vector conformance:
 | `tempo.charge.credential` | a Tempo charge challenge | `{ "payload": object, "source"?: string }` |
 | `tempo.charge.credential_node` | a Tempo charge challenge plus the runner's `rpcUrl` | `{ "payload": object, "source"?: string }`, compared as its decoded view |
 | `stripe.charge.verify` | Stripe route request, credential payload, PaymentIntent fixture, optional Connect settlement, challenge changes and attempts | `{ "results": Result[], "paymentIntents": PaymentIntentCreate[] }` |
+
+`mcp.credential.format` compares the Credential entry of MCP request
+metadata as JSON. The echoed Challenge request and the payload stay objects,
+not HTTP header strings. This tests the SDK codec, not the server’s choice
+of metadata location or verification of the payment.
 
 `tempo.receipt.verify` is an optional staged vector capability. Adapters that do
 not advertise it are skipped; passing it demonstrates conformance for supplied

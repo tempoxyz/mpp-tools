@@ -34,6 +34,14 @@
       "comparison": "semantic",
       "description": "Format a canonical credential object as an Authorization Payment header."
     },
+    "mcp.credential.format": {
+      "category": "vector",
+      "inputRef": "protocol.schema.json#/$defs/McpCredential",
+      "successRef": "protocol.schema.json#/$defs/McpCredentialMeta",
+      "errorTypes": ["format_error"],
+      "comparison": "exact",
+      "description": "Encode a Credential as MCP request metadata, preserving its native JSON challenge request."
+    },
     "receipt.parse": {
       "category": "vector",
       "inputRef": "protocol.schema.json#/$defs/HeaderInput",
