@@ -42,6 +42,14 @@
       "comparison": "exact",
       "description": "Encode a Credential as MCP request metadata, preserving its native JSON challenge request."
     },
+    "mcp.payment.choice": {
+      "category": "vector",
+      "inputRef": "protocol.schema.json#/$defs/McpChoiceInput",
+      "successRef": "protocol.schema.json#/$defs/McpChoiceOutput",
+      "errorTypes": ["verification_error"],
+      "comparison": "exact",
+      "description": "Select one MCP offer, reject changes to the selected Challenge and accept reordered request keys."
+    },
     "receipt.parse": {
       "category": "vector",
       "inputRef": "protocol.schema.json#/$defs/HeaderInput",

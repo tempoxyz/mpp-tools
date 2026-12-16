@@ -36,6 +36,7 @@ Operation = Literal[
     "credential.parse",
     "credential.format",
     "mcp.credential.format",
+    "mcp.payment.choice",
     "receipt.parse",
     "receipt.format",
     "base64url.encode",
