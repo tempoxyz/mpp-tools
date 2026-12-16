@@ -79,6 +79,7 @@ class DecodeTest(unittest.TestCase):
                 ],
                 "chainId": 1337,
                 "feePayer": "none",
+                "feeToken": "0x" + TOKEN.hex(),
             },
         )
 
@@ -133,13 +134,37 @@ class MalformedNodeTest(unittest.TestCase):
     def tearDown(self) -> None:
         patch.stopall()
 
+    def test_client_fee_token_must_be_explicit_even_if_node_settles(self) -> None:
+        for token, currency, expected in [
+            (TOKEN, b"USD", True),
+            (TOKEN, b"EUR", False),
+            (b"", b"USD", False),
+            (RECIPIENT, b"USD", False),
+        ]:
+            with self.subTest(token=token, currency=currency):
+                raw = tx(token, b"")
+                node = node_answering(
+                    {
+                        "eth_call": "0x" + ((32).to_bytes(32) + (3).to_bytes(32) + currency.ljust(32, b"\0")).hex(),
+                        "eth_sendRawTransaction": "0x01",
+                        "eth_getRawTransactionByHash": raw,
+                        "eth_getTransactionReceipt": {"status": "0x1"},
+                    }
+                )
+                for payload in ({"type": "hash", "hash": "0x01"}, {"type": "transaction", "signature": raw}):
+                    view = normalize_credential(node, {"payload": {**payload}})
+                    self.assertTrue(view["settled"])
+                    transaction = view["transaction"]
+                    assert isinstance(transaction, dict)
+                    self.assertIs(transaction["explicitUsdFeeToken"], expected)
+
     def test_block_that_is_not_an_object_fails_startup(self) -> None:
         node = node_answering({"eth_blockNumber": "0x1", "eth_getBlockByNumber": ["0x1"]})
         with self.assertRaisesRegex(TypeError, "list indices must be integers or slices, not str"):
             node._wait_ready()
 
     def test_receipt_that_is_not_an_object_fails_the_view(self) -> None:
-        node = node_answering({"eth_getRawTransactionByHash": tx(TOKEN, b""), "eth_getTransactionReceipt": ["0x1"]})
+        node = node_answering({"eth_getRawTransactionByHash": tx(b"", b""), "eth_getTransactionReceipt": ["0x1"]})
         with self.assertRaisesRegex(AttributeError, "'list' object has no attribute 'get'"):
             normalize_credential(node, {"payload": {"type": "hash", "hash": "0x01"}})
 
