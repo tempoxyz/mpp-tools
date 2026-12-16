@@ -196,11 +196,17 @@ Optional discovery vector:
 
 | Operation | Input | Output |
 |---|---|---|
+| `discovery.pricing` | advertised price, live prices and client limit | published offer and ordered Challenge, authorization, Credential and Receipt events |
 | `discovery.operations` | OpenAPI document | `valid` and the SDK’s normalized `operations` |
 
 Run the SDK discovery validator without fetching a service. Warnings do
 not invalidate a document. For documents without errors, list operations
 with their payment offers. The offers are advisory, not authorization.
+
+For `discovery.pricing`, generate a document from an SDK route and use the
+listed path and method. Retain the same client as the live price changes.
+Only the current Challenge supplies terms to the spending policy. Both the
+payment method and HTTP transport are local stand-ins.
 
 Required for vector conformance:
 

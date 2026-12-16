@@ -1,0 +1,40 @@
+{
+  "ok": true,
+  "value": {
+    "info": {
+      "title": "Shop",
+      "version": "1"
+    },
+    "openapi3": true,
+    "has402": true,
+    "operations": [
+      {
+        "method": "get",
+        "path": "/paid",
+        "offers": [
+          {
+            "amount": "10",
+            "currency": "USD",
+            "intent": "charge",
+            "method": "tempo"
+          }
+        ]
+      }
+    ],
+    "events": [
+      "challenge:10",
+      "authorize:10",
+      "create:10",
+      "verify:10",
+      "receipt:success",
+      "challenge:16",
+      "authorize:16",
+      "refused",
+      "challenge:15",
+      "authorize:15",
+      "create:15",
+      "verify:15",
+      "receipt:success"
+    ]
+  }
+}

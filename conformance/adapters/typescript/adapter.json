@@ -19,6 +19,7 @@
     "stripe-charge"
   ],
   "capabilities": [
+    "discovery.pricing",
     "discovery.operations",
     "challenge.parse",
     "challenge.format",

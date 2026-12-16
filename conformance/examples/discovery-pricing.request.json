@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "op": "discovery.pricing",
+  "input": {
+    "advertised": "10",
+    "prices": [
+      "10",
+      "16",
+      "15"
+    ],
+    "limit": "15"
+  }
+}
