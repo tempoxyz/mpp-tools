@@ -3,7 +3,7 @@ import { Challenge, Credential, Store } from 'mppx'
 import { Mppx as Client, tempo } from 'mppx/client'
 import { Methods, Session } from 'mppx/tempo'
 import { ChannelStore, Sse } from 'mppx/tempo/server'
-import { createClient, custom, encodeAbiParameters, fromRlp, http, isHex, keccak256, recoverAddress, toRlp, type Hex, zeroAddress } from 'viem'
+import { createClient, custom, encodeAbiParameters, fromRlp, http, isHex, keccak256, recoverAddress, toEventSelector, toRlp, type Hex, zeroAddress } from 'viem'
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
 import { tempo as tempoChain, tempoModerato } from 'viem/chains'
 
@@ -585,5 +585,20 @@ export async function sessionTopUp({ rpcUrl }: { rpcUrl: string }, key: Hex) {
 		matches('0x76', '0x20c0000000000000000000000000000000000000', '0x00'),
 	])
 	if (await read() !== deposits[2]) throw new Error('Unexpected deposit change')
-	return { deposits, senderMatches, status: response.status, freshChallenge: replacement.id !== next.id }
+	// A separate, payer-funded top-up must reopen a channel during its close grace period.
+	const { Chain, Constants } = Session.Precompile
+	const channelId = open.channelId as Hex
+	const options = { account, feeToken: '0x20c0000000000000000000000000000000000000' } as const
+	const close = await Chain.requestCloseOnChain(client, open.descriptor, undefined, options)
+	await Chain.waitForSuccessfulReceipt(client, close)
+	const pending = await Chain.getChannelState(client, channelId)
+	if (pending.closeRequestedAt <= 0 || pending.deposit !== 117n) throw new Error('Expected pending close')
+	const tx = await Chain.topUpOnChain(client, open.descriptor, 19n, undefined, options)
+	const mined = await Chain.waitForSuccessfulReceipt(client, tx)
+	const topic = toEventSelector('CloseRequestCancelled(bytes32,address,address)')
+	const events = mined.logs.filter(log => log.address.toLowerCase() === Constants.tip20ChannelEscrow.toLowerCase() &&
+		log.topics[0] === topic && log.topics[1] === channelId)
+	const after = await Chain.getChannelState(client, channelId)
+	if (after.closeRequestedAt !== 0 || events.length !== 1) throw new Error('Expected close cancellation')
+	return { deposits, senderMatches, reopenedDeposit: String(after.deposit), status: response.status, freshChallenge: replacement.id !== next.id }
 }

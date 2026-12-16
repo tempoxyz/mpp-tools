@@ -8,7 +8,7 @@
   "scenarios": [
     {
       "name": "top_up_once",
-      "description": "Open with 100, refuse an unknown Challenge ID, then retry the valid top-up of 17 without serving content. Inspect a sponsored top-up signature without submitting it.",
+      "description": "Open with 100, refuse an unknown Challenge ID, then retry the valid top-up of 17 without serving content. Inspect a sponsored top-up signature without submitting it. Request close and cancel it with a payer-funded top-up of 19.",
       "tags": [
         "tempo",
         "session"
@@ -27,6 +27,7 @@
             "117"
           ],
           "status": 204,
+          "reopenedDeposit": "136",
           "senderMatches": [true, false, false, false],
           "freshChallenge": true
         }

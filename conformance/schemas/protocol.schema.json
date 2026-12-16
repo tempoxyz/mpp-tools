@@ -1081,10 +1081,11 @@
       }
     },
     "SessionTopUpNodeOutput": {
-      "type": "object", "required": ["deposits", "status", "freshChallenge", "senderMatches"], "additionalProperties": false,
+      "type": "object", "required": ["deposits", "status", "freshChallenge", "senderMatches", "reopenedDeposit"], "additionalProperties": false,
       "properties": {
         "deposits": { "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "string" } },
         "status": { "type": "integer" },
+        "reopenedDeposit": { "type": "string" },
         "senderMatches": { "type": "array", "minItems": 4, "maxItems": 4, "items": { "type": "boolean" } },
         "freshChallenge": { "type": "boolean" }
       }

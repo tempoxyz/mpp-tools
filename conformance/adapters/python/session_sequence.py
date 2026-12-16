@@ -623,7 +623,11 @@ async def session_top_up(data: dict, key: str) -> dict:
         sender_matches = _top_up_sender_matches(Credential.from_authorization(signed).payload, cid, key)
         if await deposit() != deposits[-1]:
             raise ValueError("Unexpected deposit change")
+        reopened = await _cancel_pending_close(
+            url, client, key, cid, protocol.ChannelDescriptor.from_wire(payload["descriptor"])
+        )
         return {
+            "reopenedDeposit": str(reopened),
             "deposits": deposits,
             "senderMatches": sender_matches,
             "status": response.status,
@@ -671,3 +675,41 @@ def _top_up_sender_matches(payload: dict, cid: str, key: str) -> list[bool]:
         matches(0x76, b"", b""),
         matches(0x76, token, bytes(1)),
     ]
+
+
+async def _cancel_pending_close(url, client, key, cid, descriptor):
+    """Use a separate payer-funded top-up during the close grace period."""
+    from eth_utils import keccak
+
+    account = TempoAccount.from_key(key)
+    token = descriptor.token
+    close = await _chain.request_close_on_chain(url, account, descriptor, fee_token=token, client=client)
+    await _chain.wait_for_successful_receipt(url, close, client=client)
+    pending = await _chain.get_channel_state(url, cid, client=client)
+    if pending.close_requested_at <= 0 or pending.deposit != 117:
+        raise ValueError("Expected pending close")
+    signed = await _chain.build_top_up_transaction(
+        account, descriptor, 19, rpc_url=url, chain_id=1337, fee_token=token, client=client
+    )
+    result = await _chain.broadcast_top_up_transaction(
+        url,
+        serialized_transaction=signed,
+        additional_deposit=19,
+        chain_id=1337,
+        descriptor=descriptor,
+        escrow_contract=protocol.ESCROW_ADDRESS,
+        expected_channel_id=cid,
+        expected_currency=token,
+        client=client,
+    )
+    mined = await _chain.wait_for_successful_receipt(url, result.tx_hash, client=client)
+    topic = "0x" + keccak(text="CloseRequestCancelled(bytes32,address,address)").hex()
+    events = [
+        log
+        for log in mined["logs"]
+        if log["address"].lower() == protocol.ESCROW_ADDRESS.lower() and log["topics"][:2] == [topic, cid]
+    ]
+    after = await _chain.get_channel_state(url, cid, client=client)
+    if after.close_requested_at != 0 or len(events) != 1:
+        raise ValueError("Expected close cancellation")
+    return after.deposit
