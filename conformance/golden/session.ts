@@ -3,7 +3,8 @@ import { Challenge, Credential, Store } from 'mppx'
 import { Mppx as Client, tempo } from 'mppx/client'
 import { Methods, Session } from 'mppx/tempo'
 import { ChannelStore, Sse } from 'mppx/tempo/server'
-import { createClient, custom, encodeAbiParameters, fromRlp, http, isHex, keccak256, recoverAddress, toEventSelector, toRlp, type Hex, zeroAddress } from 'viem'
+import { createClient, custom, encodeAbiParameters, fromRlp, hashTypedData, http, parseAbi, ContractFunctionRevertedError, isHex, keccak256, recoverAddress, toEventSelector, toRlp, type Hex, zeroAddress } from 'viem'
+import { simulateContract } from 'viem/actions'
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
 import { tempo as tempoChain, tempoModerato } from 'viem/chains'
 
@@ -500,8 +501,7 @@ export async function sessionOpen(input: { rpcUrl: string; operator?: Hex; feePa
 	}
 }
 
-/** Exercise the management response and check the actual deposit after refusal and acceptance. */
-export async function sessionTopUp({ rpcUrl }: { rpcUrl: string }, key: Hex) {
+async function fundedSession(rpcUrl: string, key: Hex) {
 	const client = await devClient(rpcUrl)
 	const account = privateKeyToAccount(key)
 	const recipient = privateKeyToAccount(generatePrivateKey())
@@ -526,6 +526,12 @@ export async function sessionTopUp({ rpcUrl }: { rpcUrl: string }, key: Hex) {
 	const open = Methods.session.schema.credential.payload.parse(Credential.deserialize(header).payload)
 	if (open.action !== 'open' || !open.descriptor || (await route(request(header))).status !== 200)
 		throw new Error('Expected a successful open')
+	return { client, account, recipient, buyer, route, request, challenge, first, open: { ...open, descriptor: open.descriptor } }
+}
+
+/** Exercise the management response and check the actual deposit after refusal and acceptance. */
+export async function sessionTopUp({ rpcUrl }: { rpcUrl: string }, key: Hex) {
+	const { client, account, buyer, route, request, challenge, first, open } = await fundedSession(rpcUrl, key)
 	const read = async () => String((await Session.Precompile.Chain.getChannelState(client, open.channelId as Hex)).deposit)
 	const deposits = [await read()]
 	const next = await challenge()
@@ -601,4 +607,53 @@ export async function sessionTopUp({ rpcUrl }: { rpcUrl: string }, key: Hex) {
 	const after = await Chain.getChannelState(client, channelId)
 	if (after.closeRequestedAt !== 0 || events.length !== 1) throw new Error('Expected close cancellation')
 	return { deposits, senderMatches, reopenedDeposit: String(after.deposit), status: response.status, freshChallenge: replacement.id !== next.id }
+}
+
+/** Simulate settlement with a funded channel; only the contract's signature error counts as rejection. */
+export async function sessionSettle({ rpcUrl }: { rpcUrl: string }, key: Hex) {
+	const { client, account, recipient, open } = await fundedSession(rpcUrl, key)
+	const { Chain, Constants, Protocol, Voucher } = Session.Precompile
+	const escrow = Constants.tip20ChannelEscrow
+	const channelId = open.channelId as Hex
+	const message = { channelId, cumulativeAmount: Protocol.uint96(12n) }
+	const sign = (who = account, chainId: number = client.chain.id, domain: Hex = escrow) =>
+		Voucher.signVoucher(client, who, message, domain, chainId)
+	const good = await sign()
+	const order = 0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141n
+	const s = BigInt('0x' + good.slice(66, 130))
+	const v = Number.parseInt(good.slice(130), 16)
+	if (good.length !== 132 || s === 0n || s > order / 2n || ![0, 1, 27, 28].includes(v))
+		throw new Error('Expected a canonical payer signature')
+	// Reflect s and invert the recovery bit so the twin still recovers the payer.
+	const flipped = v < 2 ? 1 - v : 55 - v
+	const twin = (good.slice(0, 66) + (order - s).toString(16).padStart(64, '0') +
+		flipped.toString(16).padStart(2, '0')) as Hex
+	const hash = hashTypedData({
+		domain: Voucher.getVoucherDomain(escrow, client.chain.id), types: Voucher.voucherTypes,
+		primaryType: 'Voucher', message,
+	})
+	if ((await recoverAddress({ hash, signature: twin })) !== account.address)
+		throw new Error('Invalid high-s control')
+	const abi = parseAbi([
+		'function settle((address payer,address payee,address operator,address token,bytes32 salt,address authorizedSigner,bytes32 expiringNonceHash) descriptor,uint96 cumulativeAmount,bytes signature)',
+		'error InvalidSignature()',
+	])
+	const outcomes = []
+	const before = await Chain.getChannelState(client, channelId)
+	for (const signature of [good, twin, await sign(recipient), await sign(account, 1338), await sign(account, client.chain.id, recipient.address)]) {
+		try {
+			await simulateContract(client, {
+				account: recipient.address, address: escrow, abi, functionName: 'settle',
+				args: [open.descriptor, message.cumulativeAmount, signature],
+			})
+			outcomes.push('accepted')
+		} catch (error) {
+			if (!(error instanceof Error && error.cause instanceof ContractFunctionRevertedError &&
+				error.cause.data?.errorName === 'InvalidSignature')) throw new Error('Unexpected settlement failure')
+			outcomes.push('invalidSignature')
+		}
+	}
+	const after = await Chain.getChannelState(client, channelId)
+	if (before.settled !== after.settled || before.deposit !== after.deposit) throw new Error('Simulation changed channel')
+	return outcomes
 }

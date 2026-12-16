@@ -290,6 +290,14 @@
       "comparison": "exact",
       "description": "Verify a Tempo credential against a supplied receipt fixture. This is an optional staged capability until full signed transaction verification vectors are available."
     },
+    "tempo.session.settle_node": {
+      "category": "vector",
+      "inputRef": "protocol.schema.json#/$defs/SponsoredNodeInput",
+      "successRef": "protocol.schema.json#/$defs/SessionSettleNodeOutput",
+      "errorTypes": ["verification_error"],
+      "comparison": "exact",
+      "description": "Simulate voucher settlement on a funded local channel and distinguish signature refusals from other failures."
+    },
     "tempo.session.top_up_node": {
       "category": "vector",
       "inputRef": "protocol.schema.json#/$defs/SponsoredNodeInput",

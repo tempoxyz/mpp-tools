@@ -1576,6 +1576,13 @@ def run_adapter_request(request: dict, legacy=run_legacy_subprocess):
             return adapter_success(asyncio.run(session_open(input_value, TEMPO_CHARGE_PAYER_KEY)))
         except Exception:
             return adapter_error("Cannot inspect session open", "verification_error")
+    if op == "tempo.session.settle_node":
+        from session_sequence import session_settle
+
+        try:
+            return adapter_success(asyncio.run(session_settle(input_value, TEMPO_CHARGE_PAYER_KEY)))
+        except Exception:
+            return adapter_error("Cannot simulate session settlement", "verification_error")
     if op == "tempo.session.top_up_node":
         from session_sequence import session_top_up
 

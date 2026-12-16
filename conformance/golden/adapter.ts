@@ -2172,6 +2172,14 @@ async function mcpRace({ method }: { method: string }): Promise<AdapterResponse>
 }
 
 async function runAdapterRequest(request: { op: string; input: unknown }): Promise<AdapterResponse> {
+	if (request.op === 'tempo.session.settle_node') {
+		try {
+			const { sessionSettle } = await import('./session.ts')
+			return adapterSuccess(await sessionSettle(request.input as { rpcUrl: string }, tempoClientPrivateKey))
+		} catch {
+			return adapterError('Cannot simulate session settlement', 'verification_error')
+		}
+	}
 	if (request.op === 'tempo.session.top_up_node') {
 		try {
 			const { sessionTopUp } = await import('./session.ts')
