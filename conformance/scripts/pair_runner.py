@@ -472,6 +472,10 @@ def http_request(
         return exc.code, exc.headers, exc.read()
 
 
+class RaceFailure(AssertionError):
+    """A safe diagnostic containing only fixed labels and HTTP status codes."""
+
+
 def race_credential(
     url: str, headers: dict[str, str], method: str, body: str | None, context: ssl.SSLContext | None
 ) -> tuple[int, Message, bytes]:
@@ -486,11 +490,11 @@ def race_credential(
         attempts = [pool.submit(present) for _ in range(2)]
         first, second = sorted((attempt.result() for attempt in attempts), key=lambda result: result[0])
     if (first[0], second[0]) != (200, 402):
-        raise AssertionError(f"expected one success and one refusal, got {first[0]} and {second[0]}")
+        raise RaceFailure(f"expected one success and one refusal, got {first[0]} and {second[0]}")
     if header_values(second[1], "Payment-Receipt"):
-        raise AssertionError("refused duplicate received a receipt")
+        raise RaceFailure("refused duplicate received a receipt")
     if exposed_secrets(*second, sent_credential(headers)):
-        raise AssertionError("refused duplicate exposed sensitive data")
+        raise RaceFailure("refused duplicate exposed sensitive data")
     return first
 
 

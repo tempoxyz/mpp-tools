@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 from charge_binding import check, main, scenario
 from models import PairScenario
-from pair_runner import ScenarioSkipped, StepFailed, StepSnapshot, race_credential
+from pair_runner import RaceFailure, ScenarioSkipped, StepFailed, StepSnapshot, race_credential
 from pydantic import JsonValue
 
 
@@ -57,7 +57,7 @@ class BindingTest(unittest.TestCase):
             with (
                 self.subTest(status=duplicate[0]),
                 patch("pair_runner.http_request", side_effect=[duplicate, (200, Message(), b"")]),
-                self.assertRaises(AssertionError),
+                self.assertRaises(RaceFailure),
             ):
                 race_credential("url", headers, "GET", None, None)
 
@@ -137,6 +137,21 @@ class BindingTest(unittest.TestCase):
                 "go: ScenarioSkipped",
                 f"rust: {len(rows)} steps passed",
             ],
+        )
+
+    def test_safe_race_diagnostic_does_not_print_other_errors(self):
+        failure = StepFailed("control_original", [], ValueError("raw stderr"))
+        failure.__cause__ = RaceFailure("refused duplicate received a receipt")
+        with (
+            patch("sys.argv", ["charge_binding", "--seed", "0", "--adapters", "go"]),
+            patch("sys.stdout", new_callable=io.StringIO) as output,
+            patch("charge_binding.run_scenario", side_effect=failure),
+            self.assertRaises(SystemExit),
+        ):
+            main()
+        self.assertEqual(
+            output.getvalue().splitlines()[1:],
+            ["go: StepFailed at control_original: refused duplicate received a receipt"],
         )
 
     def test_startup_errors_do_not_stop_later_servers_or_print_stderr(self):
