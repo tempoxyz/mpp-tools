@@ -1988,7 +1988,7 @@ async function evmAuthorization({ scenario }: EvmAuthorization): Promise<Adapter
 	const currency = '0x1111111111111111111111111111111111111111'
 	const recipient = '0x2222222222222222222222222222222222222222'
 	const deadline = Math.floor(Date.now() / 1000) + 300
-	const limit = '9007199254740993'
+	const limit = '9007199254740995'
 	const method = charge({
 		account, networks: [8453], currencies: [currency],
 		authorization: { name: 'Test USD', version: '2' }, maxAtomicAmount: limit,
@@ -1997,7 +1997,7 @@ async function evmAuthorization({ scenario }: EvmAuthorization): Promise<Adapter
 		id: 'evm-test', method: 'evm', intent: 'charge', realm: 'shop.example',
 		expires: new Date(deadline * 1000).toISOString(),
 		request: {
-			amount: scenario === 'amount' ? '9007199254740994' : limit,
+			amount: scenario === 'amount' ? '9007199254740996' : limit,
 			currency: scenario === 'currency' ? recipient : currency, recipient,
 			methodDetails: {
 				decimals: 6, chainId: scenario === 'network' ? 1 : 8453,
