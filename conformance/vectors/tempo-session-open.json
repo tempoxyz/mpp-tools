@@ -1,0 +1,105 @@
+{
+  "version": "1.0.0",
+  "spec_ref": "draft-tempo-session-00: Method Details and Client-Paid Fees",
+  "description": "Build a signed open against a dev node, inspect it locally and never broadcast.",
+  "commands": {
+    "operation": "tempo.session.open_node"
+  },
+  "scenarios": [
+    {
+      "name": "default_operator",
+      "description": "Bind the operator to the descriptor, channel ID and open call with client-paid fees.",
+      "tags": [
+        "tempo",
+        "session"
+      ],
+      "adapters": [
+        "typescript",
+        "python"
+      ],
+      "input": {},
+      "expected": {
+        "ok": true,
+        "value": {
+          "operator": "0x0000000000000000000000000000000000000000",
+          "callOperator": "0x0000000000000000000000000000000000000000",
+          "channelBound": true,
+          "feeToken": "0x20c0000000000000000000000000000000000000"
+        }
+      }
+    },
+    {
+      "name": "explicit_operator",
+      "description": "Bind the operator to the descriptor, channel ID and open call with client-paid fees.",
+      "tags": [
+        "tempo",
+        "session"
+      ],
+      "adapters": [
+        "typescript",
+        "python"
+      ],
+      "input": {
+        "operator": "0x1111111111111111111111111111111111111111",
+        "feePayer": false
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "operator": "0x1111111111111111111111111111111111111111",
+          "callOperator": "0x1111111111111111111111111111111111111111",
+          "channelBound": true,
+          "feeToken": "0x20c0000000000000000000000000000000000000"
+        }
+      }
+    },
+    {
+      "name": "default_operator_explicit_client_fees",
+      "description": "Bind the operator to the descriptor, channel ID and open call with client-paid fees.",
+      "tags": [
+        "tempo",
+        "session"
+      ],
+      "adapters": [
+        "typescript",
+        "python"
+      ],
+      "input": {
+        "feePayer": false
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "operator": "0x0000000000000000000000000000000000000000",
+          "callOperator": "0x0000000000000000000000000000000000000000",
+          "channelBound": true,
+          "feeToken": "0x20c0000000000000000000000000000000000000"
+        }
+      }
+    },
+    {
+      "name": "explicit_operator_default_fees",
+      "description": "Bind the operator to the descriptor, channel ID and open call with client-paid fees.",
+      "tags": [
+        "tempo",
+        "session"
+      ],
+      "adapters": [
+        "typescript",
+        "python"
+      ],
+      "input": {
+        "operator": "0x1111111111111111111111111111111111111111"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "operator": "0x1111111111111111111111111111111111111111",
+          "callOperator": "0x1111111111111111111111111111111111111111",
+          "channelBound": true,
+          "feeToken": "0x20c0000000000000000000000000000000000000"
+        }
+      }
+    }
+  ]
+}

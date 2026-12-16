@@ -53,6 +53,7 @@ Operation = Literal[
     "tempo.subscription.activation",
     "tempo.subscription.terms",
     "tempo.receipt.verify",
+    "tempo.session.open_node",
     "tempo.session.sequence",
     "tempo.receipt.verify_sequence",
     "tempo.proof.typed_data",

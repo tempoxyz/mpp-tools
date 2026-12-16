@@ -27,7 +27,7 @@ from models import JsonObject
 from pydantic import JsonValue
 
 # Operations whose scenarios need a node.
-NODE_OPERATIONS = frozenset({"tempo.charge.credential_node", "tempo.charge.sponsored_node"})
+NODE_OPERATIONS = frozenset({"tempo.charge.credential_node", "tempo.charge.sponsored_node", "tempo.session.open_node"})
 # The dev chain's ID (`--chain dev`); challenges in node vectors name it.
 DEV_CHAIN_ID = 1337
 DEFAULT_IMAGE = os.environ.get("TEMPO_IMAGE", "ghcr.io/tempoxyz/tempo:1.17.0")
