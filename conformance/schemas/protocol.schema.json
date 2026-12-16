@@ -1096,7 +1096,7 @@
               },
               {
                 "type": "object", "required": ["action"], "additionalProperties": false,
-                "properties": { "action": { "const": "extensions" } }
+                "properties": { "action": { "enum": ["extensions", "invalidPayloads"] } }
               },
               {
                 "type": "object", "required": ["action", "amount"], "additionalProperties": false,

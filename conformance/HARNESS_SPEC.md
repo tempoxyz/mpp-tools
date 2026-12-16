@@ -312,6 +312,12 @@ voucher and request one more unit. Supply the channel balance through a local
 RPC stub. Change the salt, replace the ID, or derive the ID with a different
 chain or escrow. Each mismatch must fail before lookup or signing. The intact
 snapshot must produce one voucher without advancing server state.
+For `invalidPayloads`, start a separate protected HTTP route. Echo each new
+Challenge in the next Credential, first without an action, then with an
+unknown action and each of the four actions missing its required fields.
+Expect six HTTP 402 Problem Details responses with distinct replacement
+Challenges, no Receipt and no RPC. This tests the protected resource, not
+a separate management endpoint.
 For `extensions`, add an unknown nested field to a session request, the
 last signed voucher payload and a Receipt. Check the SDK codecs preserve
 the known payment terms. Change only the voucher action to an unknown
