@@ -561,6 +561,114 @@
           ]
         }
       }
+    },
+    {
+      "name": "recover_failed_session_writes",
+      "description": "A failed voucher cannot fund a charge. A failed deduction leaves its key available for one successful retry.",
+      "tags": [
+        "tempo",
+        "session"
+      ],
+      "adapters": [
+        "typescript",
+        "python"
+      ],
+      "input": {
+        "deposit": "100",
+        "steps": [
+          {
+            "action": "voucher",
+            "amount": "40"
+          },
+          {
+            "action": "charge",
+            "amount": "30",
+            "key": "first"
+          },
+          {
+            "action": "failVoucher",
+            "amount": "80"
+          },
+          {
+            "action": "charge",
+            "amount": "20"
+          },
+          {
+            "action": "voucher",
+            "amount": "80"
+          },
+          {
+            "action": "failCharge",
+            "amount": "20",
+            "key": "next"
+          },
+          {
+            "action": "charge",
+            "amount": "20",
+            "key": "next"
+          },
+          {
+            "action": "charge",
+            "amount": "20",
+            "key": "next"
+          }
+        ]
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "results": [
+            {
+              "outcome": "accepted:40",
+              "highest": "40",
+              "spent": "0",
+              "units": 0
+            },
+            {
+              "outcome": "charged:1;replayed:0",
+              "highest": "40",
+              "spent": "30",
+              "units": 1
+            },
+            {
+              "outcome": "writeFailed",
+              "highest": "40",
+              "spent": "30",
+              "units": 1
+            },
+            {
+              "outcome": "charged:0",
+              "highest": "40",
+              "spent": "30",
+              "units": 1
+            },
+            {
+              "outcome": "accepted:80",
+              "highest": "80",
+              "spent": "30",
+              "units": 1
+            },
+            {
+              "outcome": "writeFailed",
+              "highest": "80",
+              "spent": "30",
+              "units": 1
+            },
+            {
+              "outcome": "charged:1;replayed:0",
+              "highest": "80",
+              "spent": "50",
+              "units": 2
+            },
+            {
+              "outcome": "charged:0;replayed:1",
+              "highest": "80",
+              "spent": "50",
+              "units": 2
+            }
+          ]
+        }
+      }
     }
   ]
 }

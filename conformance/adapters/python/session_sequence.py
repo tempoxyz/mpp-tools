@@ -23,7 +23,20 @@ async def session_sequence(data: dict) -> dict:
         expiring_nonce_hash="0x" + "22" * 32,
     )
     channel_id = _channel.compute_channel_id(descriptor, chain_id=42431)
-    store = channel_store.from_store(MemoryStore())
+
+    class WriteFailure(Exception):
+        pass
+
+    class SessionMemory(MemoryStore):
+        fail_write = False
+
+        async def compare_and_set(self, key, expected, value):
+            if self.fail_write and value is not None:
+                raise WriteFailure
+            return await super().compare_and_set(key, expected, value)
+
+    memory = SessionMemory()
+    store = channel_store.from_store(memory)
     await store.update_channel(
         channel_id,
         lambda _: channel_store.ChannelState(
@@ -67,6 +80,7 @@ async def session_sequence(data: dict) -> dict:
     results = []
     for step in data["steps"]:
         action = step["action"]
+        memory.fail_write = action in ("failCharge", "failVoucher")
         if action == "quoteClose":
             current = await store.get_channel(channel_id)
             if current is None:
@@ -104,23 +118,28 @@ async def session_sequence(data: dict) -> dict:
                 outcome = "loaded"
             except verification.VerificationFailedError as exc:
                 outcome = type(exc).__name__
-        elif action in ("charge", "race"):
+        elif action in ("charge", "race", "failCharge"):
             amount = int(step["amount"])
-            attempts = await asyncio.gather(
-                *(
-                    channel_store.deduct_from_channel(store, channel_id, amount, idempotency_key=step.get("key"))
-                    for _ in range(2 if action == "race" else 1)
+            try:
+                attempts = await asyncio.gather(
+                    *(
+                        channel_store.deduct_from_channel(store, channel_id, amount, idempotency_key=step.get("key"))
+                        for _ in range(2 if action == "race" else 1)
+                    )
                 )
-            )
-            outcome = f"charged:{sum(r.ok and not r.replayed for r in attempts)}"
-            if "key" in step:
-                outcome += f";replayed:{sum(r.ok and r.replayed for r in attempts)}"
+                outcome = f"charged:{sum(r.ok and not r.replayed for r in attempts)}"
+                if "key" in step:
+                    outcome += f";replayed:{sum(r.ok and r.replayed for r in attempts)}"
+            except WriteFailure:
+                outcome = "writeFailed"
         else:
             try:
                 receipt = await submit(
                     int(step["amount"]), other if action == "wrongSigner" else payer, int(action == "closing")
                 )
                 outcome = f"accepted:{receipt.accepted_cumulative}"
+            except WriteFailure:
+                outcome = "writeFailed"
             except (
                 verification.VerificationFailedError,
                 verification.AmountExceedsDepositError,

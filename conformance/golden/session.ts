@@ -7,8 +7,8 @@ import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
 type Step =
 	| { action: 'quoteClose'; amount: string; settled: string; deposit: string }
 	| { action: 'load'; change?: 'payer' | 'payee' | 'operator' | 'token' | 'authorizedSigner' | 'salt' | 'expiringNonceHash' | 'chainId' | 'escrow' }
-	| { action: 'voucher' | 'wrongSigner' | 'closing'; amount: string }
-	| { action: 'charge' | 'race'; amount: string; key?: string }
+	| { action: 'voucher' | 'failVoucher' | 'wrongSigner' | 'closing'; amount: string }
+	| { action: 'charge' | 'failCharge' | 'race'; amount: string; key?: string }
 
 /** Run signed voucher updates and deductions against one in-memory SDK channel. */
 export async function sessionSequence(input: { deposit: string; steps: Step[] }) {
@@ -24,7 +24,15 @@ export async function sessionSequence(input: { deposit: string; steps: Step[] })
 		expiringNonceHash: `0x${'22'.repeat(32)}` as Hex,
 	} as const
 	const channelId = Channel.computeId({ ...descriptor, chainId, escrow: escrowContract })
-	const store = ChannelStore.fromStore(Store.memory())
+	const memory = Store.memory()
+	const failure = new Error('Simulated session write failure')
+	let failWrite = false
+	const update: typeof memory.update = (key, fn) => memory.update(key, (current) => {
+		const change = fn(current)
+		if (failWrite && change.op === 'set') throw failure
+		return change
+	})
+	const store = ChannelStore.fromStore({ ...memory, update })
 	const deposit = BigInt(input.deposit)
 	await store.updateChannel(channelId, () => ({
 		...descriptor, descriptor, backend: 'precompile', chainId, channelId, escrowContract,
@@ -35,6 +43,7 @@ export async function sessionSequence(input: { deposit: string; steps: Step[] })
 	const results = []
 	for (const step of input.steps) {
 		const { action } = step
+		failWrite = action === 'failVoucher' || action === 'failCharge'
 		let outcome: string
 		if (action === 'quoteClose') {
 			const channel = await store.getChannel(channelId)
@@ -67,13 +76,18 @@ export async function sessionSequence(input: { deposit: string; steps: Step[] })
 				if (!(error instanceof Error)) throw error
 				outcome = error.constructor.name
 			}
-		} else if (action === 'charge' || action === 'race') {
+		} else if (action === 'charge' || action === 'race' || action === 'failCharge') {
 			const deduct = () => ChannelStore.deductFromChannel(store, channelId, BigInt(step.amount),
 				step.key ? { idempotencyKey: step.key } : undefined)
-			const attempts = action === 'race' ? await Promise.all([deduct(), deduct()]) : [await deduct()]
-			const charged = attempts.filter((result) => result.ok && !result.replayed).length
-			const replayed = attempts.filter((result) => result.ok && result.replayed).length
-			outcome = 'charged:' + charged + (step.key ? ';replayed:' + replayed : '')
+			try {
+				const attempts = action === 'race' ? await Promise.all([deduct(), deduct()]) : [await deduct()]
+				const charged = attempts.filter((result) => result.ok && !result.replayed).length
+				const replayed = attempts.filter((result) => result.ok && result.replayed).length
+				outcome = 'charged:' + charged + (step.key ? ';replayed:' + replayed : '')
+			} catch (error) {
+				if (error !== failure) throw error
+				outcome = 'writeFailed'
+			}
 		} else {
 			const message = { channelId, cumulativeAmount: BigInt(step.amount) }
 			const signature = await (action === 'wrongSigner' ? other : signer).signTypedData({
@@ -92,7 +106,7 @@ export async function sessionSequence(input: { deposit: string; steps: Step[] })
 				outcome = 'accepted:' + receipt.acceptedCumulative
 			} catch (error) {
 				if (!(error instanceof Error)) throw error
-				outcome = error.constructor.name
+				outcome = error === failure ? 'writeFailed' : error.constructor.name
 			}
 		}
 		const state = await store.getChannel(channelId)
