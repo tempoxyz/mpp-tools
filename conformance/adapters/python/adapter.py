@@ -1555,6 +1555,13 @@ async def create_tempo_charge_credential_node(input_value: dict):
 def run_adapter_request(request: dict, legacy=run_legacy_subprocess):
     op = request.get("op")
     input_value = request.get("input")
+    if op == "tempo.session.sequence":
+        from session_sequence import session_sequence
+
+        try:
+            return adapter_success(asyncio.run(session_sequence(input_value)))
+        except Exception:
+            return adapter_error("Cannot run session sequence", "verification_error")
     if op == "tempo.charge.credential":
         return asyncio.run(create_tempo_charge_credential(input_value))
     if op == "tempo.charge.credential_node":

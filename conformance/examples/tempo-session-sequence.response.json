@@ -1,0 +1,37 @@
+{
+  "ok": true,
+  "value": {
+    "results": [
+      {
+        "outcome": "accepted:60",
+        "highest": "60",
+        "spent": "0",
+        "units": 0
+      },
+      {
+        "outcome": "charged:2",
+        "highest": "60",
+        "spent": "60",
+        "units": 2
+      },
+      {
+        "outcome": "charged:0",
+        "highest": "60",
+        "spent": "60",
+        "units": 2
+      },
+      {
+        "outcome": "accepted:60",
+        "highest": "60",
+        "spent": "60",
+        "units": 2
+      },
+      {
+        "outcome": "charged:0",
+        "highest": "60",
+        "spent": "60",
+        "units": 2
+      }
+    ]
+  }
+}

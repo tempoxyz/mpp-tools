@@ -207,6 +207,7 @@ Required for vector conformance:
 | `tempo.fee_payer.cosign` | fee-payer transaction params plus sponsor config | cosigned transaction summary |
 | `tempo.charge.validate_transaction` | fee-payer transaction params, sponsor config, challenge and request | `{ "mode": "pull", "payer": string }` |
 | `tempo.receipt.verify` | Tempo credential plus receipt fixture | `{ "status": "success", "reference": string }` |
+| `tempo.session.sequence` | deposit and ordered voucher or charge steps | outcome, highest voucher, spend and units after each step |
 | `tempo.receipt.verify_sequence` | ordered `steps`, each a `tempo.receipt.verify` input | `{ "results": StepResult[] }` |
 | `tempo.proof.verify` | zero-amount Tempo proof credential plus AccountKeychain fixture | `{ "status": "success", "reference": string }` |
 | `stripe.external_id_binding` | Stripe request, credential payload, and PaymentIntent fixture | verification outcome |
@@ -217,6 +218,13 @@ Required for vector conformance:
 `tempo.receipt.verify` is an optional staged vector capability. Adapters that do
 not advertise it are skipped; passing it demonstrates conformance for supplied
 receipt fixture verification, not full signed Tempo transaction verification.
+
+`tempo.session.sequence` starts one funded v2 channel with zero spend. The SDK
+verifies locally signed vouchers against a supplied deposit. `wrongSigner` uses
+another account and `closing` supplies a pending close for that read. A `race`
+starts two equal deductions together; compare their success count, not order.
+Read the store after each step, including rejections. This tests SDK accounting,
+not HTTP status codes, durable storage or on-chain settlement.
 
 `tempo.receipt.verify_sequence` is optional and staged too. The adapter verifies
 each step's credential against its receipt fixture, in order, with one replay

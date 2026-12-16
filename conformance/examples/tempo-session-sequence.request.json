@@ -1,0 +1,29 @@
+{
+  "schema": 1,
+  "op": "tempo.session.sequence",
+  "input": {
+    "deposit": "100",
+    "steps": [
+      {
+        "action": "voucher",
+        "amount": "60"
+      },
+      {
+        "action": "race",
+        "amount": "30"
+      },
+      {
+        "action": "charge",
+        "amount": "1"
+      },
+      {
+        "action": "voucher",
+        "amount": "60"
+      },
+      {
+        "action": "race",
+        "amount": "1"
+      }
+    ]
+  }
+}

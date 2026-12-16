@@ -1,0 +1,198 @@
+{
+  "version": "1.0.0",
+  "spec_ref": "Tempo Session: Idempotency and Voucher Verification",
+  "description": "Signed voucher acceptance and atomic balance deduction in one session.",
+  "commands": {
+    "operation": "tempo.session.sequence"
+  },
+  "scenarios": [
+    {
+      "name": "race_retry_reject_recover",
+      "description": "Only one racing charge fits. A retry is idempotent and rejected vouchers leave the next valid advance usable.",
+      "tags": [
+        "tempo",
+        "session"
+      ],
+      "adapters": [
+        "typescript",
+        "python"
+      ],
+      "input": {
+        "deposit": "100",
+        "steps": [
+          {
+            "action": "voucher",
+            "amount": "50"
+          },
+          {
+            "action": "race",
+            "amount": "40"
+          },
+          {
+            "action": "voucher",
+            "amount": "50"
+          },
+          {
+            "action": "voucher",
+            "amount": "49"
+          },
+          {
+            "action": "voucher",
+            "amount": "101"
+          },
+          {
+            "action": "wrongSigner",
+            "amount": "60"
+          },
+          {
+            "action": "closing",
+            "amount": "60"
+          },
+          {
+            "action": "voucher",
+            "amount": "80"
+          },
+          {
+            "action": "charge",
+            "amount": "40"
+          }
+        ]
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "results": [
+            {
+              "outcome": "accepted:50",
+              "highest": "50",
+              "spent": "0",
+              "units": 0
+            },
+            {
+              "outcome": "charged:1",
+              "highest": "50",
+              "spent": "40",
+              "units": 1
+            },
+            {
+              "outcome": "accepted:50",
+              "highest": "50",
+              "spent": "40",
+              "units": 1
+            },
+            {
+              "outcome": "VerificationFailedError",
+              "highest": "50",
+              "spent": "40",
+              "units": 1
+            },
+            {
+              "outcome": "AmountExceedsDepositError",
+              "highest": "50",
+              "spent": "40",
+              "units": 1
+            },
+            {
+              "outcome": "InvalidSignatureError",
+              "highest": "50",
+              "spent": "40",
+              "units": 1
+            },
+            {
+              "outcome": "ChannelClosedError",
+              "highest": "50",
+              "spent": "40",
+              "units": 1
+            },
+            {
+              "outcome": "accepted:80",
+              "highest": "80",
+              "spent": "40",
+              "units": 1
+            },
+            {
+              "outcome": "charged:1",
+              "highest": "80",
+              "spent": "80",
+              "units": 2
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "exact_balance",
+      "description": "Both deductions fit exactly. Another charge must not spend past the voucher even when deposit remains.",
+      "tags": [
+        "tempo",
+        "session"
+      ],
+      "adapters": [
+        "typescript",
+        "python"
+      ],
+      "input": {
+        "deposit": "100",
+        "steps": [
+          {
+            "action": "voucher",
+            "amount": "60"
+          },
+          {
+            "action": "race",
+            "amount": "30"
+          },
+          {
+            "action": "charge",
+            "amount": "1"
+          },
+          {
+            "action": "voucher",
+            "amount": "60"
+          },
+          {
+            "action": "race",
+            "amount": "1"
+          }
+        ]
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "results": [
+            {
+              "outcome": "accepted:60",
+              "highest": "60",
+              "spent": "0",
+              "units": 0
+            },
+            {
+              "outcome": "charged:2",
+              "highest": "60",
+              "spent": "60",
+              "units": 2
+            },
+            {
+              "outcome": "charged:0",
+              "highest": "60",
+              "spent": "60",
+              "units": 2
+            },
+            {
+              "outcome": "accepted:60",
+              "highest": "60",
+              "spent": "60",
+              "units": 2
+            },
+            {
+              "outcome": "charged:0",
+              "highest": "60",
+              "spent": "60",
+              "units": 2
+            }
+          ]
+        }
+      }
+    }
+  ]
+}
