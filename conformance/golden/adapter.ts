@@ -708,6 +708,75 @@ async function validateTempoChargeTransaction(input: TempoChargeValidateTransact
 	return result
 }
 
+type SubscriptionTerms = {
+	periodCount: string
+	periodUnit: string
+	change?: 'amount' | 'currency' | 'recipient' | 'period' | 'expiry' | 'chain' | 'address' | 'keyType' | 'challenge'
+}
+
+/** Check period parsing, then compare a locally signed grant against the requested terms. */
+async function subscriptionTerms(input: SubscriptionTerms): Promise<AdapterResponse> {
+	const { Methods, Subscription } = await import('mppx/tempo')
+	const { KeyAuthorization } = await import('ox/tempo')
+	const { generatePrivateKey } = await import('viem/accounts')
+	const chainId = 42431
+	const accessKey = { accessKeyAddress: '0x1111111111111111111111111111111111111111', keyType: 'secp256k1' } as const
+	const parsed = Methods.subscription.schema.request.safeParse({
+		accessKey,
+		amount: '1',
+		chainId,
+		currency: '0x20c0000000000000000000000000000000000000',
+		decimals: 6,
+		periodCount: input.periodCount,
+		periodUnit: input.periodUnit,
+		recipient: '0x2222222222222222222222222222222222222222',
+		subscriptionExpires: '2099-01-01T00:00:00Z',
+	})
+	if (!parsed.success) return adapterSuccess({ status: 'invalidPeriod' })
+	const request = parsed.data
+	const periodSeconds = Subscription.toSubscriptionPeriodSeconds(request)
+	const account = privateKeyToAccount(generatePrivateKey())
+	const params = { accessKey, chainId, challengeId: Buffer.alloc(32, 5).toString('base64url'), request }
+	// Keep the wire signature: the SDK and adapter can use different ox scalar representations.
+	let signature: Hex | undefined
+	const grant = await Subscription.signSubscriptionKeyAuthorization({
+		...params,
+		account: {
+			async sign({ hash }) {
+				signature = await account.sign({ hash })
+				return signature
+			},
+		},
+	})
+	if (!grant || !signature) return adapterError('Cannot sign subscription grant', 'verification_error')
+	const { signature: _signature, ...terms } = grant
+	const encoded = KeyAuthorization.serialize(KeyAuthorization.from(terms, { signature }))
+	const payload = { type: 'keyAuthorization', signature: encoded } as const
+	// An unrelated signing or setup failure cannot satisfy a mismatch case.
+	const baseline = Subscription.verifySubscriptionKeyAuthorization({ ...params, payload })
+	if (!isAddressEqual(baseline.source.address, account.address))
+		return adapterError('Unexpected subscription signer', 'verification_error')
+	const expected: Parameters<typeof Subscription.verifySubscriptionKeyAuthorization>[0] = { ...params, payload, request: { ...request } }
+	switch (input.change) {
+		case 'amount': expected.request.amount = '2000000'; break
+		case 'currency': expected.request.currency = '0x20c0000000000000000000000000000000000001'; break
+		case 'recipient': expected.request.recipient = '0x3333333333333333333333333333333333333333'; break
+		case 'period': expected.request.periodCount = '2'; break
+		case 'expiry': expected.request.subscriptionExpires = '2099-01-02T00:00:00Z'; break
+		case 'chain': expected.chainId = 4217; break
+		case 'address': expected.accessKey = { ...accessKey, accessKeyAddress: '0x4444444444444444444444444444444444444444' }; break
+		case 'keyType': expected.accessKey = { ...accessKey, keyType: 'p256' }; break
+		case 'challenge': expected.challengeId = Buffer.alloc(32, 6).toString('base64url'); break
+	}
+	try {
+		Subscription.verifySubscriptionKeyAuthorization(expected)
+		return adapterSuccess({ status: 'verified', periodSeconds })
+	} catch (error) {
+		if (!(error instanceof Errors.VerificationFailedError)) throw error
+		return adapterSuccess({ status: 'rejected', periodSeconds })
+	}
+}
+
 // Verifies a hash credential, serving the vector's receipt fixture.
 async function verifyTempoReceipt(input: TempoReceiptVerifyInput, store?: Store.AtomicStore): Promise<AdapterResponse> {
 	// Nodes always return each log's position in the block. mppx pairs a TIP-20
@@ -1371,6 +1440,13 @@ async function runAdapterRequest(request: { op: string; input: unknown }): Promi
 		}
 	}
 	if (request.op === 'http.server') return startHttpServer(request.input as HttpServerInput)
+	if (request.op === 'tempo.subscription.terms') {
+		try {
+			return await subscriptionTerms(request.input as SubscriptionTerms)
+		} catch {
+			return adapterError('Cannot check subscription terms', 'verification_error')
+		}
+	}
 	if (request.op === 'tempo.receipt.verify') return verifyTempoReceipt(request.input as TempoReceiptVerifyInput)
 	if (request.op === 'tempo.receipt.verify_sequence')
 		return verifyTempoReceiptSequence(request.input as TempoReceiptVerifySequenceInput)
