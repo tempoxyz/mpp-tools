@@ -1512,6 +1512,90 @@
           ]
         }
       }
+    },
+    {
+      "name": "recover_against_chain_balance",
+      "description": "Do not sign for a missing, fully settled or closing channel. Resume with exactly one unit available on chain.",
+      "tags": [
+        "tempo",
+        "session"
+      ],
+      "adapters": [
+        "typescript",
+        "python"
+      ],
+      "input": {
+        "deposit": "100",
+        "steps": [
+          {
+            "action": "voucher",
+            "amount": "30"
+          },
+          {
+            "action": "charge",
+            "amount": "30"
+          },
+          {
+            "action": "recover",
+            "change": "empty"
+          },
+          {
+            "action": "recover",
+            "change": "exhausted"
+          },
+          {
+            "action": "recover",
+            "change": "closing"
+          },
+          {
+            "action": "recover",
+            "change": "exact"
+          }
+        ]
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "results": [
+            {
+              "outcome": "accepted:30",
+              "highest": "30",
+              "spent": "0",
+              "units": 0
+            },
+            {
+              "outcome": "charged:1",
+              "highest": "30",
+              "spent": "30",
+              "units": 1
+            },
+            {
+              "outcome": "refused",
+              "highest": "30",
+              "spent": "30",
+              "units": 1
+            },
+            {
+              "outcome": "refused",
+              "highest": "30",
+              "spent": "30",
+              "units": 1
+            },
+            {
+              "outcome": "refused",
+              "highest": "30",
+              "spent": "30",
+              "units": 1
+            },
+            {
+              "outcome": "recovered:31",
+              "highest": "30",
+              "spent": "30",
+              "units": 1
+            }
+          ]
+        }
+      }
     }
   ]
 }

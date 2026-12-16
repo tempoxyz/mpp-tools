@@ -10,7 +10,7 @@ import { tempoModerato } from 'viem/chains'
 type Step =
 	| { action: 'invalidPayloads' }
 	| { action: 'negotiate' }
-	| { action: 'recover'; change?: 'salt' | 'channelId' | 'chainId' | 'escrow' }
+	| { action: 'recover'; change?: 'empty' | 'closing' | 'exhausted' | 'exact' | 'salt' | 'channelId' | 'chainId' | 'escrow' }
 	| { action: 'stream' | 'cancelStream'; amount: string }
 	| { action: 'extensions' }
 	| { action: 'quoteClose'; amount: string; settled: string; deposit: string }
@@ -143,6 +143,11 @@ export async function sessionSequence(input: { delegated?: boolean; deposit: str
 					...descriptor, chainId: change === 'chainId' ? 4217 : chainId,
 					escrow: change === 'escrow' ? zeroAddress : escrowContract,
 				})
+			const settled = change === 'exhausted' || change === 'exact' || change === 'closing' ? state.highestVoucherAmount : 0n
+			const balance = change === 'empty' ? 0n : change === 'exhausted' ? settled :
+				change === 'exact' || change === 'closing' ? settled + 1n : deposit
+			const reason = change === 'empty' ? 'closed or not found' : change === 'closing' ? 'pending close request' :
+				change === 'exhausted' ? 'exceeds on-chain channel deposit' : undefined
 			let reads = 0
 			let signs = 0
 			const client = createClient({
@@ -152,7 +157,7 @@ export async function sessionSequence(input: { delegated?: boolean; deposit: str
 						reads++
 						if (method !== 'eth_call' || params[0].to.toLowerCase() !== escrowContract.toLowerCase() ||
 							!params[0].data.endsWith(channelId.slice(2))) throw new Error('Unexpected channel read')
-						return encodeAbiParameters([{ type: 'uint96' }, { type: 'uint96' }, { type: 'uint32' }], [0n, deposit, 0])
+						return encodeAbiParameters([{ type: 'uint96' }, { type: 'uint96' }, { type: 'uint32' }], [settled, balance, change === 'closing' ? 1 : 0])
 					},
 				}, { retryCount: 0 }),
 			})
@@ -188,10 +193,10 @@ export async function sessionSequence(input: { delegated?: boolean; deposit: str
 			} else try {
 				header = await buyer.createCredential({ challenge, context: {} })
 			} catch (error) {
-				if (!change || !(error instanceof Error) || !error.message.includes('channelId does not match descriptor') ||
-					reads !== 0 || signs !== 0) throw error
+				if (!change || !(error instanceof Error) || !error.message.includes(reason ?? 'channelId does not match descriptor') ||
+					reads !== (reason ? 1 : 0) || signs !== 0) throw error
 			}
-			if (change) {
+			if (change && change !== 'exact') {
 				if (header !== undefined) throw new Error('Recovered a mismatched channel')
 				outcome = 'refused'
 			} else {

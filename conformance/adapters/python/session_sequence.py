@@ -294,6 +294,14 @@ async def _recover(payer, state, change, *, negotiate):
             },
         },
     )
+    settled = amount - 1 if change in ("exhausted", "exact", "closing") else 0
+    balance = {"empty": 0, "exhausted": settled, "exact": amount, "closing": amount}.get(change, state.deposit)
+    closing = int(change == "closing")
+    reason = {
+        "empty": "closed or not found",
+        "closing": "pending close request",
+        "exhausted": "exceeds on-chain channel deposit",
+    }.get(change)
     reads = signs = 0
 
     class Buyer(TempoAccount):
@@ -324,7 +332,8 @@ async def _recover(payer, state, change, *, negotiate):
         ):
             raise RuntimeError("Unexpected channel read")
         return httpx.Response(
-            200, json={"id": body["id"], "jsonrpc": "2.0", "result": "0x" + f"{0:064x}{state.deposit:064x}{0:064x}"}
+            200,
+            json={"id": body["id"], "jsonrpc": "2.0", "result": "0x" + f"{settled:064x}{balance:064x}{closing:064x}"},
         )
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(rpc)) as client:
@@ -354,11 +363,16 @@ async def _recover(payer, state, change, *, negotiate):
             try:
                 header = await buyer.create_credential(CredentialParams(challenge=challenge))
             except ValueError as exc:
-                if not change or "channelId does not match descriptor" not in str(exc) or reads or signs:
+                if (
+                    not change
+                    or (reason or "channelId does not match descriptor") not in str(exc)
+                    or reads != int(reason is not None)
+                    or signs
+                ):
                     raise
                 return "refused"
-    if change:
-        raise RuntimeError("Recovered mismatched channel")
+    if change and change != "exact":
+        raise RuntimeError("Recovered unavailable channel")
     payload = Credential.from_authorization(header).payload
     if (
         reads != 1
