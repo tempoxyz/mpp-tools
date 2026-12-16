@@ -1,0 +1,182 @@
+{
+  "version": "1.0.0",
+  "spec_ref": "draft-payment-intent-subscription: Renewal, Subscription Identifier and Cancellation",
+  "description": "Start with only period 0 paid. Exercise the HTTP route in period 3 with a synthetic account resolver and renewal hook. For expiry, compare one millisecond before and exactly at expiry in period 3.",
+  "commands": {
+    "operation": "tempo.subscription.reuse"
+  },
+  "scenarios": [
+    {
+      "name": "canceled",
+      "description": "Reject unrelated account and changed price, renew once before access and refuse reuse when canceled.",
+      "tags": [
+        "subscription"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "end": "canceled"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "events": [
+            "renew:3",
+            "serve:due:3",
+            "serve:retry:3"
+          ],
+          "responses": [
+            {
+              "label": "unrelated",
+              "status": 402,
+              "period": 0,
+              "receipt": null
+            },
+            {
+              "label": "differentPrice",
+              "status": 402,
+              "period": 0,
+              "receipt": null
+            },
+            {
+              "label": "due",
+              "status": 200,
+              "period": 3,
+              "receipt": "c3Vi"
+            },
+            {
+              "label": "retry",
+              "status": 200,
+              "period": 3,
+              "receipt": "c3Vi"
+            },
+            {
+              "label": "canceled",
+              "status": 402,
+              "period": 3,
+              "receipt": null
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "revoked",
+      "description": "Reject unrelated account and changed price, renew once before access and refuse reuse when revoked.",
+      "tags": [
+        "subscription"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "end": "revoked"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "events": [
+            "renew:3",
+            "serve:due:3",
+            "serve:retry:3"
+          ],
+          "responses": [
+            {
+              "label": "unrelated",
+              "status": 402,
+              "period": 0,
+              "receipt": null
+            },
+            {
+              "label": "differentPrice",
+              "status": 402,
+              "period": 0,
+              "receipt": null
+            },
+            {
+              "label": "due",
+              "status": 200,
+              "period": 3,
+              "receipt": "c3Vi"
+            },
+            {
+              "label": "retry",
+              "status": 200,
+              "period": 3,
+              "receipt": "c3Vi"
+            },
+            {
+              "label": "revoked",
+              "status": 402,
+              "period": 3,
+              "receipt": null
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "expired",
+      "description": "Reject unrelated account and changed price, renew once before access and refuse reuse when expired.",
+      "tags": [
+        "subscription"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "end": "expired"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "events": [
+            "renew:3",
+            "serve:due:3",
+            "serve:retry:3",
+            "serve:beforeExpiry:3"
+          ],
+          "responses": [
+            {
+              "label": "unrelated",
+              "status": 402,
+              "period": 0,
+              "receipt": null
+            },
+            {
+              "label": "differentPrice",
+              "status": 402,
+              "period": 0,
+              "receipt": null
+            },
+            {
+              "label": "due",
+              "status": 200,
+              "period": 3,
+              "receipt": "c3Vi"
+            },
+            {
+              "label": "retry",
+              "status": 200,
+              "period": 3,
+              "receipt": "c3Vi"
+            },
+            {
+              "label": "beforeExpiry",
+              "status": 200,
+              "period": 3,
+              "receipt": "c3Vi"
+            },
+            {
+              "label": "expired",
+              "status": 402,
+              "period": 3,
+              "receipt": null
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

@@ -31,6 +31,7 @@
         "http.payment_redirect",
         "http.payment_request",
         "http.server",
+        "tempo.subscription.reuse",
         "tempo.subscription.renew_sequence",
         "stripe.external_id_binding",
         "stripe.charge.authorize",
@@ -196,6 +197,23 @@
       "additionalProperties": false,
       "properties": {
         "id": { "type": "string", "minLength": 1 }
+      }
+    },
+    "SubscriptionReuseInput": {
+      "type": "object", "required": ["end"], "additionalProperties": false,
+      "properties": { "end": { "enum": ["canceled", "revoked", "expired"] } }
+    },
+    "SubscriptionReuseOutput": {
+      "type": "object", "required": ["events", "responses"], "additionalProperties": false,
+      "properties": {
+        "events": { "type": "array", "items": { "type": "string" } },
+        "responses": { "type": "array", "items": {
+          "type": "object", "additionalProperties": false, "required": ["label", "status", "period", "receipt"],
+          "properties": {
+            "label": { "type": "string" }, "status": { "type": "integer" },
+            "period": { "type": "integer" }, "receipt": { "type": ["string", "null"] }
+          }
+        } }
       }
     },
     "SubscriptionRenewalInput": {

@@ -1741,6 +1741,80 @@ async function matchesBodyDigest(request: Request, header: string): Promise<bool
 const COUNTERS_PATH = '/.counters'
 
 
+type SubscriptionEnd = 'canceled' | 'revoked' | 'expired'
+
+async function subscriptionReuse(end: SubscriptionEnd): Promise<AdapterResponse> {
+	const { Subscription } = await import('mppx/tempo')
+	const store = Store.memory()
+	const records = Subscription.fromStore(store)
+	const now = Math.floor(Date.now() / 1000) * 1000
+	const at = (days: number) => new Date(now + days * 86_400_000).toISOString()
+	const currency = '0x20c0000000000000000000000000000000000000'
+	const recipient = '0x1111111111111111111111111111111111111111'
+	const subscriptionId = 'c3Vi'
+	// Period 3 is due. Expiry falls within that same period, so a refusal
+	// at the boundary cannot be explained by crossing into another period.
+	const subscriptionExpires = at(0.25)
+	await records.put({
+		subscriptionId, lookupKey: 'owner', amount: '1000000', billingAnchor: at(-3.5),
+		periodUnit: 'day', periodCount: '1', chainId: 42431, currency, recipient,
+		reference: '0x' + '22'.repeat(32), timestamp: at(-3.5), lastChargedPeriod: 0, subscriptionExpires,
+	})
+	const events: string[] = []
+	let identity = 'owner'
+	const method = tempo.subscription({
+		store, recipient, currency, chainId: 42431, decimals: 6,
+		// Stand in for the application's authenticated session, not a client-supplied ID.
+		resolve: () => ({ key: identity }),
+		async renew({ subscription, periodIndex }) {
+			events.push('renew:' + periodIndex)
+			const next = {
+				...subscription, lastChargedPeriod: periodIndex,
+				reference: ('0x' + '33'.repeat(32)) as Hex, timestamp: at(0),
+			}
+			return { subscription: next, receipt: Subscription.fromRecord(next) }
+		},
+	})
+	const server = Mppx.create({ methods: [method], realm: 'shop.example', secretKey: 'synthetic-conformance-local-test-only' })
+	const responses: { label: string; status: number; period: number; receipt: string | null | undefined }[] = []
+	const visit = async (label: string, amount = '1') => {
+		const route = server.tempo.subscription({ amount, periodUnit: 'day', periodCount: '1', subscriptionExpires })
+		const result = await route(new Request('https://shop.example/api'))
+		const stored = await records.get(subscriptionId)
+		if (!stored) throw new Error('Missing subscription')
+		if (result.status === 200) events.push('serve:' + label + ':' + stored.lastChargedPeriod)
+		const response = result.status === 200 ? await result.withReceipt(new Response('ok')) : result.challenge
+		responses.push({
+			label, status: response.status, period: stored.lastChargedPeriod,
+			receipt: response.headers.has('Payment-Receipt') ? Receipt.fromResponse(response).subscriptionId : null,
+		})
+	}
+	identity = 'other'
+	await visit('unrelated')
+	identity = 'owner'
+	await visit('differentPrice', '2')
+	await visit('due')
+	await visit('retry')
+	const active = await records.get(subscriptionId)
+	if (!active) throw new Error('Missing renewal')
+	if (end === 'expired') {
+		// The adapter process handles only this vector. Restore the clock even on failure.
+		const realNow = Date.now
+		try {
+			Date.now = () => Date.parse(subscriptionExpires) - 1
+			await visit('beforeExpiry')
+			Date.now = () => Date.parse(subscriptionExpires)
+			await visit(end)
+		} finally {
+			Date.now = realNow
+		}
+	} else {
+		await records.put({ ...active, ...(end === 'canceled' ? { canceledAt: at(0) } : { revokedAt: at(0) }) })
+		await visit(end)
+	}
+	return adapterSuccess({ events, responses })
+}
+
 type RenewalInput = {
 	state: 'due' | 'current' | 'expired' | 'revoked' | 'canceled'
 	failFirst: boolean
@@ -1987,6 +2061,13 @@ async function runAdapterRequest(request: { op: string; input: unknown }): Promi
 	}
 	if (request.op === 'tempo.charge.credential_node')
 		return createTempoChargeCredentialNode(request.input as TempoChargeCredentialNodeInput)
+	if (request.op === 'tempo.subscription.reuse') {
+		try {
+			return await subscriptionReuse((request.input as { end: SubscriptionEnd }).end)
+		} catch {
+			return adapterError('Unexpected subscription reuse outcome', 'verification_error')
+		}
+	}
 	if (request.op === 'tempo.subscription.renew_sequence') return renewalSequence(request.input as RenewalInput)
 	if (request.op === 'stripe.charge.authorize') return authorizeStripeCharge(request.input as StripeAuthorizeInput)
 	if (request.op === 'stripe.charge.verify') return verifyStripeCharge(request.input as StripeChargeVerifyInput)

@@ -1,0 +1,7 @@
+{
+  "schema": 1,
+  "op": "tempo.subscription.reuse",
+  "input": {
+    "end": "canceled"
+  }
+}

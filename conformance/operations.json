@@ -98,6 +98,14 @@
       "comparison": "exact",
       "description": "Generate a deterministic challenge id from canonical challenge id parameters."
     },
+    "tempo.subscription.reuse": {
+      "category": "vector",
+      "inputRef": "protocol.schema.json#/$defs/SubscriptionReuseInput",
+      "successRef": "protocol.schema.json#/$defs/SubscriptionReuseOutput",
+      "errorTypes": ["verification_error"],
+      "comparison": "exact",
+      "description": "Check a subscription route before and after one renewal, then at cancellation, revocation or expiry."
+    },
     "tempo.subscription.renew_sequence": {
       "category": "vector",
       "inputRef": "protocol.schema.json#/$defs/SubscriptionRenewalInput",

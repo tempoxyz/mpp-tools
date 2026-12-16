@@ -53,6 +53,10 @@
       "then": { "properties": { "input": { "$ref": "protocol.schema.json#/$defs/ChallengeIdInput" } } }
     },
     {
+      "if": { "properties": { "op": { "const": "tempo.subscription.reuse" } }, "required": ["op"] },
+      "then": { "properties": { "input": { "$ref": "protocol.schema.json#/$defs/SubscriptionReuseInput" } } }
+    },
+    {
       "if": { "properties": { "op": { "const": "tempo.subscription.renew_sequence" } }, "required": ["op"] },
       "then": { "properties": { "input": { "$ref": "protocol.schema.json#/$defs/SubscriptionRenewalInput" } } }
     },
