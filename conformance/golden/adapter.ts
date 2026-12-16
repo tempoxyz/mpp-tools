@@ -49,6 +49,7 @@ import {
 	parseAbi,
 	parseAbiParameters,
 	parseEventLogs,
+	recoverTypedDataAddress,
 	size,
 	zeroAddress,
 } from 'viem'
@@ -1971,6 +1972,74 @@ async function mcpSequence({ method }: { method: string }): Promise<AdapterRespo
 	throw new Error('Missing retry')
 }
 
+type EvmAuthorization = { scenario: 'valid' | 'network' | 'currency' | 'amount' | 'split' | 'hash' }
+
+async function evmAuthorization({ scenario }: EvmAuthorization): Promise<AdapterResponse> {
+	const { charge } = await import('mppx/evm/client')
+	const signer = privateKeyToAccount(generatePrivateKey())
+	let calls = 0
+	const account: typeof signer = {
+		...signer,
+		signTypedData(data) {
+			calls++
+			return signer.signTypedData(data)
+		},
+	}
+	const currency = '0x1111111111111111111111111111111111111111'
+	const recipient = '0x2222222222222222222222222222222222222222'
+	const deadline = Math.floor(Date.now() / 1000) + 300
+	const limit = '9007199254740995'
+	const method = charge({
+		account, networks: [8453], currencies: [currency],
+		authorization: { name: 'Test USD', version: '2' }, maxAtomicAmount: limit,
+	})
+	const challenge = Challenge.from({
+		id: 'evm-test', method: 'evm', intent: 'charge', realm: 'shop.example',
+		expires: new Date(deadline * 1000).toISOString(),
+		request: {
+			amount: scenario === 'amount' ? '9007199254740996' : limit,
+			currency: scenario === 'currency' ? recipient : currency, recipient,
+			methodDetails: {
+				decimals: 6, chainId: scenario === 'network' ? 1 : 8453,
+				credentialTypes: scenario === 'hash' ? ['hash' as const] : ['authorization' as const],
+				...(scenario === 'split' ? { splits: [{ amount: '1', recipient }] } : {}),
+			},
+		},
+	})
+	let encoded: string
+	try {
+		encoded = await method.createCredential({ context: {}, challenge: { ...challenge, method: 'evm', intent: 'charge' } })
+	} catch (error) {
+		const reasons = {
+			network: 'EVM chain ID is not allowed:',
+			currency: 'EVM currency is not allowed:',
+			amount: 'EVM charge amount exceeds maxAtomicAmount',
+			split: 'EVM authorization does not support payment splits',
+			hash: 'EVM authorization is not accepted by this challenge',
+		}
+		if (scenario === 'valid' || !(error instanceof Error) || !error.message.startsWith(reasons[scenario])) throw error
+		return adapterSuccess({ calls, outcome: 'refused' })
+	}
+	const p = Credential.deserialize(encoded).payload as Record<string, string>
+	if (p.type !== 'authorization' || p.from !== signer.address || p.to !== recipient ||
+		p.value !== limit || p.validAfter !== '0' || p.validBefore !== String(deadline) ||
+		!/^0x[0-9a-fA-F]{64}$/.test(p.nonce)) throw new Error('Unexpected authorization fields')
+	const recovered = await recoverTypedDataAddress({
+		domain: { name: 'Test USD', version: '2', chainId: 8453, verifyingContract: currency },
+		primaryType: 'TransferWithAuthorization',
+		types: { TransferWithAuthorization: [
+			{ name: 'from', type: 'address' }, { name: 'to', type: 'address' },
+			{ name: 'value', type: 'uint256' }, { name: 'validAfter', type: 'uint256' },
+			{ name: 'validBefore', type: 'uint256' }, { name: 'nonce', type: 'bytes32' },
+		] },
+		message: { from: signer.address, to: recipient, value: BigInt(limit), validAfter: 0n,
+			validBefore: BigInt(deadline), nonce: p.nonce as Hex },
+		signature: p.signature as Hex,
+	})
+	if (!isAddressEqual(recovered, signer.address)) throw new Error('Unexpected signer')
+	return adapterSuccess({ calls, outcome: 'verified' })
+}
+
 type DiscoveryPricing = { advertised: string; prices: string[]; limit: string }
 
 async function discoveryPricing(input: DiscoveryPricing): Promise<AdapterResponse> {
@@ -2217,6 +2286,13 @@ async function runAdapterRequest(request: { op: string; input: unknown }): Promi
 			return await mcpChoice(request.input as McpChoice)
 		} catch {
 			return adapterError('Unexpected MCP offer selection or binding result', 'verification_error')
+		}
+	}
+	if (request.op === 'evm.charge.authorization') {
+		try {
+			return await evmAuthorization(request.input as EvmAuthorization)
+		} catch {
+			return adapterError('Unexpected EVM authorization outcome', 'verification_error')
 		}
 	}
 	if (request.op === 'discovery.pricing') {

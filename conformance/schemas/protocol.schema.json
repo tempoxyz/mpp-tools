@@ -6,6 +6,7 @@
     "Operation": {
       "type": "string",
       "enum": [
+        "evm.charge.authorization",
         "discovery.pricing",
         "evm.charge.verification",
         "discovery.operations",
@@ -72,6 +73,17 @@
     "JsonObject": {
       "type": "object",
       "additionalProperties": true
+    },
+    "EvmAuthorizationInput": {
+      "type": "object", "required": ["scenario"], "additionalProperties": false,
+      "properties": { "scenario": { "enum": ["valid", "network", "currency", "amount", "split", "hash"] } }
+    },
+    "EvmAuthorizationOutput": {
+      "type": "object", "required": ["calls", "outcome"], "additionalProperties": false,
+      "properties": {
+        "calls": { "type": "integer", "minimum": 0 },
+        "outcome": { "enum": ["refused", "verified"] }
+      }
     },
     "DiscoveryPrice": { "type": "string", "pattern": "^[1-9][0-9]{0,7}$" },
     "DiscoveryPricingInput": {

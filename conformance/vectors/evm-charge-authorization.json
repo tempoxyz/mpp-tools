@@ -1,0 +1,130 @@
+{
+  "version": "1.0.0",
+  "spec_ref": "draft-evm-charge-00: Authorization Constraints and Amount Verification",
+  "description": "Verify a local EVM authorization and pre-signing refusals.",
+  "commands": {
+    "operation": "evm.charge.authorization"
+  },
+  "scenarios": [
+    {
+      "name": "authorization_valid",
+      "description": "Recover the signer at the exact limit above the safe integer range.",
+      "tags": [
+        "evm"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "scenario": "valid"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "calls": 1,
+          "outcome": "verified"
+        }
+      }
+    },
+    {
+      "name": "authorization_network",
+      "description": "Refuse a different chain.",
+      "tags": [
+        "evm"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "scenario": "network"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "calls": 0,
+          "outcome": "refused"
+        }
+      }
+    },
+    {
+      "name": "authorization_currency",
+      "description": "Refuse a different token.",
+      "tags": [
+        "evm"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "scenario": "currency"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "calls": 0,
+          "outcome": "refused"
+        }
+      }
+    },
+    {
+      "name": "authorization_amount",
+      "description": "Refuse one atomic unit over the limit.",
+      "tags": [
+        "evm"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "scenario": "amount"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "calls": 0,
+          "outcome": "refused"
+        }
+      }
+    },
+    {
+      "name": "authorization_split",
+      "description": "Refuse a split payment.",
+      "tags": [
+        "evm"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "scenario": "split"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "calls": 0,
+          "outcome": "refused"
+        }
+      }
+    },
+    {
+      "name": "authorization_hash",
+      "description": "Refuse a hash-only offer.",
+      "tags": [
+        "evm"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "scenario": "hash"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "calls": 0,
+          "outcome": "refused"
+        }
+      }
+    }
+  ]
+}

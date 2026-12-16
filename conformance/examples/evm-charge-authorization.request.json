@@ -1,0 +1,7 @@
+{
+  "schema": 1,
+  "op": "evm.charge.authorization",
+  "input": {
+    "scenario": "valid"
+  }
+}

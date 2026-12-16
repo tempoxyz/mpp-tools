@@ -221,6 +221,20 @@ listed path and method. Retain the same client as the live price changes.
 Only the current Challenge supplies terms to the spending policy. Both the
 payment method and HTTP transport are local stand-ins.
 
+Optional EVM charge vector:
+
+| Operation | Input | Output |
+|---|---|---|
+| `evm.charge.authorization` | EVM Charge scenario | signing call count and verified or refused outcome |
+
+For `evm.charge.authorization`, use a fresh local signer, Base (8453), a
+single allowed token and an atomic limit of 9007199254740995. At the limit,
+check the Credential fields and recover the signer from the EIP-3009 message
+using the configured domain, recipient, exact amount, zero start, Challenge
+expiry and returned nonce. Do not return signing material. Refuse a different
+chain or token, one unit over the limit, splits or a hash-only offer before
+signing. No RPC or settlement is involved.
+
 Required for vector conformance:
 
 | Operation | Input | Output |

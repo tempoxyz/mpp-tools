@@ -2,6 +2,14 @@
   "$schema": "./schemas/operation-registry.schema.json",
   "schema": 1,
   "operations": {
+    "evm.charge.authorization": {
+      "category": "vector",
+      "inputRef": "protocol.schema.json#/$defs/EvmAuthorizationInput",
+      "successRef": "protocol.schema.json#/$defs/EvmAuthorizationOutput",
+      "errorTypes": ["verification_error"],
+      "comparison": "exact",
+      "description": "Check EVM authorization signing and client policy refusals."
+    },
     "discovery.pricing": {
       "category": "vector",
       "inputRef": "protocol.schema.json#/$defs/DiscoveryPricingInput",
