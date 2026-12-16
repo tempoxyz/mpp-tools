@@ -616,4 +616,58 @@ async def session_top_up(data: dict, key: str) -> dict:
         if receipt.status != "success" or receipt.channel_id != cid or receipt.challenge_id != fresh.id:
             raise ValueError("Unexpected top-up receipt")
         deposits.append(await deposit())
-        return {"deposits": deposits, "status": response.status, "freshChallenge": replacement.id != fresh.id}
+        # Inspect a new sponsored offer locally. Never submit its signed envelope.
+        offer = await challenge()
+        offer.request["methodDetails"]["feePayer"] = True
+        signed = await buyer.create_credential(CredentialParams(challenge=offer, context=context))
+        sender_matches = _top_up_sender_matches(Credential.from_authorization(signed).payload, cid, key)
+        if await deposit() != deposits[-1]:
+            raise ValueError("Unexpected deposit change")
+        return {
+            "deposits": deposits,
+            "senderMatches": sender_matches,
+            "status": response.status,
+            "freshChallenge": replacement.id != fresh.id,
+        }
+
+
+def _top_up_sender_matches(payload: dict, cid: str, key: str) -> list[bool]:
+    import rlp
+    from eth_utils import keccak
+
+    raw = bytes.fromhex(payload["transaction"].removeprefix("0x"))
+    if (
+        payload["action"] != "topUp"
+        or payload["channelId"] != cid
+        or payload["additionalDeposit"] != "17"
+        or raw[0] != 0x78
+    ):
+        raise ValueError("Expected sponsored top-up")
+    fields = rlp.decode(raw[1:])
+    sender = Account.from_key(key).address.lower()
+    signature = fields.pop()
+    if len(signature) != 65 or int.from_bytes(fields[0], "big") != 1337 or "0x" + fields[11].hex() != sender:
+        raise ValueError("Unexpected top-up sender or chain")
+    [(to, value, call)] = fields[4]
+    if (
+        "0x" + to.hex() != protocol.ESCROW_ADDRESS.lower()
+        or value
+        or len(call) != 260
+        or call[:4].hex() != "dc48471e"
+        or int.from_bytes(call[-32:], "big") != 17
+    ):
+        raise ValueError("Unexpected top-up call")
+
+    def matches(domain: int, token: bytes, payer: bytes) -> bool:
+        inputs = fields.copy()
+        inputs[10], inputs[11] = token, payer
+        digest = keccak(bytes([domain]) + rlp.encode(inputs))
+        return Account._recover_hash(digest, signature=signature).lower() == sender
+
+    token = bytes.fromhex("20c0000000000000000000000000000000000000")
+    return [
+        matches(0x76, b"", bytes(1)),
+        matches(0x78, b"", bytes(1)),
+        matches(0x76, b"", b""),
+        matches(0x76, token, bytes(1)),
+    ]
