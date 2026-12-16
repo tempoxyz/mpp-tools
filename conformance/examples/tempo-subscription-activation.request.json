@@ -1,0 +1,7 @@
+{
+  "schema": 1,
+  "op": "tempo.subscription.activation",
+  "input": {
+    "subscriptionId": "c3Vic2NyaXB0aW9uLTEyMw"
+  }
+}

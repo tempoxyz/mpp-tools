@@ -844,6 +844,67 @@ async function validateTempoChargeTransaction(input: TempoChargeValidateTransact
 	return result
 }
 
+async function subscriptionActivation({ subscriptionId }: { subscriptionId: string }): Promise<AdapterResponse> {
+	const { Subscription } = await import('mppx/tempo')
+	const account = privateKeyToAccount(generatePrivateKey())
+	const accessKey = { accessKeyAddress: '0x1111111111111111111111111111111111111111', keyType: 'secp256k1' } as const
+	const recipient = '0x2222222222222222222222222222222222222222'
+	const currency = '0x20c0000000000000000000000000000000000000'
+	const getClient = () => createClient({
+		chain: { ...tempoChain, id: 42431 },
+		transport: custom({
+			async request({ method }: { method: string }) {
+				// The local signer has no configurable-account commitment.
+				if (method === 'eth_call') return '0x' + '00'.repeat(32)
+				throw new Error('Unexpected activation RPC')
+			},
+		}),
+	})
+	let activations = 0
+	const store = Store.memory()
+	const method = tempo.subscription({
+		getClient, store, recipient, currency, decimals: 6, chainId: 42431, requireCredential: true,
+		resolve: () => ({ key: 'lookup', accessKey }),
+		async activate({ request, source }) {
+			activations++
+			if (!source || !isAddressEqual(source.address, account.address)) throw new Error('Unexpected payer')
+			const now = new Date().toISOString()
+			const subscription = {
+				...request, chainId: 42431, lookupKey: 'lookup', subscriptionId,
+				reference: ('0x' + '11'.repeat(32)) as Hex, billingAnchor: now, timestamp: now,
+				lastChargedPeriod: 0, payer: source,
+			}
+			return { subscription, receipt: Subscription.fromRecord(subscription) }
+		},
+	})
+	const server = Mppx.create({ methods: [method], realm: 'shop.example', secretKey: 'synthetic-conformance-local-test-only' })
+	const route = server.tempo.subscription({
+		amount: '1', periodUnit: 'day', periodCount: '1', subscriptionExpires: '2030-01-01T00:00:00Z',
+	})
+	const url = 'https://shop.example/api'
+	const first = await route(new Request(url))
+	if (first.status !== 402) throw new Error('Expected subscription Challenge')
+	const challenge = Challenge.fromResponse(first.challenge, { methods: [method[0]] })
+	const buyer = Client.tempo.subscription({ account, getClient })
+	const header = await buyer.createCredential({ challenge, context: {} })
+	const pay = () => route(new Request(url, { headers: { Authorization: header } }))
+	const race = await Promise.all([pay(), pay()])
+	const replay = await pay()
+	const responses = []
+	for (const result of [first, ...race.sort((a, b) => a.status - b.status), replay]) {
+		const response = result.status === 200 ? await result.withReceipt(new Response('ok')) : result.challenge
+		const receipt = response.headers.has('Payment-Receipt') ? Receipt.fromResponse(response) : null
+		responses.push({
+			status: response.status,
+			cache: response.headers.get('Cache-Control'),
+			hasChallenge: response.status === 402 && Boolean(Challenge.fromResponse(response).id),
+			receipt: receipt && { status: receipt.status, subscriptionId: receipt.subscriptionId },
+		})
+	}
+	const active = await Subscription.fromStore(store).getByKey('lookup')
+	return adapterSuccess({ activations, responses, active: active?.subscriptionId ?? null })
+}
+
 type SubscriptionTerms = {
 	periodCount: string
 	periodUnit: string
@@ -1871,6 +1932,13 @@ async function runAdapterRequest(request: { op: string; input: unknown }): Promi
 		}
 	}
 	if (request.op === 'http.server') return startHttpServer(request.input as HttpServerInput)
+	if (request.op === 'tempo.subscription.activation') {
+		try {
+			return await subscriptionActivation(request.input as { subscriptionId: string })
+		} catch {
+			return adapterError('Unexpected subscription activation outcome', 'verification_error')
+		}
+	}
 	if (request.op === 'tempo.subscription.terms') {
 		try {
 			return await subscriptionTerms(request.input as SubscriptionTerms)
