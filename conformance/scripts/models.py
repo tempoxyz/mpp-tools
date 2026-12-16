@@ -50,6 +50,7 @@ Operation = Literal[
     "tempo.receipt.verify_sequence",
     "tempo.proof.typed_data",
     "tempo.proof.verify",
+    "http.payment_redirect",
     "http.payment_request",
     "http.server",
     "tempo.subscription.renew_sequence",

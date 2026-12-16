@@ -1,0 +1,447 @@
+{
+  "version": "1.0.0",
+  "spec_ref": "Payment Authentication Scheme: Transport Security (req-core-068, client only)",
+  "description": "Observe exact request order and credential creation with HTTPS enforcement explicitly enabled. No network or TLS handshake.",
+  "commands": {
+    "operation": "http.payment_redirect"
+  },
+  "scenarios": [
+    {
+      "name": "https",
+      "description": "With HTTPS enforcement enabled, expect paid for https.",
+      "tags": [
+        "http"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "start": "https"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "outcome": "paid",
+          "requests": [
+            "unpaid https://shop.example/start",
+            "paid https://shop.example/start"
+          ],
+          "credentialCalls": 1
+        }
+      }
+    },
+    {
+      "name": "http",
+      "description": "With HTTPS enforcement enabled, expect refused for http.",
+      "tags": [
+        "http"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "start": "http"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "outcome": "refused",
+          "requests": [
+            "unpaid http://shop.example/start"
+          ],
+          "credentialCalls": 0
+        }
+      }
+    },
+    {
+      "name": "https_301_https",
+      "description": "With HTTPS enforcement enabled, expect paid for https 301 https.",
+      "tags": [
+        "http"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "start": "https",
+        "redirect": "https",
+        "status": 301
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "outcome": "paid",
+          "requests": [
+            "unpaid https://shop.example/start",
+            "unpaid https://shop.example/paid",
+            "paid https://shop.example/paid"
+          ],
+          "credentialCalls": 1
+        }
+      }
+    },
+    {
+      "name": "https_301_http",
+      "description": "With HTTPS enforcement enabled, expect downgrade for https 301 http.",
+      "tags": [
+        "http"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "start": "https",
+        "redirect": "http",
+        "status": 301
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "outcome": "downgrade",
+          "requests": [
+            "unpaid https://shop.example/start"
+          ],
+          "credentialCalls": 0
+        }
+      }
+    },
+    {
+      "name": "http_301_https",
+      "description": "With HTTPS enforcement enabled, expect refused for http 301 https.",
+      "tags": [
+        "http"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "start": "http",
+        "redirect": "https",
+        "status": 301
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "outcome": "refused",
+          "requests": [
+            "unpaid http://shop.example/start",
+            "unpaid https://shop.example/paid"
+          ],
+          "credentialCalls": 0
+        }
+      }
+    },
+    {
+      "name": "https_302_https",
+      "description": "With HTTPS enforcement enabled, expect paid for https 302 https.",
+      "tags": [
+        "http"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "start": "https",
+        "redirect": "https",
+        "status": 302
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "outcome": "paid",
+          "requests": [
+            "unpaid https://shop.example/start",
+            "unpaid https://shop.example/paid",
+            "paid https://shop.example/paid"
+          ],
+          "credentialCalls": 1
+        }
+      }
+    },
+    {
+      "name": "https_302_http",
+      "description": "With HTTPS enforcement enabled, expect downgrade for https 302 http.",
+      "tags": [
+        "http"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "start": "https",
+        "redirect": "http",
+        "status": 302
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "outcome": "downgrade",
+          "requests": [
+            "unpaid https://shop.example/start"
+          ],
+          "credentialCalls": 0
+        }
+      }
+    },
+    {
+      "name": "http_302_https",
+      "description": "With HTTPS enforcement enabled, expect refused for http 302 https.",
+      "tags": [
+        "http"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "start": "http",
+        "redirect": "https",
+        "status": 302
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "outcome": "refused",
+          "requests": [
+            "unpaid http://shop.example/start",
+            "unpaid https://shop.example/paid"
+          ],
+          "credentialCalls": 0
+        }
+      }
+    },
+    {
+      "name": "https_303_https",
+      "description": "With HTTPS enforcement enabled, expect paid for https 303 https.",
+      "tags": [
+        "http"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "start": "https",
+        "redirect": "https",
+        "status": 303
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "outcome": "paid",
+          "requests": [
+            "unpaid https://shop.example/start",
+            "unpaid https://shop.example/paid",
+            "paid https://shop.example/paid"
+          ],
+          "credentialCalls": 1
+        }
+      }
+    },
+    {
+      "name": "https_303_http",
+      "description": "With HTTPS enforcement enabled, expect downgrade for https 303 http.",
+      "tags": [
+        "http"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "start": "https",
+        "redirect": "http",
+        "status": 303
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "outcome": "downgrade",
+          "requests": [
+            "unpaid https://shop.example/start"
+          ],
+          "credentialCalls": 0
+        }
+      }
+    },
+    {
+      "name": "http_303_https",
+      "description": "With HTTPS enforcement enabled, expect refused for http 303 https.",
+      "tags": [
+        "http"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "start": "http",
+        "redirect": "https",
+        "status": 303
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "outcome": "refused",
+          "requests": [
+            "unpaid http://shop.example/start",
+            "unpaid https://shop.example/paid"
+          ],
+          "credentialCalls": 0
+        }
+      }
+    },
+    {
+      "name": "https_307_https",
+      "description": "With HTTPS enforcement enabled, expect paid for https 307 https.",
+      "tags": [
+        "http"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "start": "https",
+        "redirect": "https",
+        "status": 307
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "outcome": "paid",
+          "requests": [
+            "unpaid https://shop.example/start",
+            "unpaid https://shop.example/paid",
+            "paid https://shop.example/paid"
+          ],
+          "credentialCalls": 1
+        }
+      }
+    },
+    {
+      "name": "https_307_http",
+      "description": "With HTTPS enforcement enabled, expect downgrade for https 307 http.",
+      "tags": [
+        "http"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "start": "https",
+        "redirect": "http",
+        "status": 307
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "outcome": "downgrade",
+          "requests": [
+            "unpaid https://shop.example/start"
+          ],
+          "credentialCalls": 0
+        }
+      }
+    },
+    {
+      "name": "http_307_https",
+      "description": "With HTTPS enforcement enabled, expect refused for http 307 https.",
+      "tags": [
+        "http"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "start": "http",
+        "redirect": "https",
+        "status": 307
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "outcome": "refused",
+          "requests": [
+            "unpaid http://shop.example/start",
+            "unpaid https://shop.example/paid"
+          ],
+          "credentialCalls": 0
+        }
+      }
+    },
+    {
+      "name": "https_308_https",
+      "description": "With HTTPS enforcement enabled, expect paid for https 308 https.",
+      "tags": [
+        "http"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "start": "https",
+        "redirect": "https",
+        "status": 308
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "outcome": "paid",
+          "requests": [
+            "unpaid https://shop.example/start",
+            "unpaid https://shop.example/paid",
+            "paid https://shop.example/paid"
+          ],
+          "credentialCalls": 1
+        }
+      }
+    },
+    {
+      "name": "https_308_http",
+      "description": "With HTTPS enforcement enabled, expect downgrade for https 308 http.",
+      "tags": [
+        "http"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "start": "https",
+        "redirect": "http",
+        "status": 308
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "outcome": "downgrade",
+          "requests": [
+            "unpaid https://shop.example/start"
+          ],
+          "credentialCalls": 0
+        }
+      }
+    },
+    {
+      "name": "http_308_https",
+      "description": "With HTTPS enforcement enabled, expect refused for http 308 https.",
+      "tags": [
+        "http"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "start": "http",
+        "redirect": "https",
+        "status": 308
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "outcome": "refused",
+          "requests": [
+            "unpaid http://shop.example/start",
+            "unpaid https://shop.example/paid"
+          ],
+          "credentialCalls": 0
+        }
+      }
+    }
+  ]
+}

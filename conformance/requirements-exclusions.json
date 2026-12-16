@@ -59,7 +59,7 @@
     },
     {
       "id": "req-core-068",
-      "reason": "Transport requirement: TLS is the deployment's, not the SDK's."
+      "reason": "http.payment_redirect tests opt-in client credential protection only. Server challenge delivery and actual TLS negotiation remain deployment requirements."
     },
     {
       "id": "req-core-071",

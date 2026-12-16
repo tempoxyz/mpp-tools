@@ -29,6 +29,7 @@
     "base64url.encode",
     "base64url.decode",
     "challenge.id",
+    "http.payment_redirect",
     "http.payment_request",
     "http.server",
     "tempo.subscription.renew_sequence",
