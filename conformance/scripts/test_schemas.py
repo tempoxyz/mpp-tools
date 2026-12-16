@@ -28,6 +28,19 @@ def pair_with(**fields: JsonValue) -> JsonObject:
     return {"scenarios": [{**scenario, "expectedFailures": [failure]}]}
 
 
+class McpCredentialTest(unittest.TestCase):
+    def test_metadata_requires_native_request_and_namespaced_key(self) -> None:
+        schema = {"$ref": "protocol.schema.json#/$defs/McpCredentialMeta"}
+        meta = load_json(CONFORMANCE_DIR / "examples" / "mcp-credential-format.response.json")["value"]
+        validate_value(meta, schema, "metadata")
+        credential = meta["org.paymentauth/credential"]
+        with self.assertRaises(ValueError):
+            validate_value({"credential": credential}, schema, "metadata")
+        credential["challenge"]["request"] = "e30"
+        with self.assertRaises(ValueError):
+            validate_value(meta, schema, "metadata")
+
+
 class AdapterNameTest(unittest.TestCase):
     def test_enum_lists_every_adapter_with_a_manifest(self) -> None:
         names = SCHEMA_STORE["protocol.schema.json"]["$defs"]["AdapterName"]["enum"]

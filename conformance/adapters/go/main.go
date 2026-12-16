@@ -515,6 +515,16 @@ func handleAdapterRequest() {
 		return
 	}
 
+	if request.Op == "mcp.credential.format" {
+		// As in the MCP client, the SDK Credential marshals itself into metadata.
+		var credential mpp.Credential
+		if err := json.Unmarshal(request.Input, &credential); err != nil {
+			printJSON(adapterResponse{Error: &adapterError{Type: "format_error", Message: "Cannot encode MCP Credential"}})
+			return
+		}
+		printJSON(adapterResponse{OK: true, Value: map[string]any{mpp.MCPCredentialMetaKey: credential}})
+		return
+	}
 	if request.Op == "server.verify" {
 		handleServerVerify(request.Input)
 		return

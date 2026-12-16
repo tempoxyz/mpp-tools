@@ -1353,6 +1353,15 @@ const COUNTERS_PATH = '/.counters'
 
 async function runAdapterRequest(request: { op: string; input: unknown }): Promise<AdapterResponse> {
 	if (request.op === 'http.payment_request') return runHttpPaymentRequest(request.input as HttpPaymentRequest)
+	if (request.op === 'mcp.credential.format') {
+		try {
+			const header = Credential.serialize(request.input as Credential.Credential)
+			const call = Client.Transport.mcp().setCredential({ method: 'tools/call', params: { name: 'lookup' } }, header)
+			return adapterSuccess(call.params?._meta)
+		} catch {
+			return adapterError('Cannot encode MCP Credential', 'format_error')
+		}
+	}
 	if (request.op === 'http.server') return startHttpServer(request.input as HttpServerInput)
 	if (request.op === 'tempo.receipt.verify') return verifyTempoReceipt(request.input as TempoReceiptVerifyInput)
 	if (request.op === 'tempo.receipt.verify_sequence')
