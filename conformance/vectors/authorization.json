@@ -259,6 +259,98 @@
       }
     },
     {
+      "name": "multiple_spaces_case_insensitive_scheme",
+      "description": "Accepts a case-insensitive Payment scheme followed by several spaces",
+      "tags": ["happy-path", "whitespace", "case-insensitive"],
+      "adapters": ["typescript", "rust", "python", "go"],
+      "object": {
+        "challenge": {
+          "id": "ch_spaces_scheme",
+          "realm": "api.example.com",
+          "method": "tempo",
+          "intent": "charge",
+          "request": {}
+        },
+        "payload": {}
+      },
+      "wire": "pAyMeNt   eyJjaGFsbGVuZ2UiOnsiaWQiOiJjaF9zcGFjZXNfc2NoZW1lIiwicmVhbG0iOiJhcGkuZXhhbXBsZS5jb20iLCJtZXRob2QiOiJ0ZW1wbyIsImludGVudCI6ImNoYXJnZSIsInJlcXVlc3QiOiJlMzAifSwicGF5bG9hZCI6e319",
+      "tests": {
+        "parse": true
+      }
+    },
+    {
+      "name": "error_tab_after_payment_scheme",
+      "description": "Rejects a horizontal tab between the Payment scheme and the token (credentials = \"Payment\" 1*SP base64url-nopad)",
+      "tags": ["error", "whitespace"],
+      "adapters": ["typescript", "rust", "python", "go"],
+      "sdkVersions": { "typescript": ">=0.23.2", "rust": ">=0.26.0" },
+      "wire": "Payment\teyJjaGFsbGVuZ2UiOnsiaWQiOiJjaF90YWJfc2NoZW1lIiwicmVhbG0iOiJhcGkuZXhhbXBsZS5jb20iLCJtZXRob2QiOiJ0ZW1wbyIsImludGVudCI6ImNoYXJnZSIsInJlcXVlc3QiOiJlMzAifSwicGF5bG9hZCI6e319",
+      "tests": {
+        "parse": {
+          "success": false,
+          "error_type": "parse_error"
+        }
+      }
+    },
+    {
+      "name": "error_padded_credential_token",
+      "description": "Rejects a credential token with base64 padding",
+      "tags": ["error", "invalid-encoding"],
+      "adapters": ["typescript", "rust", "python", "go"],
+      "sdkVersions": { "typescript": ">=0.23.2", "rust": ">=0.26.0", "python": ">=0.32.0" },
+      "wire": "Payment eyJjaGFsbGVuZ2UiOnsiaWQiOiJjaF9wYWRkZWRfdG9rZW4iLCJyZWFsbSI6ImFwaS5leGFtcGxlLmNvbSIsIm1ldGhvZCI6InRlbXBvIiwiaW50ZW50IjoiY2hhcmdlIiwicmVxdWVzdCI6ImUzMCJ9LCJwYXlsb2FkIjp7Im4iOiIxMiJ9fQ==",
+      "tests": {
+        "parse": {
+          "success": false,
+          "error_type": "parse_error"
+        }
+      }
+    },
+    {
+      "name": "error_standard_alphabet_credential_token",
+      "description": "Rejects a credential token that uses the standard base64 alphabet (+ and /) instead of base64url",
+      "tags": ["error", "invalid-encoding"],
+      "adapters": ["typescript", "rust", "python", "go"],
+      "sdkVersions": { "typescript": ">=0.23.2", "rust": ">=0.26.0" },
+      "wire": "Payment eyJjaGFsbGVuZ2UiOnsiaWQiOiJjaF9zdGFuZGFyZF9hbHBoYWJldCIsInJlYWxtIjoiYXBpLmV4YW1wbGUuY29tIiwibWV0aG9kIjoidGVtcG8iLCJpbnRlbnQiOiJjaGFyZ2UiLCJyZXF1ZXN0IjoiZTMwIn0sInBheWxvYWQiOnsidGV4dCI6In5+fj8/PyJ9fQ",
+      "tests": {
+        "parse": {
+          "success": false,
+          "error_type": "parse_error"
+        }
+      }
+    },
+    {
+      "name": "error_uppercase_credential_method",
+      "requirements": ["req-core-020", "req-core-045"],
+      "description": "Rejects a credential whose echoed method identifier has uppercase letters (the method grammar is 1*LOWERALPHA)",
+      "tags": ["error", "method-grammar"],
+      "adapters": ["typescript", "rust", "python", "go"],
+      "sdkVersions": { "typescript": ">=0.23.2", "go": ">=0.1.1" },
+      "wire": "Payment eyJjaGFsbGVuZ2UiOnsiaWQiOiJjaF9tZXRob2RfdXBwZXJjYXNlIiwicmVhbG0iOiJhcGkuZXhhbXBsZS5jb20iLCJtZXRob2QiOiJUZW1wbyIsImludGVudCI6ImNoYXJnZSIsInJlcXVlc3QiOiJlMzAifSwicGF5bG9hZCI6e319",
+      "tests": {
+        "parse": {
+          "success": false,
+          "error_type": "parse_error"
+        }
+      }
+    },
+    {
+      "name": "error_credential_method_with_digits",
+      "requirements": ["req-core-020"],
+      "description": "Rejects a credential whose echoed method identifier contains digits",
+      "tags": ["error", "method-grammar"],
+      "adapters": ["typescript", "rust", "python", "go"],
+      "sdkVersions": { "typescript": ">=0.23.2", "go": ">=0.1.1" },
+      "wire": "Payment eyJjaGFsbGVuZ2UiOnsiaWQiOiJjaF9tZXRob2RfZGlnaXRzIiwicmVhbG0iOiJhcGkuZXhhbXBsZS5jb20iLCJtZXRob2QiOiJ0ZW1wbzEiLCJpbnRlbnQiOiJjaGFyZ2UiLCJyZXF1ZXN0IjoiZTMwIn0sInBheWxvYWQiOnt9fQ",
+      "tests": {
+        "parse": {
+          "success": false,
+          "error_type": "parse_error"
+        }
+      }
+    },
+    {
       "name": "credential_echoes_header_and_opaque",
       "requirements": ["req-core-026", "req-core-027", "req-core-040"],
       "description": "Echoes header=\"Payment-Authorization\" and the opaque value unchanged in the credential's challenge object",
