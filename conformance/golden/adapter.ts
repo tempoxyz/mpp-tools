@@ -24,7 +24,6 @@
  *   {"success": false, "error": "<message>", "error_type": "<type>"}
  */
 
-import { sessionSequence } from './session.ts'
 import { createHmac } from 'node:crypto'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
@@ -1355,6 +1354,7 @@ const COUNTERS_PATH = '/.counters'
 async function runAdapterRequest(request: { op: string; input: unknown }): Promise<AdapterResponse> {
 	if (request.op === 'tempo.session.sequence') {
 		try {
+			const { sessionSequence } = await import('./session.ts')
 			return adapterSuccess(await sessionSequence(request.input as Parameters<typeof sessionSequence>[0]))
 		} catch {
 			return adapterError('Cannot run session sequence', 'verification_error')
