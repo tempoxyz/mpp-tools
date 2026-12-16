@@ -290,6 +290,14 @@
       "comparison": "exact",
       "description": "Verify a Tempo credential against a supplied receipt fixture. This is an optional staged capability until full signed transaction verification vectors are available."
     },
+    "tempo.session.top_up_node": {
+      "category": "vector",
+      "inputRef": "protocol.schema.json#/$defs/SponsoredNodeInput",
+      "successRef": "protocol.schema.json#/$defs/SessionTopUpNodeOutput",
+      "errorTypes": ["verification_error"],
+      "comparison": "exact",
+      "description": "Open a channel on a loopback dev node, reject an unknown Challenge ID, then accept a valid top-up."
+    },
     "tempo.session.open_node": {
       "category": "vector",
       "inputRef": "protocol.schema.json#/$defs/SessionOpenNodeInput",

@@ -438,17 +438,23 @@ export async function sessionSequence(input: { delegated?: boolean; deposit: str
 	return { results }
 }
 
-/** Read the signed open call locally; only comparable, non-secret fields leave the adapter. */
-export async function sessionOpen(input: { rpcUrl: string; operator?: Hex; feePayer?: boolean }, key: Hex) {
-	const url = new URL(input.rpcUrl)
+async function devClient(rpcUrl: string) {
+	const url = new URL(rpcUrl)
 	if (url.protocol !== 'http:' || !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname))
 		throw new Error('Expected loopback RPC')
 	const chainId = 1337
 	const client = createClient({
 		chain: { ...tempoChain, id: chainId },
-		transport: http(input.rpcUrl, { retryCount: 0, fetchOptions: { redirect: 'error' } }),
+		transport: http(rpcUrl, { retryCount: 0, fetchOptions: { redirect: 'error' } }),
 	})
 	if (await client.request({ method: 'eth_chainId' }) !== '0x539') throw new Error('Expected dev chain')
+	return client
+}
+
+/** Read the signed open call locally; only comparable, non-secret fields leave the adapter. */
+export async function sessionOpen(input: { rpcUrl: string; operator?: Hex; feePayer?: boolean }, key: Hex) {
+	const client = await devClient(input.rpcUrl)
+	const chainId = client.chain.id
 	const account = privateKeyToAccount(key)
 	const buyer = tempo.session({ account, allowedChainIds: [chainId], getClient: () => client, autoSwap: false })
 	const escrow = Session.Precompile.Constants.tip20ChannelEscrow
@@ -492,4 +498,58 @@ export async function sessionOpen(input: { rpcUrl: string; operator?: Hex; feePa
 		operator: payload.descriptor.operator.toLowerCase(), callOperator: '0x' + data.slice(98, 138),
 		feeToken, channelBound: payload.channelId === channelId,
 	}
+}
+
+/** Exercise the management response and check the actual deposit after refusal and acceptance. */
+export async function sessionTopUp({ rpcUrl }: { rpcUrl: string }, key: Hex) {
+	const client = await devClient(rpcUrl)
+	const account = privateKeyToAccount(key)
+	const recipient = privateKeyToAccount(generatePrivateKey())
+	const getClient = () => client
+	const method = serverTempo.session({
+		account: recipient, recipient: recipient.address, chainId: client.chain.id,
+		currency: '0x20c0000000000000000000000000000000000000', getClient, store: Store.memory(),
+	})
+	const server = Mppx.create({ methods: [method], realm: 'example.com', secretKey: crypto.randomUUID() })
+	const route = server.tempo.session({ amount: '0.00001', unitType: 'item', suggestedDeposit: '0.0001' })
+	const buyer = tempo.session({ account, getClient, allowedChainIds: [client.chain.id], autoSwap: false })
+	const request = (authorization?: string) => new Request('https://example.com/paid', {
+		headers: authorization ? { authorization } : {},
+	})
+	async function challenge() {
+		const result = await route(request())
+		if (result.status !== 402) throw new Error('Expected a session challenge')
+		return Challenge.fromResponse(result.challenge, { methods: [method[0]] })
+	}
+	const first = await challenge()
+	const header = await buyer.createCredential({ challenge: first, context: {} })
+	const open = Methods.session.schema.credential.payload.parse(Credential.deserialize(header).payload)
+	if (open.action !== 'open' || !open.descriptor || (await route(request(header))).status !== 200)
+		throw new Error('Expected a successful open')
+	const read = async () => String((await Session.Precompile.Chain.getChannelState(client, open.channelId as Hex)).deposit)
+	const deposits = [await read()]
+	const next = await challenge()
+	const top = await buyer.createCredential({
+		challenge: next,
+		context: { action: 'topUp', channelId: open.channelId as Hex, descriptor: open.descriptor, additionalDepositRaw: '17' },
+	})
+	if (next.id === first.id || Credential.deserialize(top).challenge.id !== next.id)
+		throw new Error('Expected a fresh top-up challenge')
+	// Change only the echoed Challenge ID, then retry the unmodified Credential.
+	const decoded = Credential.deserialize(top)
+	const unknown = Credential.serialize({ ...decoded, challenge: { ...decoded.challenge, id: 'unknown' } })
+	const refusal = await route(request(unknown))
+	if (refusal.status !== 402 || refusal.challenge.status !== 402 || refusal.challenge.headers.has('Payment-Receipt'))
+		throw new Error('Expected HTTP refusal without receipt')
+	const replacement = Challenge.fromResponse(refusal.challenge)
+	deposits.push(await read())
+	const result = await route(request(top))
+	if (result.status !== 200) throw new Error('Expected top-up acceptance')
+	const response = await result.withReceipt(new Response('protected content'))
+	if (await response.text() !== '') throw new Error('Unexpected content on a management response')
+	const receipt = Session.Precompile.Protocol.deserializeSessionReceipt(response.headers.get('Payment-Receipt') ?? '')
+	if (receipt.status !== 'success' || receipt.channelId !== open.channelId || receipt.challengeId !== next.id)
+		throw new Error('Unexpected top-up receipt')
+	deposits.push(await read())
+	return { deposits, status: response.status, freshChallenge: replacement.id !== next.id }
 }

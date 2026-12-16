@@ -28,6 +28,7 @@
         "tempo.subscription.activation",
         "tempo.subscription.terms",
         "tempo.receipt.verify",
+        "tempo.session.top_up_node",
         "tempo.session.open_node",
         "tempo.session.sequence",
         "tempo.receipt.verify_sequence",
@@ -1077,6 +1078,14 @@
       "properties": {
         "status": { "type": "string", "const": "success" },
         "reference": { "type": "string", "minLength": 1 }
+      }
+    },
+    "SessionTopUpNodeOutput": {
+      "type": "object", "required": ["deposits", "status", "freshChallenge"], "additionalProperties": false,
+      "properties": {
+        "deposits": { "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "string" } },
+        "status": { "type": "integer" },
+        "freshChallenge": { "type": "boolean" }
       }
     },
     "SessionOpenNodeInput": {

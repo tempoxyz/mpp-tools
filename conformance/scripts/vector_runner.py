@@ -783,8 +783,12 @@ class VectorRunner:
                 validate_input=not expects_failure(expected, "ok"),
             )
             result: Outcome = response
-            # Session opens return only decoded fields and never leave the adapter for broadcast.
-            if node is not None and response["ok"] and operation != "tempo.session.open_node":
+            # Session adapters return observations, not credentials to decode or broadcast.
+            if (
+                node is not None
+                and response["ok"]
+                and operation not in ("tempo.session.open_node", "tempo.session.top_up_node")
+            ):
                 try:
                     expected_tx = _get(_get(expected, "value") or {}, "transaction") or {}
                     expires = _get(_get(input_value, "challenge") or {}, "expires")

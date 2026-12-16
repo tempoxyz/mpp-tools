@@ -401,12 +401,19 @@ Optional local node vectors:
 
 | Operation | Input | Output |
 |---|---|---|
+| `tempo.session.top_up_node` | loopback `rpcUrl` on chain 1337 | deposits after opening, refusal and top-up; management status and replacement Challenge freshness |
 | `tempo.session.open_node` | loopback `rpcUrl` on chain 1337, optional operator and feePayer | descriptor and signed open call operators, channel ID binding and fee token, without broadcast |
 | `tempo.charge.sponsored_node` | runner-supplied loopback `rpcUrl` on chain 1337 | `refused` and `rounds` with sponsor match, transfer count and amounts in recipient order |
 
-Both operations reject non-loopback URLs, including Compose service names.
+These operations reject non-loopback URLs, including Compose service names.
 Use the runner’s default local node or an HTTP `TEMPO_RPC_URL` on localhost,
 127.0.0.1 or [::1].
+
+For session top-ups, use a local dev node to open with 100 base units.
+Answer a new Challenge with a top-up of 17. Change only the echoed Challenge
+ID and require an HTTP 402 with a fresh Challenge, no Receipt and no change
+in deposit. Retry the original Credential. Check the 204 Receipt references
+the channel and Challenge and the response has no content.
 
 For session opens, compare the operator in the descriptor and the second
 ABI word of the signed open call. The two must match the requested operator
