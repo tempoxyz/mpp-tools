@@ -55,6 +55,7 @@ Operation = Literal[
     "tempo.subscription.renew_sequence",
     "stripe.external_id_binding",
     "stripe.charge.verify",
+    "tempo.session.voucher_digest",
     "tempo.session.channel_id",
     "tempo.charge.credential",
     "tempo.charge.credential_node",

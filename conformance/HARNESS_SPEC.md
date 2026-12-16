@@ -213,6 +213,7 @@ Required for vector conformance:
 | `tempo.receipt.verify_sequence` | ordered `steps`, each a `tempo.receipt.verify` input | `{ "results": StepResult[] }` |
 | `tempo.proof.verify` | zero-amount Tempo proof credential plus AccountKeychain fixture | `{ "status": "success", "reference": string }` |
 | `stripe.external_id_binding` | Stripe request, credential payload, and PaymentIntent fixture | verification outcome |
+| `tempo.session.voucher_digest` | v2 channel ID, cumulative amount, escrow and chain ID | EIP-712 signing digest as lowercase prefixed hex; `format_error` outside uint96 |
 | `tempo.session.channel_id` | v2 descriptor fields, escrow address and chain ID | 32-byte channel ID as lowercase prefixed hex |
 | `tempo.charge.credential` | a Tempo charge challenge | `{ "payload": object, "source"?: string }` |
 | `tempo.charge.credential_node` | a Tempo charge challenge plus the runner's `rpcUrl` | `{ "payload": object, "source"?: string }`, compared as its decoded view |

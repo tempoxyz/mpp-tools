@@ -30,6 +30,7 @@
         "tempo.subscription.renew_sequence",
         "stripe.external_id_binding",
         "stripe.charge.verify",
+        "tempo.session.voucher_digest",
         "tempo.session.channel_id",
         "tempo.charge.credential",
         "tempo.charge.credential_node"
@@ -701,6 +702,21 @@
           }
         }
       ]
+    },
+    "SessionVoucherDigestInput": {
+      "type": "object",
+      "required": ["channelId", "cumulativeAmount", "chainId", "escrow"],
+      "additionalProperties": false,
+      "properties": {
+        "channelId": { "$ref": "#/$defs/SessionChannelId" },
+        "cumulativeAmount": { "type": "string", "pattern": "^(0|[1-9][0-9]{0,28})$" },
+        "chainId": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+        "escrow": { "$ref": "#/$defs/Address" }
+      }
+    },
+    "SessionVoucherDigest": {
+      "type": "string",
+      "pattern": "^0x[0-9a-f]{64}$"
     },
     "SessionChannelInput": {
       "type": "object",

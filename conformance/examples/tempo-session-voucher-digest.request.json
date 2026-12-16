@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "op": "tempo.session.voucher_digest",
+  "input": {
+    "channelId": "0xcfcea7cd9dc425963cedd67bc3412f173c75946ea863e5687d963a5ae2f54ff3",
+    "cumulativeAmount": "1",
+    "chainId": 42431,
+    "escrow": "0x4d50500000000000000000000000000000000000"
+  }
+}

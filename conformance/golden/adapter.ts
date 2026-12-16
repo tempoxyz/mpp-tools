@@ -41,6 +41,7 @@ import {
 	decodeFunctionData,
 	encodeFunctionResult,
 	erc6492SignatureValidatorByteCode,
+	hashTypedData,
 	http,
 	isAddressEqual,
 	parseAbi,
@@ -1535,6 +1536,21 @@ async function runAdapterRequest(request: { op: string; input: unknown }): Promi
 	if (request.op === 'tempo.charge.validate_transaction')
 		return validateTempoChargeTransaction(request.input as TempoChargeValidateTransactionInput)
 	if (request.op === 'tempo.proof.verify') return verifyTempoProof(request.input as TempoProofVerifyInput)
+	if (request.op === 'tempo.session.voucher_digest') {
+		try {
+			const { Session } = await import('mppx/tempo')
+			const { Protocol, Voucher } = Session.Precompile
+			const input = request.input as { channelId: Hex; cumulativeAmount: string; chainId: number; escrow: Hex }
+			return adapterSuccess(hashTypedData({
+				domain: Voucher.getVoucherDomain(input.escrow, input.chainId),
+				types: Voucher.voucherTypes,
+				primaryType: 'Voucher',
+				message: { channelId: input.channelId, cumulativeAmount: Protocol.uint96(BigInt(input.cumulativeAmount)) },
+			}))
+		} catch {
+			return adapterError('Invalid voucher input', 'format_error')
+		}
+	}
 	if (request.op === 'tempo.session.channel_id') {
 		try {
 			const { Session } = await import('mppx/tempo')

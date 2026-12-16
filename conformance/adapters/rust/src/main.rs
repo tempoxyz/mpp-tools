@@ -516,6 +516,28 @@ fn handle_adapter_request() {
         return;
     }
 
+    if op == "tempo.session.voucher_digest" {
+        use mpp::protocol::methods::tempo::precompile_voucher_signing_hash_with_escrow;
+        let digest = (|| {
+            precompile_voucher_signing_hash_with_escrow(
+                input_value.get("channelId")?.as_str()?.parse().ok()?,
+                input_value
+                    .get("cumulativeAmount")?
+                    .as_str()?
+                    .parse()
+                    .ok()?,
+                input_value.get("escrow")?.as_str()?.parse().ok()?,
+                input_value.get("chainId")?.as_u64()?,
+            )
+            .ok()
+        })();
+        match digest {
+            Some(hash) => print_adapter_success(hash),
+            None => print_adapter_error("Invalid voucher input", "format_error"),
+        }
+        return;
+    }
+
     if op == "tempo.session.channel_id" {
         use mpp::protocol::methods::tempo::compute_precompile_channel_id_with_escrow;
         let field = |name: &str| input_value.get(name)?.as_str();
