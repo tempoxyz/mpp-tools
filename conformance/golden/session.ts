@@ -1,10 +1,13 @@
-import { Store } from 'mppx'
+import { Credential, Store } from 'mppx'
+import { tempo } from 'mppx/client'
 import { Methods, Session } from 'mppx/tempo'
 import { ChannelStore, Sse } from 'mppx/tempo/server'
-import { type Hex, zeroAddress } from 'viem'
+import { createClient, custom, encodeAbiParameters, type Hex, zeroAddress } from 'viem'
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
+import { tempoModerato } from 'viem/chains'
 
 type Step =
+	| { action: 'recover'; change?: 'salt' | 'channelId' | 'chainId' | 'escrow' }
 	| { action: 'stream' | 'cancelStream'; amount: string }
 	| { action: 'extensions' }
 	| { action: 'quoteClose'; amount: string; settled: string; deposit: string }
@@ -76,7 +79,70 @@ export async function sessionSequence(input: { delegated?: boolean; deposit: str
 		failWrite = action === 'failVoucher' || action === 'failCharge'
 		loseAck = action === 'loseChargeAck'
 		let outcome: string
-		if (action === 'cancelStream') {
+		if (action === 'recover') {
+			const state = await store.getChannel(channelId)
+			if (!state?.highestVoucher || input.delegated) throw new Error('Expected a payer voucher')
+			const acceptedCumulative = String(state.highestVoucherAmount)
+			const requiredCumulative = String(state.highestVoucherAmount + 1n)
+			const snapshot = {
+				acceptedCumulative, chainId, channelId, deposit: input.deposit, descriptor: { ...descriptor },
+				escrow: escrowContract as Hex, requiredCumulative, settled: '0', spent: String(state.spent),
+				highestVoucher: { channelId, cumulativeAmount: acceptedCumulative, signature: state.highestVoucher.signature },
+			}
+			const { change } = step
+			if (change === 'salt') snapshot.descriptor.salt = `0x${'33'.repeat(32)}`
+			if (change === 'channelId') snapshot.channelId = `0x${'44'.repeat(32)}`
+			if (change === 'chainId' || change === 'escrow')
+				snapshot.channelId = Channel.computeId({
+					...descriptor, chainId: change === 'chainId' ? 4217 : chainId,
+					escrow: change === 'escrow' ? zeroAddress : escrowContract,
+				})
+			let reads = 0
+			let signs = 0
+			const client = createClient({
+				chain: tempoModerato,
+				transport: custom({
+					async request({ method, params }) {
+						reads++
+						if (method !== 'eth_call' || params[0].to.toLowerCase() !== escrowContract.toLowerCase() ||
+							!params[0].data.endsWith(channelId.slice(2))) throw new Error('Unexpected channel read')
+						return encodeAbiParameters([{ type: 'uint96' }, { type: 'uint96' }, { type: 'uint32' }], [0n, deposit, 0])
+					},
+				}, { retryCount: 0 }),
+			})
+			// A new buyer cannot reuse a cached channel from another attempt.
+			const buyer = tempo.session({
+				account: { ...payer, sign(args) { signs++; return payer.sign(args) },
+					signTypedData(args) { signs++; return payer.signTypedData(args) } },
+				origin: 'https://example.com', allowedChainIds: [chainId], getClient: () => client,
+			})
+			const challenge = {
+				id: 'test', realm: 'example.com', method: 'tempo', intent: 'session',
+				request: { amount: '1', currency: descriptor.token, recipient: descriptor.payee, unitType: 'item',
+					methodDetails: { chainId, escrowContract, sessionSnapshot: snapshot } },
+			} as const
+			let header: string | undefined
+			try {
+				header = await buyer.createCredential({ challenge, context: {} })
+			} catch (error) {
+				if (!change || !(error instanceof Error) || !error.message.includes('channelId does not match descriptor') ||
+					reads !== 0 || signs !== 0) throw error
+			}
+			if (change) {
+				if (header !== undefined) throw new Error('Recovered a mismatched channel')
+				outcome = 'refused'
+			} else {
+				if (!header) throw new Error('Missing recovered credential')
+				const payload = Credential.deserialize(header).payload as Record<string, unknown>
+				if (payload.action !== 'voucher' || payload.channelId !== channelId ||
+					payload.cumulativeAmount !== requiredCumulative || reads !== 1 || signs !== 1 ||
+					typeof payload.signature !== 'string' || !Voucher.verifyVoucher(escrowContract, chainId, {
+						channelId, cumulativeAmount: BigInt(requiredCumulative), signature: payload.signature as Hex,
+					}, payer.address))
+					throw new Error('Invalid recovered voucher')
+				outcome = 'recovered:' + requiredCumulative
+			}
+		} else if (action === 'cancelStream') {
 			let delivered = 0
 			const reader = Sse.serve({
 				store, channelId, challengeId: 'test', tickCost: BigInt(step.amount),

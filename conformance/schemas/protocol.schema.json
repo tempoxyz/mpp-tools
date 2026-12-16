@@ -1089,6 +1089,13 @@
             "oneOf": [
               {
                 "type": "object", "required": ["action"], "additionalProperties": false,
+                "properties": {
+                  "action": { "const": "recover" },
+                  "change": { "enum": ["salt", "channelId", "chainId", "escrow"] }
+                }
+              },
+              {
+                "type": "object", "required": ["action"], "additionalProperties": false,
                 "properties": { "action": { "const": "extensions" } }
               },
               {

@@ -1333,6 +1333,98 @@
           ]
         }
       }
+    },
+    {
+      "name": "snapshot_channel_identity",
+      "description": "Reject inconsistent channel IDs before lookup or signing. Recover a fresh voucher from the original snapshot.",
+      "tags": [
+        "tempo",
+        "session"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "deposit": "100",
+        "steps": [
+          {
+            "action": "voucher",
+            "amount": "30"
+          },
+          {
+            "action": "charge",
+            "amount": "30"
+          },
+          {
+            "action": "recover",
+            "change": "channelId"
+          },
+          {
+            "action": "recover",
+            "change": "salt"
+          },
+          {
+            "action": "recover",
+            "change": "chainId"
+          },
+          {
+            "action": "recover",
+            "change": "escrow"
+          },
+          {
+            "action": "recover"
+          }
+        ]
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "results": [
+            {
+              "outcome": "accepted:30",
+              "highest": "30",
+              "spent": "0",
+              "units": 0
+            },
+            {
+              "outcome": "charged:1",
+              "highest": "30",
+              "spent": "30",
+              "units": 1
+            },
+            {
+              "outcome": "refused",
+              "highest": "30",
+              "spent": "30",
+              "units": 1
+            },
+            {
+              "outcome": "refused",
+              "highest": "30",
+              "spent": "30",
+              "units": 1
+            },
+            {
+              "outcome": "refused",
+              "highest": "30",
+              "spent": "30",
+              "units": 1
+            },
+            {
+              "outcome": "refused",
+              "highest": "30",
+              "spent": "30",
+              "units": 1
+            },
+            {
+              "outcome": "recovered:31",
+              "highest": "30",
+              "spent": "30",
+              "units": 1
+            }
+          ]
+        }
+      }
     }
   ]
 }
