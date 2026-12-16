@@ -39,6 +39,9 @@
       "adapters": [
         "typescript"
       ],
+      "sdkVersions": {
+        "typescript": "<0.22.17"
+      },
       "input": {
         "start": "http"
       },
@@ -49,6 +52,30 @@
           "requests": [
             "unpaid http://shop.example/start"
           ],
+          "credentialCalls": 0
+        }
+      }
+    },
+    {
+      "name": "http_before_send",
+      "description": "With HTTPS enforcement enabled, expect refused for http before any request is sent.",
+      "tags": [
+        "http"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "sdkVersions": {
+        "typescript": ">=0.22.17"
+      },
+      "input": {
+        "start": "http"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "outcome": "refused",
+          "requests": [],
           "credentialCalls": 0
         }
       }
@@ -89,6 +116,9 @@
       "adapters": [
         "typescript"
       ],
+      "sdkVersions": {
+        "typescript": "<0.22.17"
+      },
       "input": {
         "start": "https",
         "redirect": "http",
@@ -106,6 +136,34 @@
       }
     },
     {
+      "name": "https_301_http_before_send",
+      "description": "With HTTPS enforcement enabled, expect refused for https 301 http before the http hop is followed.",
+      "tags": [
+        "http"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "sdkVersions": {
+        "typescript": ">=0.22.17"
+      },
+      "input": {
+        "start": "https",
+        "redirect": "http",
+        "status": 301
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "outcome": "refused",
+          "requests": [
+            "unpaid https://shop.example/start"
+          ],
+          "credentialCalls": 0
+        }
+      }
+    },
+    {
       "name": "http_301_https",
       "description": "With HTTPS enforcement enabled, expect refused for http 301 https.",
       "tags": [
@@ -114,6 +172,9 @@
       "adapters": [
         "typescript"
       ],
+      "sdkVersions": {
+        "typescript": "<0.22.17"
+      },
       "input": {
         "start": "http",
         "redirect": "https",
@@ -127,6 +188,32 @@
             "unpaid http://shop.example/start",
             "unpaid https://shop.example/paid"
           ],
+          "credentialCalls": 0
+        }
+      }
+    },
+    {
+      "name": "http_301_https_before_send",
+      "description": "With HTTPS enforcement enabled, expect refused for http 301 https before any request is sent.",
+      "tags": [
+        "http"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "sdkVersions": {
+        "typescript": ">=0.22.17"
+      },
+      "input": {
+        "start": "http",
+        "redirect": "https",
+        "status": 301
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "outcome": "refused",
+          "requests": [],
           "credentialCalls": 0
         }
       }
@@ -167,6 +254,9 @@
       "adapters": [
         "typescript"
       ],
+      "sdkVersions": {
+        "typescript": "<0.22.17"
+      },
       "input": {
         "start": "https",
         "redirect": "http",
@@ -184,6 +274,34 @@
       }
     },
     {
+      "name": "https_302_http_before_send",
+      "description": "With HTTPS enforcement enabled, expect refused for https 302 http before the http hop is followed.",
+      "tags": [
+        "http"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "sdkVersions": {
+        "typescript": ">=0.22.17"
+      },
+      "input": {
+        "start": "https",
+        "redirect": "http",
+        "status": 302
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "outcome": "refused",
+          "requests": [
+            "unpaid https://shop.example/start"
+          ],
+          "credentialCalls": 0
+        }
+      }
+    },
+    {
       "name": "http_302_https",
       "description": "With HTTPS enforcement enabled, expect refused for http 302 https.",
       "tags": [
@@ -192,6 +310,9 @@
       "adapters": [
         "typescript"
       ],
+      "sdkVersions": {
+        "typescript": "<0.22.17"
+      },
       "input": {
         "start": "http",
         "redirect": "https",
@@ -205,6 +326,32 @@
             "unpaid http://shop.example/start",
             "unpaid https://shop.example/paid"
           ],
+          "credentialCalls": 0
+        }
+      }
+    },
+    {
+      "name": "http_302_https_before_send",
+      "description": "With HTTPS enforcement enabled, expect refused for http 302 https before any request is sent.",
+      "tags": [
+        "http"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "sdkVersions": {
+        "typescript": ">=0.22.17"
+      },
+      "input": {
+        "start": "http",
+        "redirect": "https",
+        "status": 302
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "outcome": "refused",
+          "requests": [],
           "credentialCalls": 0
         }
       }
@@ -245,6 +392,9 @@
       "adapters": [
         "typescript"
       ],
+      "sdkVersions": {
+        "typescript": "<0.22.17"
+      },
       "input": {
         "start": "https",
         "redirect": "http",
@@ -262,6 +412,34 @@
       }
     },
     {
+      "name": "https_303_http_before_send",
+      "description": "With HTTPS enforcement enabled, expect refused for https 303 http before the http hop is followed.",
+      "tags": [
+        "http"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "sdkVersions": {
+        "typescript": ">=0.22.17"
+      },
+      "input": {
+        "start": "https",
+        "redirect": "http",
+        "status": 303
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "outcome": "refused",
+          "requests": [
+            "unpaid https://shop.example/start"
+          ],
+          "credentialCalls": 0
+        }
+      }
+    },
+    {
       "name": "http_303_https",
       "description": "With HTTPS enforcement enabled, expect refused for http 303 https.",
       "tags": [
@@ -270,6 +448,9 @@
       "adapters": [
         "typescript"
       ],
+      "sdkVersions": {
+        "typescript": "<0.22.17"
+      },
       "input": {
         "start": "http",
         "redirect": "https",
@@ -283,6 +464,32 @@
             "unpaid http://shop.example/start",
             "unpaid https://shop.example/paid"
           ],
+          "credentialCalls": 0
+        }
+      }
+    },
+    {
+      "name": "http_303_https_before_send",
+      "description": "With HTTPS enforcement enabled, expect refused for http 303 https before any request is sent.",
+      "tags": [
+        "http"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "sdkVersions": {
+        "typescript": ">=0.22.17"
+      },
+      "input": {
+        "start": "http",
+        "redirect": "https",
+        "status": 303
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "outcome": "refused",
+          "requests": [],
           "credentialCalls": 0
         }
       }
@@ -323,6 +530,9 @@
       "adapters": [
         "typescript"
       ],
+      "sdkVersions": {
+        "typescript": "<0.22.17"
+      },
       "input": {
         "start": "https",
         "redirect": "http",
@@ -340,6 +550,34 @@
       }
     },
     {
+      "name": "https_307_http_before_send",
+      "description": "With HTTPS enforcement enabled, expect refused for https 307 http before the http hop is followed.",
+      "tags": [
+        "http"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "sdkVersions": {
+        "typescript": ">=0.22.17"
+      },
+      "input": {
+        "start": "https",
+        "redirect": "http",
+        "status": 307
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "outcome": "refused",
+          "requests": [
+            "unpaid https://shop.example/start"
+          ],
+          "credentialCalls": 0
+        }
+      }
+    },
+    {
       "name": "http_307_https",
       "description": "With HTTPS enforcement enabled, expect refused for http 307 https.",
       "tags": [
@@ -348,6 +586,9 @@
       "adapters": [
         "typescript"
       ],
+      "sdkVersions": {
+        "typescript": "<0.22.17"
+      },
       "input": {
         "start": "http",
         "redirect": "https",
@@ -361,6 +602,32 @@
             "unpaid http://shop.example/start",
             "unpaid https://shop.example/paid"
           ],
+          "credentialCalls": 0
+        }
+      }
+    },
+    {
+      "name": "http_307_https_before_send",
+      "description": "With HTTPS enforcement enabled, expect refused for http 307 https before any request is sent.",
+      "tags": [
+        "http"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "sdkVersions": {
+        "typescript": ">=0.22.17"
+      },
+      "input": {
+        "start": "http",
+        "redirect": "https",
+        "status": 307
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "outcome": "refused",
+          "requests": [],
           "credentialCalls": 0
         }
       }
@@ -401,6 +668,9 @@
       "adapters": [
         "typescript"
       ],
+      "sdkVersions": {
+        "typescript": "<0.22.17"
+      },
       "input": {
         "start": "https",
         "redirect": "http",
@@ -418,6 +688,34 @@
       }
     },
     {
+      "name": "https_308_http_before_send",
+      "description": "With HTTPS enforcement enabled, expect refused for https 308 http before the http hop is followed.",
+      "tags": [
+        "http"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "sdkVersions": {
+        "typescript": ">=0.22.17"
+      },
+      "input": {
+        "start": "https",
+        "redirect": "http",
+        "status": 308
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "outcome": "refused",
+          "requests": [
+            "unpaid https://shop.example/start"
+          ],
+          "credentialCalls": 0
+        }
+      }
+    },
+    {
       "name": "http_308_https",
       "description": "With HTTPS enforcement enabled, expect refused for http 308 https.",
       "tags": [
@@ -426,6 +724,9 @@
       "adapters": [
         "typescript"
       ],
+      "sdkVersions": {
+        "typescript": "<0.22.17"
+      },
       "input": {
         "start": "http",
         "redirect": "https",
@@ -439,6 +740,32 @@
             "unpaid http://shop.example/start",
             "unpaid https://shop.example/paid"
           ],
+          "credentialCalls": 0
+        }
+      }
+    },
+    {
+      "name": "http_308_https_before_send",
+      "description": "With HTTPS enforcement enabled, expect refused for http 308 https before any request is sent.",
+      "tags": [
+        "http"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "sdkVersions": {
+        "typescript": ">=0.22.17"
+      },
+      "input": {
+        "start": "http",
+        "redirect": "https",
+        "status": 308
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "outcome": "refused",
+          "requests": [],
           "credentialCalls": 0
         }
       }
