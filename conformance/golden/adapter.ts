@@ -1452,7 +1452,11 @@ async function runPaymentRedirect(input: PaymentRedirect): Promise<AdapterRespon
 		const message = err instanceof Error ? err.message : ''
 		if (message.startsWith('Payment request refused HTTPS downgrade redirect to http://'))
 			return adapterSuccess({ outcome: 'downgrade', requests, credentialCalls: state.calls })
-		if (message.startsWith('Refusing to send a payment credential to http://'))
+		// mppx 0.22.17 and later refuse a plain-HTTP hop before sending it, not only before paying.
+		if (
+			message.startsWith('Refusing to send a payment credential to http://') ||
+			message.startsWith('Refusing to send a payment request to http://')
+		)
 			return adapterSuccess({ outcome: 'refused', requests, credentialCalls: state.calls })
 		return adapterError('Unexpected payment request failure', 'http_error')
 	} finally {
