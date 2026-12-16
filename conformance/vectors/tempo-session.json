@@ -121,6 +121,172 @@
       }
     },
     {
+      "name": "client_deposit_boundary_9007199254740995",
+      "description": "Choose one client recovery action below, at and above the deposit without moving funds.",
+      "tags": [
+        "tempo",
+        "session"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "deposit": "9007199254740995",
+        "steps": [
+          {
+            "action": "voucher",
+            "amount": "1"
+          },
+          {
+            "action": "charge",
+            "amount": "1"
+          },
+          {
+            "action": "needVoucher",
+            "amount": "9007199254740994"
+          },
+          {
+            "action": "needVoucher",
+            "amount": "9007199254740995"
+          },
+          {
+            "action": "needVoucher",
+            "amount": "9007199254740996"
+          },
+          {
+            "action": "needVoucher",
+            "amount": "9007199254741012"
+          }
+        ]
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "results": [
+            {
+              "outcome": "accepted:1",
+              "highest": "1",
+              "spent": "0",
+              "units": 0
+            },
+            {
+              "outcome": "charged:1",
+              "highest": "1",
+              "spent": "1",
+              "units": 1
+            },
+            {
+              "outcome": "voucher",
+              "highest": "1",
+              "spent": "1",
+              "units": 1
+            },
+            {
+              "outcome": "voucher",
+              "highest": "1",
+              "spent": "1",
+              "units": 1
+            },
+            {
+              "outcome": "topUp:1",
+              "highest": "1",
+              "spent": "1",
+              "units": 1
+            },
+            {
+              "outcome": "topUp:17",
+              "highest": "1",
+              "spent": "1",
+              "units": 1
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "client_deposit_boundary_100",
+      "description": "Choose one client recovery action below, at and above the deposit without moving funds.",
+      "tags": [
+        "tempo",
+        "session"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "deposit": "100",
+        "steps": [
+          {
+            "action": "voucher",
+            "amount": "1"
+          },
+          {
+            "action": "charge",
+            "amount": "1"
+          },
+          {
+            "action": "needVoucher",
+            "amount": "99"
+          },
+          {
+            "action": "needVoucher",
+            "amount": "100"
+          },
+          {
+            "action": "needVoucher",
+            "amount": "101"
+          },
+          {
+            "action": "needVoucher",
+            "amount": "117"
+          }
+        ]
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "results": [
+            {
+              "outcome": "accepted:1",
+              "highest": "1",
+              "spent": "0",
+              "units": 0
+            },
+            {
+              "outcome": "charged:1",
+              "highest": "1",
+              "spent": "1",
+              "units": 1
+            },
+            {
+              "outcome": "voucher",
+              "highest": "1",
+              "spent": "1",
+              "units": 1
+            },
+            {
+              "outcome": "voucher",
+              "highest": "1",
+              "spent": "1",
+              "units": 1
+            },
+            {
+              "outcome": "topUp:1",
+              "highest": "1",
+              "spent": "1",
+              "units": 1
+            },
+            {
+              "outcome": "topUp:17",
+              "highest": "1",
+              "spent": "1",
+              "units": 1
+            }
+          ]
+        }
+      }
+    },
+    {
       "name": "exact_balance",
       "description": "Both deductions fit exactly. Another charge must not spend past the voucher even when deposit remains.",
       "tags": [

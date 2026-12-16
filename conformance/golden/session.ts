@@ -8,6 +8,7 @@ type Step =
 	| { action: 'quoteClose'; amount: string; settled: string; deposit: string }
 	| { action: 'load'; change?: 'payer' | 'payee' | 'operator' | 'token' | 'authorizedSigner' | 'salt' | 'expiringNonceHash' | 'chainId' | 'escrow' }
 	| { action: 'voucher' | 'failVoucher' | 'wrongSigner' | 'closing'; amount: string }
+	| { action: 'needVoucher'; amount: string }
 	| { action: 'credit' | 'raceCredit'; amount: string; key: string }
 	| { action: 'charge' | 'failCharge' | 'loseChargeAck' | 'race'; amount: string; key?: string }
 
@@ -87,6 +88,33 @@ export async function sessionSequence(input: { deposit: string; steps: Step[] })
 				if (!(error instanceof Error)) throw error
 				outcome = error.constructor.name
 			}
+		} else if (action === 'needVoucher') {
+			const { initialState, reduce } = Session.Client.Machine
+			const current = await store.getChannel(channelId)
+			if (!current) throw new Error('Missing session channel')
+			const challengeId = 'test'
+			const acceptedCumulative = String(current.highestVoucherAmount)
+			const opening = reduce(initialState, { type: 'challenge', challengeId })
+			const active = reduce(opening.state, {
+				type: 'opened', descriptor, deposit: input.deposit,
+				receipt: {
+					method: 'tempo', intent: 'session', status: 'success', timestamp: '2026-01-01T00:00:00Z',
+					challengeId, channelId, reference: channelId, acceptedCumulative,
+					spent: String(current.spent), units: current.units,
+				},
+			})
+			const next = reduce(active.state, {
+				type: 'needVoucher', descriptor,
+				event: { channelId, acceptedCumulative, requiredCumulative: step.amount, deposit: input.deposit },
+			})
+			const [effect] = next.effects
+			if (next.effects.length !== 1 || !effect) throw new Error('Expected one recovery action')
+			if (effect.type === 'topUp' && effect.channelId === channelId && next.state.status === 'toppingUp')
+				outcome = 'topUp:' + effect.amount
+			else if (effect.type === 'voucher' && next.state.status === 'voucherNeeded' &&
+				next.state.requiredCumulative === step.amount && next.state.channelId === channelId)
+				outcome = 'voucher'
+			else throw new Error('Unexpected voucher recovery action')
 		} else if (action === 'credit' || action === 'raceCredit') {
 			const credit = (id: Hex) => ChannelStore.creditChannel(store, id, BigInt(step.amount), {
 				idempotencyKey: step.key, units: 1,
