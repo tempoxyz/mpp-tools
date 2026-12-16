@@ -1562,6 +1562,13 @@ def run_adapter_request(request: dict, legacy=run_legacy_subprocess):
             return adapter_success(MCPCredential.from_dict(input_value).to_meta())
         except (KeyError, TypeError, ValueError):
             return adapter_error("Cannot encode MCP Credential", "format_error")
+    if op == "evm.charge.verification":
+        try:
+            from evm_authorization import evm_verification
+
+            return adapter_success(asyncio.run(evm_verification()))
+        except Exception:
+            return adapter_error("Unexpected EVM verification outcome", "verification_error")
     if op == "tempo.session.sequence":
         from session_sequence import session_sequence
 

@@ -29,6 +29,7 @@
     "stripe-charge"
   ],
   "capabilities": [
+    "evm.charge.verification",
     "challenge.parse",
     "challenge.format",
     "credential.parse",
