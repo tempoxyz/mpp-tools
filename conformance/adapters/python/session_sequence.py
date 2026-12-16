@@ -27,13 +27,20 @@ async def session_sequence(data: dict) -> dict:
     class WriteFailure(Exception):
         pass
 
+    class LostAck(Exception):
+        pass
+
     class SessionMemory(MemoryStore):
         fail_write = False
+        lose_ack = False
 
         async def compare_and_set(self, key, expected, value):
             if self.fail_write and value is not None:
                 raise WriteFailure
-            return await super().compare_and_set(key, expected, value)
+            committed = await super().compare_and_set(key, expected, value)
+            if self.lose_ack and committed and value is not None:
+                raise LostAck
+            return committed
 
     memory = SessionMemory()
     store = channel_store.from_store(memory)
@@ -81,6 +88,7 @@ async def session_sequence(data: dict) -> dict:
     for step in data["steps"]:
         action = step["action"]
         memory.fail_write = action in ("failCharge", "failVoucher")
+        memory.lose_ack = action == "loseChargeAck"
         if action == "quoteClose":
             current = await store.get_channel(channel_id)
             if current is None:
@@ -118,7 +126,7 @@ async def session_sequence(data: dict) -> dict:
                 outcome = "loaded"
             except verification.VerificationFailedError as exc:
                 outcome = type(exc).__name__
-        elif action in ("charge", "race", "failCharge"):
+        elif action in ("charge", "race", "failCharge", "loseChargeAck"):
             amount = int(step["amount"])
             try:
                 attempts = await asyncio.gather(
@@ -130,6 +138,9 @@ async def session_sequence(data: dict) -> dict:
                 outcome = f"charged:{sum(r.ok and not r.replayed for r in attempts)}"
                 if "key" in step:
                     outcome += f";replayed:{sum(r.ok and r.replayed for r in attempts)}"
+            except LostAck:
+                store = channel_store.StoreChannelStore(memory)
+                outcome = "ackLost"
             except WriteFailure:
                 outcome = "writeFailed"
         else:
