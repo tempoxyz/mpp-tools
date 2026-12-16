@@ -175,6 +175,7 @@
     },
     {
       "name": "error_uppercase_receipt_method",
+      "requirements": ["req-core-020", "req-core-045"],
       "description": "Rejects a receipt whose method identifier has uppercase letters (the method grammar is 1*LOWERALPHA)",
       "tags": ["error", "method-grammar"],
       "adapters": ["typescript", "rust", "python", "go"],
@@ -189,6 +190,7 @@
     },
     {
       "name": "error_receipt_method_with_digits",
+      "requirements": ["req-core-020"],
       "description": "Rejects a receipt whose method identifier contains digits",
       "tags": ["error", "method-grammar"],
       "adapters": ["typescript", "rust", "python", "go"],
