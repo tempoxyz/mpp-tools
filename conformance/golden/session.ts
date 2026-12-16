@@ -8,7 +8,7 @@ type Step =
 	| { action: 'quoteClose'; amount: string; settled: string; deposit: string }
 	| { action: 'load'; change?: 'payer' | 'payee' | 'operator' | 'token' | 'authorizedSigner' | 'salt' | 'expiringNonceHash' | 'chainId' | 'escrow' }
 	| { action: 'voucher' | 'failVoucher' | 'wrongSigner' | 'closing'; amount: string }
-	| { action: 'charge' | 'failCharge' | 'race'; amount: string; key?: string }
+	| { action: 'charge' | 'failCharge' | 'loseChargeAck' | 'race'; amount: string; key?: string }
 
 /** Run signed voucher updates and deductions against one in-memory SDK channel. */
 export async function sessionSequence(input: { deposit: string; steps: Step[] }) {
@@ -27,12 +27,21 @@ export async function sessionSequence(input: { deposit: string; steps: Step[] })
 	const memory = Store.memory()
 	const failure = new Error('Simulated session write failure')
 	let failWrite = false
-	const update: typeof memory.update = (key, fn) => memory.update(key, (current) => {
-		const change = fn(current)
-		if (failWrite && change.op === 'set') throw failure
-		return change
-	})
-	const store = ChannelStore.fromStore({ ...memory, update })
+	const lostAck = new Error('Simulated lost acknowledgment')
+	let loseAck = false
+	const update: typeof memory.update = async (key, fn) => {
+		let wrote = false
+		const result = await memory.update(key, (current) => {
+			const change = fn(current)
+			wrote = change.op === 'set'
+			if (failWrite && wrote) throw failure
+			return change
+		})
+		if (loseAck && wrote) throw lostAck
+		return result
+	}
+	const connect = () => ChannelStore.fromStore({ ...memory, update })
+	let store = connect()
 	const deposit = BigInt(input.deposit)
 	await store.updateChannel(channelId, () => ({
 		...descriptor, descriptor, backend: 'precompile', chainId, channelId, escrowContract,
@@ -44,6 +53,7 @@ export async function sessionSequence(input: { deposit: string; steps: Step[] })
 	for (const step of input.steps) {
 		const { action } = step
 		failWrite = action === 'failVoucher' || action === 'failCharge'
+		loseAck = action === 'loseChargeAck'
 		let outcome: string
 		if (action === 'quoteClose') {
 			const channel = await store.getChannel(channelId)
@@ -76,7 +86,7 @@ export async function sessionSequence(input: { deposit: string; steps: Step[] })
 				if (!(error instanceof Error)) throw error
 				outcome = error.constructor.name
 			}
-		} else if (action === 'charge' || action === 'race' || action === 'failCharge') {
+		} else if (action === 'charge' || action === 'race' || action === 'failCharge' || action === 'loseChargeAck') {
 			const deduct = () => ChannelStore.deductFromChannel(store, channelId, BigInt(step.amount),
 				step.key ? { idempotencyKey: step.key } : undefined)
 			try {
@@ -85,8 +95,11 @@ export async function sessionSequence(input: { deposit: string; steps: Step[] })
 				const replayed = attempts.filter((result) => result.ok && result.replayed).length
 				outcome = 'charged:' + charged + (step.key ? ';replayed:' + replayed : '')
 			} catch (error) {
-				if (error !== failure) throw error
-				outcome = 'writeFailed'
+				if (error === lostAck) {
+					store = connect()
+					outcome = 'ackLost'
+				} else if (error === failure) outcome = 'writeFailed'
+				else throw error
 			}
 		} else {
 			const message = { channelId, cumulativeAmount: BigInt(step.amount) }

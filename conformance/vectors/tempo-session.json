@@ -669,6 +669,106 @@
           ]
         }
       }
+    },
+    {
+      "name": "retry_after_lost_charge_ack",
+      "description": "Recover a committed debit after losing its acknowledgment, with concurrent retries and at zero remaining balance.",
+      "tags": [
+        "tempo",
+        "session"
+      ],
+      "adapters": [
+        "typescript",
+        "python"
+      ],
+      "input": {
+        "deposit": "100",
+        "steps": [
+          {
+            "action": "voucher",
+            "amount": "100"
+          },
+          {
+            "action": "loseChargeAck",
+            "amount": "25",
+            "key": "a"
+          },
+          {
+            "action": "race",
+            "amount": "25",
+            "key": "a"
+          },
+          {
+            "action": "charge",
+            "amount": "25",
+            "key": "b"
+          },
+          {
+            "action": "loseChargeAck",
+            "amount": "50",
+            "key": "c"
+          },
+          {
+            "action": "charge",
+            "amount": "50",
+            "key": "c"
+          },
+          {
+            "action": "charge",
+            "amount": "1",
+            "key": "d"
+          }
+        ]
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "results": [
+            {
+              "outcome": "accepted:100",
+              "highest": "100",
+              "spent": "0",
+              "units": 0
+            },
+            {
+              "outcome": "ackLost",
+              "highest": "100",
+              "spent": "25",
+              "units": 1
+            },
+            {
+              "outcome": "charged:0;replayed:2",
+              "highest": "100",
+              "spent": "25",
+              "units": 1
+            },
+            {
+              "outcome": "charged:1;replayed:0",
+              "highest": "100",
+              "spent": "50",
+              "units": 2
+            },
+            {
+              "outcome": "ackLost",
+              "highest": "100",
+              "spent": "100",
+              "units": 3
+            },
+            {
+              "outcome": "charged:0;replayed:1",
+              "highest": "100",
+              "spent": "100",
+              "units": 3
+            },
+            {
+              "outcome": "charged:0;replayed:0",
+              "highest": "100",
+              "spent": "100",
+              "units": 3
+            }
+          ]
+        }
+      }
     }
   ]
 }

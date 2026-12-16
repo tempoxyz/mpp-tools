@@ -309,6 +309,10 @@ For `failVoucher` or `failCharge`, reject the backing store write before it
 commits. Report `writeFailed` only for that injected failure. Read back the
 same channel and restore writes for the next normal step. No restart or
 external database is required.
+For `loseChargeAck`, commit a keyed charge, then throw from the backing
+store instead of returning the successful write result. Report `ackLost`
+only for this injected error. Reopen the SDK channel adapter over the same
+store before reading state or retrying. The retry must count as a replay.
 `load` invokes the server channel loader with descriptor validation enabled.
 Keep the stored channel and ID fixed; `change` varies one supplied descriptor
 field or the chain or escrow used to rederive the ID. Without it, load the
