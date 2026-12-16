@@ -1,0 +1,34 @@
+{
+  "version": "1.0.0",
+  "spec_ref": "draft-tempo-session-00: TopUp Verification",
+  "description": "Verify the top-up on a local chain and read back the channel after refusal and acceptance.",
+  "commands": {
+    "operation": "tempo.session.top_up_node"
+  },
+  "scenarios": [
+    {
+      "name": "top_up_once",
+      "description": "Open with 100, refuse an unknown Challenge ID, then retry the valid top-up of 17 without serving content.",
+      "tags": [
+        "tempo",
+        "session"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {},
+      "expected": {
+        "ok": true,
+        "value": {
+          "deposits": [
+            "100",
+            "100",
+            "117"
+          ],
+          "status": 204,
+          "freshChallenge": true
+        }
+      }
+    }
+  ]
+}
