@@ -1,0 +1,19 @@
+{
+  "ok": true,
+  "value": {
+    "valid": true,
+    "operations": [
+      {
+        "method": "get",
+        "path": "/paid",
+        "offers": [
+          {
+            "method": "tempo",
+            "intent": "charge",
+            "amount": "100"
+          }
+        ]
+      }
+    ]
+  }
+}

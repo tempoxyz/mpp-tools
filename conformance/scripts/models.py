@@ -31,6 +31,7 @@ AdapterName = Literal["go", "java", "python", "ruby", "rust", "typescript"]
 """protocol.schema.json#/$defs/AdapterName: a directory under adapters/ with a manifest."""
 
 Operation = Literal[
+    "discovery.operations",
     "challenge.parse",
     "challenge.format",
     "credential.parse",

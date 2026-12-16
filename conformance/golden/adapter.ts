@@ -1971,6 +1971,12 @@ async function mcpSequence({ method }: { method: string }): Promise<AdapterRespo
 	throw new Error('Missing retry')
 }
 
+async function discoveryOperations(document: unknown): Promise<AdapterResponse> {
+	const { listOperations, validate } = await import('mppx/discovery')
+	const valid = !validate(document).some((issue) => issue.severity === 'error')
+	return adapterSuccess({ valid, operations: valid ? listOperations(document) : [] })
+}
+
 async function runAdapterRequest(request: { op: string; input: unknown }): Promise<AdapterResponse> {
 	if (request.op === 'tempo.session.sequence') {
 		try {
@@ -1987,6 +1993,7 @@ async function runAdapterRequest(request: { op: string; input: unknown }): Promi
 			return adapterError('Unexpected MCP offer selection or binding result', 'verification_error')
 		}
 	}
+	if (request.op === 'discovery.operations') return discoveryOperations(request.input)
 	if (request.op === 'http.payment_redirect') return runPaymentRedirect(request.input as PaymentRedirect)
 	if (request.op === 'http.payment_request') return runHttpPaymentRequest(request.input as HttpPaymentRequest)
 	if (request.op === 'mcp.payment.sequence') {

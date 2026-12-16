@@ -19,6 +19,7 @@
     "stripe-charge"
   ],
   "capabilities": [
+    "discovery.operations",
     "challenge.parse",
     "challenge.format",
     "credential.parse",

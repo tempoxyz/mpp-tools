@@ -6,6 +6,7 @@
     "Operation": {
       "type": "string",
       "enum": [
+        "discovery.operations",
         "challenge.parse",
         "challenge.format",
         "credential.parse",
@@ -64,6 +65,13 @@
     "JsonObject": {
       "type": "object",
       "additionalProperties": true
+    },
+    "DiscoveryOperations": {
+      "type": "object", "required": ["valid", "operations"], "additionalProperties": false,
+      "properties": {
+        "valid": { "type": "boolean" },
+        "operations": { "type": "array", "items": { "$ref": "#/$defs/JsonObject" } }
+      }
     },
     "Challenge": {
       "type": "object",
