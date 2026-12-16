@@ -473,8 +473,9 @@ async def _invalid_payloads(escrow: str | None) -> str:
 
 
 async def session_open(data: dict, key: str) -> dict:
-    """Inspect one client-paid open without broadcasting or returning signed bytes."""
+    """Inspect one session open without broadcasting or returning signed bytes."""
     import rlp
+    from eth_utils import keccak
 
     url = httpx.URL(data["rpcUrl"])
     if url.scheme != "http" or url.host not in ("localhost", "127.0.0.1", "::1"):
@@ -512,10 +513,23 @@ async def session_open(data: dict, key: str) -> dict:
         header = await buyer.create_credential(CredentialParams(challenge=challenge))
     payload = Credential.from_authorization(header).payload
     raw = bytes.fromhex(payload["transaction"].removeprefix("0x"))
-    if payload["action"] != "open" or raw[0] != 0x76:
+    sponsored = data.get("feePayer", False)
+    if payload["action"] != "open" or raw[0] != (0x78 if sponsored else 0x76):
         raise ValueError("Expected client open")
     fields = rlp.decode(raw[1:])
-    if int.from_bytes(fields[0], "big") != chain_id or fields[11] != b"" or len(fields[10]) != 20:
+    if sponsored:
+        # Recover the sender over the placeholder fields, not the sponsor envelope.
+        signature = fields.pop()
+        sender = Account.from_key(key).address.lower()
+        if len(signature) != 65 or "0x" + fields[11].hex() != sender:
+            raise ValueError("Expected sponsored open")
+        fields[10], fields[11] = b"", bytes(1)
+        digest = keccak(bytes([0x76]) + rlp.encode(fields))
+        if Account._recover_hash(digest, signature=signature).lower() != sender:
+            raise ValueError("Unexpected session sender")
+    elif fields[11] != b"" or len(fields[10]) != 20:
+        raise ValueError("Expected client-paid fees")
+    if int.from_bytes(fields[0], "big") != chain_id:
         raise ValueError("Unexpected transaction")
     [(to, value, call)] = fields[4]
     # open(address,address,address,uint96,bytes32,address): operator is the second ABI word.

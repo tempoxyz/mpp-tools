@@ -3,7 +3,7 @@ import { Challenge, Credential, Store } from 'mppx'
 import { Mppx as Client, tempo } from 'mppx/client'
 import { Methods, Session } from 'mppx/tempo'
 import { ChannelStore, Sse } from 'mppx/tempo/server'
-import { createClient, custom, encodeAbiParameters, fromRlp, http, type Hex, zeroAddress } from 'viem'
+import { createClient, custom, encodeAbiParameters, fromRlp, http, isHex, keccak256, recoverAddress, toRlp, type Hex, zeroAddress } from 'viem'
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
 import { tempo as tempoChain, tempoModerato } from 'viem/chains'
 
@@ -439,7 +439,7 @@ export async function sessionSequence(input: { delegated?: boolean; deposit: str
 }
 
 /** Read the signed open call locally; only comparable, non-secret fields leave the adapter. */
-export async function sessionOpen(input: { rpcUrl: string; operator?: Hex; feePayer?: false }, key: Hex) {
+export async function sessionOpen(input: { rpcUrl: string; operator?: Hex; feePayer?: boolean }, key: Hex) {
 	const url = new URL(input.rpcUrl)
 	if (url.protocol !== 'http:' || !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname))
 		throw new Error('Expected loopback RPC')
@@ -459,18 +459,30 @@ export async function sessionOpen(input: { rpcUrl: string; operator?: Hex; feePa
 			recipient: '0x2222222222222222222222222222222222222222', unitType: 'item', suggestedDeposit: '100',
 			methodDetails: { chainId, sessionProtocol: 'v2', escrowContract: escrow,
 				...(input.operator ? { operator: input.operator } : {}),
-				...(input.feePayer === false ? { feePayer: false } : {}) },
+				...(input.feePayer !== undefined ? { feePayer: input.feePayer } : {}) },
 		},
 	} as const
 	const header = await buyer.createCredential({ challenge, context: {} })
 	const payload = Methods.session.schema.credential.payload.parse(Credential.deserialize(header).payload)
-	if (payload.action !== 'open' || !payload.descriptor || !payload.transaction.startsWith('0x76')) throw new Error('Expected client open')
+	if (payload.action !== 'open' || !payload.descriptor || !payload.transaction.startsWith(input.feePayer ? '0x78' : '0x76')) throw new Error('Expected client open')
 	const fields = fromRlp(`0x${payload.transaction.slice(4)}`)
+	if (!Array.isArray(fields)) throw new Error('Expected transaction fields')
+	if (input.feePayer) {
+		// The sponsor envelope carries the sender address. Reconstruct the sender signing domain.
+		const signature = fields.pop()
+		if (!isHex(signature) || signature.length !== 132 || fields[11] !== account.address.toLowerCase())
+			throw new Error('Expected sponsored open')
+		fields[10] = '0x'
+		fields[11] = '0x00'
+		const hash = keccak256(`0x76${toRlp(fields).slice(2)}`)
+		if ((await recoverAddress({ hash, signature })).toLowerCase() !== account.address.toLowerCase())
+			throw new Error('Unexpected session sender')
+	}
 	const calls = fields[4]
 	const feeToken = fields[10]
-	if (typeof feeToken !== 'string' || feeToken.length !== 42) throw new Error('Expected a fee token')
+	if (typeof feeToken !== 'string' || feeToken.length !== (input.feePayer ? 2 : 42)) throw new Error('Expected a fee token')
 	if (!Array.isArray(calls) || calls.length !== 1 || !Array.isArray(calls[0]) ||
-		fields[0] !== '0x0539' || fields[11] !== '0x') throw new Error('Unexpected transaction')
+		fields[0] !== '0x0539' || (!input.feePayer && fields[11] !== '0x')) throw new Error('Unexpected transaction')
 	const [to, value, data] = calls[0]
 	// open(address,address,address,uint96,bytes32,address): operator is the second ABI word.
 	if (to !== escrow.toLowerCase() || value !== '0x' || typeof data !== 'string' ||
