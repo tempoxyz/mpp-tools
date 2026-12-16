@@ -55,6 +55,7 @@ Operation = Literal[
     "http.payment_redirect",
     "http.payment_request",
     "http.server",
+    "tempo.subscription.reuse",
     "tempo.subscription.renew_sequence",
     "stripe.external_id_binding",
     "stripe.charge.authorize",
