@@ -1,0 +1,45 @@
+{
+  "ok": true,
+  "value": {
+    "offers": [
+      "stripe",
+      "tempo"
+    ],
+    "events": [
+      "create:tempo",
+      "verify:tempo"
+    ],
+    "refusals": [
+      {
+        "field": "amount",
+        "code": -32043
+      },
+      {
+        "field": "currency",
+        "code": -32043
+      },
+      {
+        "field": "realm",
+        "code": -32043
+      },
+      {
+        "field": "id",
+        "code": -32043
+      },
+      {
+        "field": "method",
+        "code": -32043
+      },
+      {
+        "field": "intent",
+        "code": -32043
+      },
+      {
+        "field": "expires",
+        "code": -32043
+      }
+    ],
+    "method": "tempo",
+    "bound": true
+  }
+}

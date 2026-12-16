@@ -1274,6 +1274,83 @@ const httpPaymentMethod = Method.toClient(
 
 let currentHttpPayment: { calls: number; payment: HttpPaymentRequest['payment']; source?: string } | undefined
 
+type McpChoice = { supported: 'tempo' | 'stripe' }
+
+async function mcpChoice({ supported }: McpChoice): Promise<AdapterResponse> {
+	const events: string[] = []
+	const base = <name extends string>(name: name) => Method.from({
+		name, intent: 'charge',
+		schema: {
+			credential: { payload: z.object({ approved: z.boolean() }) },
+			request: z.object({ amount: z.string(), currency: z.string() }),
+		},
+	})
+	const seller = <name extends string>(name: name) => Method.toServer(base(name), {
+		async verify() {
+			events.push('verify:' + name)
+			return Receipt.from({ method: name, status: 'success', reference: 'sample', timestamp: '2026-01-01T00:00:00Z' })
+		},
+	})
+	const server = Mppx.create({
+		methods: [seller('tempo'), seller('stripe')], realm: 'shop.example',
+		secretKey: 'synthetic-conformance-local-test-only', transport: Transport.mcp(),
+	})
+	const route = server.compose(
+		['tempo/charge', { amount: '1', currency: 'USD' }],
+		['stripe/charge', { amount: '2', currency: 'USD' }],
+	)
+	const input = { id: 1, jsonrpc: '2.0' as const, method: 'tools/call', params: { name: 'lookup' } }
+	const start = await route(input)
+	if (start.status !== 402) throw new Error('Expected offers')
+	const offers = start.challenge.error?.data?.challenges
+	if (!offers || offers.length !== 2 || new Set(offers.map((offer) => offer.id)).size !== 2)
+		throw new Error('Expected distinct offers')
+	const transport = Client.Transport.mcp()
+	const client = Client.Mppx.create({
+		transport, polyfill: false,
+		methods: [Method.toClient(base(supported), {
+			async createCredential({ challenge }) {
+				events.push('create:' + challenge.method)
+				return Credential.serialize(Credential.from({ challenge, payload: { approved: true } }))
+			},
+		})],
+	})
+	const paid = transport.setCredential(input, await client.createCredential(start.challenge))
+	const selected = paid.params?._meta?.['org.paymentauth/credential']
+	if (!selected || Array.isArray(selected) || Object.keys(paid.params?._meta ?? {}).length !== 1)
+		throw new Error('Expected one Credential')
+	const offer = offers.find((item) => item.method === supported)
+	if (!offer || selected.challenge.id !== offer.id) throw new Error('Wrong offer')
+	// Change one field at a time without issuing a new ID. A refusal must
+	// precede verification and must not consume the original offer.
+	const refusals = []
+	let id = 1
+	for (const field of ['amount', 'currency', 'realm', 'id', 'method', 'intent', 'expires'] as const) {
+		const challenge = structuredClone(selected.challenge)
+		if (field === 'amount' || field === 'currency')
+			challenge.request = { ...challenge.request, [field]: field === 'amount' ? '9' : 'EUR' }
+		else if (field === 'method') challenge.method = supported === 'tempo' ? 'stripe' : 'tempo'
+		else challenge[field] = field === 'expires' ? '2099-01-01T00:00:00Z' : 'changed'
+		const result = await route({
+			...input, id: ++id,
+			params: { ...input.params, _meta: { 'org.paymentauth/credential': { ...selected, challenge } } },
+		})
+		if (result.status !== 402 || JSON.stringify(result.challenge).includes('"org.paymentauth/receipt"'))
+			throw new Error('Expected refusal without Receipt')
+		refusals.push({ field, code: result.challenge.error?.code })
+	}
+	const terms = selected.challenge.request
+	selected.challenge.request = Object.fromEntries(Object.entries(terms).reverse())
+	const result = await route({ ...paid, id: ++id })
+	if (result.status !== 200) throw new Error('Expected valid offer to settle')
+	const response = await result.withReceipt({ jsonrpc: '2.0', id, result: { content: [] } })
+	const receipt = response.result?._meta?.['org.paymentauth/receipt']
+	return adapterSuccess({
+		events, refusals, offers: offers.map((item) => item.method).sort(),
+		method: receipt?.method, bound: receipt?.challengeId === offer.id,
+	})
+}
+
 type PaymentRedirect = {
 	start: 'http' | 'https'
 	redirect?: 'http' | 'https'
@@ -1766,6 +1843,13 @@ async function runAdapterRequest(request: { op: string; input: unknown }): Promi
 			return adapterSuccess(await sessionSequence(request.input as Parameters<typeof sessionSequence>[0]))
 		} catch {
 			return adapterError('Cannot run session sequence', 'verification_error')
+		}
+	}
+	if (request.op === 'mcp.payment.choice') {
+		try {
+			return await mcpChoice(request.input as McpChoice)
+		} catch {
+			return adapterError('Unexpected MCP offer selection or binding result', 'verification_error')
 		}
 	}
 	if (request.op === 'http.payment_redirect') return runPaymentRedirect(request.input as PaymentRedirect)

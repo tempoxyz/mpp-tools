@@ -1,0 +1,7 @@
+{
+  "schema": 1,
+  "op": "mcp.payment.choice",
+  "input": {
+    "supported": "tempo"
+  }
+}

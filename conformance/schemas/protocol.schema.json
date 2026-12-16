@@ -12,6 +12,7 @@
         "credential.format",
         "mcp.payment.sequence",
         "mcp.credential.format",
+        "mcp.payment.choice",
         "receipt.parse",
         "receipt.format",
         "base64url.encode",
@@ -117,6 +118,20 @@
             { "type": "null" }
           ]
         }
+      }
+    },
+    "McpChoiceInput": {
+      "type": "object", "required": ["supported"], "additionalProperties": false,
+      "properties": { "supported": { "enum": ["stripe", "tempo"] } }
+    },
+    "McpChoiceOutput": {
+      "type": "object", "required": ["offers", "events", "refusals", "method", "bound"], "additionalProperties": false,
+      "properties": {
+        "offers": { "type": "array", "items": { "type": "string" } },
+        "events": { "type": "array", "items": { "type": "string" } },
+        "refusals": { "type": "array", "items": { "$ref": "#/$defs/JsonObject" } },
+        "method": { "type": "string" },
+        "bound": { "type": "boolean" }
       }
     },
     "Receipt": {

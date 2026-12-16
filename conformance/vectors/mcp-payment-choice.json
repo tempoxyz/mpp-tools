@@ -1,0 +1,126 @@
+{
+  "version": "1.0.0",
+  "spec_ref": "draft-payment-transport-mcp-00: Multiple Payment Options and Challenge Binding",
+  "description": "Exercise composed MCP routes with synthetic payment methods and real SDK selection.",
+  "commands": {
+    "operation": "mcp.payment.choice"
+  },
+  "scenarios": [
+    {
+      "name": "tempo_only",
+      "description": "Select only tempo, refuse altered fields and settle the selected offer once.",
+      "tags": [
+        "mcp"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "supported": "tempo"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "offers": [
+            "stripe",
+            "tempo"
+          ],
+          "events": [
+            "create:tempo",
+            "verify:tempo"
+          ],
+          "refusals": [
+            {
+              "field": "amount",
+              "code": -32043
+            },
+            {
+              "field": "currency",
+              "code": -32043
+            },
+            {
+              "field": "realm",
+              "code": -32043
+            },
+            {
+              "field": "id",
+              "code": -32043
+            },
+            {
+              "field": "method",
+              "code": -32043
+            },
+            {
+              "field": "intent",
+              "code": -32043
+            },
+            {
+              "field": "expires",
+              "code": -32043
+            }
+          ],
+          "method": "tempo",
+          "bound": true
+        }
+      }
+    },
+    {
+      "name": "stripe_only",
+      "description": "Select only stripe, refuse altered fields and settle the selected offer once.",
+      "tags": [
+        "mcp"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "supported": "stripe"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "offers": [
+            "stripe",
+            "tempo"
+          ],
+          "events": [
+            "create:stripe",
+            "verify:stripe"
+          ],
+          "refusals": [
+            {
+              "field": "amount",
+              "code": -32043
+            },
+            {
+              "field": "currency",
+              "code": -32043
+            },
+            {
+              "field": "realm",
+              "code": -32043
+            },
+            {
+              "field": "id",
+              "code": -32043
+            },
+            {
+              "field": "method",
+              "code": -32043
+            },
+            {
+              "field": "intent",
+              "code": -32043
+            },
+            {
+              "field": "expires",
+              "code": -32043
+            }
+          ],
+          "method": "stripe",
+          "bound": true
+        }
+      }
+    }
+  ]
+}
