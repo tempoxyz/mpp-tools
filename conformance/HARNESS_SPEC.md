@@ -227,10 +227,15 @@ metadata as JSON. The echoed Challenge request and the payload stay objects,
 not HTTP header strings. This tests the SDK codec, not the server’s choice
 of metadata location or verification of the payment.
 
-`mcp.payment.choice` is an optional MCP vector. Input `supported` names the
-client’s only payment method. Compare the offered methods, Credential creation
-and verification events, refusal codes for each changed Challenge field, and
-the Receipt method and binding after a retry with reordered request keys.
+Optional MCP client and server vector:
+
+| Operation | Input | Output |
+|---|---|---|
+| `mcp.payment.choice` | `supported`: `tempo` or `stripe` | `offers`, `events`, `refusals`, Receipt `method` and `bound` |
+
+The client supports one payment method. Compare the offers, Credential
+creation and verification events, refusal codes for each changed Challenge
+field, and Receipt binding after a retry with reordered request keys.
 
 `tempo.receipt.verify` is an optional staged vector capability. Adapters that do
 not advertise it are skipped; passing it demonstrates conformance for supplied
