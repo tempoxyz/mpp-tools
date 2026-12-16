@@ -328,6 +328,9 @@ items. Check stored spend before each delivery. At exhaustion, return an
 equal voucher first; the stream must still wait. Advance to twice the tick
 cost and compare the ordered messages, voucher request and final Receipt.
 The outcome encodes `need:accepted:required` and `receipt:spent:units`.
+For `cancelStream`, cancel the same two-item stream at the first voucher
+request without submitting a voucher. Report the delivered item count.
+The next steps fund and spend the remaining tick outside the stream.
 `load` invokes the server channel loader with descriptor validation enabled.
 Keep the stored channel and ID fixed; `change` varies one supplied descriptor
 field or the chain or escrow used to rederive the ID. Without it, load the

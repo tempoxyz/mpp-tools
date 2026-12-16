@@ -5,7 +5,7 @@ import { type Hex, zeroAddress } from 'viem'
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
 
 type Step =
-	| { action: 'stream'; amount: string }
+	| { action: 'stream' | 'cancelStream'; amount: string }
 	| { action: 'quoteClose'; amount: string; settled: string; deposit: string }
 	| { action: 'load'; change?: 'payer' | 'payee' | 'operator' | 'token' | 'authorizedSigner' | 'salt' | 'expiringNonceHash' | 'chainId' | 'escrow' }
 	| { action: 'voucher' | 'failVoucher' | 'wrongSigner' | 'closing'; amount: string }
@@ -73,7 +73,46 @@ export async function sessionSequence(input: { deposit: string; steps: Step[] })
 		failWrite = action === 'failVoucher' || action === 'failCharge'
 		loseAck = action === 'loseChargeAck'
 		let outcome: string
-		if (action === 'stream') {
+		if (action === 'cancelStream') {
+			let delivered = 0
+			const reader = Sse.serve({
+				store, channelId, challengeId: 'test', tickCost: BigInt(step.amount),
+				signal: AbortSignal.timeout(10_000),
+				async *generate(session) {
+					for (const item of ['first', 'second']) {
+						await session.charge()
+						delivered++
+						yield item
+					}
+				},
+			}).getReader()
+			let pending = ''
+			const decoder = new TextDecoder()
+			const nextEvent = async () => {
+				for (;;) {
+					const boundary = /\r?\n\r?\n/.exec(pending)
+					if (boundary) {
+						const event = Sse.parseEvent(pending.slice(0, boundary.index))
+						pending = pending.slice(boundary.index + boundary[0].length)
+						return event
+					}
+					const { done, value } = await reader.read()
+					if (done) throw new Error('Stream ended before cancellation')
+					pending += decoder.decode(value, { stream: true })
+				}
+			}
+			try {
+				const first = await nextEvent()
+				if (first?.type !== 'message' || first.data !== 'first') throw new Error('Expected first message')
+				const need = await nextEvent()
+				if (need?.type !== 'payment-need-voucher' || need.data.channelId !== channelId ||
+					need.data.acceptedCumulative !== step.amount || need.data.requiredCumulative !== String(BigInt(step.amount) * 2n))
+					throw new Error('Expected voucher request')
+			} finally {
+				await reader.cancel()
+			}
+			outcome = 'cancelled:' + delivered
+		} else if (action === 'stream') {
 			const cost = BigInt(step.amount)
 			const events: string[] = []
 			let waits = 0
