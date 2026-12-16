@@ -401,7 +401,7 @@ Optional local node vectors:
 
 | Operation | Input | Output |
 |---|---|---|
-| `tempo.session.open_node` | loopback `rpcUrl` on chain 1337, optional operator and explicit false feePayer | descriptor and signed open call operators, channel ID binding and fee token, without broadcast |
+| `tempo.session.open_node` | loopback `rpcUrl` on chain 1337, optional operator and feePayer | descriptor and signed open call operators, channel ID binding and fee token, without broadcast |
 | `tempo.charge.sponsored_node` | runner-supplied loopback `rpcUrl` on chain 1337 | `refused` and `rounds` with sponsor match, transfer count and amounts in recipient order |
 
 Both operations reject non-loopback URLs, including Compose service names.
@@ -411,7 +411,10 @@ Use the runner’s default local node or an HTTP `TEMPO_RPC_URL` on localhost,
 For session opens, compare the operator in the descriptor and the second
 ABI word of the signed open call. The two must match the requested operator
 or the zero address when omitted. Check the channel ID against the descriptor
-and inspect the client-paid fee token. Do not submit or return signed bytes.
+and inspect the client-paid fee token. For sponsored opens, recover the
+known payer from the sender signature over the 0x76 domain with an empty
+fee token and a 0x00 fee payer placeholder. Report the signed fee token
+as `0x`, not the envelope hint. Do not submit or return signed bytes.
 
 For sponsored splits, reject the first payment with a zero-balance sponsor and
 check that the recipient balance is unchanged. Fund the sponsor with dev

@@ -296,7 +296,7 @@
       "successRef": "protocol.schema.json#/$defs/SessionOpenNodeOutput",
       "errorTypes": ["verification_error"],
       "comparison": "exact",
-      "description": "Inspect a client-paid v2 open Credential and its signed call on an isolated Tempo node without submitting it."
+      "description": "Inspect a v2 open Credential and its signed call on an isolated Tempo node without submitting it."
     },
     "tempo.session.sequence": {
       "category": "vector",

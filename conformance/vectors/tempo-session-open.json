@@ -1,7 +1,7 @@
 {
   "version": "1.0.0",
   "spec_ref": "draft-tempo-session-00: Method Details and Client-Paid Fees",
-  "description": "Build a signed open against a dev node, inspect it locally and never broadcast.",
+  "description": "Inspect self-paid and sponsored opens on a dev node without broadcast.",
   "commands": {
     "operation": "tempo.session.open_node"
   },
@@ -98,6 +98,55 @@
           "callOperator": "0x1111111111111111111111111111111111111111",
           "channelBound": true,
           "feeToken": "0x20c0000000000000000000000000000000000000"
+        }
+      }
+    },
+    {
+      "name": "sponsored_default_operator",
+      "description": "Recover the payer using an empty fee token slot and the sponsor placeholder.",
+      "tags": [
+        "tempo",
+        "session"
+      ],
+      "adapters": [
+        "typescript",
+        "python"
+      ],
+      "input": {
+        "feePayer": true
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "operator": "0x0000000000000000000000000000000000000000",
+          "callOperator": "0x0000000000000000000000000000000000000000",
+          "channelBound": true,
+          "feeToken": "0x"
+        }
+      }
+    },
+    {
+      "name": "sponsored_explicit_operator",
+      "description": "Recover the payer using an empty fee token slot and the sponsor placeholder.",
+      "tags": [
+        "tempo",
+        "session"
+      ],
+      "adapters": [
+        "typescript",
+        "python"
+      ],
+      "input": {
+        "operator": "0x1111111111111111111111111111111111111111",
+        "feePayer": true
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "operator": "0x1111111111111111111111111111111111111111",
+          "callOperator": "0x1111111111111111111111111111111111111111",
+          "channelBound": true,
+          "feeToken": "0x"
         }
       }
     }
