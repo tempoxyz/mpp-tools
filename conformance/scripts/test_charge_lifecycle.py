@@ -1,8 +1,10 @@
 """Check that broken exchange traces fail independently of installed SDKs."""
 
 import unittest
+from http.client import HTTPConnection
 from types import SimpleNamespace
 from unittest.mock import create_autospec, patch
+from urllib.parse import urlsplit
 
 import charge_lifecycle as lifecycle
 from harness import AdapterSession
@@ -16,6 +18,36 @@ def fake_client() -> AdapterSession:
 
 
 class ChargeLifecycleTest(unittest.TestCase):
+    def test_forwarded_fields_on_the_wire(self):
+        client = fake_client()
+        fields = []
+
+        def read_challenge(op, payload, *, timeout):
+            url = urlsplit(payload["url"])
+            conn = HTTPConnection(url.netloc, timeout=timeout)
+            try:
+                conn.request("GET", url.path)
+                response = conn.getresponse()
+                self.assertEqual(response.status, 402)
+                fields.extend(response.headers.get_all("WWW-Authenticate", []))
+                return {"ok": True, "value": {"status": response.status}}
+            finally:
+                conn.close()
+
+        basic = 'Basic realm="catalog, public"'
+        for scenario in lifecycle.FORWARDED:
+            with self.subTest(scenario=scenario), patch.object(client, "call", side_effect=read_challenge):
+                fields.clear()
+                lifecycle.exercise(client, "GET", scenario, "hash", 1)
+                self.assertEqual(len(fields), 2 if scenario == "split-fields" else 1)
+                self.assertEqual(", ".join(fields).count('Payment id="offer"'), 1)
+                if scenario == "split-fields":
+                    self.assertEqual(fields[0], basic)
+                elif scenario == "combined-first":
+                    self.assertTrue(fields[0].endswith(", " + basic))
+                else:
+                    self.assertTrue(fields[0].startswith(basic + ", Payment "))
+
     def test_matching_id_alone_does_not_identify_the_offer(self):
         payload = {"type": "hash", "hash": "0x01"}
         for amount, sent, expected in [
