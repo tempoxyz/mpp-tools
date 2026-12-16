@@ -553,8 +553,8 @@ async def session_open(data: dict, key: str) -> dict:
     }
 
 
-async def session_top_up(data: dict, key: str) -> dict:
-    """Check the top-up management response and read back each deposit on the dev chain."""
+@asynccontextmanager
+async def _funded_session(data: dict, key: str):
     async with _dev_session(data, key) as (buyer, client, url):
         recipient = TempoAccount(Account.create())
         method = server_session(
@@ -583,6 +583,12 @@ async def session_top_up(data: dict, key: str) -> dict:
         payload = Credential.from_authorization(header).payload
         if payload["action"] != "open" or (await route(request(header))).status != 200:
             raise ValueError("Expected a successful open")
+        yield buyer, client, url, payload, route, request, challenge, first
+
+
+async def session_top_up(data: dict, key: str) -> dict:
+    """Check the top-up management response and read back each deposit on the dev chain."""
+    async with _funded_session(data, key) as (buyer, client, url, payload, route, request, challenge, first):
         cid = payload["channelId"]
 
         async def deposit():
@@ -713,3 +719,50 @@ async def _cancel_pending_close(url, client, key, cid, descriptor):
     if after.close_requested_at != 0 or len(events) != 1:
         raise ValueError("Expected close cancellation")
     return after.deposit
+
+
+async def session_settle(data: dict, key: str) -> list[str]:
+    """Simulate settlement and accept only the specific InvalidSignature revert for negative controls."""
+    from mpp.methods.tempo.session import _abi
+
+    async with _funded_session(data, key) as (_, client, url, payload, *_rest):
+        cid = payload["channelId"]
+        descriptor = protocol.ChannelDescriptor.from_wire(payload["descriptor"])
+        account = Account.from_key(key)
+
+        def sign(signer=account, chain_id=1337, escrow=protocol.ESCROW_ADDRESS):
+            return _voucher.sign_voucher(signer, channel_id=cid, cumulative_amount=12, chain_id=chain_id, escrow=escrow)
+
+        good = sign()
+        order = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141
+        s, v = int(good[66:130], 16), int(good[130:], 16)
+        if len(good) != 132 or not 0 < s <= order // 2 or v not in (0, 1, 27, 28):
+            raise ValueError("Expected canonical signature")
+        flipped = 1 - v if v < 2 else 55 - v
+        twin = good[:66] + f"{order - s:064x}{flipped:02x}"
+        digest = _voucher.voucher_digest(channel_id=cid, cumulative_amount=12, chain_id=1337)
+        if Account._recover_hash(digest, signature=twin).lower() != account.address.lower():
+            raise ValueError("Invalid high-s control")
+        before = await _chain.get_channel_state(url, cid, client=client)
+        outcomes = []
+        for sig in [good, twin, sign(Account.create()), sign(chain_id=1338), sign(escrow=descriptor.payee)]:
+            call = {
+                "to": protocol.ESCROW_ADDRESS,
+                "from": descriptor.payee,
+                "data": _abi.encode_settle(descriptor, 12, sig),
+            }
+            response = await client.post(
+                url, json={"method": "eth_call", "params": [call, "latest"], "jsonrpc": "2.0", "id": 1}
+            )
+            response.raise_for_status()
+            body = response.json()
+            if body.get("result") == "0x" and "error" not in body:
+                outcomes.append("accepted")
+            elif body.get("error", {}).get("data") == "0x8baa579f" and "result" not in body:
+                outcomes.append("invalidSignature")
+            else:
+                raise ValueError("Unexpected settlement failure")
+        after = await _chain.get_channel_state(url, cid, client=client)
+        if before != after:
+            raise ValueError("Simulation changed channel")
+        return outcomes

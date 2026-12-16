@@ -787,7 +787,8 @@ class VectorRunner:
             if (
                 node is not None
                 and response["ok"]
-                and operation not in ("tempo.session.open_node", "tempo.session.top_up_node")
+                and operation
+                not in ("tempo.session.open_node", "tempo.session.top_up_node", "tempo.session.settle_node")
             ):
                 try:
                     expected_tx = _get(_get(expected, "value") or {}, "transaction") or {}
