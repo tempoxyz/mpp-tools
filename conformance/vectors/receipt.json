@@ -146,6 +146,62 @@
       }
     },
     {
+      "name": "error_padded_receipt",
+      "description": "Rejects a receipt with base64 padding",
+      "tags": ["error", "invalid-encoding"],
+      "adapters": ["typescript", "rust", "python", "go"],
+      "sdkVersions": { "typescript": ">=0.23.2", "rust": ">=0.26.0", "python": ">=0.32.0" },
+      "wire": "eyJtZXRob2QiOiJ0ZW1wbyIsInJlZmVyZW5jZSI6IjB4YWJjZGUiLCJzdGF0dXMiOiJzdWNjZXNzIiwidGltZXN0YW1wIjoiMjAyNi0wMS0yOVQxMjowMDowMFoifQ==",
+      "tests": {
+        "parse": {
+          "success": false,
+          "error_type": "parse_error"
+        }
+      }
+    },
+    {
+      "name": "error_standard_alphabet_receipt",
+      "description": "Rejects a receipt that uses the standard base64 alphabet (+ and /) instead of base64url",
+      "tags": ["error", "invalid-encoding"],
+      "adapters": ["typescript", "rust", "python", "go"],
+      "sdkVersions": { "typescript": ">=0.23.2", "rust": ">=0.26.0" },
+      "wire": "eyJtZXRob2QiOiJ0ZW1wbyIsInJlZmVyZW5jZSI6In5+fj8/PyIsInN0YXR1cyI6InN1Y2Nlc3MiLCJ0aW1lc3RhbXAiOiIyMDI2LTAxLTI5VDEyOjAwOjAwWiJ9",
+      "tests": {
+        "parse": {
+          "success": false,
+          "error_type": "parse_error"
+        }
+      }
+    },
+    {
+      "name": "error_uppercase_receipt_method",
+      "description": "Rejects a receipt whose method identifier has uppercase letters (the method grammar is 1*LOWERALPHA)",
+      "tags": ["error", "method-grammar"],
+      "adapters": ["typescript", "rust", "python", "go"],
+      "sdkVersions": { "typescript": ">=0.23.2", "go": ">=0.1.1" },
+      "wire": "eyJtZXRob2QiOiJUZW1wbyIsInJlZmVyZW5jZSI6IjB4YWJjIiwic3RhdHVzIjoic3VjY2VzcyIsInRpbWVzdGFtcCI6IjIwMjYtMDEtMjlUMTI6MDA6MDBaIn0",
+      "tests": {
+        "parse": {
+          "success": false,
+          "error_type": "parse_error"
+        }
+      }
+    },
+    {
+      "name": "error_receipt_method_with_digits",
+      "description": "Rejects a receipt whose method identifier contains digits",
+      "tags": ["error", "method-grammar"],
+      "adapters": ["typescript", "rust", "python", "go"],
+      "sdkVersions": { "typescript": ">=0.23.2", "go": ">=0.1.1" },
+      "wire": "eyJtZXRob2QiOiJ0ZW1wbzEiLCJyZWZlcmVuY2UiOiIweGFiYyIsInN0YXR1cyI6InN1Y2Nlc3MiLCJ0aW1lc3RhbXAiOiIyMDI2LTAxLTI5VDEyOjAwOjAwWiJ9",
+      "tests": {
+        "parse": {
+          "success": false,
+          "error_type": "parse_error"
+        }
+      }
+    },
+    {
       "name": "error_non_success_status",
       "requirements": ["req-core-043"],
       "description": "Rejects a receipt whose status is not \"success\"",
