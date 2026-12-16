@@ -321,11 +321,7 @@ def decode_transaction(raw_hex: str, expires: str | None = None) -> JsonObject:
         "chainId": _int(chain_id),
         "feePayer": fee_payer_state,
     }
-    # The fee token is compared only where the fee payer sets it: the client
-    # must leave it empty for a sponsor. A client that pays its own fees picks
-    # its own fee token, which the pinned mppx leaves to the node's default.
-    if fee_payer_state != "none":
-        view["feeToken"] = _hex(fee_token).lower() if fee_token else None
+    view["feeToken"] = _hex(fee_token) if fee_token else None
     # validBefore is an exclusive bound, so one second past a whole-second
     # expiry still ends the transaction's validity with the challenge's.
     deadline = _expires_epoch(expires)
@@ -333,6 +329,21 @@ def decode_transaction(raw_hex: str, expires: str | None = None) -> JsonObject:
         valid_before = _int(valid_before_field)
         view["validBeforeWithinExpires"] = 0 < valid_before <= deadline + 1
     return view
+
+
+def compare_fee_token(node: TempoNode, transaction: JsonObject) -> None:
+    """Check the signed fee token rather than a node-selected default."""
+    if transaction["feePayer"] != "none":
+        return
+    token = transaction.pop("feeToken")
+    # TIP-20 precompiles share a twelve-byte prefix. Keep the check agnostic
+    # to which USD token the SDK picked. Settlement is checked separately.
+    valid = isinstance(token, str) and len(token) == 42 and token.startswith("0x20c0" + "00" * 10)
+    if valid:
+        currency = node.rpc("eth_call", [{"to": token, "data": "0xe5a6b10f"}, "latest"])  # currency()
+        usd = (32).to_bytes(32) + (3).to_bytes(32) + b"USD".ljust(32, b"\0")
+        valid = currency == _hex(usd)
+    transaction["explicitUsdFeeToken"] = valid
 
 
 def normalize_credential(
@@ -357,6 +368,7 @@ def normalize_credential(
         # Malformed adapter output fails in decode_transaction, which reports why.
         signature = payload.get("signature")
         transaction = decode_transaction(cast(str, signature), expires if check_valid_before else None)
+        compare_fee_token(node, transaction)
         view["transaction"] = transaction
         if transaction["feePayer"] == "none":
             try:
@@ -371,7 +383,9 @@ def normalize_credential(
         if not raw:
             raise NodeError(f"node has no transaction {tx_hash}")
         # The node returns the raw transaction as a hex string.
-        view["transaction"] = decode_transaction(cast(str, raw), expires if check_valid_before else None)
+        transaction = decode_transaction(cast(str, raw), expires if check_valid_before else None)
+        compare_fee_token(node, transaction)
+        view["transaction"] = transaction
         rc = node.receipt(tx_hash)
         view["settled"] = rc is not None and rc.get("status") == "0x1"
     else:

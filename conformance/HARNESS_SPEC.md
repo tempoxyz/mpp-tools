@@ -296,7 +296,10 @@ The runner compares a decoded view of the credential, not its bytes:
 - `feePayer` is `none`, `pending` (the `0x00` placeholder, the `0x78`
   fee payer format, or a `0x76` transaction followed by the sender and the
   `feefeefeefee` marker) or `signed`. `feeToken` (an address or `null`)
-  is reported only when `feePayer` is not `none`.
+  is reported only when `feePayer` is not `none`. Otherwise,
+  `explicitUsdFeeToken` reports whether the signed transaction specifies a
+  TIP-20 address whose `currency()` returns USD on the dev node. Settlement
+  alone cannot distinguish an explicit token from a node default.
 - `validBeforeWithinExpires` (validBefore is set and at most one second past
   the challenge's `expires`) is reported only in scenarios whose expected
   view lists it.

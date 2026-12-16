@@ -13,7 +13,9 @@
         "req-tempo-charge-017",
         "req-tempo-charge-018",
         "req-tempo-charge-046",
-        "req-tempo-charge-005"
+        "req-tempo-charge-005",
+        "req-tempo-charge-025",
+        "req-tempo-charge-030"
       ],
       "description": "A non-zero challenge without supportedModes is paid with a type=\"transaction\" credential, not a proof: one transferWithMemo of the whole amount on the currency to the recipient, with the attribution memo for this realm and challenge ID (no clientId), and a did:pkh source on the challenge's chain. The node accepts and settles it.",
       "tags": [
@@ -55,7 +57,8 @@
               }
             ],
             "chainId": 1337,
-            "feePayer": "none"
+            "feePayer": "none",
+            "explicitUsdFeeToken": true
           },
           "settled": true
         }
@@ -114,7 +117,8 @@
             ],
             "chainId": 1337,
             "feePayer": "none",
-            "validBeforeWithinExpires": true
+            "validBeforeWithinExpires": true,
+            "explicitUsdFeeToken": true
           },
           "settled": true
         }
@@ -126,7 +130,9 @@
         "req-tempo-charge-004",
         "req-tempo-charge-046",
         "req-tempo-charge-048",
-        "req-tempo-charge-052"
+        "req-tempo-charge-052",
+        "req-tempo-charge-025",
+        "req-tempo-charge-030"
       ],
       "description": "supportedModes [\"push\"]: the client must broadcast the transfer itself and answer with a type=\"hash\" credential, and a hash credential's primary transfer must carry the attribution memo that matches this challenge.",
       "tags": [
@@ -174,7 +180,8 @@
               }
             ],
             "chainId": 1337,
-            "feePayer": "none"
+            "feePayer": "none",
+            "explicitUsdFeeToken": true
           },
           "settled": true
         }
@@ -232,7 +239,8 @@
               }
             ],
             "chainId": 1337,
-            "feePayer": "none"
+            "feePayer": "none",
+            "explicitUsdFeeToken": true
           },
           "settled": true
         }
@@ -242,9 +250,11 @@
       "name": "pull_only_paid_with_transaction",
       "requirements": [
         "req-tempo-charge-004",
-        "req-tempo-charge-017"
+        "req-tempo-charge-017",
+        "req-tempo-charge-025",
+        "req-tempo-charge-030"
       ],
-      "description": "supportedModes [\"pull\"]: the client answers with a signed transaction for the server to broadcast, never a hash.",
+      "description": "supportedModes [\"pull\"]: the client answers with a signed transaction for the server to broadcast, never a hash. With feePayer false, the signed transaction specifies a USD fee token and settles without sponsorship.",
       "tags": [
         "tempo",
         "client",
@@ -266,7 +276,8 @@
               "chainId": 1337,
               "supportedModes": [
                 "pull"
-              ]
+              ],
+              "feePayer": false
             }
           }
         }
@@ -287,7 +298,8 @@
               }
             ],
             "chainId": 1337,
-            "feePayer": "none"
+            "feePayer": "none",
+            "explicitUsdFeeToken": true
           },
           "settled": true
         }
@@ -348,7 +360,8 @@
               }
             ],
             "chainId": 1337,
-            "feePayer": "none"
+            "feePayer": "none",
+            "explicitUsdFeeToken": true
           },
           "settled": true
         }
@@ -407,7 +420,8 @@
               }
             ],
             "chainId": 1337,
-            "feePayer": "none"
+            "feePayer": "none",
+            "explicitUsdFeeToken": true
           },
           "settled": true
         }
@@ -468,7 +482,8 @@
               }
             ],
             "chainId": 1337,
-            "feePayer": "none"
+            "feePayer": "none",
+            "explicitUsdFeeToken": true
           },
           "settled": true
         }
@@ -599,7 +614,8 @@
               }
             ],
             "chainId": 1337,
-            "feePayer": "none"
+            "feePayer": "none",
+            "explicitUsdFeeToken": true
           },
           "settled": true
         }
@@ -679,7 +695,8 @@
               }
             ],
             "chainId": 1337,
-            "feePayer": "none"
+            "feePayer": "none",
+            "explicitUsdFeeToken": true
           },
           "settled": true
         }
@@ -766,7 +783,8 @@
               }
             ],
             "chainId": 1337,
-            "feePayer": "none"
+            "feePayer": "none",
+            "explicitUsdFeeToken": true
           },
           "settled": true
         }
@@ -854,7 +872,8 @@
               }
             ],
             "chainId": 1337,
-            "feePayer": "none"
+            "feePayer": "none",
+            "explicitUsdFeeToken": true
           },
           "settled": true
         }
@@ -1120,7 +1139,8 @@
               }
             ],
             "chainId": 1337,
-            "feePayer": "none"
+            "feePayer": "none",
+            "explicitUsdFeeToken": true
           },
           "settled": true
         }
@@ -1189,7 +1209,8 @@
               }
             ],
             "chainId": 1337,
-            "feePayer": "none"
+            "feePayer": "none",
+            "explicitUsdFeeToken": true
           },
           "settled": true
         }
@@ -1252,7 +1273,8 @@
               }
             ],
             "chainId": 1337,
-            "feePayer": "none"
+            "feePayer": "none",
+            "explicitUsdFeeToken": true
           },
           "settled": true
         }
@@ -1430,7 +1452,8 @@
               }
             ],
             "chainId": 1337,
-            "feePayer": "none"
+            "feePayer": "none",
+            "explicitUsdFeeToken": true
           },
           "settled": true
         }

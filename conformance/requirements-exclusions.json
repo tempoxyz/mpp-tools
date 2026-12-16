@@ -134,10 +134,6 @@
       "reason": "MAY: clients may use any valid transaction structure."
     },
     {
-      "id": "req-tempo-charge-025",
-      "reason": "Needs a live Tempo node and a check of the fee token an unsponsored transaction sets, which the node runner does not report."
-    },
-    {
       "id": "req-tempo-charge-026",
       "reason": "Operational guidance: the payer's fee token balance is the deployment's."
     },
@@ -148,10 +144,6 @@
     {
       "id": "req-tempo-charge-028",
       "reason": "MAY: recovering fee costs is business logic."
-    },
-    {
-      "id": "req-tempo-charge-030",
-      "reason": "Needs a live Tempo node and a check of the fee token an unsponsored transaction sets, which the node runner does not report."
     },
     {
       "id": "req-tempo-charge-034",
