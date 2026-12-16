@@ -1185,6 +1185,69 @@
           ]
         }
       }
+    },
+    {
+      "name": "session_extensions_and_unknown_action",
+      "description": "Ignore new object fields but reject an unknown action, then spend the remaining balance.",
+      "tags": [
+        "tempo",
+        "session"
+      ],
+      "adapters": [
+        "typescript",
+        "python"
+      ],
+      "input": {
+        "deposit": "100",
+        "steps": [
+          {
+            "action": "voucher",
+            "amount": "30"
+          },
+          {
+            "action": "charge",
+            "amount": "10"
+          },
+          {
+            "action": "extensions"
+          },
+          {
+            "action": "charge",
+            "amount": "20"
+          }
+        ]
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "results": [
+            {
+              "outcome": "accepted:30",
+              "highest": "30",
+              "spent": "0",
+              "units": 0
+            },
+            {
+              "outcome": "charged:1",
+              "highest": "30",
+              "spent": "10",
+              "units": 1
+            },
+            {
+              "outcome": "extensionsIgnored;unknownActionRejected",
+              "highest": "30",
+              "spent": "10",
+              "units": 1
+            },
+            {
+              "outcome": "charged:1",
+              "highest": "30",
+              "spent": "30",
+              "units": 2
+            }
+          ]
+        }
+      }
     }
   ]
 }

@@ -1,11 +1,12 @@
 import { Store } from 'mppx'
-import { Session } from 'mppx/tempo'
+import { Methods, Session } from 'mppx/tempo'
 import { ChannelStore, Sse } from 'mppx/tempo/server'
 import { type Hex, zeroAddress } from 'viem'
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
 
 type Step =
 	| { action: 'stream' | 'cancelStream'; amount: string }
+	| { action: 'extensions' }
 	| { action: 'quoteClose'; amount: string; settled: string; deposit: string }
 	| { action: 'load'; change?: 'payer' | 'payee' | 'operator' | 'token' | 'authorizedSigner' | 'salt' | 'expiringNonceHash' | 'chainId' | 'escrow' }
 	| { action: 'voucher' | 'failVoucher' | 'wrongSigner' | 'closing'; amount: string }
@@ -160,6 +161,36 @@ export async function sessionSequence(input: { deposit: string; steps: Step[] })
 				}
 			}
 			outcome = events.join(';')
+		} else if (action === 'extensions') {
+			const channel = await store.getChannel(channelId)
+			if (!channel?.highestVoucher) throw new Error('Expected a signed voucher')
+			const extension = { futureField: { amount: '999', action: 'close' } }
+			const request = Methods.session.schema.request.parse({
+				amount: '1', unitType: 'item', currency: descriptor.token, decimals: 0, ...extension,
+			})
+			if (request.amount !== '1' || request.unitType !== 'item' || request.currency !== descriptor.token)
+				throw new Error('Changed session request')
+			const payload = {
+				action: 'voucher', channelId, cumulativeAmount: String(channel.highestVoucherAmount),
+				signature: channel.highestVoucher.signature, descriptor, ...extension,
+			}
+			const codec = Methods.session.schema.credential.payload
+			const parsed = codec.parse(payload)
+			if (parsed.action !== 'voucher' || parsed.channelId !== channelId ||
+				parsed.cumulativeAmount !== payload.cumulativeAmount || parsed.signature !== payload.signature)
+				throw new Error('Changed voucher')
+			if (codec.safeParse({ ...payload, action: 'futureAction' }).success)
+				throw new Error('Accepted an unknown action')
+			const receipt = Session.Precompile.Protocol.createSessionReceipt({
+				challengeId: 'test', channelId, acceptedCumulative: channel.highestVoucherAmount,
+				spent: channel.spent, units: channel.units,
+			})
+			const encoded = Buffer.from(JSON.stringify({ ...receipt, ...extension })).toString('base64url')
+			const decoded = Session.Precompile.Protocol.deserializeSessionReceipt(encoded)
+			if (decoded.channelId !== channelId || decoded.challengeId !== 'test' || decoded.spent !== String(channel.spent) ||
+				decoded.acceptedCumulative !== payload.cumulativeAmount || decoded.units !== channel.units)
+				throw new Error('Changed session Receipt')
+			outcome = 'extensionsIgnored;unknownActionRejected'
 		} else if (action === 'quoteClose') {
 			const channel = await store.getChannel(channelId)
 			if (!channel) throw new Error('Missing session channel')

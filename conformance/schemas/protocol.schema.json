@@ -1087,6 +1087,10 @@
           "items": {
             "oneOf": [
               {
+                "type": "object", "required": ["action"], "additionalProperties": false,
+                "properties": { "action": { "const": "extensions" } }
+              },
+              {
                 "type": "object", "required": ["action", "amount"], "additionalProperties": false,
                 "properties": {
                   "action": { "const": "needVoucher" },
