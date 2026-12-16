@@ -305,6 +305,12 @@ another account and `closing` supplies a pending close for that read. A `race`
 starts two equal deductions together; compare their success count, not order.
 With a `key`, both attempts use the same idempotency key. Count replays
 separately from new deductions and check persisted spend and units.
+For `credit`, return the indicated amount and one unit of spend to the
+channel with the supplied key. For `raceCredit`, start two identical credits
+together using lowercase and uppercase hex digits after the same `0x` prefix.
+Sort the outcomes lexicographically, suffix replays with `:replayed` before
+sorting, and join with `;`. Report `conflict` if a recorded charge or credit
+key is reused for the same operation with a different amount.
 For `failVoucher` or `failCharge`, reject the backing store write before it
 commits. Report `writeFailed` only for that injected failure. Read back the
 same channel and restore writes for the next normal step. No restart or

@@ -8,6 +8,7 @@ type Step =
 	| { action: 'quoteClose'; amount: string; settled: string; deposit: string }
 	| { action: 'load'; change?: 'payer' | 'payee' | 'operator' | 'token' | 'authorizedSigner' | 'salt' | 'expiringNonceHash' | 'chainId' | 'escrow' }
 	| { action: 'voucher' | 'failVoucher' | 'wrongSigner' | 'closing'; amount: string }
+	| { action: 'credit' | 'raceCredit'; amount: string; key: string }
 	| { action: 'charge' | 'failCharge' | 'loseChargeAck' | 'race'; amount: string; key?: string }
 
 /** Run signed voucher updates and deductions against one in-memory SDK channel. */
@@ -86,6 +87,21 @@ export async function sessionSequence(input: { deposit: string; steps: Step[] })
 				if (!(error instanceof Error)) throw error
 				outcome = error.constructor.name
 			}
+		} else if (action === 'credit' || action === 'raceCredit') {
+			const credit = (id: Hex) => ChannelStore.creditChannel(store, id, BigInt(step.amount), {
+				idempotencyKey: step.key, units: 1,
+			})
+			try {
+				const upper: Hex = `0x${channelId.slice(2).toUpperCase()}`
+				const attempts = action === 'raceCredit' ? await Promise.all([credit(channelId), credit(upper)]) : [await credit(channelId)]
+				outcome = attempts.map((result) => {
+					if (result.status === 'unknown') throw new Error('Indeterminate credit')
+					return result.status + (result.replayed ? ':replayed' : '')
+				}).sort().join(';')
+			} catch (error) {
+				if (!(error instanceof ChannelStore.IdempotencyKeyConflictError)) throw error
+				outcome = 'conflict'
+			}
 		} else if (action === 'charge' || action === 'race' || action === 'failCharge' || action === 'loseChargeAck') {
 			const deduct = () => ChannelStore.deductFromChannel(store, channelId, BigInt(step.amount),
 				step.key ? { idempotencyKey: step.key } : undefined)
@@ -98,7 +114,8 @@ export async function sessionSequence(input: { deposit: string; steps: Step[] })
 				if (error === lostAck) {
 					store = connect()
 					outcome = 'ackLost'
-				} else if (error === failure) outcome = 'writeFailed'
+				} else if (error instanceof ChannelStore.IdempotencyKeyConflictError) outcome = 'conflict'
+				else if (error === failure) outcome = 'writeFailed'
 				else throw error
 			}
 		} else {
