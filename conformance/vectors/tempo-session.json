@@ -1248,6 +1248,91 @@
           ]
         }
       }
+    },
+    {
+      "name": "delegated_signer_rejects_payer",
+      "description": "Reject payer signatures before and after a delegated voucher. Accept the same amounts from the delegate and spend the balance.",
+      "tags": [
+        "tempo",
+        "session"
+      ],
+      "adapters": [
+        "typescript",
+        "python"
+      ],
+      "input": {
+        "delegated": true,
+        "deposit": "100",
+        "steps": [
+          {
+            "action": "wrongSigner",
+            "amount": "30"
+          },
+          {
+            "action": "voucher",
+            "amount": "30"
+          },
+          {
+            "action": "charge",
+            "amount": "20"
+          },
+          {
+            "action": "wrongSigner",
+            "amount": "60"
+          },
+          {
+            "action": "voucher",
+            "amount": "60"
+          },
+          {
+            "action": "charge",
+            "amount": "40"
+          }
+        ]
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "results": [
+            {
+              "outcome": "InvalidSignatureError",
+              "highest": "0",
+              "spent": "0",
+              "units": 0
+            },
+            {
+              "outcome": "accepted:30",
+              "highest": "30",
+              "spent": "0",
+              "units": 0
+            },
+            {
+              "outcome": "charged:1",
+              "highest": "30",
+              "spent": "20",
+              "units": 1
+            },
+            {
+              "outcome": "InvalidSignatureError",
+              "highest": "30",
+              "spent": "20",
+              "units": 1
+            },
+            {
+              "outcome": "accepted:60",
+              "highest": "60",
+              "spent": "20",
+              "units": 1
+            },
+            {
+              "outcome": "charged:1",
+              "highest": "60",
+              "spent": "60",
+              "units": 2
+            }
+          ]
+        }
+      }
     }
   ]
 }
