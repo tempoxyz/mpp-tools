@@ -27,6 +27,7 @@
         "http.server",
         "stripe.external_id_binding",
         "stripe.charge.verify",
+        "tempo.session.channel_id",
         "tempo.charge.credential",
         "tempo.charge.credential_node"
       ]
@@ -666,6 +667,58 @@
           }
         }
       ]
+    },
+    "SessionChannelInput": {
+      "type": "object",
+      "required": [
+        "payer",
+        "payee",
+        "operator",
+        "token",
+        "salt",
+        "authorizedSigner",
+        "expiringNonceHash",
+        "escrow",
+        "chainId"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "payer": {
+          "$ref": "#/$defs/Address"
+        },
+        "payee": {
+          "$ref": "#/$defs/Address"
+        },
+        "operator": {
+          "$ref": "#/$defs/Address"
+        },
+        "token": {
+          "$ref": "#/$defs/Address"
+        },
+        "salt": {
+          "type": "string",
+          "pattern": "^0x[0-9a-fA-F]{64}$"
+        },
+        "authorizedSigner": {
+          "$ref": "#/$defs/Address"
+        },
+        "expiringNonceHash": {
+          "type": "string",
+          "pattern": "^0x[0-9a-fA-F]{64}$"
+        },
+        "escrow": {
+          "$ref": "#/$defs/Address"
+        },
+        "chainId": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        }
+      }
+    },
+    "SessionChannelId": {
+      "type": "string",
+      "pattern": "^0x[0-9a-f]{64}$"
     },
     "Address": {
       "type": "string",

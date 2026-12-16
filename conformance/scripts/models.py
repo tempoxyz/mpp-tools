@@ -52,6 +52,7 @@ Operation = Literal[
     "http.server",
     "stripe.external_id_binding",
     "stripe.charge.verify",
+    "tempo.session.channel_id",
     "tempo.charge.credential",
     "tempo.charge.credential_node",
 ]
