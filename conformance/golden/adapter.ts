@@ -2172,6 +2172,14 @@ async function mcpRace({ method }: { method: string }): Promise<AdapterResponse>
 }
 
 async function runAdapterRequest(request: { op: string; input: unknown }): Promise<AdapterResponse> {
+	if (request.op === 'tempo.session.open_node') {
+		try {
+			const { sessionOpen } = await import('./session.ts')
+			return adapterSuccess(await sessionOpen(request.input as Parameters<typeof sessionOpen>[0], tempoClientPrivateKey))
+		} catch {
+			return adapterError('Cannot inspect session open', 'verification_error')
+		}
+	}
 	if (request.op === 'tempo.session.sequence') {
 		try {
 			const { sessionSequence } = await import('./session.ts')

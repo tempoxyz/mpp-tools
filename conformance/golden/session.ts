@@ -3,9 +3,9 @@ import { Challenge, Credential, Store } from 'mppx'
 import { Mppx as Client, tempo } from 'mppx/client'
 import { Methods, Session } from 'mppx/tempo'
 import { ChannelStore, Sse } from 'mppx/tempo/server'
-import { createClient, custom, encodeAbiParameters, type Hex, zeroAddress } from 'viem'
+import { createClient, custom, encodeAbiParameters, fromRlp, http, type Hex, zeroAddress } from 'viem'
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
-import { tempoModerato } from 'viem/chains'
+import { tempo as tempoChain, tempoModerato } from 'viem/chains'
 
 type Step =
 	| { action: 'invalidPayloads'; escrow?: Hex }
@@ -436,4 +436,48 @@ export async function sessionSequence(input: { delegated?: boolean; deposit: str
 		results.push({ outcome, highest: String(state.highestVoucherAmount), spent: String(state.spent), units: state.units })
 	}
 	return { results }
+}
+
+/** Read the signed open call locally; only comparable, non-secret fields leave the adapter. */
+export async function sessionOpen(input: { rpcUrl: string; operator?: Hex; feePayer?: false }, key: Hex) {
+	const url = new URL(input.rpcUrl)
+	if (url.protocol !== 'http:' || !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname))
+		throw new Error('Expected loopback RPC')
+	const chainId = 1337
+	const client = createClient({
+		chain: { ...tempoChain, id: chainId },
+		transport: http(input.rpcUrl, { retryCount: 0, fetchOptions: { redirect: 'error' } }),
+	})
+	if (await client.request({ method: 'eth_chainId' }) !== '0x539') throw new Error('Expected dev chain')
+	const account = privateKeyToAccount(key)
+	const buyer = tempo.session({ account, allowedChainIds: [chainId], getClient: () => client, autoSwap: false })
+	const escrow = Session.Precompile.Constants.tip20ChannelEscrow
+	const challenge = {
+		id: 'test', method: 'tempo', intent: 'session', realm: 'example.com',
+		request: {
+			amount: '10', currency: '0x20c0000000000000000000000000000000000000',
+			recipient: '0x2222222222222222222222222222222222222222', unitType: 'item', suggestedDeposit: '100',
+			methodDetails: { chainId, sessionProtocol: 'v2', escrowContract: escrow,
+				...(input.operator ? { operator: input.operator } : {}),
+				...(input.feePayer === false ? { feePayer: false } : {}) },
+		},
+	} as const
+	const header = await buyer.createCredential({ challenge, context: {} })
+	const payload = Methods.session.schema.credential.payload.parse(Credential.deserialize(header).payload)
+	if (payload.action !== 'open' || !payload.descriptor || !payload.transaction.startsWith('0x76')) throw new Error('Expected client open')
+	const fields = fromRlp(`0x${payload.transaction.slice(4)}`)
+	const calls = fields[4]
+	const feeToken = fields[10]
+	if (typeof feeToken !== 'string' || feeToken.length !== 42) throw new Error('Expected a fee token')
+	if (!Array.isArray(calls) || calls.length !== 1 || !Array.isArray(calls[0]) ||
+		fields[0] !== '0x0539' || fields[11] !== '0x') throw new Error('Unexpected transaction')
+	const [to, value, data] = calls[0]
+	// open(address,address,address,uint96,bytes32,address): operator is the second ABI word.
+	if (to !== escrow.toLowerCase() || value !== '0x' || typeof data !== 'string' ||
+		data.length !== 394 || !data.startsWith('0xedc53b00')) throw new Error('Expected channel open')
+	const channelId = Session.Precompile.Channel.computeId({ ...payload.descriptor, chainId, escrow })
+	return {
+		operator: payload.descriptor.operator.toLowerCase(), callOperator: '0x' + data.slice(98, 138),
+		feeToken, channelBound: payload.channelId === channelId,
+	}
 }

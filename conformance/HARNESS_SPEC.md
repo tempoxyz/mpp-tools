@@ -397,15 +397,23 @@ with `unsupported_operation` rather than reaching a network. The result is the c
 source's address in lowercase and a 65-byte signature's last byte as 27 or 28,
 so SDKs that differ only in those encodings compare equal.
 
-Optional sponsored settlement vector:
+Optional local node vectors:
 
 | Operation | Input | Output |
 |---|---|---|
+| `tempo.session.open_node` | loopback `rpcUrl` on chain 1337, optional operator and explicit false feePayer | descriptor and signed open call operators, channel ID binding and fee token, without broadcast |
 | `tempo.charge.sponsored_node` | runner-supplied loopback `rpcUrl` on chain 1337 | `refused` and `rounds` with sponsor match, transfer count and amounts in recipient order |
 
-This operation rejects non-loopback URLs, including Compose service names.
+Both operations reject non-loopback URLs, including Compose service names.
 Use the runner’s default local node or an HTTP `TEMPO_RPC_URL` on localhost,
-127.0.0.1 or [::1]. Reject the first payment with a zero-balance sponsor and
+127.0.0.1 or [::1].
+
+For session opens, compare the operator in the descriptor and the second
+ABI word of the signed open call. The two must match the requested operator
+or the zero address when omitted. Check the channel ID against the descriptor
+and inspect the client-paid fee token. Do not submit or return signed bytes.
+
+For sponsored splits, reject the first payment with a zero-balance sponsor and
 check that the recipient balance is unchanged. Fund the sponsor with dev
 tokens. Use fresh Challenges to settle payments with 0, 3, 6 and
 10 splits, reusing earlier recipients. Compare successful on-chain transfers

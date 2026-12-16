@@ -28,6 +28,7 @@
         "tempo.subscription.activation",
         "tempo.subscription.terms",
         "tempo.receipt.verify",
+        "tempo.session.open_node",
         "tempo.session.sequence",
         "tempo.receipt.verify_sequence",
         "tempo.proof.typed_data",
@@ -1076,6 +1077,21 @@
       "properties": {
         "status": { "type": "string", "const": "success" },
         "reference": { "type": "string", "minLength": 1 }
+      }
+    },
+    "SessionOpenNodeInput": {
+      "type": "object", "required": ["rpcUrl"], "additionalProperties": false,
+      "properties": {
+        "rpcUrl": { "type": "string" },
+        "operator": { "type": "string", "pattern": "^0x[0-9a-fA-F]{40}$" },
+        "feePayer": { "const": false }
+      }
+    },
+    "SessionOpenNodeOutput": {
+      "type": "object", "required": ["operator", "callOperator", "feeToken", "channelBound"], "additionalProperties": false,
+      "properties": {
+        "operator": { "type": "string" }, "callOperator": { "type": "string" },
+        "feeToken": { "type": "string" }, "channelBound": { "type": "boolean" }
       }
     },
     "SessionSequenceInput": {

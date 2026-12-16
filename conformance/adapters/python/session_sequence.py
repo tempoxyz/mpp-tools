@@ -470,3 +470,62 @@ async def _invalid_payloads(escrow: str | None) -> str:
                 raise ValueError("Expected a fresh challenge for the same terms before RPC")
             seen.add(challenge.id)
         return f"refused:{len(seen) - 1}"
+
+
+async def session_open(data: dict, key: str) -> dict:
+    """Inspect one client-paid open without broadcasting or returning signed bytes."""
+    import rlp
+
+    url = httpx.URL(data["rpcUrl"])
+    if url.scheme != "http" or url.host not in ("localhost", "127.0.0.1", "::1"):
+        raise ValueError("Expected loopback RPC")
+    chain_id = 1337
+    async with httpx.AsyncClient(trust_env=False, follow_redirects=False) as client:
+        check = await client.post(url, json={"jsonrpc": "2.0", "method": "eth_chainId", "id": 1, "params": []})
+        if check.json()["result"] != "0x539":
+            raise ValueError("Expected dev chain")
+        buyer = session(
+            account=TempoAccount.from_key(key),
+            rpc_url=str(url),
+            http_client=client,
+            allowed_chain_ids=[chain_id],
+            auto_swap=False,
+        )
+        details = {"chainId": chain_id, "sessionProtocol": "v2", "escrowContract": protocol.ESCROW_ADDRESS}
+        for field in ("operator", "feePayer"):
+            if field in data:
+                details[field] = data[field]
+        challenge = Challenge(
+            id="test",
+            realm="example.com",
+            method="tempo",
+            intent="session",
+            request={
+                "amount": "10",
+                "currency": "0x20c0000000000000000000000000000000000000",
+                "recipient": "0x" + "22" * 20,
+                "unitType": "item",
+                "suggestedDeposit": "100",
+                "methodDetails": details,
+            },
+        )
+        header = await buyer.create_credential(CredentialParams(challenge=challenge))
+    payload = Credential.from_authorization(header).payload
+    raw = bytes.fromhex(payload["transaction"].removeprefix("0x"))
+    if payload["action"] != "open" or raw[0] != 0x76:
+        raise ValueError("Expected client open")
+    fields = rlp.decode(raw[1:])
+    if int.from_bytes(fields[0], "big") != chain_id or fields[11] != b"" or len(fields[10]) != 20:
+        raise ValueError("Unexpected transaction")
+    [(to, value, call)] = fields[4]
+    # open(address,address,address,uint96,bytes32,address): operator is the second ABI word.
+    if "0x" + to.hex() != protocol.ESCROW_ADDRESS.lower() or value or len(call) != 196 or call[:4].hex() != "edc53b00":
+        raise ValueError("Expected channel open")
+    descriptor = protocol.ChannelDescriptor.from_wire(payload["descriptor"])
+    channel_id = _channel.compute_channel_id(descriptor, chain_id=chain_id, escrow=protocol.ESCROW_ADDRESS)
+    return {
+        "operator": descriptor.operator.lower(),
+        "callOperator": "0x" + call[48:68].hex(),
+        "feeToken": "0x" + fields[10].hex(),
+        "channelBound": payload["channelId"] == channel_id,
+    }

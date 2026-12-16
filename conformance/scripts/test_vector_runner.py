@@ -416,6 +416,25 @@ class VectorRunnerTempoNodeTest(unittest.TestCase):
             ],
         )
 
+    def test_session_open_compares_observations_without_broadcast(self) -> None:
+        runner = VectorRunner(output_format="json", tempo_node=True, jobs=1)
+        operation = "tempo.session.open_node"
+        adapter = AdapterConfig(name="python", command=["python"], capabilities=[operation])
+        vector_path = Path(__file__).resolve().parents[1] / "vectors" / "tempo-session-open.json"
+        scenarios = json.loads(vector_path.read_text(encoding="utf-8"))["scenarios"]
+        responses = [(case["expected"], 1.0) for case in scenarios]
+        with (
+            mock.patch.object(runner._shared_node, "get", return_value=mock.Mock(url="http://127.0.0.1:1")),
+            mock.patch.object(runner, "run_operation_timed", side_effect=responses) as run,
+            mock.patch("vector_runner.normalize_credential") as normalize,
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            runner.run_vector_file(adapter, vector_path)
+        self.assertTrue(scenarios)
+        self.assertEqual([r.passed for r in runner.results], [True] * len(scenarios))
+        self.assertEqual(run.call_args_list[0].args[2]["rpcUrl"], "http://127.0.0.1:1")
+        normalize.assert_not_called()
+
     def test_node_vectors_pass_the_node_url_and_compare_the_decoded_view(self) -> None:
         runner = VectorRunner(output_format="json", tempo_node=True, jobs=1)
         node = mock.Mock(url="http://127.0.0.1:1")

@@ -149,6 +149,10 @@
       "then": { "properties": { "input": { "$ref": "protocol.schema.json#/$defs/TempoReceiptVerificationInput" } } }
     },
     {
+      "if": { "properties": { "op": { "const": "tempo.session.open_node" } }, "required": ["op"] },
+      "then": { "properties": { "input": { "$ref": "protocol.schema.json#/$defs/SessionOpenNodeInput" } } }
+    },
+    {
       "if": { "properties": { "op": { "const": "tempo.session.sequence" } }, "required": ["op"] },
       "then": { "properties": { "input": { "$ref": "protocol.schema.json#/$defs/SessionSequenceInput" } } }
     },

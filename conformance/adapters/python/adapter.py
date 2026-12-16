@@ -1569,6 +1569,13 @@ def run_adapter_request(request: dict, legacy=run_legacy_subprocess):
             return adapter_success(asyncio.run(evm_verification()))
         except Exception:
             return adapter_error("Unexpected EVM verification outcome", "verification_error")
+    if op == "tempo.session.open_node":
+        from session_sequence import session_open
+
+        try:
+            return adapter_success(asyncio.run(session_open(input_value, TEMPO_CHARGE_PAYER_KEY)))
+        except Exception:
+            return adapter_error("Cannot inspect session open", "verification_error")
     if op == "tempo.session.sequence":
         from session_sequence import session_sequence
 
