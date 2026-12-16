@@ -192,6 +192,16 @@ Comparison modes:
 | `semantic` | Normalize protocol values before compare, for example header field order or embedded request encoding. |
 | `http` | Compare normalized HTTP status, headers, receipt, body, and problem details. |
 
+Optional discovery vector:
+
+| Operation | Input | Output |
+|---|---|---|
+| `discovery.operations` | OpenAPI document | `valid` and the SDK’s normalized `operations` |
+
+Run the SDK discovery validator without fetching a service. Warnings do
+not invalidate a document. For documents without errors, list operations
+with their payment offers. The offers are advisory, not authorization.
+
 Required for vector conformance:
 
 | Operation | Input | Output |

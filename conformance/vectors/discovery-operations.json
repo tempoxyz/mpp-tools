@@ -1,0 +1,908 @@
+{
+  "version": "1.0.0",
+  "spec_ref": "draft-payment-discovery-01: OpenAPI Document, Payment Offer Object and Payable 402 Response",
+  "description": "Compare single and multiple offers, dynamic pricing, amount syntax and document validation.",
+  "commands": {
+    "operation": "discovery.operations"
+  },
+  "scenarios": [
+    {
+      "name": "shorthand",
+      "description": "Normalize shorthand.",
+      "tags": [
+        "discovery"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "openapi": "3.1.0",
+        "info": {
+          "title": "Sample",
+          "version": "1"
+        },
+        "paths": {
+          "/paid": {
+            "get": {
+              "x-payment-info": {
+                "method": "tempo",
+                "intent": "charge",
+                "amount": "100"
+              },
+              "responses": {
+                "402": {
+                  "description": "Payment required"
+                }
+              }
+            }
+          }
+        }
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "valid": true,
+          "operations": [
+            {
+              "method": "get",
+              "path": "/paid",
+              "offers": [
+                {
+                  "method": "tempo",
+                  "intent": "charge",
+                  "amount": "100"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "single_offer",
+      "description": "Normalize single offer.",
+      "tags": [
+        "discovery"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "openapi": "3.1.0",
+        "info": {
+          "title": "Sample",
+          "version": "1"
+        },
+        "paths": {
+          "/paid": {
+            "get": {
+              "x-payment-info": {
+                "offers": [
+                  {
+                    "method": "tempo",
+                    "intent": "charge",
+                    "amount": "100"
+                  }
+                ]
+              },
+              "responses": {
+                "402": {
+                  "description": "Payment required"
+                }
+              }
+            }
+          }
+        }
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "valid": true,
+          "operations": [
+            {
+              "method": "get",
+              "path": "/paid",
+              "offers": [
+                {
+                  "method": "tempo",
+                  "intent": "charge",
+                  "amount": "100"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "alternatives",
+      "description": "Normalize alternatives.",
+      "tags": [
+        "discovery"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "openapi": "3.1.0",
+        "info": {
+          "title": "Sample",
+          "version": "1"
+        },
+        "paths": {
+          "/paid": {
+            "get": {
+              "x-payment-info": {
+                "offers": [
+                  {
+                    "method": "tempo",
+                    "intent": "charge",
+                    "amount": "100"
+                  },
+                  {
+                    "method": "stripe",
+                    "intent": "charge",
+                    "amount": null
+                  }
+                ]
+              },
+              "responses": {
+                "402": {
+                  "description": "Payment required"
+                }
+              }
+            }
+          }
+        },
+        "x-service-info": {
+          "categories": [
+            "data"
+          ],
+          "docs": {
+            "homepage": "https://example.com"
+          }
+        }
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "valid": true,
+          "operations": [
+            {
+              "method": "get",
+              "path": "/paid",
+              "offers": [
+                {
+                  "method": "tempo",
+                  "intent": "charge",
+                  "amount": "100"
+                },
+                {
+                  "method": "stripe",
+                  "intent": "charge",
+                  "amount": null
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "dynamic",
+      "description": "Normalize dynamic.",
+      "tags": [
+        "discovery"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "openapi": "3.1.0",
+        "info": {
+          "title": "Sample",
+          "version": "1"
+        },
+        "paths": {
+          "/paid": {
+            "get": {
+              "x-payment-info": {
+                "method": "stripe",
+                "intent": "charge",
+                "amount": null
+              },
+              "responses": {
+                "402": {
+                  "description": "Payment required"
+                }
+              }
+            }
+          }
+        }
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "valid": true,
+          "operations": [
+            {
+              "method": "get",
+              "path": "/paid",
+              "offers": [
+                {
+                  "method": "stripe",
+                  "intent": "charge",
+                  "amount": null
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "zero",
+      "description": "Normalize zero.",
+      "tags": [
+        "discovery"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "openapi": "3.1.0",
+        "info": {
+          "title": "Sample",
+          "version": "1"
+        },
+        "paths": {
+          "/paid": {
+            "get": {
+              "x-payment-info": {
+                "method": "tempo",
+                "intent": "charge",
+                "amount": "0"
+              },
+              "responses": {
+                "402": {
+                  "description": "Payment required"
+                }
+              }
+            }
+          }
+        }
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "valid": true,
+          "operations": [
+            {
+              "method": "get",
+              "path": "/paid",
+              "offers": [
+                {
+                  "method": "tempo",
+                  "intent": "charge",
+                  "amount": "0"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "missing_402",
+      "description": "Reject missing 402.",
+      "tags": [
+        "discovery"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "openapi": "3.1.0",
+        "info": {
+          "title": "Sample",
+          "version": "1"
+        },
+        "paths": {
+          "/paid": {
+            "get": {
+              "x-payment-info": {
+                "method": "tempo",
+                "intent": "charge",
+                "amount": "100"
+              },
+              "responses": {
+                "200": {
+                  "description": "OK",
+                  "content": {
+                    "application/json": {
+                      "schema": {
+                        "type": "object"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "valid": false,
+          "operations": []
+        }
+      }
+    },
+    {
+      "name": "missing_info",
+      "description": "Reject missing info.",
+      "tags": [
+        "discovery"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "openapi": "3.1.0",
+        "paths": {
+          "/paid": {
+            "get": {
+              "x-payment-info": {
+                "method": "tempo",
+                "intent": "charge",
+                "amount": "100"
+              },
+              "responses": {
+                "402": {
+                  "description": "Payment required"
+                }
+              }
+            }
+          }
+        }
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "valid": false,
+          "operations": []
+        }
+      }
+    },
+    {
+      "name": "missing_version",
+      "description": "Reject missing version.",
+      "tags": [
+        "discovery"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "openapi": "3.1.0",
+        "info": {
+          "title": "Sample"
+        },
+        "paths": {
+          "/paid": {
+            "get": {
+              "x-payment-info": {
+                "method": "tempo",
+                "intent": "charge",
+                "amount": "100"
+              },
+              "responses": {
+                "402": {
+                  "description": "Payment required"
+                }
+              }
+            }
+          }
+        }
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "valid": false,
+          "operations": []
+        }
+      }
+    },
+    {
+      "name": "missing_openapi",
+      "description": "Reject missing openapi.",
+      "tags": [
+        "discovery"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "info": {
+          "title": "Sample",
+          "version": "1"
+        },
+        "paths": {
+          "/paid": {
+            "get": {
+              "x-payment-info": {
+                "method": "tempo",
+                "intent": "charge",
+                "amount": "100"
+              },
+              "responses": {
+                "402": {
+                  "description": "Payment required"
+                }
+              }
+            }
+          }
+        }
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "valid": false,
+          "operations": []
+        }
+      }
+    },
+    {
+      "name": "leading_zero",
+      "description": "Reject leading zero.",
+      "tags": [
+        "discovery"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "openapi": "3.1.0",
+        "info": {
+          "title": "Sample",
+          "version": "1"
+        },
+        "paths": {
+          "/paid": {
+            "get": {
+              "x-payment-info": {
+                "method": "tempo",
+                "intent": "charge",
+                "amount": "01"
+              },
+              "responses": {
+                "402": {
+                  "description": "Payment required"
+                }
+              }
+            }
+          }
+        }
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "valid": false,
+          "operations": []
+        }
+      }
+    },
+    {
+      "name": "decimal",
+      "description": "Reject decimal.",
+      "tags": [
+        "discovery"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "openapi": "3.1.0",
+        "info": {
+          "title": "Sample",
+          "version": "1"
+        },
+        "paths": {
+          "/paid": {
+            "get": {
+              "x-payment-info": {
+                "method": "tempo",
+                "intent": "charge",
+                "amount": "1.0"
+              },
+              "responses": {
+                "402": {
+                  "description": "Payment required"
+                }
+              }
+            }
+          }
+        }
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "valid": false,
+          "operations": []
+        }
+      }
+    },
+    {
+      "name": "negative",
+      "description": "Reject negative.",
+      "tags": [
+        "discovery"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "openapi": "3.1.0",
+        "info": {
+          "title": "Sample",
+          "version": "1"
+        },
+        "paths": {
+          "/paid": {
+            "get": {
+              "x-payment-info": {
+                "method": "tempo",
+                "intent": "charge",
+                "amount": "-1"
+              },
+              "responses": {
+                "402": {
+                  "description": "Payment required"
+                }
+              }
+            }
+          }
+        }
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "valid": false,
+          "operations": []
+        }
+      }
+    },
+    {
+      "name": "integer_not_string",
+      "description": "Reject integer not string.",
+      "tags": [
+        "discovery"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "openapi": "3.1.0",
+        "info": {
+          "title": "Sample",
+          "version": "1"
+        },
+        "paths": {
+          "/paid": {
+            "get": {
+              "x-payment-info": {
+                "method": "tempo",
+                "intent": "charge",
+                "amount": 1
+              },
+              "responses": {
+                "402": {
+                  "description": "Payment required"
+                }
+              }
+            }
+          }
+        }
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "valid": false,
+          "operations": []
+        }
+      }
+    },
+    {
+      "name": "exponent",
+      "description": "Reject exponent.",
+      "tags": [
+        "discovery"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "openapi": "3.1.0",
+        "info": {
+          "title": "Sample",
+          "version": "1"
+        },
+        "paths": {
+          "/paid": {
+            "get": {
+              "x-payment-info": {
+                "method": "tempo",
+                "intent": "charge",
+                "amount": "1e2"
+              },
+              "responses": {
+                "402": {
+                  "description": "Payment required"
+                }
+              }
+            }
+          }
+        }
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "valid": false,
+          "operations": []
+        }
+      }
+    },
+    {
+      "name": "whitespace",
+      "description": "Reject whitespace.",
+      "tags": [
+        "discovery"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "openapi": "3.1.0",
+        "info": {
+          "title": "Sample",
+          "version": "1"
+        },
+        "paths": {
+          "/paid": {
+            "get": {
+              "x-payment-info": {
+                "method": "tempo",
+                "intent": "charge",
+                "amount": " 1"
+              },
+              "responses": {
+                "402": {
+                  "description": "Payment required"
+                }
+              }
+            }
+          }
+        }
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "valid": false,
+          "operations": []
+        }
+      }
+    },
+    {
+      "name": "non_ascii_digits",
+      "description": "Reject non ascii digits.",
+      "tags": [
+        "discovery"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "openapi": "3.1.0",
+        "info": {
+          "title": "Sample",
+          "version": "1"
+        },
+        "paths": {
+          "/paid": {
+            "get": {
+              "x-payment-info": {
+                "method": "tempo",
+                "intent": "charge",
+                "amount": "\uff11\uff12"
+              },
+              "responses": {
+                "402": {
+                  "description": "Payment required"
+                }
+              }
+            }
+          }
+        }
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "valid": false,
+          "operations": []
+        }
+      }
+    },
+    {
+      "name": "empty_offers",
+      "description": "Reject empty offers.",
+      "tags": [
+        "discovery"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "openapi": "3.1.0",
+        "info": {
+          "title": "Sample",
+          "version": "1"
+        },
+        "paths": {
+          "/paid": {
+            "get": {
+              "x-payment-info": {
+                "offers": []
+              },
+              "responses": {
+                "402": {
+                  "description": "Payment required"
+                }
+              }
+            }
+          }
+        }
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "valid": false,
+          "operations": []
+        }
+      }
+    },
+    {
+      "name": "non_string_category",
+      "description": "Reject non string category.",
+      "tags": [
+        "discovery"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "openapi": "3.1.0",
+        "info": {
+          "title": "Sample",
+          "version": "1"
+        },
+        "paths": {
+          "/paid": {
+            "get": {
+              "x-payment-info": {
+                "method": "tempo",
+                "intent": "charge",
+                "amount": "100"
+              },
+              "responses": {
+                "402": {
+                  "description": "Payment required"
+                }
+              }
+            }
+          }
+        },
+        "x-service-info": {
+          "categories": [
+            1
+          ]
+        }
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "valid": false,
+          "operations": []
+        }
+      }
+    },
+    {
+      "name": "docs_array",
+      "description": "Reject docs array.",
+      "tags": [
+        "discovery"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "openapi": "3.1.0",
+        "info": {
+          "title": "Sample",
+          "version": "1"
+        },
+        "paths": {
+          "/paid": {
+            "get": {
+              "x-payment-info": {
+                "method": "tempo",
+                "intent": "charge",
+                "amount": "100"
+              },
+              "responses": {
+                "402": {
+                  "description": "Payment required"
+                }
+              }
+            }
+          }
+        },
+        "x-service-info": {
+          "docs": []
+        }
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "valid": false,
+          "operations": []
+        }
+      }
+    },
+    {
+      "name": "invalid_homepage",
+      "description": "Reject invalid homepage.",
+      "tags": [
+        "discovery"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "openapi": "3.1.0",
+        "info": {
+          "title": "Sample",
+          "version": "1"
+        },
+        "paths": {
+          "/paid": {
+            "get": {
+              "x-payment-info": {
+                "method": "tempo",
+                "intent": "charge",
+                "amount": "100"
+              },
+              "responses": {
+                "402": {
+                  "description": "Payment required"
+                }
+              }
+            }
+          }
+        },
+        "x-service-info": {
+          "docs": {
+            "homepage": "not a URL"
+          }
+        }
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "valid": false,
+          "operations": []
+        }
+      }
+    }
+  ]
+}

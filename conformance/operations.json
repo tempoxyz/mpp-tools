@@ -2,6 +2,14 @@
   "$schema": "./schemas/operation-registry.schema.json",
   "schema": 1,
   "operations": {
+    "discovery.operations": {
+      "category": "vector",
+      "inputRef": "protocol.schema.json#/$defs/JsonObject",
+      "successRef": "protocol.schema.json#/$defs/DiscoveryOperations",
+      "errorTypes": ["parse_error"],
+      "comparison": "exact",
+      "description": "Validate an OpenAPI discovery document and list normalized operation offers."
+    },
     "challenge.parse": {
       "category": "vector",
       "inputRef": "protocol.schema.json#/$defs/HeaderInput",

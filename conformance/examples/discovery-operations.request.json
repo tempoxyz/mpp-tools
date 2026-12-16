@@ -1,0 +1,27 @@
+{
+  "schema": 1,
+  "op": "discovery.operations",
+  "input": {
+    "openapi": "3.1.0",
+    "info": {
+      "title": "Sample",
+      "version": "1"
+    },
+    "paths": {
+      "/paid": {
+        "get": {
+          "x-payment-info": {
+            "method": "tempo",
+            "intent": "charge",
+            "amount": "100"
+          },
+          "responses": {
+            "402": {
+              "description": "Payment required"
+            }
+          }
+        }
+      }
+    }
+  }
+}
