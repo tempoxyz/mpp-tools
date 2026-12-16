@@ -64,6 +64,13 @@ def tx(fee_token: bytes, fee_payer: RlpItem, prefix: int = 0x76, valid_before: i
 
 
 class NodeFixtureTest(unittest.TestCase):
+    def test_sponsored_rounds_are_already_settled(self) -> None:
+        node = TempoNode.__new__(TempoNode)
+        with patch.object(node, "rpc") as rpc:
+            result = normalize_credential(node, {"refused": True, "rounds": [{"transfers": 4, "sponsored": True}]})
+            self.assertEqual(result, {"refused": True, "rounds": [{"transfers": 4, "sponsored": True}]})
+            rpc.assert_not_called()
+
     def test_settlements_have_distinct_calls(self) -> None:
         # A shared payer can sign identical expiring-nonce transactions within
         # one second. Push versus pull changes who submits, not the signed calls.

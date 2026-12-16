@@ -61,6 +61,7 @@ Operation = Literal[
     "tempo.session.voucher_digest",
     "tempo.session.channel_id",
     "tempo.charge.credential",
+    "tempo.charge.sponsored_node",
     "tempo.charge.credential_node",
 ]
 """protocol.schema.json#/$defs/Operation: an operation adapters implement."""

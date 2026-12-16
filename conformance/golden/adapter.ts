@@ -39,17 +39,21 @@ import {
 	custom,
 	decodeAbiParameters,
 	decodeFunctionData,
+	encodeFunctionData,
 	encodeFunctionResult,
+	erc20Abi,
 	erc6492SignatureValidatorByteCode,
 	hashTypedData,
 	http,
 	isAddressEqual,
 	parseAbi,
 	parseAbiParameters,
+	parseEventLogs,
 	size,
 	zeroAddress,
 } from 'viem'
-import { privateKeyToAccount } from 'viem/accounts'
+import { sendTransactionSync } from 'viem/actions'
+import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
 import { Secp256k1, Signature } from 'ox'
 import { SignatureEnvelope, TxEnvelopeTempo } from 'ox/tempo'
 import { tempo as tempoChain } from 'viem/chains'
@@ -526,6 +530,89 @@ async function createTempoChargeCredential(input: TempoChargeCredentialInput): P
 		if (rpcCall) return adapterError(`client needed the chain (${rpcCall})`, 'unsupported_operation')
 		return adapterError(err instanceof Error ? err.message : String(err), 'generation_error')
 	}
+}
+
+// Exercise the SDK's default sponsor policy against a local dev chain only.
+// Each round adds at most four new recipients, whose first transfer costs more.
+async function sponsoredSplits({ rpcUrl }: { rpcUrl: string }): Promise<AdapterResponse> {
+	const url = new URL(rpcUrl)
+	if (url.protocol !== 'http:' || !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname))
+		return adapterError('Sponsored settlement requires an HTTP loopback TEMPO_RPC_URL on dev chain 1337', 'verification_error')
+	const client = createClient({
+		chain: { ...tempoChain, id: 1337 },
+		transport: http(rpcUrl, { retryCount: 0, fetchOptions: { redirect: 'error' } }),
+	})
+	if (await client.request({ method: 'eth_chainId' }) !== '0x539') return adapterError('Sponsored settlement requires dev chain 1337', 'verification_error')
+	const currency = '0x20c0000000000000000000000000000000000000'
+	const account = privateKeyToAccount(tempoClientPrivateKey)
+	const feePayer = privateKeyToAccount(generatePrivateKey())
+	const getClient = () => client
+	const buyer = Client.tempo.charge({ account, getClient })
+	const seller = tempo.charge({ feePayer, feeToken: currency, getClient, store: Store.memory() })
+	const recipient = '0x742d35cc6634c0532925a3b844bc9e7595f8fe00'
+	const balance = async (address: Hex) => {
+		const value = await client.request({
+			method: 'eth_call',
+			params: [{ to: currency, data: encodeFunctionData({ abi: erc20Abi, functionName: 'balanceOf', args: [address] }) }, 'latest'],
+		})
+		return BigInt(value)
+	}
+	const rounds = []
+	let refused = false
+	for (const step of ['unfunded', 0, 3, 6, 10] as const) {
+		const count = step === 'unfunded' ? 0 : step
+		const splits = Array.from({ length: count }, (_, index) => ({
+			amount: '10000', recipient: ('0x' + (10000 + index).toString(16).padStart(40, '1')) as Hex,
+		}))
+		const request = {
+			amount: String(1100000 + count), currency, recipient,
+			methodDetails: { chainId: 1337, feePayer: true, ...(count ? { splits } : {}) },
+		}
+		const challenge = Challenge.from({
+			id: step === 'unfunded' ? 'unfunded-sponsor' : 'sponsored-splits-' + count, method: 'tempo', intent: 'charge', realm: 'shop.example',
+			expires: new Date(Date.now() + 120_000).toISOString(), request,
+		})
+		const signed = await (Array.isArray(buyer) ? buyer[0] : buyer).createCredential({ challenge } as never)
+		const credential = Credential.deserialize(signed)
+		const method = (Array.isArray(seller) ? seller[0] : seller) as { broadcast(options: { credential: unknown; request: unknown }): Promise<Receipt.Receipt> }
+		if (step === 'unfunded') {
+			if (await balance(feePayer.address) !== 0n) throw new Error('Expected empty sponsor')
+			const before = await balance(recipient)
+			try {
+				await method.broadcast({ credential, request })
+			} catch (error) {
+				// A timeout or an unrelated RPC failure is not a balance refusal.
+				if (!(error instanceof Error && 'details' in error && typeof error.details === 'string'
+					&& /insufficient funds for gas/i.test(error.details))) throw error
+				refused = true
+			}
+			if (!refused || await balance(recipient) !== before) throw new Error('Expected refusal without payment')
+			// Start a new payment after funding. Never replay a submitted transaction.
+			await sendTransactionSync(client, {
+				account, chain: client.chain, type: 'tempo', feeToken: currency, throwOnReceiptRevert: true,
+				calls: [{
+					to: currency,
+					data: encodeFunctionData({ abi: erc20Abi, functionName: 'transfer', args: [feePayer.address, 10_000_000n] }),
+				}],
+			})
+			continue
+		}
+		const receipt = await method.broadcast({ credential, request })
+		const tx = await client.request({ method: 'eth_getTransactionReceipt', params: [receipt.reference as Hex] })
+		if (!tx || tx.status !== '0x1' || receipt.status !== 'success') throw new Error('Settlement failed')
+		const transfers = parseEventLogs({ abi: erc20Abi, eventName: 'Transfer', logs: tx.logs })
+			.filter((log) => isAddressEqual(log.address, currency) && isAddressEqual(log.args.from, account.address))
+		const amounts = [recipient, ...splits.map((split) => split.recipient)].map((to) => {
+			const matches = transfers.filter((log) => log.args.to.toLowerCase() === to)
+			if (matches.length !== 1) throw new Error('Expected one transfer per recipient')
+			return matches[0]!.args.value.toString()
+		})
+		rounds.push({
+			amounts, transfers: transfers.length,
+			sponsored: 'feePayer' in tx && tx.feePayer === feePayer.address.toLowerCase(),
+		})
+	}
+	return adapterSuccess({ refused, rounds })
 }
 
 type TempoChargeCredentialNodeInput = {
@@ -1739,6 +1826,13 @@ async function runAdapterRequest(request: { op: string; input: unknown }): Promi
 	}
 	if (request.op === 'tempo.charge.credential')
 		return createTempoChargeCredential(request.input as TempoChargeCredentialInput)
+	if (request.op === 'tempo.charge.sponsored_node') {
+		try {
+			return await sponsoredSplits(request.input as { rpcUrl: string })
+		} catch {
+			return adapterError('Sponsored split sequence failed', 'verification_error')
+		}
+	}
 	if (request.op === 'tempo.charge.credential_node')
 		return createTempoChargeCredentialNode(request.input as TempoChargeCredentialNodeInput)
 	if (request.op === 'tempo.subscription.renew_sequence') return renewalSequence(request.input as RenewalInput)

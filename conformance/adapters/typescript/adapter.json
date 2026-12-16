@@ -42,6 +42,7 @@
     "tempo.session.channel_id",
     "tempo.charge.credential",
     "tempo.charge.validate_transaction",
+    "tempo.charge.sponsored_node",
     "tempo.charge.credential_node",
     "tempo.subscription.terms",
     "tempo.receipt.verify",
