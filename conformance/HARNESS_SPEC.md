@@ -267,8 +267,9 @@ comparison to the fulfilled Challenge.
 
 `mcp.payment.race` is an optional server vector. Race two copies of one
 Stripe Credential on one route, then replay it after both calls finish.
-Simulate Stripe idempotency by marking repeated keys as replayed. Compare
-the unordered race results and the subsequent refusal. Only one call may
+Simulate Stripe idempotency by marking repeated keys as replayed. Sort
+the two race outcomes lexicographically (`paid` before `refused`) before
+returning them. Report the later replay separately. Only one call may
 deliver a result with a Receipt matching the original Challenge. Count
 distinct settlement keys, not provider API attempts.
 
