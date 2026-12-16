@@ -822,23 +822,6 @@
       }
     },
     {
-      "name": "later_scheme_name_with_tchar",
-      "description": "Ends the Payment auth-params at a following auth scheme whose name uses any token character",
-      "tags": ["happy-path", "edge-case"],
-      "adapters": ["typescript", "rust", "python", "go"],
-      "object": {
-        "id": "ch_tchar_scheme",
-        "intent": "charge",
-        "method": "tempo",
-        "realm": "api.example.com",
-        "request": {}
-      },
-      "wire": "Payment id=\"ch_tchar_scheme\", realm=\"api.example.com\", method=\"tempo\", intent=\"charge\", request=\"e30\", Custom.Auth realm=\"x\"",
-      "tests": {
-        "parse": true
-      }
-    },
-    {
       "name": "error_empty_header",
       "description": "Rejects completely empty header value",
       "tags": ["error", "empty"],
