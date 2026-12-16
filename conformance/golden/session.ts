@@ -8,7 +8,7 @@ import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
 import { tempoModerato } from 'viem/chains'
 
 type Step =
-	| { action: 'invalidPayloads' }
+	| { action: 'invalidPayloads'; escrow?: Hex }
 	| { action: 'negotiate' }
 	| { action: 'recover'; change?: 'empty' | 'closing' | 'exhausted' | 'exact' | 'salt' | 'channelId' | 'chainId' | 'escrow' }
 	| { action: 'stream' | 'cancelStream'; amount: string }
@@ -88,6 +88,7 @@ export async function sessionSequence(input: { delegated?: boolean; deposit: str
 				methods: [serverTempo.session({
 					account: other, store: Store.memory(), recipient: descriptor.payee,
 					currency: descriptor.token, decimals: 6, chainId,
+					...(step.escrow ? { escrowContract: step.escrow } : {}),
 					getClient: () => createClient({
 						chain: tempoModerato,
 						transport: custom({ async request() {
@@ -103,6 +104,11 @@ export async function sessionSequence(input: { delegated?: boolean; deposit: str
 			const initial = await route(new Request(url))
 			if (initial.status !== 402) throw new Error('Expected a session challenge')
 			let challenge = Challenge.fromResponse(initial.challenge)
+			const details = challenge.request.methodDetails as Record<string, unknown> | undefined
+			const expected = step.escrow ?? '0x4d50500000000000000000000000000000000000'
+			if (details?.sessionProtocol !== 'v2' || details.chainId !== chainId ||
+				typeof details.escrowContract !== 'string' || details.escrowContract.toLowerCase() !== expected.toLowerCase())
+				throw new Error('Incorrect session challenge domain')
 			const seen = new Set([challenge.id])
 			for (const payload of [{}, { action: 'unknown' }, { action: 'voucher' }, { action: 'close' },
 				{ action: 'topUp' }, { action: 'open' }]) {

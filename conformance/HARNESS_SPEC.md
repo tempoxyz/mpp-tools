@@ -322,7 +322,9 @@ Neither may select a payment, read channel state or sign. Append a v2
 offer with the same terms and require a single valid recovered voucher
 that answers the v2 Challenge. Use HTTP selection in TypeScript and
 PaymentRuntime selection in Python.
-For `invalidPayloads`, start a separate protected HTTP route. Echo each new
+For `invalidPayloads`, start a separate protected HTTP route. Verify the
+initial v2 Challenge advertises Moderato (42431) and the supplied `escrow`
+address or the default channel precompile when omitted. Echo each new
 Challenge in the next Credential, first without an action, then with an
 unknown action and each of the four actions missing its required fields.
 Expect six HTTP 402 Problem Details responses with distinct replacement

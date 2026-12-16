@@ -1096,7 +1096,14 @@
               },
               {
                 "type": "object", "required": ["action"], "additionalProperties": false,
-                "properties": { "action": { "enum": ["extensions", "invalidPayloads", "negotiate"] } }
+                "properties": { "action": { "enum": ["extensions", "negotiate"] } }
+              },
+              {
+                "type": "object", "required": ["action"], "additionalProperties": false,
+                "properties": {
+                  "action": { "const": "invalidPayloads" },
+                  "escrow": { "type": "string", "pattern": "^0x[0-9a-fA-F]{40}$" }
+                }
               },
               {
                 "type": "object", "required": ["action", "amount"], "additionalProperties": false,

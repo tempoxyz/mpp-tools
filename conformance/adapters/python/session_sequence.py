@@ -108,7 +108,7 @@ async def session_sequence(data: dict) -> dict:
         memory.fail_write = action in ("failCharge", "failVoucher")
         memory.lose_ack = action == "loseChargeAck"
         if action == "invalidPayloads":
-            outcome = await _invalid_payloads()
+            outcome = await _invalid_payloads(step.get("escrow"))
         elif action in ("recover", "negotiate"):
             outcome = await _recover(
                 payer, await store.get_channel(channel_id), step.get("change"), negotiate=action == "negotiate"
@@ -393,7 +393,7 @@ async def _recover(payer, state, change, *, negotiate):
     return f"recovered:{amount}"
 
 
-async def _invalid_payloads() -> str:
+async def _invalid_payloads(escrow: str | None) -> str:
     """Echo each fresh Challenge with a new malformed session payload."""
     account = TempoAccount(Account.create())
     currency = "0x20c0000000000000000000006a37DA5C996874BE"
@@ -406,6 +406,7 @@ async def _invalid_payloads() -> str:
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(rpc)) as client:
         method = server_session(
+            escrow_contract=escrow,
             account=account,
             recipient=account.address,
             currency=currency,
@@ -424,6 +425,14 @@ async def _invalid_payloads() -> str:
         if start.status != 402:
             raise ValueError("Expected session challenge")
         challenge = parse_www_authenticate(start.challenge.headers.get("www-authenticate") or "")
+        details = challenge.request["methodDetails"]
+        expected = escrow or "0x4d50500000000000000000000000000000000000"
+        if (
+            details.get("sessionProtocol") != "v2"
+            or details.get("chainId") != 42431
+            or details["escrowContract"].lower() != expected.lower()
+        ):
+            raise ValueError("Incorrect session challenge domain")
         seen = {challenge.id}
         for action in [None, "unknown", "voucher", "close", "topUp", "open"]:
             header = Credential(

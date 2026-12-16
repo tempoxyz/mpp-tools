@@ -1428,6 +1428,40 @@
       }
     },
     {
+      "name": "custom_session_domain",
+      "description": "Advertise the configured channel contract instead of the default precompile in a v2 Challenge and exercise the protected route.",
+      "tags": [
+        "tempo",
+        "session"
+      ],
+      "adapters": [
+        "typescript",
+        "python"
+      ],
+      "input": {
+        "deposit": "100",
+        "steps": [
+          {
+            "action": "invalidPayloads",
+            "escrow": "0x1111111111111111111111111111111111111111"
+          }
+        ]
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "results": [
+            {
+              "outcome": "refused:6",
+              "highest": "0",
+              "spent": "0",
+              "units": 0
+            }
+          ]
+        }
+      }
+    },
+    {
       "name": "protected_resource_invalid_payloads",
       "description": "Retry the protected resource with each fresh Challenge. Malformed session actions return payment problems without a Receipt or chain access.",
       "tags": [
