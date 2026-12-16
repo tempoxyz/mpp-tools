@@ -1,0 +1,59 @@
+{
+  "ok": true,
+  "value": {
+    "errors": [
+      {
+        "id": 1,
+        "code": -32042,
+        "httpStatus": 402,
+        "hasReceipt": false,
+        "offer": {
+          "realm": "shop.example",
+          "method": "tempo",
+          "intent": "charge",
+          "request": {
+            "amount": "1",
+            "currency": "USD"
+          }
+        }
+      },
+      {
+        "id": 2,
+        "code": -32043,
+        "httpStatus": 402,
+        "hasReceipt": false,
+        "hasDetails": true,
+        "offer": {
+          "realm": "shop.example",
+          "method": "tempo",
+          "intent": "charge",
+          "request": {
+            "amount": "1",
+            "currency": "USD"
+          }
+        }
+      }
+    ],
+    "response": {
+      "jsonrpc": "2.0",
+      "id": 3,
+      "result": {
+        "content": [],
+        "_meta": {
+          "trace": "kept",
+          "org.paymentauth/receipt": {
+            "status": "success",
+            "method": "tempo",
+            "timestamp": "2026-01-01T00:00:00Z",
+            "reference": "sample",
+            "challengeId": true
+          }
+        }
+      }
+    },
+    "verified": [
+      false,
+      true
+    ]
+  }
+}

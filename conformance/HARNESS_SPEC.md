@@ -222,6 +222,12 @@ Required for vector conformance:
 | `stripe.charge.authorize` | expected and offered amounts in USD minor units | ordered authorization, token creation and paid retry events with an exact-amount policy |
 | `stripe.charge.verify` | Stripe route request, credential payload, PaymentIntent fixture, optional Connect settlement, challenge changes and attempts | `{ "results": Result[], "paymentIntents": PaymentIntentCreate[] }` |
 
+`mcp.payment.sequence` is an optional server vector. Request a paid operation,
+submit a declined proof, then use the challenge returned by that refusal for
+a successful attempt. Compare the RPC IDs and codes, absence of receipts on
+errors, verification calls, and the result metadata. Replace the returned
+receipt challenge ID with a boolean comparison to the fulfilled challenge.
+
 `mcp.credential.format` compares the Credential entry of MCP request
 metadata as JSON. The echoed Challenge request and the payload stay objects,
 not HTTP header strings. This tests the SDK codec, not the server’s choice

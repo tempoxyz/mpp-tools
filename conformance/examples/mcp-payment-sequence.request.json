@@ -1,0 +1,7 @@
+{
+  "schema": 1,
+  "op": "mcp.payment.sequence",
+  "input": {
+    "method": "tools/call"
+  }
+}
