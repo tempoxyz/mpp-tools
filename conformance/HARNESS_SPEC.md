@@ -314,7 +314,12 @@ challenge first, then builds the credential from that challenge. `challenge`
 changes it: `intent`, `expires` and `request` are re-signed with the
 server's secret, so the id is a valid HMAC; `id` replaces the id without
 signing. The same credential is presented `attempts` times (default 1) to the
-same server. The stand-in answers each PaymentIntent create with the vector's
+same server. With `concurrent: true`, `attempts` must be 2. Start both
+verifications together against one server and one shared Stripe stand-in.
+Report successes first without dropping either result. This checks settlement
+and permission to serve the resource, not delivery by the application.
+Without this option, preserve sequential execution and presentation order.
+The stand-in answers each PaymentIntent create with the vector's
 `paymentIntent` id and status, and with `idempotent-replayed: true` when the
 fixture sets `replayed` or the create repeats an earlier idempotency key, as
 Stripe does; any other Stripe call is an adapter failure. Each result is

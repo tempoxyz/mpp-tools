@@ -277,6 +277,7 @@ type StripeChargeVerifyInput = {
 	}
 	challenge?: { id?: string; intent?: string; expires?: string; request?: Record<string, unknown> }
 	attempts?: number
+	concurrent?: boolean
 	issuedRequest?: boolean
 }
 
@@ -403,9 +404,16 @@ async function verifyStripeCharge(input: StripeChargeVerifyInput): Promise<Adapt
 			: issued
 	const challenge = changes.id !== undefined ? { ...signed, id: changes.id } : signed
 	const authorization = Credential.serialize(Credential.from({ challenge: challenge as never, payload: input.payload }))
+	const present = () => handler(new Request(url, { headers: { Authorization: authorization } }))
+	const responses = []
+	if (input.concurrent) {
+		responses.push(...(await Promise.all([present(), present()])))
+		responses.sort((a, b) => Number(b.status === 200) - Number(a.status === 200))
+	} else {
+		for (let attempt = 0; attempt < (input.attempts ?? 1); attempt++) responses.push(await present())
+	}
 	const results: unknown[] = []
-	for (let attempt = 0; attempt < (input.attempts ?? 1); attempt++) {
-		const result = await handler(new Request(url, { headers: { Authorization: authorization } }))
+	for (const result of responses) {
 		if (result.status === 200) {
 			const response = result.withReceipt(new Response('ok')) as Response
 			const header = response.headers.get('Payment-Receipt')

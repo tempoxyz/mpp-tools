@@ -1888,13 +1888,19 @@ fn run_stripe_charge_verify(input: &Value) -> Result<Value, (&'static str, Strin
         .enable_all()
         .build()
         .map_err(|e| unknown(e.to_string()))?;
+    let present = || mpp.stripe_verify_charge_with_options(&credential, &amount, options());
+    let mut responses = Vec::new();
+    if input.get("concurrent") == Some(&Value::Bool(true)) {
+        let (first, second) = runtime.block_on(async { tokio::join!(present(), present()) });
+        responses.extend([first, second]);
+        responses.sort_by_key(Result::is_err);
+    } else {
+        for _ in 0..attempts {
+            responses.push(runtime.block_on(present()));
+        }
+    }
     let mut results = Vec::new();
-    for _ in 0..attempts {
-        let verified = runtime.block_on(mpp.stripe_verify_charge_with_options(
-            &credential,
-            &amount,
-            options(),
-        ));
+    for verified in responses {
         // A request the Stripe stub could not serve means the setup is
         // broken, so the outcome, even a rejection, says nothing about the SDK.
         if let Some(call) = unexpected.lock().ok().and_then(|slot| slot.clone()) {

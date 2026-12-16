@@ -70,10 +70,6 @@
       "reason": "SHOULD: replaying a request by Idempotency-Key needs a retry harness the pair runner does not have."
     },
     {
-      "id": "req-core-077",
-      "reason": "Needs a concurrent-request harness that sends one credential in parallel."
-    },
-    {
       "id": "req-core-078",
       "reason": "SHOULD on implementation technique: atomic operations or locks have no observable behavior of their own."
     },
