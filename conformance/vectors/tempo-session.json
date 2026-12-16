@@ -769,6 +769,49 @@
           ]
         }
       }
+    },
+    {
+      "name": "stream_pause_retry_resume",
+      "description": "Pause after one item, stay paused on an equal voucher and finish after an advance.",
+      "tags": [
+        "tempo",
+        "session"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "deposit": "100",
+        "steps": [
+          {
+            "action": "voucher",
+            "amount": "20"
+          },
+          {
+            "action": "stream",
+            "amount": "20"
+          }
+        ]
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "results": [
+            {
+              "outcome": "accepted:20",
+              "highest": "20",
+              "spent": "0",
+              "units": 0
+            },
+            {
+              "outcome": "first;need:20:40;second;receipt:40:2",
+              "highest": "40",
+              "spent": "40",
+              "units": 2
+            }
+          ]
+        }
+      }
     }
   ]
 }

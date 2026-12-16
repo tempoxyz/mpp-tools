@@ -1105,7 +1105,7 @@
               {
                 "type": "object", "required": ["action", "amount"], "additionalProperties": false,
                 "properties": {
-                  "action": { "enum": ["voucher", "wrongSigner", "closing", "failVoucher"] },
+                  "action": { "enum": ["voucher", "wrongSigner", "closing", "failVoucher", "stream"] },
                   "amount": { "type": "string", "pattern": "^[1-9][0-9]{0,27}$" }
                 }
               },
