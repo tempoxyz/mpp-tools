@@ -305,6 +305,10 @@ another account and `closing` supplies a pending close for that read. A `race`
 starts two equal deductions together; compare their success count, not order.
 With a `key`, both attempts use the same idempotency key. Count replays
 separately from new deductions and check persisted spend and units.
+For `extensions`, add an unknown nested field to a session request, the
+last signed voucher payload and a Receipt. Check the SDK codecs preserve
+the known payment terms. Change only the voucher action to an unknown
+value and require rejection. Do not submit a new payment.
 For `needVoucher`, open a fresh client state machine from the current
 channel accounting, then supply `amount` as the requested cumulative value.
 Compare its sole next effect: `voucher` or `topUp:<shortfall>`. Do not

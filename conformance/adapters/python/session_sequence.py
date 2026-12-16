@@ -1,4 +1,6 @@
 import asyncio
+import base64
+import json
 from dataclasses import replace
 
 from eth_account import Account
@@ -7,6 +9,7 @@ from mpp.methods.tempo.session import _protocol as protocol
 from mpp.methods.tempo.session.server import _store as channel_store
 from mpp.methods.tempo.session.server import _verification as verification
 from mpp.store import MemoryStore
+from pydantic import ValidationError
 
 
 async def session_sequence(data: dict) -> dict:
@@ -94,7 +97,48 @@ async def session_sequence(data: dict) -> dict:
         action = step["action"]
         memory.fail_write = action in ("failCharge", "failVoucher")
         memory.lose_ack = action == "loseChargeAck"
-        if action == "quoteClose":
+        if action == "extensions":
+            current = await store.get_channel(channel_id)
+            if current is None or current.highest_voucher is None:
+                raise RuntimeError("Expected a signed voucher")
+            extension = {"futureField": {"amount": "999", "action": "close"}}
+            request = protocol.SessionRequest.model_validate(
+                {"amount": "1", "unitType": "item", "currency": descriptor.token, "decimals": 0, **extension}
+            ).model_dump()
+            if request["amount"] != "1" or request["unitType"] != "item" or request["currency"] != descriptor.token:
+                raise RuntimeError("Changed session request")
+            payload = {
+                "action": "voucher",
+                "channelId": channel_id,
+                "cumulativeAmount": str(current.highest_voucher_amount),
+                "signature": current.highest_voucher.signature,
+                "descriptor": descriptor.to_wire(),
+                **extension,
+            }
+            parsed = protocol.SessionPayload.model_validate(payload).root.to_wire()
+            if any(parsed[key] != payload[key] for key in ("action", "channelId", "cumulativeAmount", "signature")):
+                raise RuntimeError("Changed voucher")
+            try:
+                protocol.SessionPayload.model_validate({**payload, "action": "futureAction"})
+            except ValidationError as exc:
+                if exc.errors()[0]["type"] != "union_tag_invalid":
+                    raise
+            else:
+                raise RuntimeError("Accepted an unknown action")
+            receipt = protocol.create_session_receipt(
+                challenge_id="test",
+                channel_id=channel_id,
+                accepted_cumulative=current.highest_voucher_amount,
+                spent=current.spent,
+                units=current.units,
+            )
+            encoded = (
+                base64.urlsafe_b64encode(json.dumps({**receipt.to_wire(), **extension}).encode()).decode().rstrip("=")
+            )
+            if protocol.deserialize_session_receipt(encoded) != receipt:
+                raise RuntimeError("Changed session Receipt")
+            outcome = "extensionsIgnored;unknownActionRejected"
+        elif action == "quoteClose":
             current = await store.get_channel(channel_id)
             if current is None:
                 raise RuntimeError("Missing session channel")
