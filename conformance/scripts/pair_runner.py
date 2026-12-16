@@ -442,6 +442,23 @@ def exposed_secrets(status: int, headers: Headers, body: bytes | str, credential
     return exposed
 
 
+class SensitiveResponse(AssertionError):
+    """A marker was reflected; no response data belongs in the diagnostic."""
+
+
+def checked_response(
+    status: int, headers: Headers, body: bytes | str, credential: str | None, request_body: str | None = None
+) -> WireSnapshot:
+    """Check both the original wire response and fields decoded for the report."""
+    exposed = exposed_secrets(status, headers, body, credential)
+    if not exposed:
+        snapshot = normalize_response(status, headers, body, request_body)
+        exposed = exposed_secrets(status, [], json.dumps(snapshot), credential)
+        if not exposed:
+            return snapshot
+    raise SensitiveResponse(f"HTTP {status} exposed {', '.join(exposed)}")
+
+
 def sent_credential(headers: Mapping[str, str]) -> str | None:
     """The base64url token of a Payment credential a request sends, long enough to search for."""
     for name, value in headers.items():
@@ -561,6 +578,9 @@ class ScenarioRun:
                         snapshot[key] = after[key] - before[key]
                     before = after
                 snapshots.append(snapshot)
+            except SensitiveResponse:
+                # Never accept a reflected marker as an expected failure or a new golden.
+                raise
             except Exception as exc:
                 raise StepFailed(step.name, snapshots, exc) from exc
         return snapshots
@@ -596,11 +616,7 @@ class ScenarioRun:
             if not response["ok"]:
                 return {"error": response["error"]["type"]}
             value = HttpResponse.model_validate(response["value"])
-            snapshot = normalize_response(value.status, value.headers, value.body)
-            exposed = exposed_secrets(value.status, value.headers, value.body, None)
-            if exposed:
-                snapshot["exposed"] = exposed
-            return snapshot
+            return checked_response(value.status, value.headers, value.body, None)
 
         headers = dict(step.headers or {})
         if step.replay is not None:
@@ -613,11 +629,8 @@ class ScenarioRun:
         self.sent[step.name] = headers
         send = race_credential if step.credential and step.credential.race else http_request
         status, response_headers, body = send(url, headers, step.method or "GET", step.body, self.context)
+        snapshot = checked_response(status, response_headers, body, sent_credential(headers), step.body)
         self.responses[step.name] = (status, response_headers, body)
-        snapshot = normalize_response(status, response_headers, body, step.body)
-        exposed = exposed_secrets(status, response_headers, body, sent_credential(headers))
-        if exposed:
-            snapshot["exposed"] = exposed
         return snapshot
 
     def build_credential(self, spec: StepCredential) -> tuple[JsonValue, str]:

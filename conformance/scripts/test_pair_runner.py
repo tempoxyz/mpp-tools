@@ -403,6 +403,39 @@ class WireNormalizationTest(unittest.TestCase):
 class ExposedSecretsTest(unittest.TestCase):
     CREDENTIAL = "eyJjaGFsbGVuZ2UiOnt9fQ"
 
+    def test_markers_never_reach_pair_diagnostics(self) -> None:
+        for status, headers, body, label in [
+            (402, {"Content-Type": "application/json"}, json.dumps({"detail": self.CREDENTIAL}), "credential"),
+            (400, {"X-Debug": self.CREDENTIAL}, "", "credential"),
+            (200, {"Payment-Receipt": b64({"reference": pair_runner.ROTATED_SECRET_KEY})}, "", "secretKey"),
+            (200, {"Content-Type": "application/json"}, json.dumps({"debug": pair_runner.SECRET_KEY}), "secretKey"),
+        ]:
+            with self.subTest(status=status, label=label), self.assertRaises(pair_runner.SensitiveResponse) as caught:
+                pair_runner.checked_response(status, headers, body, self.CREDENTIAL)
+            self.assertEqual(str(caught.exception), f"HTTP {status} exposed {label}")
+
+    def test_reflection_stops_the_sequence_before_replay(self) -> None:
+        scenario = pair_scenario(
+            steps=[
+                {"name": "send", "kind": "request", "path": "/paid", "authorization": f"Payment {self.CREDENTIAL}"},
+                {"name": "again", "kind": "request", "path": "/paid", "replay": "send"},
+            ]
+        )
+        run = pair_runner.ScenarioRun(AdapterClient(adapter("fake", [])), "http://x", scenario)
+        response = (402, Message(), self.CREDENTIAL.encode())
+        with mock.patch.object(pair_runner, "http_request", return_value=response) as send:
+            with self.assertRaisesRegex(pair_runner.SensitiveResponse, "^HTTP 402 exposed credential$"):
+                run.run()
+            send.assert_called_once()
+        self.assertEqual(run.responses, {})
+
+    def test_safe_receipt_still_compares_normally(self) -> None:
+        headers = {"Payment-Receipt": b64({"reference": "synthetic"})}
+        self.assertEqual(
+            pair_runner.checked_response(200, headers, "", self.CREDENTIAL),
+            {"status": 200, "receipt": {"reference": "synthetic"}},
+        )
+
     def test_sent_credential_reads_either_field(self) -> None:
         self.assertEqual(
             pair_runner.sent_credential({"Payment-Authorization": f"Payment {self.CREDENTIAL}"}), self.CREDENTIAL
