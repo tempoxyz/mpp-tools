@@ -1562,6 +1562,13 @@ def run_adapter_request(request: dict, legacy=run_legacy_subprocess):
             return adapter_success(MCPCredential.from_dict(input_value).to_meta())
         except (KeyError, TypeError, ValueError):
             return adapter_error("Cannot encode MCP Credential", "format_error")
+    if op == "tempo.session.sequence":
+        from session_sequence import session_sequence
+
+        try:
+            return adapter_success(asyncio.run(session_sequence(input_value)))
+        except Exception:
+            return adapter_error("Cannot run session sequence", "verification_error")
     if op == "tempo.charge.credential":
         return asyncio.run(create_tempo_charge_credential(input_value))
     if op == "tempo.charge.credential_node":

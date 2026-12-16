@@ -1,0 +1,103 @@
+import { Store } from 'mppx'
+import { Session } from 'mppx/tempo'
+import { ChannelStore } from 'mppx/tempo/server'
+import { type Hex, zeroAddress } from 'viem'
+import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
+
+type Step =
+	| { action: 'quoteClose'; amount: string; settled: string; deposit: string }
+	| { action: 'load'; change?: 'payer' | 'payee' | 'operator' | 'token' | 'authorizedSigner' | 'salt' | 'expiringNonceHash' | 'chainId' | 'escrow' }
+	| { action: 'voucher' | 'wrongSigner' | 'closing'; amount: string }
+	| { action: 'charge' | 'race'; amount: string; key?: string }
+
+/** Run signed voucher updates and deductions against one in-memory SDK channel. */
+export async function sessionSequence(input: { deposit: string; steps: Step[] }) {
+	const { Channel, Constants, Voucher } = Session.Precompile
+	const signer = privateKeyToAccount(generatePrivateKey())
+	const other = privateKeyToAccount(generatePrivateKey())
+	const chainId = 42431
+	const escrowContract = Constants.tip20ChannelEscrow
+	const descriptor = {
+		payer: signer.address, payee: other.address, operator: zeroAddress,
+		token: '0x20c0000000000000000000006a37DA5C996874BE',
+		salt: `0x${'11'.repeat(32)}` as Hex, authorizedSigner: zeroAddress,
+		expiringNonceHash: `0x${'22'.repeat(32)}` as Hex,
+	} as const
+	const channelId = Channel.computeId({ ...descriptor, chainId, escrow: escrowContract })
+	const store = ChannelStore.fromStore(Store.memory())
+	const deposit = BigInt(input.deposit)
+	await store.updateChannel(channelId, () => ({
+		...descriptor, descriptor, backend: 'precompile', chainId, channelId, escrowContract,
+		authorizedSigner: signer.address, deposit, settledOnChain: 0n, highestVoucher: null,
+		highestVoucherAmount: 0n, spent: 0n, units: 0, closeRequestedAt: 0n, finalized: false,
+		createdAt: '2026-01-01T00:00:00Z',
+	}))
+	const results = []
+	for (const step of input.steps) {
+		const { action } = step
+		let outcome: string
+		if (action === 'quoteClose') {
+			const channel = await store.getChannel(channelId)
+			if (!channel) throw new Error('Missing session channel')
+			try {
+				const capture = ChannelStore.resolveCloseCaptureAmount({
+					spent: channel.spent, cumulativeAmount: BigInt(step.amount),
+					onChainSettled: BigInt(step.settled), onChainDeposit: BigInt(step.deposit),
+				})
+				outcome = 'capture:' + capture
+			} catch (error) {
+				if (!(error instanceof Error)) throw error
+				outcome = error.constructor.name
+			}
+		} else if (action === 'load') {
+			const { change } = step
+			const candidate = { ...descriptor }
+			if (change === 'salt' || change === 'expiringNonceHash')
+				Object.assign(candidate, { [change]: `0x${'33'.repeat(32)}` })
+			else if (change && change !== 'chainId' && change !== 'escrow')
+				Object.assign(candidate, { [change]: change === 'operator' || change === 'authorizedSigner' ? signer.address : zeroAddress })
+			try {
+				await ChannelStore.loadPrecompileChannel({
+					store, channelId, descriptor: candidate, validateDescriptor: true,
+					chainId: change === 'chainId' ? 4217 : chainId,
+					escrow: change === 'escrow' ? other.address : escrowContract,
+				})
+				outcome = 'loaded'
+			} catch (error) {
+				if (!(error instanceof Error)) throw error
+				outcome = error.constructor.name
+			}
+		} else if (action === 'charge' || action === 'race') {
+			const deduct = () => ChannelStore.deductFromChannel(store, channelId, BigInt(step.amount),
+				step.key ? { idempotencyKey: step.key } : undefined)
+			const attempts = action === 'race' ? await Promise.all([deduct(), deduct()]) : [await deduct()]
+			const charged = attempts.filter((result) => result.ok && !result.replayed).length
+			const replayed = attempts.filter((result) => result.ok && result.replayed).length
+			outcome = 'charged:' + charged + (step.key ? ';replayed:' + replayed : '')
+		} else {
+			const message = { channelId, cumulativeAmount: BigInt(step.amount) }
+			const signature = await (action === 'wrongSigner' ? other : signer).signTypedData({
+				domain: Voucher.getVoucherDomain(escrowContract, chainId), types: Voucher.voucherTypes,
+				primaryType: 'Voucher', message,
+			})
+			const channel = await store.getChannel(channelId)
+			if (!channel) throw new Error('Missing session channel')
+			try {
+				const receipt = await ChannelStore.verifyAndAcceptVoucher({
+					store, challenge: { id: 'test', method: 'tempo', intent: 'session', realm: 'example.com', request: {} },
+					channel, voucher: { ...message, signature }, minVoucherDelta: 1n,
+					channelState: { deposit, settled: 0n, closeRequestedAt: action === 'closing' ? 1 : 0 },
+					methodDetails: { chainId, escrowContract },
+				})
+				outcome = 'accepted:' + receipt.acceptedCumulative
+			} catch (error) {
+				if (!(error instanceof Error)) throw error
+				outcome = error.constructor.name
+			}
+		}
+		const state = await store.getChannel(channelId)
+		if (!state) throw new Error('Missing session channel')
+		results.push({ outcome, highest: String(state.highestVoucherAmount), spent: String(state.spent), units: state.units })
+	}
+	return { results }
+}

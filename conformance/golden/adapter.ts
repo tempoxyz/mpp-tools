@@ -1352,6 +1352,14 @@ const COUNTERS_PATH = '/.counters'
 
 
 async function runAdapterRequest(request: { op: string; input: unknown }): Promise<AdapterResponse> {
+	if (request.op === 'tempo.session.sequence') {
+		try {
+			const { sessionSequence } = await import('./session.ts')
+			return adapterSuccess(await sessionSequence(request.input as Parameters<typeof sessionSequence>[0]))
+		} catch {
+			return adapterError('Cannot run session sequence', 'verification_error')
+		}
+	}
 	if (request.op === 'http.payment_request') return runHttpPaymentRequest(request.input as HttpPaymentRequest)
 	if (request.op === 'mcp.credential.format') {
 		try {

@@ -1,0 +1,566 @@
+{
+  "version": "1.0.0",
+  "spec_ref": "Tempo Session: Idempotency and Voucher Verification",
+  "description": "Signed voucher acceptance and atomic balance deduction in one session.",
+  "commands": {
+    "operation": "tempo.session.sequence"
+  },
+  "scenarios": [
+    {
+      "name": "race_retry_reject_recover",
+      "description": "Only one racing charge fits. A retry is idempotent and rejected vouchers leave the next valid advance usable.",
+      "tags": [
+        "tempo",
+        "session"
+      ],
+      "adapters": [
+        "typescript",
+        "python"
+      ],
+      "input": {
+        "deposit": "100",
+        "steps": [
+          {
+            "action": "voucher",
+            "amount": "50"
+          },
+          {
+            "action": "race",
+            "amount": "40"
+          },
+          {
+            "action": "voucher",
+            "amount": "50"
+          },
+          {
+            "action": "voucher",
+            "amount": "49"
+          },
+          {
+            "action": "voucher",
+            "amount": "101"
+          },
+          {
+            "action": "wrongSigner",
+            "amount": "60"
+          },
+          {
+            "action": "closing",
+            "amount": "60"
+          },
+          {
+            "action": "voucher",
+            "amount": "80"
+          },
+          {
+            "action": "charge",
+            "amount": "40"
+          }
+        ]
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "results": [
+            {
+              "outcome": "accepted:50",
+              "highest": "50",
+              "spent": "0",
+              "units": 0
+            },
+            {
+              "outcome": "charged:1",
+              "highest": "50",
+              "spent": "40",
+              "units": 1
+            },
+            {
+              "outcome": "accepted:50",
+              "highest": "50",
+              "spent": "40",
+              "units": 1
+            },
+            {
+              "outcome": "VerificationFailedError",
+              "highest": "50",
+              "spent": "40",
+              "units": 1
+            },
+            {
+              "outcome": "AmountExceedsDepositError",
+              "highest": "50",
+              "spent": "40",
+              "units": 1
+            },
+            {
+              "outcome": "InvalidSignatureError",
+              "highest": "50",
+              "spent": "40",
+              "units": 1
+            },
+            {
+              "outcome": "ChannelClosedError",
+              "highest": "50",
+              "spent": "40",
+              "units": 1
+            },
+            {
+              "outcome": "accepted:80",
+              "highest": "80",
+              "spent": "40",
+              "units": 1
+            },
+            {
+              "outcome": "charged:1",
+              "highest": "80",
+              "spent": "80",
+              "units": 2
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "exact_balance",
+      "description": "Both deductions fit exactly. Another charge must not spend past the voucher even when deposit remains.",
+      "tags": [
+        "tempo",
+        "session"
+      ],
+      "adapters": [
+        "typescript",
+        "python"
+      ],
+      "input": {
+        "deposit": "100",
+        "steps": [
+          {
+            "action": "voucher",
+            "amount": "60"
+          },
+          {
+            "action": "race",
+            "amount": "30"
+          },
+          {
+            "action": "charge",
+            "amount": "1"
+          },
+          {
+            "action": "voucher",
+            "amount": "60"
+          },
+          {
+            "action": "race",
+            "amount": "1"
+          }
+        ]
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "results": [
+            {
+              "outcome": "accepted:60",
+              "highest": "60",
+              "spent": "0",
+              "units": 0
+            },
+            {
+              "outcome": "charged:2",
+              "highest": "60",
+              "spent": "60",
+              "units": 2
+            },
+            {
+              "outcome": "charged:0",
+              "highest": "60",
+              "spent": "60",
+              "units": 2
+            },
+            {
+              "outcome": "accepted:60",
+              "highest": "60",
+              "spent": "60",
+              "units": 2
+            },
+            {
+              "outcome": "charged:0",
+              "highest": "60",
+              "spent": "60",
+              "units": 2
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "descriptor_binding",
+      "description": "Load a funded channel before and after varying each credential descriptor field and verification domain independently. Rejections preserve spend and allow the next valid advance.",
+      "tags": [
+        "tempo",
+        "session"
+      ],
+      "adapters": [
+        "typescript",
+        "python"
+      ],
+      "input": {
+        "deposit": "100",
+        "steps": [
+          {
+            "action": "voucher",
+            "amount": "50"
+          },
+          {
+            "action": "charge",
+            "amount": "20"
+          },
+          {
+            "action": "load"
+          },
+          {
+            "action": "load",
+            "change": "payer"
+          },
+          {
+            "action": "load",
+            "change": "payee"
+          },
+          {
+            "action": "load",
+            "change": "operator"
+          },
+          {
+            "action": "load",
+            "change": "token"
+          },
+          {
+            "action": "load",
+            "change": "salt"
+          },
+          {
+            "action": "load",
+            "change": "authorizedSigner"
+          },
+          {
+            "action": "load",
+            "change": "expiringNonceHash"
+          },
+          {
+            "action": "load",
+            "change": "chainId"
+          },
+          {
+            "action": "load",
+            "change": "escrow"
+          },
+          {
+            "action": "load"
+          },
+          {
+            "action": "voucher",
+            "amount": "80"
+          }
+        ]
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "results": [
+            {
+              "outcome": "accepted:50",
+              "highest": "50",
+              "spent": "0",
+              "units": 0
+            },
+            {
+              "outcome": "charged:1",
+              "highest": "50",
+              "spent": "20",
+              "units": 1
+            },
+            {
+              "outcome": "loaded",
+              "highest": "50",
+              "spent": "20",
+              "units": 1
+            },
+            {
+              "outcome": "VerificationFailedError",
+              "highest": "50",
+              "spent": "20",
+              "units": 1
+            },
+            {
+              "outcome": "VerificationFailedError",
+              "highest": "50",
+              "spent": "20",
+              "units": 1
+            },
+            {
+              "outcome": "VerificationFailedError",
+              "highest": "50",
+              "spent": "20",
+              "units": 1
+            },
+            {
+              "outcome": "VerificationFailedError",
+              "highest": "50",
+              "spent": "20",
+              "units": 1
+            },
+            {
+              "outcome": "VerificationFailedError",
+              "highest": "50",
+              "spent": "20",
+              "units": 1
+            },
+            {
+              "outcome": "VerificationFailedError",
+              "highest": "50",
+              "spent": "20",
+              "units": 1
+            },
+            {
+              "outcome": "VerificationFailedError",
+              "highest": "50",
+              "spent": "20",
+              "units": 1
+            },
+            {
+              "outcome": "VerificationFailedError",
+              "highest": "50",
+              "spent": "20",
+              "units": 1
+            },
+            {
+              "outcome": "VerificationFailedError",
+              "highest": "50",
+              "spent": "20",
+              "units": 1
+            },
+            {
+              "outcome": "loaded",
+              "highest": "50",
+              "spent": "20",
+              "units": 1
+            },
+            {
+              "outcome": "accepted:80",
+              "highest": "80",
+              "spent": "20",
+              "units": 1
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "cooperative_close_capture",
+      "description": "Quote a close before and after consumption. Require coverage by the close voucher and current deposit, including when on-chain settlement leads local spend.",
+      "tags": [
+        "tempo",
+        "session"
+      ],
+      "adapters": [
+        "typescript",
+        "python"
+      ],
+      "input": {
+        "deposit": "100",
+        "steps": [
+          {
+            "action": "voucher",
+            "amount": "90"
+          },
+          {
+            "action": "quoteClose",
+            "amount": "90",
+            "settled": "0",
+            "deposit": "100"
+          },
+          {
+            "action": "charge",
+            "amount": "30"
+          },
+          {
+            "action": "quoteClose",
+            "amount": "90",
+            "settled": "0",
+            "deposit": "100"
+          },
+          {
+            "action": "quoteClose",
+            "amount": "29",
+            "settled": "0",
+            "deposit": "100"
+          },
+          {
+            "action": "quoteClose",
+            "amount": "90",
+            "settled": "0",
+            "deposit": "29"
+          },
+          {
+            "action": "quoteClose",
+            "amount": "30",
+            "settled": "30",
+            "deposit": "30"
+          },
+          {
+            "action": "quoteClose",
+            "amount": "49",
+            "settled": "50",
+            "deposit": "100"
+          },
+          {
+            "action": "quoteClose",
+            "amount": "90",
+            "settled": "50",
+            "deposit": "100"
+          }
+        ]
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "results": [
+            {
+              "outcome": "accepted:90",
+              "highest": "90",
+              "spent": "0",
+              "units": 0
+            },
+            {
+              "outcome": "capture:0",
+              "highest": "90",
+              "spent": "0",
+              "units": 0
+            },
+            {
+              "outcome": "charged:1",
+              "highest": "90",
+              "spent": "30",
+              "units": 1
+            },
+            {
+              "outcome": "capture:30",
+              "highest": "90",
+              "spent": "30",
+              "units": 1
+            },
+            {
+              "outcome": "VerificationFailedError",
+              "highest": "90",
+              "spent": "30",
+              "units": 1
+            },
+            {
+              "outcome": "AmountExceedsDepositError",
+              "highest": "90",
+              "spent": "30",
+              "units": 1
+            },
+            {
+              "outcome": "capture:30",
+              "highest": "90",
+              "spent": "30",
+              "units": 1
+            },
+            {
+              "outcome": "VerificationFailedError",
+              "highest": "90",
+              "spent": "30",
+              "units": 1
+            },
+            {
+              "outcome": "capture:50",
+              "highest": "90",
+              "spent": "30",
+              "units": 1
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "keyed_charge_replay",
+      "description": "Concurrent and delayed copies of one keyed deduction must spend once even when both fit. A distinct key must still charge.",
+      "tags": [
+        "tempo",
+        "session"
+      ],
+      "adapters": [
+        "typescript",
+        "python"
+      ],
+      "input": {
+        "deposit": "100",
+        "steps": [
+          {
+            "action": "voucher",
+            "amount": "90"
+          },
+          {
+            "action": "race",
+            "amount": "20",
+            "key": "first"
+          },
+          {
+            "action": "charge",
+            "amount": "20",
+            "key": "first"
+          },
+          {
+            "action": "charge",
+            "amount": "20",
+            "key": "second"
+          },
+          {
+            "action": "charge",
+            "amount": "20",
+            "key": "first"
+          }
+        ]
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "results": [
+            {
+              "outcome": "accepted:90",
+              "highest": "90",
+              "spent": "0",
+              "units": 0
+            },
+            {
+              "outcome": "charged:1;replayed:1",
+              "highest": "90",
+              "spent": "20",
+              "units": 1
+            },
+            {
+              "outcome": "charged:0;replayed:1",
+              "highest": "90",
+              "spent": "20",
+              "units": 1
+            },
+            {
+              "outcome": "charged:1;replayed:0",
+              "highest": "90",
+              "spent": "40",
+              "units": 2
+            },
+            {
+              "outcome": "charged:0;replayed:1",
+              "highest": "90",
+              "spent": "40",
+              "units": 2
+            }
+          ]
+        }
+      }
+    }
+  ]
+}
