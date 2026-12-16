@@ -114,10 +114,6 @@
       "reason": "SHOULD on server policy: how access follows a method's finality has no fixed observable result."
     },
     {
-      "id": "req-stripe-charge-014",
-      "reason": "Needs live Stripe: the client checks the amount before it creates an SPT with Stripe."
-    },
-    {
       "id": "req-stripe-charge-016",
       "reason": "Needs live Stripe: which connected accounts a server may use is Stripe's authorization."
     },

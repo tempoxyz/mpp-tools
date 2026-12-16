@@ -29,6 +29,7 @@
         "http.server",
         "tempo.subscription.renew_sequence",
         "stripe.external_id_binding",
+        "stripe.charge.authorize",
         "stripe.charge.verify",
         "tempo.session.voucher_digest",
         "tempo.session.channel_id",
@@ -237,6 +238,20 @@
           }
         }
       ]
+    },
+    "StripeAuthorizeInput": {
+      "type": "object", "required": ["expected", "offered"], "additionalProperties": false,
+      "properties": {
+        "expected": { "type": "string", "pattern": "^[1-9][0-9]{0,7}$" },
+        "offered": { "type": "string", "pattern": "^[1-9][0-9]{0,7}$" }
+      }
+    },
+    "StripeAuthorizeOutput": {
+      "type": "object", "required": ["outcome", "events"], "additionalProperties": false,
+      "properties": {
+        "outcome": { "enum": ["paid", "refused"] },
+        "events": { "type": "array", "items": { "type": "string" } }
+      }
     },
     "StripeChargeVerifyInput": {
       "type": "object",

@@ -1,0 +1,12 @@
+{
+  "ok": true,
+  "value": {
+    "outcome": "paid",
+    "events": [
+      "challenge",
+      "authorize:100",
+      "token:100:usd",
+      "retry"
+    ]
+  }
+}
