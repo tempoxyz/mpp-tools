@@ -1,0 +1,290 @@
+{
+  "version": "1.0.0",
+  "spec_ref": "draft-tempo-session-00: Channel Descriptor",
+  "description": "Compare SDK channel IDs to keccak256 of the nine ABI-encoded fields in draft order.",
+  "commands": {
+    "operation": "tempo.session.channel_id"
+  },
+  "scenarios": [
+    {
+      "name": "base_descriptor",
+      "description": "Use distinct values for every field to expose ordering errors.",
+      "tags": [
+        "session",
+        "tempo"
+      ],
+      "adapters": [
+        "typescript",
+        "python",
+        "rust"
+      ],
+      "input": {
+        "payer": "0x0101010101010101010101010101010101010101",
+        "payee": "0x0202020202020202020202020202020202020202",
+        "operator": "0x0303030303030303030303030303030303030303",
+        "token": "0x20c0000000000000000000000000000000000000",
+        "salt": "0x0505050505050505050505050505050505050505050505050505050505050505",
+        "authorizedSigner": "0x0606060606060606060606060606060606060606",
+        "expiringNonceHash": "0x0707070707070707070707070707070707070707070707070707070707070707",
+        "escrow": "0x4d50500000000000000000000000000000000000",
+        "chainId": 42431
+      },
+      "expected": {
+        "ok": true,
+        "value": "0xcfcea7cd9dc425963cedd67bc3412f173c75946ea863e5687d963a5ae2f54ff3"
+      }
+    },
+    {
+      "name": "bind_payer",
+      "description": "Change only payer from the base descriptor.",
+      "tags": [
+        "session",
+        "tempo"
+      ],
+      "adapters": [
+        "typescript",
+        "python",
+        "rust"
+      ],
+      "input": {
+        "payer": "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "payee": "0x0202020202020202020202020202020202020202",
+        "operator": "0x0303030303030303030303030303030303030303",
+        "token": "0x20c0000000000000000000000000000000000000",
+        "salt": "0x0505050505050505050505050505050505050505050505050505050505050505",
+        "authorizedSigner": "0x0606060606060606060606060606060606060606",
+        "expiringNonceHash": "0x0707070707070707070707070707070707070707070707070707070707070707",
+        "escrow": "0x4d50500000000000000000000000000000000000",
+        "chainId": 42431
+      },
+      "expected": {
+        "ok": true,
+        "value": "0xfc8294a441ad6f82101d17479a1f9145a7d4a9326dba767149b5e714a91b3805"
+      }
+    },
+    {
+      "name": "bind_payee",
+      "description": "Change only payee from the base descriptor.",
+      "tags": [
+        "session",
+        "tempo"
+      ],
+      "adapters": [
+        "typescript",
+        "python",
+        "rust"
+      ],
+      "input": {
+        "payer": "0x0101010101010101010101010101010101010101",
+        "payee": "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "operator": "0x0303030303030303030303030303030303030303",
+        "token": "0x20c0000000000000000000000000000000000000",
+        "salt": "0x0505050505050505050505050505050505050505050505050505050505050505",
+        "authorizedSigner": "0x0606060606060606060606060606060606060606",
+        "expiringNonceHash": "0x0707070707070707070707070707070707070707070707070707070707070707",
+        "escrow": "0x4d50500000000000000000000000000000000000",
+        "chainId": 42431
+      },
+      "expected": {
+        "ok": true,
+        "value": "0x7bc09f2dca461b5a6fef425a3db96c78d500f75d964b8d81b3fa97e725a484e4"
+      }
+    },
+    {
+      "name": "bind_operator",
+      "description": "Change only operator from the base descriptor.",
+      "tags": [
+        "session",
+        "tempo"
+      ],
+      "adapters": [
+        "typescript",
+        "python",
+        "rust"
+      ],
+      "input": {
+        "payer": "0x0101010101010101010101010101010101010101",
+        "payee": "0x0202020202020202020202020202020202020202",
+        "operator": "0x0000000000000000000000000000000000000000",
+        "token": "0x20c0000000000000000000000000000000000000",
+        "salt": "0x0505050505050505050505050505050505050505050505050505050505050505",
+        "authorizedSigner": "0x0606060606060606060606060606060606060606",
+        "expiringNonceHash": "0x0707070707070707070707070707070707070707070707070707070707070707",
+        "escrow": "0x4d50500000000000000000000000000000000000",
+        "chainId": 42431
+      },
+      "expected": {
+        "ok": true,
+        "value": "0x3f86ceb883eb0163652938d77df649cfb697a50808fb2b39639611c2d3854f78"
+      }
+    },
+    {
+      "name": "bind_token",
+      "description": "Change only token from the base descriptor.",
+      "tags": [
+        "session",
+        "tempo"
+      ],
+      "adapters": [
+        "typescript",
+        "python",
+        "rust"
+      ],
+      "input": {
+        "payer": "0x0101010101010101010101010101010101010101",
+        "payee": "0x0202020202020202020202020202020202020202",
+        "operator": "0x0303030303030303030303030303030303030303",
+        "token": "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "salt": "0x0505050505050505050505050505050505050505050505050505050505050505",
+        "authorizedSigner": "0x0606060606060606060606060606060606060606",
+        "expiringNonceHash": "0x0707070707070707070707070707070707070707070707070707070707070707",
+        "escrow": "0x4d50500000000000000000000000000000000000",
+        "chainId": 42431
+      },
+      "expected": {
+        "ok": true,
+        "value": "0x1b0e12a51000f5fc872232706e22c481871bf7d00c9d9bf8f9f5ae8876e9c941"
+      }
+    },
+    {
+      "name": "bind_salt",
+      "description": "Change only salt from the base descriptor.",
+      "tags": [
+        "session",
+        "tempo"
+      ],
+      "adapters": [
+        "typescript",
+        "python",
+        "rust"
+      ],
+      "input": {
+        "payer": "0x0101010101010101010101010101010101010101",
+        "payee": "0x0202020202020202020202020202020202020202",
+        "operator": "0x0303030303030303030303030303030303030303",
+        "token": "0x20c0000000000000000000000000000000000000",
+        "salt": "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "authorizedSigner": "0x0606060606060606060606060606060606060606",
+        "expiringNonceHash": "0x0707070707070707070707070707070707070707070707070707070707070707",
+        "escrow": "0x4d50500000000000000000000000000000000000",
+        "chainId": 42431
+      },
+      "expected": {
+        "ok": true,
+        "value": "0xbfe71509ba348ff418449560397d2ab41a9d9143f28f32f2afb1c1e1c5a85d60"
+      }
+    },
+    {
+      "name": "bind_authorizedsigner",
+      "description": "Change only authorizedSigner from the base descriptor.",
+      "tags": [
+        "session",
+        "tempo"
+      ],
+      "adapters": [
+        "typescript",
+        "python",
+        "rust"
+      ],
+      "input": {
+        "payer": "0x0101010101010101010101010101010101010101",
+        "payee": "0x0202020202020202020202020202020202020202",
+        "operator": "0x0303030303030303030303030303030303030303",
+        "token": "0x20c0000000000000000000000000000000000000",
+        "salt": "0x0505050505050505050505050505050505050505050505050505050505050505",
+        "authorizedSigner": "0x0000000000000000000000000000000000000000",
+        "expiringNonceHash": "0x0707070707070707070707070707070707070707070707070707070707070707",
+        "escrow": "0x4d50500000000000000000000000000000000000",
+        "chainId": 42431
+      },
+      "expected": {
+        "ok": true,
+        "value": "0x91a99dab50b61dc62aafdba8bc648c701bf67d045790df24b112ed7af6035d40"
+      }
+    },
+    {
+      "name": "bind_expiringnoncehash",
+      "description": "Change only expiringNonceHash from the base descriptor.",
+      "tags": [
+        "session",
+        "tempo"
+      ],
+      "adapters": [
+        "typescript",
+        "python",
+        "rust"
+      ],
+      "input": {
+        "payer": "0x0101010101010101010101010101010101010101",
+        "payee": "0x0202020202020202020202020202020202020202",
+        "operator": "0x0303030303030303030303030303030303030303",
+        "token": "0x20c0000000000000000000000000000000000000",
+        "salt": "0x0505050505050505050505050505050505050505050505050505050505050505",
+        "authorizedSigner": "0x0606060606060606060606060606060606060606",
+        "expiringNonceHash": "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "escrow": "0x4d50500000000000000000000000000000000000",
+        "chainId": 42431
+      },
+      "expected": {
+        "ok": true,
+        "value": "0xfdd8fbe0db91931bf1c0590328cb0fb24820a2130831358fab4adc41134f501e"
+      }
+    },
+    {
+      "name": "bind_escrow",
+      "description": "Change only escrow from the base descriptor.",
+      "tags": [
+        "session",
+        "tempo"
+      ],
+      "adapters": [
+        "typescript",
+        "python",
+        "rust"
+      ],
+      "input": {
+        "payer": "0x0101010101010101010101010101010101010101",
+        "payee": "0x0202020202020202020202020202020202020202",
+        "operator": "0x0303030303030303030303030303030303030303",
+        "token": "0x20c0000000000000000000000000000000000000",
+        "salt": "0x0505050505050505050505050505050505050505050505050505050505050505",
+        "authorizedSigner": "0x0606060606060606060606060606060606060606",
+        "expiringNonceHash": "0x0707070707070707070707070707070707070707070707070707070707070707",
+        "escrow": "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "chainId": 42431
+      },
+      "expected": {
+        "ok": true,
+        "value": "0x5a931d1a9fbe0c0eae641cc90ad21ac56d779c31a9eeeb9172581bb838a90f65"
+      }
+    },
+    {
+      "name": "bind_chainid",
+      "description": "Change only chainId from the base descriptor.",
+      "tags": [
+        "session",
+        "tempo"
+      ],
+      "adapters": [
+        "typescript",
+        "python",
+        "rust"
+      ],
+      "input": {
+        "payer": "0x0101010101010101010101010101010101010101",
+        "payee": "0x0202020202020202020202020202020202020202",
+        "operator": "0x0303030303030303030303030303030303030303",
+        "token": "0x20c0000000000000000000000000000000000000",
+        "salt": "0x0505050505050505050505050505050505050505050505050505050505050505",
+        "authorizedSigner": "0x0606060606060606060606060606060606060606",
+        "expiringNonceHash": "0x0707070707070707070707070707070707070707070707070707070707070707",
+        "escrow": "0x4d50500000000000000000000000000000000000",
+        "chainId": 4217
+      },
+      "expected": {
+        "ok": true,
+        "value": "0x35e27069166e20a227d6bfab5a7593e8a019910d90ea046178dab458d07ec2ff"
+      }
+    }
+  ]
+}

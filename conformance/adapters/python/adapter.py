@@ -1568,6 +1568,25 @@ def run_adapter_request(request: dict, legacy=run_legacy_subprocess):
         if input_value.get("observeCredentialCalls"):
             response["credentialCalls"] = len(calls)
         return response
+    if op == "tempo.session.channel_id":
+        from mpp.methods.tempo.session._channel import compute_channel_id
+        from mpp.methods.tempo.session._protocol import ChannelDescriptor
+
+        try:
+            descriptor = ChannelDescriptor(
+                payer=input_value["payer"],
+                payee=input_value["payee"],
+                operator=input_value["operator"],
+                token=input_value["token"],
+                salt=input_value["salt"],
+                authorized_signer=input_value["authorizedSigner"],
+                expiring_nonce_hash=input_value["expiringNonceHash"],
+            )
+            return adapter_success(
+                compute_channel_id(descriptor, chain_id=input_value["chainId"], escrow=input_value["escrow"])
+            )
+        except (ValueError, KeyError, TypeError):
+            return adapter_error("Invalid channel descriptor", "format_error")
     if op == "server.verify":
         try:
             return adapter_success(asyncio.run(run_server_verify(input_value)))

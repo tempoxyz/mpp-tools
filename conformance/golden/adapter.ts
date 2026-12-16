@@ -1360,6 +1360,15 @@ async function runAdapterRequest(request: { op: string; input: unknown }): Promi
 	if (request.op === 'tempo.charge.validate_transaction')
 		return validateTempoChargeTransaction(request.input as TempoChargeValidateTransactionInput)
 	if (request.op === 'tempo.proof.verify') return verifyTempoProof(request.input as TempoProofVerifyInput)
+	if (request.op === 'tempo.session.channel_id') {
+		try {
+			const { Session } = await import('mppx/tempo')
+			const compute = Session.Precompile.Channel.computeId
+			return adapterSuccess(compute(request.input as Parameters<typeof compute>[0]))
+		} catch {
+			return adapterError('Invalid channel descriptor', 'format_error')
+		}
+	}
 	if (request.op === 'tempo.charge.credential')
 		return createTempoChargeCredential(request.input as TempoChargeCredentialInput)
 	if (request.op === 'tempo.charge.credential_node')

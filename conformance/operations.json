@@ -90,6 +90,14 @@
       "comparison": "exact",
       "description": "Verify a Stripe charge credential through the SDK's server-side Stripe charge route against a stand-in Stripe API, returning each presentation's outcome and the PaymentIntents the SDK created. An optional staged capability."
     },
+    "tempo.session.channel_id": {
+      "category": "vector",
+      "inputRef": "protocol.schema.json#/$defs/SessionChannelInput",
+      "successRef": "protocol.schema.json#/$defs/SessionChannelId",
+      "errorTypes": ["format_error"],
+      "comparison": "exact",
+      "description": "Derive the v2 channel ID from the descriptor, escrow and chain ID using the SDK."
+    },
     "tempo.charge.credential": {
       "category": "vector",
       "inputRef": "protocol.schema.json#/$defs/TempoChargeCredentialInput",

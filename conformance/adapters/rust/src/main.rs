@@ -498,6 +498,29 @@ fn handle_adapter_request() {
         return;
     }
 
+    if op == "tempo.session.channel_id" {
+        use mpp::protocol::methods::tempo::compute_precompile_channel_id_with_escrow;
+        let field = |name: &str| input_value.get(name)?.as_str();
+        let id = (|| {
+            Some(compute_precompile_channel_id_with_escrow(
+                field("payer")?.parse().ok()?,
+                field("payee")?.parse().ok()?,
+                field("operator")?.parse().ok()?,
+                field("token")?.parse().ok()?,
+                field("salt")?.parse().ok()?,
+                field("authorizedSigner")?.parse().ok()?,
+                field("expiringNonceHash")?.parse().ok()?,
+                field("escrow")?.parse().ok()?,
+                input_value.get("chainId")?.as_u64()?,
+            ))
+        })();
+        match id {
+            Some(id) => print_adapter_success(id),
+            None => print_adapter_error("Invalid channel descriptor", "format_error"),
+        }
+        return;
+    }
+
     if op == "tempo.charge.credential" {
         match run_tempo_charge_credential(&input_value) {
             Ok(value) => print_adapter_success(value),

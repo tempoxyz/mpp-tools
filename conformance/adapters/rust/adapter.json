@@ -31,6 +31,7 @@
     "http.payment_request",
     "http.server",
     "tempo.proof.typed_data",
+    "tempo.session.channel_id",
     "tempo.charge.credential",
     "tempo.charge.validate_transaction",
     "tempo.charge.credential_node",
