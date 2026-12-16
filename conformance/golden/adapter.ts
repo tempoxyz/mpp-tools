@@ -1971,6 +1971,78 @@ async function mcpSequence({ method }: { method: string }): Promise<AdapterRespo
 	throw new Error('Missing retry')
 }
 
+type DiscoveryPricing = { advertised: string; prices: string[]; limit: string }
+
+async function discoveryPricing(input: DiscoveryPricing): Promise<AdapterResponse> {
+	const { generate, listOperations } = await import('mppx/discovery')
+	const events: string[] = []
+	const base = Method.from({
+		name: 'tempo', intent: 'charge',
+		schema: {
+			credential: { payload: z.object({ approved: z.boolean() }) },
+			request: z.object({ amount: z.string(), currency: z.string() }),
+		},
+	})
+	const seller = Method.toServer(base, {
+		async verify({ credential }) {
+			events.push('verify:' + credential.challenge.request.amount)
+			return Receipt.from({ method: 'tempo', status: 'success', reference: 'sample', timestamp: '2026-01-01T00:00:00Z' })
+		},
+	})
+	const server = Mppx.create({ methods: [seller], realm: 'shop.example', secretKey: 'synthetic-conformance-local-test-only' })
+	const route = (amount: string) => server.tempo.charge({ amount, currency: 'USD' })
+	const document = generate(server, {
+		info: { title: 'Shop', version: '1' },
+		routes: [{ method: 'GET', path: '/paid', handler: route(input.advertised) }],
+	})
+	const operations = listOperations(document)
+	const operation = operations[0]
+	if (!operation || operations.length !== 1) throw new Error('Expected one operation')
+	const paths = document.paths as Record<string, Record<string, Record<string, unknown>>>
+	const published = paths[operation.path]?.[operation.method]
+	if (!published || !('x-payment-info' in published)) throw new Error('Missing payment metadata')
+	const buyer = Method.toClient(base, {
+		async createCredential({ challenge }) {
+			events.push('create:' + challenge.request.amount)
+			return Credential.serialize(Credential.from({ challenge, payload: { approved: true } }))
+		},
+	})
+	const refusal = new Error('Price over limit')
+	let live = route(input.advertised)
+	const client = Client.Mppx.create({
+		methods: [buyer], polyfill: false,
+		authorize(plan) {
+			events.push('authorize:' + plan.requirement.amount)
+			if (plan.requirement.amount > BigInt(input.limit)) throw refusal
+		},
+		fetch: async (url, init) => {
+			const result = await live(new Request(url, init))
+			if (result.status === 402) {
+				events.push('challenge:' + Challenge.fromResponse(result.challenge).request.amount)
+				return result.challenge
+			}
+			return result.withReceipt(new Response('ok'))
+		},
+	})
+	// Discover once. Keep the same client and operation as the live price changes.
+	for (const price of input.prices) {
+		live = route(price)
+		try {
+			const response = await client.fetch(new URL(operation.path, 'https://shop.example'), { method: operation.method })
+			if (response.status !== 200) throw new Error('Expected paid response')
+			events.push('receipt:' + Receipt.fromResponse(response).status)
+		} catch (error) {
+			if (error !== refusal) throw error
+			events.push('refused')
+		}
+	}
+	return adapterSuccess({
+		events, operations, info: document.info,
+		openapi3: typeof document.openapi === 'string' && /^3\.[0-9]+\.[0-9]+$/.test(document.openapi),
+		has402: Object.hasOwn(published.responses as object, '402'),
+	})
+}
+
 async function discoveryOperations(document: unknown): Promise<AdapterResponse> {
 	const { listOperations, validate } = await import('mppx/discovery')
 	const valid = !validate(document).some((issue) => issue.severity === 'error')
@@ -1991,6 +2063,13 @@ async function runAdapterRequest(request: { op: string; input: unknown }): Promi
 			return await mcpChoice(request.input as McpChoice)
 		} catch {
 			return adapterError('Unexpected MCP offer selection or binding result', 'verification_error')
+		}
+	}
+	if (request.op === 'discovery.pricing') {
+		try {
+			return await discoveryPricing(request.input as DiscoveryPricing)
+		} catch {
+			return adapterError('Unexpected discovery pricing outcome', 'verification_error')
 		}
 	}
 	if (request.op === 'discovery.operations') return discoveryOperations(request.input)

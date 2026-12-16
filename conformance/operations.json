@@ -2,6 +2,14 @@
   "$schema": "./schemas/operation-registry.schema.json",
   "schema": 1,
   "operations": {
+    "discovery.pricing": {
+      "category": "vector",
+      "inputRef": "protocol.schema.json#/$defs/DiscoveryPricingInput",
+      "successRef": "protocol.schema.json#/$defs/DiscoveryPricingOutput",
+      "errorTypes": ["verification_error"],
+      "comparison": "exact",
+      "description": "Generate a payable route and apply a client limit to each live Challenge."
+    },
     "discovery.operations": {
       "category": "vector",
       "inputRef": "protocol.schema.json#/$defs/JsonObject",

@@ -1,0 +1,128 @@
+{
+  "version": "1.0.0",
+  "spec_ref": "draft-payment-discovery-01: Required Top-Level Fields, Payable 402 Response and Relationship to the 402 Challenge",
+  "description": "Publish a route once and check the SDK client against changing runtime prices.",
+  "commands": {
+    "operation": "discovery.pricing"
+  },
+  "scenarios": [
+    {
+      "name": "price_increase",
+      "description": "Use the current price on every request, including after a refusal: price increase.",
+      "tags": [
+        "discovery"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "advertised": "10",
+        "prices": [
+          "10",
+          "16",
+          "15"
+        ],
+        "limit": "15"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "info": {
+            "title": "Shop",
+            "version": "1"
+          },
+          "openapi3": true,
+          "has402": true,
+          "operations": [
+            {
+              "method": "get",
+              "path": "/paid",
+              "offers": [
+                {
+                  "amount": "10",
+                  "currency": "USD",
+                  "intent": "charge",
+                  "method": "tempo"
+                }
+              ]
+            }
+          ],
+          "events": [
+            "challenge:10",
+            "authorize:10",
+            "create:10",
+            "verify:10",
+            "receipt:success",
+            "challenge:16",
+            "authorize:16",
+            "refused",
+            "challenge:15",
+            "authorize:15",
+            "create:15",
+            "verify:15",
+            "receipt:success"
+          ]
+        }
+      }
+    },
+    {
+      "name": "price_decrease",
+      "description": "Use the current price on every request, including after a refusal: price decrease.",
+      "tags": [
+        "discovery"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "advertised": "20",
+        "prices": [
+          "14",
+          "20",
+          "12"
+        ],
+        "limit": "15"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "info": {
+            "title": "Shop",
+            "version": "1"
+          },
+          "openapi3": true,
+          "has402": true,
+          "operations": [
+            {
+              "method": "get",
+              "path": "/paid",
+              "offers": [
+                {
+                  "amount": "20",
+                  "currency": "USD",
+                  "intent": "charge",
+                  "method": "tempo"
+                }
+              ]
+            }
+          ],
+          "events": [
+            "challenge:14",
+            "authorize:14",
+            "create:14",
+            "verify:14",
+            "receipt:success",
+            "challenge:20",
+            "authorize:20",
+            "refused",
+            "challenge:12",
+            "authorize:12",
+            "create:12",
+            "verify:12",
+            "receipt:success"
+          ]
+        }
+      }
+    }
+  ]
+}
