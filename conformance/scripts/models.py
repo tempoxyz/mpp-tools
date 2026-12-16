@@ -39,6 +39,7 @@ Operation = Literal[
     "credential.parse",
     "credential.format",
     "mcp.payment.sequence",
+    "mcp.payment.race",
     "mcp.credential.format",
     "mcp.payment.choice",
     "receipt.parse",

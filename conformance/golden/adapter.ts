@@ -2116,6 +2116,61 @@ async function discoveryOperations(document: unknown): Promise<AdapterResponse> 
 	return adapterSuccess({ valid, operations: valid ? listOperations(document) : [] })
 }
 
+async function mcpRace({ method }: { method: string }): Promise<AdapterResponse> {
+	const keys = new Set<string>()
+	const client = {
+		paymentIntents: {
+			async create(params: Record<string, unknown>, options: { idempotencyKey?: string } = {}) {
+				const key = options.idempotencyKey
+				if (!key || params.shared_payment_granted_token !== 'spt_test') throw new Error('Invalid payment')
+				const repeated = keys.has(key)
+				keys.add(key)
+				return {
+					id: 'pi_test', status: 'succeeded',
+					lastResponse: { headers: repeated ? { 'idempotent-replayed': 'true' } : {} },
+				}
+			},
+		},
+	}
+	const server = Mppx.create({
+		methods: [stripe.charge({
+			client: client as never, currency: 'usd', networkId: 'conformance', decimals: 0, paymentMethodTypes: ['card'],
+		})],
+		realm: 'shop.example', secretKey: 'synthetic-conformance-local-test-only', transport: Transport.mcp(),
+	})
+	const route = server.stripe.charge({ amount: '100' })
+	const params = method === 'resources/read' ? { uri: 'file:///sample' } : { name: 'lookup' }
+	const input = { jsonrpc: '2.0' as const, method, params }
+	const start = await route({ ...input, id: 1 })
+	if (start.status !== 402 || start.challenge.error?.code !== -32042) throw new Error('Missing initial Challenge')
+	const challenge = start.challenge.error.data?.challenges[0]
+	if (!challenge?.id || keys.size) throw new Error('Unexpected initial payment')
+	let handled = 0
+	const pay = async (id: number) => {
+		const credential = { challenge, payload: { spt: 'spt_test' } }
+		const result = await route({
+			...input, id, params: { ...params, _meta: { 'org.paymentauth/credential': credential } },
+		})
+		if (result.status === 402) {
+			const reply = result.challenge
+			if (reply.id !== id || reply.error?.code !== -32043 || JSON.stringify(reply).includes('"org.paymentauth/receipt"'))
+				throw new Error('Invalid replay response')
+			return 'refused'
+		}
+		if (result.status !== 200) throw new Error('Unexpected payment status')
+		handled++
+		const content = method === 'tools/call' ? { content: [] } : method === 'resources/read' ? { contents: [] } : { messages: [] }
+		const response = await result.withReceipt({ jsonrpc: '2.0', id, result: content })
+		const receipt = response.result?._meta?.['org.paymentauth/receipt']
+		if (response.id !== id || receipt?.challengeId !== challenge?.id || receipt?.method !== 'stripe' ||
+			receipt.status !== 'success' || receipt.reference !== 'pi_test') throw new Error('Unexpected Receipt')
+		return 'paid'
+	}
+	const race = await Promise.all([pay(2), pay(3)])
+	const replay = await pay(4)
+	return adapterSuccess({ race: race.sort(), replay, handled, settlements: keys.size })
+}
+
 async function runAdapterRequest(request: { op: string; input: unknown }): Promise<AdapterResponse> {
 	if (request.op === 'tempo.session.sequence') {
 		try {
@@ -2152,6 +2207,13 @@ async function runAdapterRequest(request: { op: string; input: unknown }): Promi
 	if (request.op === 'mcp.payment.sequence') {
 		try {
 			return await mcpSequence(request.input as { method: string })
+		} catch {
+			return adapterError('Unexpected MCP payment sequence', 'verification_error')
+		}
+	}
+	if (request.op === 'mcp.payment.race') {
+		try {
+			return await mcpRace(request.input as { method: string })
 		} catch {
 			return adapterError('Unexpected MCP payment sequence', 'verification_error')
 		}

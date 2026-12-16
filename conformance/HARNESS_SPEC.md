@@ -265,6 +265,13 @@ codes, absence of Receipts on errors, verification calls, and the result
 metadata. Replace the returned Receipt’s Challenge ID with a boolean
 comparison to the fulfilled Challenge.
 
+`mcp.payment.race` is an optional server vector. Race two copies of one
+Stripe Credential on one route, then replay it after both calls finish.
+Simulate Stripe idempotency by marking repeated keys as replayed. Compare
+the unordered race results and the subsequent refusal. Only one call may
+deliver a result with a Receipt matching the original Challenge. Count
+distinct settlement keys, not provider API attempts.
+
 `mcp.credential.format` compares the Credential entry of MCP request
 metadata as JSON. The echoed Challenge request and the payload stay objects,
 not HTTP header strings. This tests the SDK codec, not the server’s choice

@@ -1,0 +1,7 @@
+{
+  "schema": 1,
+  "op": "mcp.payment.race",
+  "input": {
+    "method": "tools/call"
+  }
+}

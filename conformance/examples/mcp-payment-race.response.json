@@ -1,0 +1,12 @@
+{
+  "ok": true,
+  "value": {
+    "race": [
+      "paid",
+      "refused"
+    ],
+    "replay": "refused",
+    "handled": 1,
+    "settlements": 1
+  }
+}
