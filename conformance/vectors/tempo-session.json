@@ -1435,7 +1435,8 @@
         "session"
       ],
       "adapters": [
-        "typescript"
+        "typescript",
+        "python"
       ],
       "input": {
         "deposit": "100",

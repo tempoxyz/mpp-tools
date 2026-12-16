@@ -1,18 +1,21 @@
 import asyncio
 import base64
 import json
+import secrets
 from dataclasses import replace
 
 import httpx
 from eth_account import Account
-from mpp import Challenge, Credential
+from mpp import Challenge, Credential, parse_www_authenticate
 from mpp.methods.tempo import TempoAccount
 from mpp.methods.tempo.session import _chain, _channel, _voucher
 from mpp.methods.tempo.session import _protocol as protocol
 from mpp.methods.tempo.session.client import session
 from mpp.methods.tempo.session.server import _store as channel_store
 from mpp.methods.tempo.session.server import _verification as verification
+from mpp.methods.tempo.session.server import session as server_session
 from mpp.runtime import CredentialParams
+from mpp.server import Mpp, Request
 from mpp.store import MemoryStore
 from pydantic import ValidationError
 
@@ -104,7 +107,9 @@ async def session_sequence(data: dict) -> dict:
         action = step["action"]
         memory.fail_write = action in ("failCharge", "failVoucher")
         memory.lose_ack = action == "loseChargeAck"
-        if action == "recover":
+        if action == "invalidPayloads":
+            outcome = await _invalid_payloads()
+        elif action == "recover":
             outcome = await _recover(payer, await store.get_channel(channel_id), step.get("change"))
         elif action == "extensions":
             current = await store.get_channel(channel_id)
@@ -354,3 +359,73 @@ async def _recover(payer, state, change):
     ):
         raise RuntimeError("Invalid recovered voucher")
     return f"recovered:{amount}"
+
+
+async def _invalid_payloads() -> str:
+    """Echo each fresh Challenge with a new malformed session payload."""
+    account = TempoAccount(Account.create())
+    currency = "0x20c0000000000000000000006a37DA5C996874BE"
+    calls = 0
+
+    def rpc(request):
+        nonlocal calls
+        calls += 1
+        raise RuntimeError("Unexpected session RPC")
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(rpc)) as client:
+        method = server_session(
+            account=account,
+            recipient=account.address,
+            currency=currency,
+            chain_id=42431,
+            http_client=client,
+            rpc_url="https://rpc.example.com",
+            store=MemoryStore(),
+        )
+        server = Mpp(methods=[method], realm="example.com", secret_key=secrets.token_hex(32))
+        route = server["tempo/session"](amount="0.000001", unitType="item")
+
+        def request(header=None):
+            return Request("GET", "https://example.com/paid", headers={"Authorization": header} if header else {})
+
+        start = await route(request())
+        if start.status != 402:
+            raise ValueError("Expected session challenge")
+        challenge = parse_www_authenticate(start.challenge.headers.get("www-authenticate") or "")
+        seen = {challenge.id}
+        for action in [None, "unknown", "voucher", "close", "topUp", "open"]:
+            header = Credential(
+                challenge=challenge.to_echo(), payload={"action": action} if action else {}
+            ).to_authorization()
+            result = await route(request(header))
+            if result.status != 402:
+                raise ValueError("Expected refusal")
+            response = result.challenge
+            if (
+                response.status != 402
+                or response.headers.get("payment-receipt") is not None
+                or (response.headers.get("content-type") or "").split(";")[0] != "application/problem+json"
+            ):
+                raise ValueError("Expected HTTP payment problem")
+            problem = json.loads(response.body)
+            if (
+                problem.get("status") != 402
+                or problem.get("type") != "https://paymentauth.org/problems/invalid-payload"
+                or not isinstance(problem.get("title"), str)
+                or not problem["title"].strip()
+            ):
+                raise ValueError("Expected invalid payload problem")
+            challenge = parse_www_authenticate(response.headers.get("www-authenticate") or "")
+            if (
+                challenge.id in seen
+                or challenge.realm != "example.com"
+                or challenge.method != "tempo"
+                or challenge.intent != "session"
+                or challenge.request["amount"] != "1"
+                or challenge.request["currency"] != currency
+                or challenge.request["recipient"] != account.address
+                or calls
+            ):
+                raise ValueError("Expected a fresh challenge for the same terms before RPC")
+            seen.add(challenge.id)
+        return f"refused:{len(seen) - 1}"
