@@ -1122,6 +1122,69 @@
           ]
         }
       }
+    },
+    {
+      "name": "cancel_at_voucher_request",
+      "description": "Cancel a paused stream, advance the voucher and spend the new credit outside the stream.",
+      "tags": [
+        "tempo",
+        "session"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "deposit": "100",
+        "steps": [
+          {
+            "action": "voucher",
+            "amount": "20"
+          },
+          {
+            "action": "cancelStream",
+            "amount": "20"
+          },
+          {
+            "action": "voucher",
+            "amount": "40"
+          },
+          {
+            "action": "charge",
+            "amount": "20"
+          }
+        ]
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "results": [
+            {
+              "outcome": "accepted:20",
+              "highest": "20",
+              "spent": "0",
+              "units": 0
+            },
+            {
+              "outcome": "cancelled:1",
+              "highest": "20",
+              "spent": "20",
+              "units": 1
+            },
+            {
+              "outcome": "accepted:40",
+              "highest": "40",
+              "spent": "20",
+              "units": 1
+            },
+            {
+              "outcome": "charged:1",
+              "highest": "40",
+              "spent": "40",
+              "units": 2
+            }
+          ]
+        }
+      }
     }
   ]
 }
