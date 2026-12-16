@@ -1459,6 +1459,59 @@
           ]
         }
       }
+    },
+    {
+      "name": "select_supported_session_protocol",
+      "description": "Skip unsupported protocols, then select the trailing v2 offer and sign one voucher.",
+      "tags": [
+        "tempo",
+        "session"
+      ],
+      "adapters": [
+        "typescript",
+        "python"
+      ],
+      "input": {
+        "deposit": "100",
+        "steps": [
+          {
+            "action": "voucher",
+            "amount": "30"
+          },
+          {
+            "action": "charge",
+            "amount": "30"
+          },
+          {
+            "action": "negotiate"
+          }
+        ]
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "results": [
+            {
+              "outcome": "accepted:30",
+              "highest": "30",
+              "spent": "0",
+              "units": 0
+            },
+            {
+              "outcome": "charged:1",
+              "highest": "30",
+              "spent": "30",
+              "units": 1
+            },
+            {
+              "outcome": "recovered:31",
+              "highest": "30",
+              "spent": "30",
+              "units": 1
+            }
+          ]
+        }
+      }
     }
   ]
 }
