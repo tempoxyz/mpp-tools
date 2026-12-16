@@ -14,7 +14,8 @@
         "session"
       ],
       "adapters": [
-        "typescript"
+        "typescript",
+        "python"
       ],
       "input": {},
       "expected": {

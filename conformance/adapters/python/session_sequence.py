@@ -2,6 +2,7 @@ import asyncio
 import base64
 import json
 import secrets
+from contextlib import asynccontextmanager
 from dataclasses import replace
 
 import httpx
@@ -10,12 +11,12 @@ from mpp import Challenge, Credential, parse_www_authenticate
 from mpp.methods.tempo import TempoAccount
 from mpp.methods.tempo.session import _chain, _channel, _voucher
 from mpp.methods.tempo.session import _protocol as protocol
-from mpp.methods.tempo.session.client import session
+from mpp.methods.tempo.session.client import SessionContext, session
 from mpp.methods.tempo.session.server import _store as channel_store
 from mpp.methods.tempo.session.server import _verification as verification
 from mpp.methods.tempo.session.server import session as server_session
 from mpp.runtime import CredentialParams, PaymentRuntime
-from mpp.server import Mpp, Request
+from mpp.server import Mpp, Request, Response
 from mpp.store import MemoryStore
 from pydantic import ValidationError
 
@@ -472,11 +473,8 @@ async def _invalid_payloads(escrow: str | None) -> str:
         return f"refused:{len(seen) - 1}"
 
 
-async def session_open(data: dict, key: str) -> dict:
-    """Inspect one session open without broadcasting or returning signed bytes."""
-    import rlp
-    from eth_utils import keccak
-
+@asynccontextmanager
+async def _dev_session(data: dict, key: str):
     url = httpx.URL(data["rpcUrl"])
     if url.scheme != "http" or url.host not in ("localhost", "127.0.0.1", "::1"):
         raise ValueError("Expected loopback RPC")
@@ -492,6 +490,16 @@ async def session_open(data: dict, key: str) -> dict:
             allowed_chain_ids=[chain_id],
             auto_swap=False,
         )
+        yield buyer, client, str(url)
+
+
+async def session_open(data: dict, key: str) -> dict:
+    """Inspect one session open without broadcasting or returning signed bytes."""
+    import rlp
+    from eth_utils import keccak
+
+    chain_id = 1337
+    async with _dev_session(data, key) as (buyer, _, _):
         details = {"chainId": chain_id, "sessionProtocol": "v2", "escrowContract": protocol.ESCROW_ADDRESS}
         for field in ("operator", "feePayer"):
             if field in data:
@@ -543,3 +551,69 @@ async def session_open(data: dict, key: str) -> dict:
         "feeToken": "0x" + fields[10].hex(),
         "channelBound": payload["channelId"] == channel_id,
     }
+
+
+async def session_top_up(data: dict, key: str) -> dict:
+    """Check the top-up management response and read back each deposit on the dev chain."""
+    async with _dev_session(data, key) as (buyer, client, url):
+        recipient = TempoAccount(Account.create())
+        method = server_session(
+            account=recipient,
+            recipient=recipient.address,
+            chain_id=1337,
+            currency="0x20c0000000000000000000000000000000000000",
+            rpc_url=url,
+            http_client=client,
+            store=MemoryStore(),
+        )
+        server = Mpp(methods=[method], realm="example.com", secret_key=secrets.token_hex(32))
+        route = server["tempo/session"](amount="0.00001", unitType="item", suggestedDeposit="0.0001")
+
+        def request(header=None):
+            return Request("GET", "https://example.com/paid", headers={"Authorization": header} if header else {})
+
+        async def challenge():
+            result = await route(request())
+            if result.status != 402:
+                raise ValueError("Expected a session challenge")
+            return parse_www_authenticate(result.challenge.headers["www-authenticate"])
+
+        first = await challenge()
+        header = await buyer.create_credential(CredentialParams(challenge=first))
+        payload = Credential.from_authorization(header).payload
+        if payload["action"] != "open" or (await route(request(header))).status != 200:
+            raise ValueError("Expected a successful open")
+        cid = payload["channelId"]
+
+        async def deposit():
+            return str((await _chain.get_channel_state(url, cid, client=client)).deposit)
+
+        deposits = [await deposit()]
+        fresh = await challenge()
+        context = SessionContext(
+            action="topUp",
+            descriptor=protocol.ChannelDescriptor.from_wire(payload["descriptor"]),
+            channel_id=cid,
+            additional_deposit_raw="17",
+        )
+        top = await buyer.create_credential(CredentialParams(challenge=fresh, context=context))
+        decoded = Credential.from_authorization(top)
+        if fresh.id == first.id or decoded.challenge.id != fresh.id:
+            raise ValueError("Expected a fresh top-up challenge")
+        unknown = replace(decoded, challenge=replace(decoded.challenge, id="unknown")).to_authorization()
+        refusal = await route(request(unknown))
+        if refusal.status != 402 or refusal.challenge.status != 402 or "Payment-Receipt" in refusal.challenge.headers:
+            raise ValueError("Expected HTTP refusal without receipt")
+        replacement = parse_www_authenticate(refusal.challenge.headers["www-authenticate"])
+        deposits.append(await deposit())
+        result = await route(request(top))
+        if result.status != 200:
+            raise ValueError("Expected top-up acceptance")
+        response = result.with_receipt(Response(body="protected content"))
+        if response.body:
+            raise ValueError("Unexpected content on a management response")
+        receipt = protocol.deserialize_session_receipt(response.headers["Payment-Receipt"])
+        if receipt.status != "success" or receipt.channel_id != cid or receipt.challenge_id != fresh.id:
+            raise ValueError("Unexpected top-up receipt")
+        deposits.append(await deposit())
+        return {"deposits": deposits, "status": response.status, "freshChallenge": replacement.id != fresh.id}
