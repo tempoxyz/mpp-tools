@@ -32,6 +32,7 @@ NODE_OPERATIONS = frozenset(
         "tempo.charge.credential_node",
         "tempo.charge.sponsored_node",
         "tempo.session.open_node",
+        "tempo.session.access_node",
         "tempo.session.settle_node",
         "tempo.session.top_up_node",
     }

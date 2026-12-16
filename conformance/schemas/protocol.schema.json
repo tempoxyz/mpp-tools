@@ -28,6 +28,7 @@
         "tempo.subscription.activation",
         "tempo.subscription.terms",
         "tempo.receipt.verify",
+        "tempo.session.access_node",
         "tempo.session.settle_node",
         "tempo.session.top_up_node",
         "tempo.session.open_node",
@@ -1079,6 +1080,21 @@
       "properties": {
         "status": { "type": "string", "const": "success" },
         "reference": { "type": "string", "minLength": 1 }
+      }
+    },
+    "SessionAccessNodeOutput": {
+      "type": "object", "required": ["settle", "close", "topUp", "requestClose"],
+      "propertyNames": { "enum": ["settle", "close", "topUp", "requestClose"] },
+      "additionalProperties": {
+        "type": "array", "minItems": 3, "maxItems": 3,
+        "items": { "enum": ["accepted", "notPayer", "notPayeeOrOperator"] }
+      }
+    },
+    "SessionSettleNodeInput": {
+      "type": "object", "required": ["rpcUrl"], "additionalProperties": false,
+      "properties": {
+        "rpcUrl": { "type": "string" },
+        "action": { "enum": ["settle", "close"] }
       }
     },
     "SessionSettleNodeOutput": {

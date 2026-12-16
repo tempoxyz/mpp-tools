@@ -2172,10 +2172,18 @@ async function mcpRace({ method }: { method: string }): Promise<AdapterResponse>
 }
 
 async function runAdapterRequest(request: { op: string; input: unknown }): Promise<AdapterResponse> {
+	if (request.op === 'tempo.session.access_node') {
+		try {
+			const { sessionAccess } = await import('./session.ts')
+			return adapterSuccess(await sessionAccess(request.input as { rpcUrl: string }, tempoClientPrivateKey))
+		} catch {
+			return adapterError('Cannot check channel caller roles', 'verification_error')
+		}
+	}
 	if (request.op === 'tempo.session.settle_node') {
 		try {
 			const { sessionSettle } = await import('./session.ts')
-			return adapterSuccess(await sessionSettle(request.input as { rpcUrl: string }, tempoClientPrivateKey))
+			return adapterSuccess(await sessionSettle(request.input as Parameters<typeof sessionSettle>[0], tempoClientPrivateKey))
 		} catch {
 			return adapterError('Cannot simulate session settlement', 'verification_error')
 		}
