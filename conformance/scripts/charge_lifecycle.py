@@ -39,7 +39,8 @@ REFUSALS = {
     "other-recipient": "recipient not allowed",
 }
 POLICIES = ("below-limit", "at-limit", "allowlisted", *REFUSALS)
-SCENARIOS = (*RESPONSES, *ATTACHED, *POLICIES)
+FORWARDED = ("split-fields", "combined-first", "combined-last")
+SCENARIOS = (*RESPONSES, *ATTACHED, *POLICIES, *FORWARDED)
 KINDS: tuple[Kind, ...] = ("hash", "zone")
 
 
@@ -129,11 +130,19 @@ def exercise(
                 seen.append(presentation(headers[0] if headers else None, attached, amount, payload))
             if len(seen) == 1:
                 self.send_response(402)
-                self.send_header(
-                    "WWW-Authenticate",
+                offer = (
                     f'Payment id="offer", realm="{self.headers["Host"]}", method="tempo", '
-                    f'intent="charge", request="{request(amount)}"',
+                    f'intent="charge", request="{request(amount)}"'
                 )
+                # Intermediaries can coalesce repeated fields. A quoted comma is not a scheme boundary.
+                basic = 'Basic realm="catalog, public"'
+                if scenario == "split-fields":
+                    self.send_header("WWW-Authenticate", basic)
+                elif scenario == "combined-first":
+                    offer = f"{offer}, {basic}"
+                elif scenario == "combined-last":
+                    offer = f"{basic}, {offer}"
+                self.send_header("WWW-Authenticate", offer)
             else:
                 self.send_response(RESPONSES.get(scenario, 200))
             self.end_headers()

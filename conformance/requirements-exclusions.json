@@ -87,7 +87,7 @@
     },
     {
       "id": "req-core-086",
-      "reason": "Advice about intermediaries, which the suite does not run."
+      "reason": "charge_lifecycle.py checks split and combined WWW-Authenticate fields on a 402. It does not run an intermediary or cover arbitrary proxy behavior."
     },
     {
       "id": "req-core-091",
