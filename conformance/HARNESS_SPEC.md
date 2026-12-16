@@ -208,6 +208,7 @@ Required for vector conformance:
 | `challenge.id` | challenge id params | `{ "id": string }` |
 | `tempo.fee_payer.cosign` | fee-payer transaction params plus sponsor config | cosigned transaction summary |
 | `tempo.charge.validate_transaction` | fee-payer transaction params, sponsor config, challenge and request | `{ "mode": "pull", "payer": string }` |
+| `tempo.subscription.activation` | synthetic settlement `subscriptionId` | activation count, stored ID and responses to the initial request, concurrent attempts and replay |
 | `tempo.subscription.terms` | billing period and optional changed verification field | period rejection or mapped seconds and verification outcome for an SDK-issued grant |
 | `tempo.receipt.verify` | Tempo credential plus receipt fixture | `{ "status": "success", "reference": string }` |
 | `tempo.session.sequence` | deposit and ordered voucher or charge steps | outcome, highest voucher, spend and units after each step |
@@ -248,6 +249,13 @@ Optional MCP client and server vector:
 The client supports one payment method. Compare the offers, Credential
 creation and verification events, refusal codes for each changed Challenge
 field, and Receipt binding after a retry with reordered request keys.
+
+`tempo.subscription.activation` is optional. Configure a subscription route
+that requires a Credential. Issue a Challenge, sign it with the SDK client,
+race two identical requests and replay once more. Sort only the concurrent
+responses by status. Compare caching, Challenge presence, Receipts and the
+stored subscription ID. The settlement hook and account commitment are
+synthetic; this does not check on-chain settlement.
 
 `tempo.receipt.verify` is an optional staged vector capability. Adapters that do
 not advertise it are skipped; passing it demonstrates conformance for supplied

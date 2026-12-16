@@ -21,6 +21,7 @@
         "server.verify",
         "tempo.fee_payer.cosign",
         "tempo.charge.validate_transaction",
+        "tempo.subscription.activation",
         "tempo.subscription.terms",
         "tempo.receipt.verify",
         "tempo.session.sequence",
@@ -957,6 +958,24 @@
       "properties": {
         "mode": { "type": "string", "const": "pull" },
         "payer": { "$ref": "#/$defs/HexValue" }
+      }
+    },
+    "SubscriptionActivationInput": {
+      "type": "object", "required": ["subscriptionId"], "additionalProperties": false,
+      "properties": { "subscriptionId": { "type": "string", "maxLength": 128 } }
+    },
+    "SubscriptionActivationOutput": {
+      "type": "object", "required": ["activations", "active", "responses"], "additionalProperties": false,
+      "properties": {
+        "activations": { "type": "integer", "minimum": 0 },
+        "active": { "type": ["string", "null"] },
+        "responses": { "type": "array", "minItems": 4, "maxItems": 4, "items": {
+          "type": "object", "additionalProperties": false, "required": ["status", "cache", "hasChallenge", "receipt"],
+          "properties": {
+            "status": { "type": "integer" }, "cache": { "type": ["string", "null"] },
+            "hasChallenge": { "type": "boolean" }, "receipt": { "type": ["object", "null"] }
+          }
+        } }
       }
     },
     "SubscriptionTermsInput": {

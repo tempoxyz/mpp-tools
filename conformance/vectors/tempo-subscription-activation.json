@@ -1,0 +1,151 @@
+{
+  "version": "1.0.0",
+  "spec_ref": "draft-payment-intent-subscription: Activation, Single Use, Subscription Identifier and Caching",
+  "description": "Race and replay one signed subscription Credential on a route requiring fresh credentials.",
+  "commands": {
+    "operation": "tempo.subscription.activation"
+  },
+  "scenarios": [
+    {
+      "name": "valid",
+      "description": "Activate once, issue a private Receipt and reject duplicates.",
+      "tags": [
+        "subscription"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "subscriptionId": "c3Vic2NyaXB0aW9uLTEyMw"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "activations": 1,
+          "active": "c3Vic2NyaXB0aW9uLTEyMw",
+          "responses": [
+            {
+              "status": 402,
+              "cache": "no-store",
+              "hasChallenge": true,
+              "receipt": null
+            },
+            {
+              "status": 200,
+              "cache": "private",
+              "hasChallenge": false,
+              "receipt": {
+                "status": "success",
+                "subscriptionId": "c3Vic2NyaXB0aW9uLTEyMw"
+              }
+            },
+            {
+              "status": 402,
+              "cache": "no-store",
+              "hasChallenge": true,
+              "receipt": null
+            },
+            {
+              "status": 402,
+              "cache": "no-store",
+              "hasChallenge": true,
+              "receipt": null
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "padded",
+      "description": "Reject the invalid settlement ID without persisting it or issuing a Receipt: padded.",
+      "tags": [
+        "subscription"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "subscriptionId": "c3Vic2NyaXB0aW9uLTEyMw=="
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "activations": 1,
+          "active": null,
+          "responses": [
+            {
+              "status": 402,
+              "cache": "no-store",
+              "hasChallenge": true,
+              "receipt": null
+            },
+            {
+              "status": 402,
+              "cache": "no-store",
+              "hasChallenge": true,
+              "receipt": null
+            },
+            {
+              "status": 402,
+              "cache": "no-store",
+              "hasChallenge": true,
+              "receipt": null
+            },
+            {
+              "status": 402,
+              "cache": "no-store",
+              "hasChallenge": true,
+              "receipt": null
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "non_url",
+      "description": "Reject the invalid settlement ID without persisting it or issuing a Receipt: non_url.",
+      "tags": [
+        "subscription"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "subscriptionId": "not/url"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "activations": 1,
+          "active": null,
+          "responses": [
+            {
+              "status": 402,
+              "cache": "no-store",
+              "hasChallenge": true,
+              "receipt": null
+            },
+            {
+              "status": 402,
+              "cache": "no-store",
+              "hasChallenge": true,
+              "receipt": null
+            },
+            {
+              "status": 402,
+              "cache": "no-store",
+              "hasChallenge": true,
+              "receipt": null
+            },
+            {
+              "status": 402,
+              "cache": "no-store",
+              "hasChallenge": true,
+              "receipt": null
+            }
+          ]
+        }
+      }
+    }
+  ]
+}
