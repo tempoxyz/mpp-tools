@@ -1,4 +1,5 @@
-import { Credential, Store } from 'mppx'
+import { Mppx, tempo as serverTempo } from 'mppx/server'
+import { Challenge, Credential, Store } from 'mppx'
 import { tempo } from 'mppx/client'
 import { Methods, Session } from 'mppx/tempo'
 import { ChannelStore, Sse } from 'mppx/tempo/server'
@@ -7,6 +8,7 @@ import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
 import { tempoModerato } from 'viem/chains'
 
 type Step =
+	| { action: 'invalidPayloads' }
 	| { action: 'recover'; change?: 'salt' | 'channelId' | 'chainId' | 'escrow' }
 	| { action: 'stream' | 'cancelStream'; amount: string }
 	| { action: 'extensions' }
@@ -79,7 +81,50 @@ export async function sessionSequence(input: { delegated?: boolean; deposit: str
 		failWrite = action === 'failVoucher' || action === 'failCharge'
 		loseAck = action === 'loseChargeAck'
 		let outcome: string
-		if (action === 'recover') {
+		if (action === 'invalidPayloads') {
+			let calls = 0
+			const seller = Mppx.create({
+				methods: [serverTempo.session({
+					account: other, store: Store.memory(), recipient: descriptor.payee,
+					currency: descriptor.token, decimals: 6, chainId,
+					getClient: () => createClient({
+						chain: tempoModerato,
+						transport: custom({ async request() {
+							calls++
+							throw new Error('Unexpected session RPC')
+						} }, { retryCount: 0 }),
+					}),
+				})],
+				realm: 'example.com', secretKey: crypto.randomUUID(),
+			})
+			const route = seller.tempo.session({ amount: '0.000001', unitType: 'item' })
+			const url = 'https://example.com/paid'
+			const initial = await route(new Request(url))
+			if (initial.status !== 402) throw new Error('Expected a session challenge')
+			let challenge = Challenge.fromResponse(initial.challenge)
+			const seen = new Set([challenge.id])
+			for (const payload of [{}, { action: 'unknown' }, { action: 'voucher' }, { action: 'close' },
+				{ action: 'topUp' }, { action: 'open' }]) {
+				const authorization = Credential.serialize({ challenge, payload })
+				const result = await route(new Request(url, { headers: { authorization } }))
+				if (result.status !== 402) throw new Error('Expected refusal')
+				const response = result.challenge
+				if (response.status !== 402 || response.headers.has('Payment-Receipt') ||
+					response.headers.get('content-type')?.split(';')[0] !== 'application/problem+json')
+					throw new Error('Expected HTTP payment problem')
+				const problem = await response.json()
+				if (problem.status !== 402 || problem.type !== 'https://paymentauth.org/problems/invalid-payload' ||
+					typeof problem.title !== 'string' || !problem.title.trim())
+					throw new Error('Expected invalid payload problem')
+				challenge = Challenge.fromResponse(response)
+				if (seen.has(challenge.id) || challenge.realm !== 'example.com' || challenge.method !== 'tempo' ||
+					challenge.intent !== 'session' || challenge.request.amount !== '1' ||
+					challenge.request.currency !== descriptor.token || challenge.request.recipient !== descriptor.payee ||
+					calls !== 0) throw new Error('Expected a fresh challenge for the same terms before RPC')
+				seen.add(challenge.id)
+			}
+			outcome = 'refused:' + (seen.size - 1)
+		} else if (action === 'recover') {
 			const state = await store.getChannel(channelId)
 			if (!state?.highestVoucher || input.delegated) throw new Error('Expected a payer voucher')
 			const acceptedCumulative = String(state.highestVoucherAmount)

@@ -1425,6 +1425,38 @@
           ]
         }
       }
+    },
+    {
+      "name": "protected_resource_invalid_payloads",
+      "description": "Retry the protected resource with each fresh Challenge. Malformed session actions return payment problems without a Receipt or chain access.",
+      "tags": [
+        "tempo",
+        "session"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "deposit": "100",
+        "steps": [
+          {
+            "action": "invalidPayloads"
+          }
+        ]
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "results": [
+            {
+              "outcome": "refused:6",
+              "highest": "0",
+              "spent": "0",
+              "units": 0
+            }
+          ]
+        }
+      }
     }
   ]
 }
