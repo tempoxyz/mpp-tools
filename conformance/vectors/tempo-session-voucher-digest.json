@@ -1,0 +1,221 @@
+{
+  "version": "1.0.0",
+  "spec_ref": "draft-tempo-session-00: Type Definitions, Domain Separator and Signing Procedure",
+  "description": "Compare SDK digests to independent EIP-712 domain and struct hashes, including v2 uint96 boundaries.",
+  "commands": {
+    "operation": "tempo.session.voucher_digest"
+  },
+  "scenarios": [
+    {
+      "name": "unit",
+      "description": "Hash one raw unit with the v2 domain.",
+      "tags": [
+        "tempo",
+        "session"
+      ],
+      "adapters": [
+        "typescript",
+        "python",
+        "rust"
+      ],
+      "input": {
+        "channelId": "0xcfcea7cd9dc425963cedd67bc3412f173c75946ea863e5687d963a5ae2f54ff3",
+        "cumulativeAmount": "1",
+        "chainId": 42431,
+        "escrow": "0x4d50500000000000000000000000000000000000"
+      },
+      "expected": {
+        "ok": true,
+        "value": "0xcf4fa2bed197ca7745499d00c9453af05acc9119aab514e00636ee12072af721"
+      }
+    },
+    {
+      "name": "zero",
+      "description": "Zero fits the signing type regardless of payment policy.",
+      "tags": [
+        "tempo",
+        "session"
+      ],
+      "adapters": [
+        "typescript",
+        "python",
+        "rust"
+      ],
+      "input": {
+        "channelId": "0xcfcea7cd9dc425963cedd67bc3412f173c75946ea863e5687d963a5ae2f54ff3",
+        "cumulativeAmount": "0",
+        "chainId": 42431,
+        "escrow": "0x4d50500000000000000000000000000000000000"
+      },
+      "expected": {
+        "ok": true,
+        "value": "0x27e4d14785d743ddab08fde8dee62a194a68b344c7a800730a1af24ce25d02d2"
+      }
+    },
+    {
+      "name": "above_safe_integer",
+      "description": "Preserve the low bit above the JavaScript safe integer limit.",
+      "tags": [
+        "tempo",
+        "session"
+      ],
+      "adapters": [
+        "typescript",
+        "python",
+        "rust"
+      ],
+      "input": {
+        "channelId": "0xcfcea7cd9dc425963cedd67bc3412f173c75946ea863e5687d963a5ae2f54ff3",
+        "cumulativeAmount": "9007199254740993",
+        "chainId": 42431,
+        "escrow": "0x4d50500000000000000000000000000000000000"
+      },
+      "expected": {
+        "ok": true,
+        "value": "0x6e89bbbbbe9948706f4e916bf0b2d8e124dee118dd758ecf07d52ca765299d2c"
+      }
+    },
+    {
+      "name": "maximum",
+      "description": "Accept the largest uint96.",
+      "tags": [
+        "tempo",
+        "session"
+      ],
+      "adapters": [
+        "typescript",
+        "python",
+        "rust"
+      ],
+      "input": {
+        "channelId": "0xcfcea7cd9dc425963cedd67bc3412f173c75946ea863e5687d963a5ae2f54ff3",
+        "cumulativeAmount": "79228162514264337593543950335",
+        "chainId": 42431,
+        "escrow": "0x4d50500000000000000000000000000000000000"
+      },
+      "expected": {
+        "ok": true,
+        "value": "0x0740779712b7ac58a21045f91cc0039c173ccbddd9e244cfa2456c2bd2171f53"
+      }
+    },
+    {
+      "name": "overflow",
+      "description": "Reject the first value that fits legacy uint128 but not v2 uint96.",
+      "tags": [
+        "tempo",
+        "session"
+      ],
+      "adapters": [
+        "typescript",
+        "python",
+        "rust"
+      ],
+      "input": {
+        "channelId": "0xcfcea7cd9dc425963cedd67bc3412f173c75946ea863e5687d963a5ae2f54ff3",
+        "cumulativeAmount": "79228162514264337593543950336",
+        "chainId": 42431,
+        "escrow": "0x4d50500000000000000000000000000000000000"
+      },
+      "expected": {
+        "ok": false,
+        "error": {
+          "type": "format_error"
+        }
+      }
+    },
+    {
+      "name": "negative",
+      "description": "Reject a negative voucher amount.",
+      "tags": [
+        "tempo",
+        "session"
+      ],
+      "adapters": [
+        "typescript",
+        "python",
+        "rust"
+      ],
+      "input": {
+        "channelId": "0xcfcea7cd9dc425963cedd67bc3412f173c75946ea863e5687d963a5ae2f54ff3",
+        "cumulativeAmount": "-1",
+        "chainId": 42431,
+        "escrow": "0x4d50500000000000000000000000000000000000"
+      },
+      "expected": {
+        "ok": false,
+        "error": {
+          "type": "format_error"
+        }
+      }
+    },
+    {
+      "name": "chain",
+      "description": "Change only the chain in the signing domain.",
+      "tags": [
+        "tempo",
+        "session"
+      ],
+      "adapters": [
+        "typescript",
+        "python",
+        "rust"
+      ],
+      "input": {
+        "channelId": "0xcfcea7cd9dc425963cedd67bc3412f173c75946ea863e5687d963a5ae2f54ff3",
+        "cumulativeAmount": "1",
+        "chainId": 4217,
+        "escrow": "0x4d50500000000000000000000000000000000000"
+      },
+      "expected": {
+        "ok": true,
+        "value": "0xf8f9ee4c27c3f4e8c606d5c6d4ee68b15d3b314ea3e64eca9e400cb6c0a3f67f"
+      }
+    },
+    {
+      "name": "escrow",
+      "description": "Change only the verifying contract.",
+      "tags": [
+        "tempo",
+        "session"
+      ],
+      "adapters": [
+        "typescript",
+        "python",
+        "rust"
+      ],
+      "input": {
+        "channelId": "0xcfcea7cd9dc425963cedd67bc3412f173c75946ea863e5687d963a5ae2f54ff3",
+        "cumulativeAmount": "1",
+        "chainId": 42431,
+        "escrow": "0x5555555555555555555555555555555555555555"
+      },
+      "expected": {
+        "ok": true,
+        "value": "0x03de41cbb9a1f52c1c357eb540942be556ef2ed2b15db0fb2ca33e6a47af2390"
+      }
+    },
+    {
+      "name": "channel",
+      "description": "Change only the channel in the signed message.",
+      "tags": [
+        "tempo",
+        "session"
+      ],
+      "adapters": [
+        "typescript",
+        "python",
+        "rust"
+      ],
+      "input": {
+        "channelId": "0x4444444444444444444444444444444444444444444444444444444444444444",
+        "cumulativeAmount": "1",
+        "chainId": 42431,
+        "escrow": "0x4d50500000000000000000000000000000000000"
+      },
+      "expected": {
+        "ok": true,
+        "value": "0x5dfd0640f39d665c6490cbd5b7596ba24c4be03fbe18ba2329527862c9941aa6"
+      }
+    }
+  ]
+}

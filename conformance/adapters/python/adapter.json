@@ -46,6 +46,7 @@
     "tempo.receipt.verify_sequence",
     "tempo.proof.verify",
     "tempo.proof.typed_data",
+    "tempo.session.voucher_digest",
     "tempo.session.channel_id",
     "tempo.charge.credential",
     "tempo.charge.validate_transaction",

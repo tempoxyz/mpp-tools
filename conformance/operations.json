@@ -98,6 +98,14 @@
       "comparison": "exact",
       "description": "Verify a Stripe charge credential through the SDK's server-side Stripe charge route against a stand-in Stripe API, returning each presentation's outcome and the PaymentIntents the SDK created. An optional staged capability."
     },
+    "tempo.session.voucher_digest": {
+      "category": "vector",
+      "inputRef": "protocol.schema.json#/$defs/SessionVoucherDigestInput",
+      "successRef": "protocol.schema.json#/$defs/SessionVoucherDigest",
+      "errorTypes": ["format_error"],
+      "comparison": "exact",
+      "description": "Hash a v2 voucher using the SDK domain, typed fields and amount bounds."
+    },
     "tempo.session.channel_id": {
       "category": "vector",
       "inputRef": "protocol.schema.json#/$defs/SessionChannelInput",

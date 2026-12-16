@@ -1575,6 +1575,20 @@ def run_adapter_request(request: dict, legacy=run_legacy_subprocess):
         if input_value.get("observeCredentialCalls"):
             response["credentialCalls"] = len(calls)
         return response
+    if op == "tempo.session.voucher_digest":
+        from mpp.methods.tempo.session._voucher import voucher_digest
+
+        try:
+            return adapter_success(
+                voucher_digest(
+                    channel_id=input_value["channelId"],
+                    cumulative_amount=int(input_value["cumulativeAmount"]),
+                    chain_id=input_value["chainId"],
+                    escrow=input_value["escrow"],
+                )
+            )
+        except (KeyError, TypeError, ValueError):
+            return adapter_error("Invalid voucher input", "format_error")
     if op == "tempo.session.channel_id":
         from mpp.methods.tempo.session._channel import compute_channel_id
         from mpp.methods.tempo.session._protocol import ChannelDescriptor
