@@ -411,6 +411,7 @@ class StepCredential(CamelModel):
     offer: str | None = None
     mutate: JsonObject | None = None
     rebind: bool | None = None
+    race: bool | None = None
     header: CredentialHeader | None = None
 
 

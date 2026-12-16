@@ -66,8 +66,9 @@ def scenario(seed: int, examples: int) -> PairScenario:
             "kind": "request",
             "path": echo["path"],
             "name": "control_original",
-            "credential": {"from": "offer_echo"},
+            "credential": {"from": "offer_echo", "race": True},
         },
+        {"kind": "request", "name": "after_race", "path": echo["path"], "replay": "control_original"},
         {**request, "name": "control", "credential": {"from": "offer", "rebind": True}},
     ]
     return PairScenario.model_validate(

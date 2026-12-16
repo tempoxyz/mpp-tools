@@ -203,6 +203,10 @@
               "type": "object",
               "description": "Challenge fields to replace before formatting; request merges into the challenge request."
             },
+            "race": {
+              "type": "boolean",
+              "description": "Send two copies together. Require a 200 and a 402 without a receipt; snapshot the success and count both requests together."
+            },
             "rebind": {
               "type": "boolean",
               "description": "Recompute the challenge id with the server's secret after mutating, so only the server's other checks can reject it."
