@@ -5,8 +5,10 @@ import contextlib
 import io
 import json
 import sys
+import tempfile
 import unittest
 from email.message import Message
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 from flow_runner import (
@@ -253,8 +255,11 @@ class FlowRunnerOutputTests(unittest.TestCase):
 class WaitForServerTests(unittest.TestCase):
     def test_startup_failure_reports_only_the_error_code(self) -> None:
         cmd = [sys.executable, "-c", "import sys; sys.exit('listen EADDRINUSE private detail')"]
-        with self.assertRaisesRegex(RuntimeError, "exited with status 1") as caught:
-            start_server(cmd, {}, False, "json", "http://127.0.0.1:1")
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            self.assertRaisesRegex(RuntimeError, "exited with status 1") as caught,
+        ):
+            start_server(cmd, {}, False, "json", Path(directory) / "ready")
         self.assertEqual(caught.exception.__notes__, ["Flow server startup: EADDRINUSE"])
 
     def test_fails_fast_when_the_server_exits(self) -> None:
@@ -262,22 +267,25 @@ class WaitForServerTests(unittest.TestCase):
         process.poll.return_value = 1
         process.returncode = 1
 
+        with tempfile.TemporaryDirectory() as directory, self.assertRaisesRegex(RuntimeError, "exited with status 1"):
+            ready = Path(directory) / "ready"
+            ready.write_text("43999")
+            wait_for_server(ready, timeout=5, process=process)
+
+    def test_uses_the_bound_port_of_this_child(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            ready = Path(directory) / "ready"
+            ready.write_text("51342")
+            self.assertEqual(wait_for_server(ready), "http://127.0.0.1:51342")
+
+    def test_rejects_unbound_port(self) -> None:
         with (
-            patch("flow_runner.urllib.request.urlopen") as urlopen,
-            self.assertRaisesRegex(RuntimeError, "exited with status 1"),
+            tempfile.TemporaryDirectory() as directory,
+            self.assertRaisesRegex(RuntimeError, "Invalid flow server port"),
         ):
-            wait_for_server("http://127.0.0.1:1", timeout=5, process=process)
-
-        self.assertFalse(urlopen.called)
-
-    def test_returns_once_the_server_answers(self) -> None:
-        process = MagicMock()
-        process.poll.return_value = None
-        response = MagicMock()
-        response.__enter__.return_value.status = 200
-
-        with patch("flow_runner.urllib.request.urlopen", return_value=response):
-            wait_for_server("http://127.0.0.1:1", timeout=5, process=process)
+            ready = Path(directory) / "ready"
+            ready.write_text("0")
+            wait_for_server(ready)
 
 
 class MaskNonceBoundDetailTests(unittest.TestCase):
