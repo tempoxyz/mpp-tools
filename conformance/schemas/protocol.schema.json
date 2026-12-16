@@ -1083,11 +1083,11 @@
       }
     },
     "SessionAccessNodeOutput": {
-      "type": "object", "required": ["settle", "close", "topUp", "requestClose"],
-      "propertyNames": { "enum": ["settle", "close", "topUp", "requestClose"] },
+      "type": "object", "required": ["settle", "close", "topUp", "requestClose", "withdrawBefore", "withdrawAt", "withdrawAfter"],
+      "propertyNames": { "enum": ["settle", "close", "topUp", "requestClose", "withdrawBefore", "withdrawAt", "withdrawAfter"] },
       "additionalProperties": {
         "type": "array", "minItems": 3, "maxItems": 3,
-        "items": { "enum": ["accepted", "notPayer", "notPayeeOrOperator"] }
+        "items": { "enum": ["accepted", "notPayer", "notPayeeOrOperator", "closeNotReady"] }
       }
     },
     "SessionSettleNodeInput": {
@@ -1179,7 +1179,7 @@
               {
                 "type": "object", "required": ["action", "amount"], "additionalProperties": false,
                 "properties": {
-                  "action": { "enum": ["voucher", "wrongSigner", "closing", "failVoucher", "stream", "cancelStream"] },
+                  "action": { "enum": ["voucher", "wrongSigner", "highS", "closing", "failVoucher", "stream", "cancelStream"] },
                   "amount": { "type": "string", "pattern": "^[1-9][0-9]{0,27}$" }
                 }
               },

@@ -198,8 +198,8 @@ def start_server(
     env: dict[str, str],
     verbose: bool,
     output_format: OutputFormat,
-    base_url: str,
-) -> subprocess.Popen[str]:
+    ready: Path,
+) -> tuple[subprocess.Popen[str], str]:
     output = sys.stderr if output_format == "json" else None
     # Use a file rather than a pipe so a noisy child cannot block before it listens.
     with tempfile.TemporaryFile() as startup:
@@ -209,10 +209,10 @@ def start_server(
             stderr=output if verbose else startup,
             text=True,
             cwd=CONFORMANCE_DIR,
-            env=env,
+            env={**env, "MPP_FLOW_READY": str(ready)},
         )
         try:
-            wait_for_server(base_url, process=server)
+            base_url = wait_for_server(ready, process=server)
         except BaseException as exc:
             stop_server(server)
             # The monitor copies failures into public issues. Never include raw stderr.
@@ -225,7 +225,7 @@ def start_server(
             if diagnostic:
                 exc.add_note(f"Flow server startup: {diagnostic[0].decode()}")
             raise
-        return server
+        return server, base_url
 
 
 def stop_server(server: subprocess.Popen[str]) -> None:
@@ -237,23 +237,18 @@ def stop_server(server: subprocess.Popen[str]) -> None:
         server.wait()
 
 
-def wait_for_server(
-    base_url: str,
-    timeout: int = 60,
-    process: subprocess.Popen[str] | None = None,
-) -> None:
-    # Node starts the compliance server cold; on a busy runner (the Java
-    # job builds with Gradle first) that has taken longer than 15 seconds.
-    deadline = time.time() + timeout
-    while time.time() < deadline:
+def wait_for_server(ready: Path, timeout: int = 60, process: subprocess.Popen[str] | None = None) -> str:
+    """Wait for both listeners of this child, never an unrelated server on a reused port."""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
         if process is not None and process.poll() is not None:
             raise RuntimeError(f"Server exited with status {process.returncode} before starting")
-        try:
-            with urllib.request.urlopen(f"{base_url}/free", timeout=2) as resp:
-                if resp.status == 200:
-                    return
-        except Exception:
-            time.sleep(0.3)
+        if ready.exists():
+            port = int(ready.read_text())
+            if not 0 < port <= 65535:
+                raise RuntimeError("Invalid flow server port")
+            return f"http://127.0.0.1:{port}"
+        time.sleep(0.1)
     raise RuntimeError("Server did not start")
 
 
@@ -934,7 +929,7 @@ def output_json(results: list[RunResult], passed: int, failed: int, total: int) 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Run flow conformance tests")
     parser.add_argument("--adapter", default="all")
-    parser.add_argument("--port", type=int, default=43999)
+    parser.add_argument("--port", type=int, default=0, help="Use this port and the next, or 0 for automatic ports")
     parser.add_argument("--update-golden", action="store_true", help="Regenerate flow golden results only")
     parser.add_argument("--verbose", "-v", action="store_true", help="Show adapter and server subprocess output")
     parser.add_argument(
@@ -962,19 +957,19 @@ def main() -> int:
         ]
         output_json(results, passed=0, failed=1, total=1)
         return 1
-    base_url = f"http://127.0.0.1:{args.port}"
     env = os.environ.copy()
     env["MPP_FLOW_PORT"] = str(args.port)
     env["MPP_FLOW_CASES"] = str(FLOW_CASES)
 
     log("Waiting for flow server...", args.output)
-    server = start_server(
-        ["node", "--import", "tsx", str(FLOW_DIR / "compliance-server.ts")],
-        env,
-        args.verbose,
-        args.output,
-        base_url,
-    )
+    with tempfile.TemporaryDirectory() as directory:
+        server, base_url = start_server(
+            ["node", "--import", "tsx", str(FLOW_DIR / "compliance-server.ts")],
+            env,
+            args.verbose,
+            args.output,
+            Path(directory) / "ready",
+        )
     try:
         if args.update_golden:
             log("Updating TypeScript flow golden...", args.output)

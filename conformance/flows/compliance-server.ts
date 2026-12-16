@@ -1,3 +1,4 @@
+import { renameSync, writeFileSync } from 'node:fs'
 import http from 'node:http'
 import { createHash } from 'node:crypto'
 import { pathToFileURL } from 'node:url'
@@ -67,6 +68,7 @@ type FlowCase = {
 const secretKey = 'conformance-secret-32-bytes-minimum'
 const realm = 'conformance'
 const port = Number(process.env.MPP_FLOW_PORT ?? 43999)
+let redirectPort = port + 1
 const flowPath = process.env.MPP_FLOW_CASES
 
 if (!flowPath) {
@@ -310,7 +312,7 @@ const handler: http.RequestListener = async (req, res) => {
   if (flowCase.redirect_to) {
     const redirectUrl = new URL(flowCase.redirect_to, url)
     if (flowCase.redirect_to_port_offset) {
-      redirectUrl.port = String(port + flowCase.redirect_to_port_offset)
+      redirectUrl.port = String(flowCase.redirect_to_port_offset === 1 ? redirectPort : port + flowCase.redirect_to_port_offset)
     }
     res.writeHead(302, {
       Location: redirectUrl.toString(),
@@ -547,12 +549,28 @@ const handler: http.RequestListener = async (req, res) => {
 
 const server = http.createServer(handler)
 const redirectServer = http.createServer(handler)
-server.listen(port, () => {
-  console.log(`compliance-server listening on ${port}`)
-})
-redirectServer.listen(port + 1, () => {
-  console.log(`compliance-server redirect origin listening on ${port + 1}`)
-})
+// Bind both origins before advertising either. Port zero lets the OS reserve
+// distinct ports without a probe-then-bind race between parallel runners.
+function listen(listener: http.Server, requested: number): Promise<number> {
+  return new Promise((resolve, reject) => {
+    listener.once('error', reject)
+    listener.listen(requested, '127.0.0.1', () => {
+      listener.off('error', reject)
+      const address = listener.address()
+      if (!address || typeof address === 'string') throw new Error('Missing TCP listener')
+      resolve(address.port)
+    })
+  })
+}
+
+const primaryPort = await listen(server, port)
+redirectPort = await listen(redirectServer, port === 0 ? 0 : port + 1)
+const ready = process.env.MPP_FLOW_READY
+if (ready) {
+  writeFileSync(`${ready}.tmp`, String(primaryPort))
+  renameSync(`${ready}.tmp`, ready)
+}
+console.log(`compliance-server listening on ${primaryPort}, redirect origin on ${redirectPort}`)
 
 process.on('SIGINT', () => {
   server.close()
