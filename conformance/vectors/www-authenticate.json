@@ -693,6 +693,152 @@
       }
     },
     {
+      "name": "error_no_break_space_before_equals",
+      "description": "Rejects a no-break space (U+00A0) between an auth-param name and = (OWS is SP or HTAB)",
+      "tags": ["error", "whitespace"],
+      "adapters": ["typescript", "rust", "python", "go"],
+      "sdkVersions": { "typescript": ">=0.23.5", "python": ">0.32.2" },
+      "wire": "Payment id\u00a0=\"ch_nbsp_name\", realm=\"api.example.com\", method=\"tempo\", intent=\"charge\", request=\"e30\"",
+      "tests": {
+        "parse": {
+          "success": false,
+          "error_type": "parse_error"
+        }
+      }
+    },
+    {
+      "name": "error_no_break_space_after_equals",
+      "description": "Rejects a no-break space (U+00A0) between = and an auth-param value",
+      "tags": ["error", "whitespace"],
+      "adapters": ["typescript", "rust", "python", "go"],
+      "sdkVersions": { "typescript": ">=0.23.5", "python": ">0.32.2" },
+      "wire": "Payment id=\u00a0\"ch_nbsp_value\", realm=\"api.example.com\", method=\"tempo\", intent=\"charge\", request=\"e30\"",
+      "tests": {
+        "parse": {
+          "success": false,
+          "error_type": "parse_error"
+        }
+      }
+    },
+    {
+      "name": "error_line_separator_after_comma",
+      "description": "Rejects a line separator (U+2028) after the comma between auth-params",
+      "tags": ["error", "whitespace"],
+      "adapters": ["typescript", "rust", "python", "go"],
+      "sdkVersions": { "typescript": ">=0.23.5", "python": ">0.32.2" },
+      "wire": "Payment id=\"ch_line_separator\",\u2028realm=\"api.example.com\", method=\"tempo\", intent=\"charge\", request=\"e30\"",
+      "tests": {
+        "parse": {
+          "success": false,
+          "error_type": "parse_error"
+        }
+      }
+    },
+    {
+      "name": "error_vertical_tab_before_comma",
+      "description": "Rejects a vertical tab between an auth-param value and the next comma",
+      "tags": ["error", "whitespace"],
+      "adapters": ["typescript", "rust", "python", "go"],
+      "sdkVersions": { "typescript": ">=0.23.5", "python": ">0.32.2", "go": ">=0.4.0" },
+      "wire": "Payment id=\"ch_vertical_tab\"\u000b, realm=\"api.example.com\", method=\"tempo\", intent=\"charge\", request=\"e30\"",
+      "tests": {
+        "parse": {
+          "success": false,
+          "error_type": "parse_error"
+        }
+      }
+    },
+    {
+      "name": "error_form_feed_after_comma",
+      "description": "Rejects a form feed after the comma between auth-params",
+      "tags": ["error", "whitespace"],
+      "adapters": ["typescript", "rust", "python", "go"],
+      "sdkVersions": { "typescript": ">=0.23.5", "python": ">0.32.2", "rust": ">0.26.1" },
+      "wire": "Payment id=\"ch_form_feed\",\frealm=\"api.example.com\", method=\"tempo\", intent=\"charge\", request=\"e30\"",
+      "tests": {
+        "parse": {
+          "success": false,
+          "error_type": "parse_error"
+        }
+      }
+    },
+    {
+      "name": "error_no_break_space_scheme_separator",
+      "description": "Rejects a no-break space (U+00A0) between the Payment scheme and its auth-params",
+      "tags": ["error", "whitespace"],
+      "adapters": ["typescript", "rust", "python", "go"],
+      "wire": "Payment\u00a0id=\"ch_nbsp_scheme\", realm=\"api.example.com\", method=\"tempo\", intent=\"charge\", request=\"e30\"",
+      "tests": {
+        "parse": {
+          "success": false,
+          "error_type": "parse_error"
+        }
+      }
+    },
+    {
+      "name": "error_no_break_space_before_payment_scheme",
+      "description": "Rejects a no-break space (U+00A0) between the preceding challenge's comma and the Payment scheme",
+      "tags": ["error", "whitespace"],
+      "adapters": ["typescript", "rust", "python", "go"],
+      "sdkVersions": { "typescript": ">=0.23.5", "python": ">0.32.2" },
+      "wire": "Basic realm=\"other\",\u00a0Payment id=\"ch_nbsp_boundary\", realm=\"api.example.com\", method=\"tempo\", intent=\"charge\", request=\"e30\"",
+      "tests": {
+        "parse": {
+          "success": false,
+          "error_type": "parse_error"
+        }
+      }
+    },
+    {
+      "name": "error_form_feed_before_payment_scheme",
+      "description": "Rejects a form feed between the preceding challenge's comma and the Payment scheme",
+      "tags": ["error", "whitespace"],
+      "adapters": ["typescript", "rust", "python", "go"],
+      "sdkVersions": { "typescript": ">=0.23.5", "python": ">0.32.2", "rust": ">0.26.1" },
+      "wire": "Basic realm=\"other\",\fPayment id=\"ch_form_feed_boundary\", realm=\"api.example.com\", method=\"tempo\", intent=\"charge\", request=\"e30\"",
+      "tests": {
+        "parse": {
+          "success": false,
+          "error_type": "parse_error"
+        }
+      }
+    },
+    {
+      "name": "extension_parameter_name_with_tchar",
+      "description": "Accepts extension auth-params whose names use any token character, such as . and ~",
+      "tags": ["happy-path", "extension"],
+      "adapters": ["typescript", "rust", "python"],
+      "sdkVersions": { "typescript": ">=0.23.5", "python": ">0.32.2" },
+      "object": {
+        "id": "ch_tchar_param",
+        "intent": "charge",
+        "method": "tempo",
+        "realm": "api.example.com",
+        "request": {}
+      },
+      "wire": "Payment id=\"ch_tchar_param\", x.vendor=\"v\", x~y=\"z\", realm=\"api.example.com\", method=\"tempo\", intent=\"charge\", request=\"e30\"",
+      "tests": {
+        "parse": true
+      }
+    },
+    {
+      "name": "later_scheme_name_with_tchar",
+      "description": "Ends the Payment auth-params at a following auth scheme whose name uses any token character",
+      "tags": ["happy-path", "edge-case"],
+      "adapters": ["typescript", "rust", "python", "go"],
+      "object": {
+        "id": "ch_tchar_scheme",
+        "intent": "charge",
+        "method": "tempo",
+        "realm": "api.example.com",
+        "request": {}
+      },
+      "wire": "Payment id=\"ch_tchar_scheme\", realm=\"api.example.com\", method=\"tempo\", intent=\"charge\", request=\"e30\", Custom.Auth realm=\"x\"",
+      "tests": {
+        "parse": true
+      }
+    },
+    {
       "name": "error_empty_header",
       "description": "Rejects completely empty header value",
       "tags": ["error", "empty"],
