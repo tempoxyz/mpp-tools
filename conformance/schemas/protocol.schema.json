@@ -7,6 +7,7 @@
       "type": "string",
       "enum": [
         "discovery.pricing",
+        "evm.charge.verification",
         "discovery.operations",
         "challenge.parse",
         "challenge.format",
@@ -85,6 +86,13 @@
         "openapi3": { "type": "boolean" },
         "has402": { "type": "boolean" }
       }
+    },
+    "EvmVerificationInput": {
+      "type": "object", "additionalProperties": false
+    },
+    "EvmVerificationOutput": {
+      "type": "object", "required": ["events"], "additionalProperties": false,
+      "properties": { "events": { "type": "array", "items": { "type": "string" } } }
     },
     "DiscoveryOperations": {
       "type": "object", "required": ["valid", "operations"], "additionalProperties": false,

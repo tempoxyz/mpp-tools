@@ -192,6 +192,19 @@ Comparison modes:
 | `semantic` | Normalize protocol values before compare, for example header field order or embedded request encoding. |
 | `http` | Compare normalized HTTP status, headers, receipt, body, and problem details. |
 
+Optional EVM verification vector:
+
+| Operation | Input | Output |
+|---|---|---|
+| `evm.charge.verification` | empty object | ordered case:HTTP status:cumulative settlement calls |
+
+Use a single local EVM Charge route and one Credential. Re-sign with a
+different recipient, amount, future start and past expiry separately, then
+sign the original terms with a different key. Each refusal must include a
+retry Challenge and no Receipt. Finally submit the original Credential,
+check the Receipt reference and count calls to a synthetic settlement hook.
+Do not broadcast a transaction or expose signing material.
+
 Optional discovery vector:
 
 | Operation | Input | Output |

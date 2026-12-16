@@ -32,6 +32,7 @@ AdapterName = Literal["go", "java", "python", "ruby", "rust", "typescript"]
 
 Operation = Literal[
     "discovery.pricing",
+    "evm.charge.verification",
     "discovery.operations",
     "challenge.parse",
     "challenge.format",

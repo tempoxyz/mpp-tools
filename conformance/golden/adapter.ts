@@ -2043,6 +2043,73 @@ async function discoveryPricing(input: DiscoveryPricing): Promise<AdapterRespons
 	})
 }
 
+async function evmVerification(): Promise<AdapterResponse> {
+	const { charge: seller } = await import('mppx/evm/server')
+	const { charge: buyer } = await import('mppx/evm/client')
+	const currency = '0x1111111111111111111111111111111111111111'
+	const recipient = '0x2222222222222222222222222222222222222222'
+	const authorization = { name: 'Test USD', version: '2' }
+	let settlements = 0
+	const server = Mppx.create({
+		methods: [seller({
+			currency, recipient, authorization, chainId: 8453, decimals: 6,
+			async settle() {
+				settlements++
+				return { reference: 'test-settlement' }
+			},
+		})],
+		secretKey: generatePrivateKey(), realm: 'shop.example',
+	})
+	const route = server.charge({ amount: '1' })
+	const request = (header?: string) => new Request('https://shop.example/data', {
+		headers: header ? { Authorization: header } : {},
+	})
+	const start = await route(request())
+	if (start.status !== 402) throw new Error('Missing initial Challenge')
+	const challenge = Challenge.fromResponse(start.challenge)
+	const signer = privateKeyToAccount(generatePrivateKey())
+	const client = buyer({ account: signer, authorization, networks: [8453], currencies: [currency] })
+	const encoded = await client.createCredential({ challenge: challenge as Parameters<typeof client.createCredential>[0]['challenge'], context: {} })
+	const credential = Credential.deserialize(encoded)
+	const original = credential.payload as {
+		from: Hex; to: Hex; value: string; validAfter: string; validBefore: string; nonce: Hex; signature: Hex
+	}
+	const events: string[] = []
+	const now = Math.floor(Date.now() / 1000)
+	for (const [name, delta] of Object.entries({
+		recipient: { to: currency as Hex }, amount: { value: '1000001' },
+		future: { validAfter: String(now + 60) }, expired: { validBefore: String(now - 1) },
+		signer: {},
+	})) {
+		// Re-sign changed terms so a signature check alone cannot pass the test.
+		const payload = { ...original, ...delta }
+		const account = name === 'signer' ? privateKeyToAccount(generatePrivateKey()) : signer
+		const { from, to, value, validAfter, validBefore, nonce } = payload
+		payload.signature = await account.signTypedData({
+			domain: { ...authorization, chainId: 8453, verifyingContract: currency },
+			types: { TransferWithAuthorization: [
+				{ name: 'from', type: 'address' }, { name: 'to', type: 'address' },
+				{ name: 'value', type: 'uint256' }, { name: 'validAfter', type: 'uint256' },
+				{ name: 'validBefore', type: 'uint256' }, { name: 'nonce', type: 'bytes32' },
+			] },
+			primaryType: 'TransferWithAuthorization',
+			message: { from, to, value: BigInt(value), validAfter: BigInt(validAfter), validBefore: BigInt(validBefore), nonce },
+		})
+		const result = await route(request(Credential.serialize({ ...credential, payload })))
+		if (result.status !== 402 || result.challenge.headers.has('Payment-Receipt')) throw new Error('Expected refusal')
+		const retry = Challenge.fromResponse(result.challenge)
+		if (retry.method !== 'evm' || retry.intent !== 'charge') throw new Error('Missing retry Challenge')
+		events.push(name + ':402:' + settlements)
+	}
+	const paid = await route(request(encoded))
+	if (paid.status !== 200) throw new Error('Expected success after refusals')
+	const receipt = Receipt.fromResponse(paid.withReceipt(new Response('ok')))
+	if (receipt.method !== 'evm' || receipt.status !== 'success' || receipt.reference !== 'test-settlement')
+		throw new Error('Invalid settlement Receipt')
+	events.push('valid:200:' + settlements)
+	return adapterSuccess({ events })
+}
+
 async function discoveryOperations(document: unknown): Promise<AdapterResponse> {
 	const { listOperations, validate } = await import('mppx/discovery')
 	const valid = !validate(document).some((issue) => issue.severity === 'error')
@@ -2070,6 +2137,13 @@ async function runAdapterRequest(request: { op: string; input: unknown }): Promi
 			return await discoveryPricing(request.input as DiscoveryPricing)
 		} catch {
 			return adapterError('Unexpected discovery pricing outcome', 'verification_error')
+		}
+	}
+	if (request.op === 'evm.charge.verification') {
+		try {
+			return await evmVerification()
+		} catch {
+			return adapterError('Unexpected EVM authorization outcome', 'verification_error')
 		}
 	}
 	if (request.op === 'discovery.operations') return discoveryOperations(request.input)
