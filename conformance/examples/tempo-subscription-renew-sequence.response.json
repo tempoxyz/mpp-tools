@@ -1,0 +1,19 @@
+{
+  "ok": true,
+  "value": {
+    "afterFailure": null,
+    "attempts": [
+      {
+        "period": 3,
+        "reserved": true,
+        "previous": 0
+      }
+    ],
+    "inFlight": false,
+    "lastChargedPeriod": 3,
+    "receiptIds": [
+      "sub-test"
+    ],
+    "retryCharged": false
+  }
+}

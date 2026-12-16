@@ -31,6 +31,7 @@
     "challenge.id",
     "http.payment_request",
     "http.server",
+    "tempo.subscription.renew_sequence",
     "stripe.external_id_binding",
     "stripe.charge.verify",
     "tempo.proof.typed_data",
