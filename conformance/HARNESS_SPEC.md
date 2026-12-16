@@ -312,6 +312,11 @@ voucher and request one more unit. Supply the channel balance through a local
 RPC stub. Change the salt, replace the ID, or derive the ID with a different
 chain or escrow. Each mismatch must fail before lookup or signing. The intact
 snapshot must produce one voucher without advancing server state.
+For `negotiate`, offer a v2-only buyer v1 and an unknown version first.
+Neither may select a payment, read channel state or sign. Append a v2
+offer with the same terms and require a single valid recovered voucher
+that answers the v2 Challenge. Use HTTP selection in TypeScript and
+PaymentRuntime selection in Python.
 For `invalidPayloads`, start a separate protected HTTP route. Echo each new
 Challenge in the next Credential, first without an action, then with an
 unknown action and each of the four actions missing its required fields.

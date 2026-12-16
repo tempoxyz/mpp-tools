@@ -1,6 +1,6 @@
 import { Mppx, tempo as serverTempo } from 'mppx/server'
 import { Challenge, Credential, Store } from 'mppx'
-import { tempo } from 'mppx/client'
+import { Mppx as Client, tempo } from 'mppx/client'
 import { Methods, Session } from 'mppx/tempo'
 import { ChannelStore, Sse } from 'mppx/tempo/server'
 import { createClient, custom, encodeAbiParameters, type Hex, zeroAddress } from 'viem'
@@ -9,6 +9,7 @@ import { tempoModerato } from 'viem/chains'
 
 type Step =
 	| { action: 'invalidPayloads' }
+	| { action: 'negotiate' }
 	| { action: 'recover'; change?: 'salt' | 'channelId' | 'chainId' | 'escrow' }
 	| { action: 'stream' | 'cancelStream'; amount: string }
 	| { action: 'extensions' }
@@ -124,7 +125,7 @@ export async function sessionSequence(input: { delegated?: boolean; deposit: str
 				seen.add(challenge.id)
 			}
 			outcome = 'refused:' + (seen.size - 1)
-		} else if (action === 'recover') {
+		} else if (action === 'recover' || action === 'negotiate') {
 			const state = await store.getChannel(channelId)
 			if (!state?.highestVoucher || input.delegated) throw new Error('Expected a payer voucher')
 			const acceptedCumulative = String(state.highestVoucherAmount)
@@ -134,7 +135,7 @@ export async function sessionSequence(input: { delegated?: boolean; deposit: str
 				escrow: escrowContract as Hex, requiredCumulative, settled: '0', spent: String(state.spent),
 				highestVoucher: { channelId, cumulativeAmount: acceptedCumulative, signature: state.highestVoucher.signature },
 			}
-			const { change } = step
+			const change = action === 'recover' ? step.change : undefined
 			if (change === 'salt') snapshot.descriptor.salt = `0x${'33'.repeat(32)}`
 			if (change === 'channelId') snapshot.channelId = `0x${'44'.repeat(32)}`
 			if (change === 'chainId' || change === 'escrow')
@@ -167,7 +168,24 @@ export async function sessionSequence(input: { delegated?: boolean; deposit: str
 					methodDetails: { chainId, escrowContract, sessionSnapshot: snapshot } },
 			} as const
 			let header: string | undefined
-			try {
+			if (action === 'negotiate') {
+				const client = Client.create({ methods: [buyer], polyfill: false })
+				const offer = (version: string) => Challenge.serialize({
+					...challenge, id: version, request: { ...challenge.request,
+						methodDetails: { ...challenge.request.methodDetails, sessionProtocol: version } },
+				})
+				const response = (...versions: string[]) => new Response(null, {
+					status: 402, headers: { 'WWW-Authenticate': versions.map(offer).join(', ') },
+				})
+				try {
+					await client.createCredential(response('v1', 'v3'))
+					throw new Error('Selected an unsupported protocol')
+				} catch (error) {
+					if (!(error instanceof Error) || !error.message.includes('No method found') || reads || signs) throw error
+				}
+				header = await client.createCredential(response('v1', 'v3', 'v2'))
+				if (Credential.deserialize(header).challenge.id !== 'v2') throw new Error('Wrong session protocol')
+			} else try {
 				header = await buyer.createCredential({ challenge, context: {} })
 			} catch (error) {
 				if (!change || !(error instanceof Error) || !error.message.includes('channelId does not match descriptor') ||

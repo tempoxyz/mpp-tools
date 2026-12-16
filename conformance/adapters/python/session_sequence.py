@@ -14,7 +14,7 @@ from mpp.methods.tempo.session.client import session
 from mpp.methods.tempo.session.server import _store as channel_store
 from mpp.methods.tempo.session.server import _verification as verification
 from mpp.methods.tempo.session.server import session as server_session
-from mpp.runtime import CredentialParams
+from mpp.runtime import CredentialParams, PaymentRuntime
 from mpp.server import Mpp, Request
 from mpp.store import MemoryStore
 from pydantic import ValidationError
@@ -109,8 +109,10 @@ async def session_sequence(data: dict) -> dict:
         memory.lose_ack = action == "loseChargeAck"
         if action == "invalidPayloads":
             outcome = await _invalid_payloads()
-        elif action == "recover":
-            outcome = await _recover(payer, await store.get_channel(channel_id), step.get("change"))
+        elif action in ("recover", "negotiate"):
+            outcome = await _recover(
+                payer, await store.get_channel(channel_id), step.get("change"), negotiate=action == "negotiate"
+            )
         elif action == "extensions":
             current = await store.get_channel(channel_id)
             if current is None or current.highest_voucher is None:
@@ -243,7 +245,7 @@ async def session_sequence(data: dict) -> dict:
     return {"results": results}
 
 
-async def _recover(payer, state, change):
+async def _recover(payer, state, change, *, negotiate):
     """Run one fresh client against a local channel-state RPC response."""
     if state is None or state.highest_voucher is None or state.descriptor is None:
         raise RuntimeError("Missing snapshot state")
@@ -333,12 +335,28 @@ async def _recover(payer, state, change):
             http_client=client,
             rpc_url="https://rpc.example.com",
         )
-        try:
-            header = await buyer.create_credential(CredentialParams(challenge=challenge))
-        except ValueError as exc:
-            if not change or "channelId does not match descriptor" not in str(exc) or reads or signs:
-                raise
-            return "refused"
+        if negotiate:
+            runtime = PaymentRuntime([buyer])
+
+            def offer(version):
+                details = {**challenge.request["methodDetails"], "sessionProtocol": version}
+                return replace(challenge, id=version, request={**challenge.request, "methodDetails": details})
+
+            unsupported = [offer("v1"), offer("v3")]
+            if runtime.challenge_candidates(unsupported) or reads or signs:
+                raise RuntimeError("Selected an unsupported protocol")
+            selected, method = runtime.match_challenge([*unsupported, offer("v2")])
+            credential = await runtime.create_credential(selected, method)
+            if credential.challenge.id != "v2":
+                raise RuntimeError("Wrong session protocol")
+            header = credential.to_authorization()
+        else:
+            try:
+                header = await buyer.create_credential(CredentialParams(challenge=challenge))
+            except ValueError as exc:
+                if not change or "channelId does not match descriptor" not in str(exc) or reads or signs:
+                    raise
+                return "refused"
     if change:
         raise RuntimeError("Recovered mismatched channel")
     payload = Credential.from_authorization(header).payload
