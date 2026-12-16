@@ -178,6 +178,14 @@
       "comparison": "exact",
       "description": "Verify a Tempo credential against a supplied receipt fixture. This is an optional staged capability until full signed transaction verification vectors are available."
     },
+    "tempo.session.sequence": {
+      "category": "vector",
+      "inputRef": "protocol.schema.json#/$defs/SessionSequenceInput",
+      "successRef": "protocol.schema.json#/$defs/SessionSequenceOutput",
+      "errorTypes": ["verification_error"],
+      "comparison": "exact",
+      "description": "Submit signed vouchers and deduct from a single channel, returning the outcome and persisted accounting after each step."
+    },
     "tempo.receipt.verify_sequence": {
       "category": "vector",
       "inputRef": "protocol.schema.json#/$defs/TempoReceiptVerificationSequenceInput",
