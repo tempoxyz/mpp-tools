@@ -1,0 +1,13 @@
+{
+  "ok": true,
+  "value": {
+    "events": [
+      "recipient:402:0",
+      "amount:402:0",
+      "future:402:0",
+      "expired:402:0",
+      "signer:402:0",
+      "valid:200:1"
+    ]
+  }
+}

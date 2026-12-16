@@ -20,6 +20,7 @@
   ],
   "capabilities": [
     "discovery.pricing",
+    "evm.charge.verification",
     "discovery.operations",
     "challenge.parse",
     "challenge.format",

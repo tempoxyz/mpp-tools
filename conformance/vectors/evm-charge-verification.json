@@ -1,0 +1,34 @@
+{
+  "version": "1.0.0",
+  "spec_ref": "draft-evm-charge-00: Authorization Verification and Receipt Generation",
+  "description": "Verify EVM refusal and recovery on the same HTTP route.",
+  "commands": {
+    "operation": "evm.charge.verification"
+  },
+  "scenarios": [
+    {
+      "name": "refuse_then_settle",
+      "description": "Reject five invalid authorizations before settling the original once.",
+      "tags": [
+        "evm"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {},
+      "expected": {
+        "ok": true,
+        "value": {
+          "events": [
+            "recipient:402:0",
+            "amount:402:0",
+            "future:402:0",
+            "expired:402:0",
+            "signer:402:0",
+            "valid:200:1"
+          ]
+        }
+      }
+    }
+  ]
+}

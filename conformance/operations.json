@@ -10,6 +10,14 @@
       "comparison": "exact",
       "description": "Generate a payable route and apply a client limit to each live Challenge."
     },
+    "evm.charge.verification": {
+      "category": "vector",
+      "inputRef": "protocol.schema.json#/$defs/EvmVerificationInput",
+      "successRef": "protocol.schema.json#/$defs/EvmVerificationOutput",
+      "errorTypes": ["verification_error"],
+      "comparison": "exact",
+      "description": "Reject invalid EVM authorizations before settlement and accept the original Credential."
+    },
     "discovery.operations": {
       "category": "vector",
       "inputRef": "protocol.schema.json#/$defs/JsonObject",
