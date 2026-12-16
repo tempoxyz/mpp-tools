@@ -3,11 +3,16 @@ import base64
 import json
 from dataclasses import replace
 
+import httpx
 from eth_account import Account
+from mpp import Challenge, Credential
+from mpp.methods.tempo import TempoAccount
 from mpp.methods.tempo.session import _chain, _channel, _voucher
 from mpp.methods.tempo.session import _protocol as protocol
+from mpp.methods.tempo.session.client import session
 from mpp.methods.tempo.session.server import _store as channel_store
 from mpp.methods.tempo.session.server import _verification as verification
+from mpp.runtime import CredentialParams
 from mpp.store import MemoryStore
 from pydantic import ValidationError
 
@@ -99,7 +104,9 @@ async def session_sequence(data: dict) -> dict:
         action = step["action"]
         memory.fail_write = action in ("failCharge", "failVoucher")
         memory.lose_ack = action == "loseChargeAck"
-        if action == "extensions":
+        if action == "recover":
+            outcome = await _recover(payer, await store.get_channel(channel_id), step.get("change"))
+        elif action == "extensions":
             current = await store.get_channel(channel_id)
             if current is None or current.highest_voucher is None:
                 raise RuntimeError("Expected a signed voucher")
@@ -229,3 +236,121 @@ async def session_sequence(data: dict) -> dict:
             dict(outcome=outcome, highest=str(state.highest_voucher_amount), spent=str(state.spent), units=state.units)
         )
     return {"results": results}
+
+
+async def _recover(payer, state, change):
+    """Run one fresh client against a local channel-state RPC response."""
+    if state is None or state.highest_voucher is None or state.descriptor is None:
+        raise RuntimeError("Missing snapshot state")
+    descriptor = state.descriptor
+    amount = state.highest_voucher_amount + 1
+    snapshot = {
+        "channelId": state.channel_id,
+        "chainId": state.chain_id,
+        "escrow": state.escrow_contract,
+        "descriptor": descriptor.to_wire(),
+        "deposit": str(state.deposit),
+        "settled": "0",
+        "spent": str(state.spent),
+        "acceptedCumulative": str(amount - 1),
+        "requiredCumulative": str(amount),
+        "highestVoucher": {
+            "channelId": state.channel_id,
+            "signature": state.highest_voucher.signature,
+            "cumulativeAmount": str(amount - 1),
+        },
+    }
+    if change == "salt":
+        snapshot["descriptor"]["salt"] = "0x" + "33" * 32
+    elif change == "channelId":
+        snapshot["channelId"] = "0x" + "44" * 32
+    elif change in ("chainId", "escrow"):
+        snapshot["channelId"] = _channel.compute_channel_id(
+            descriptor,
+            chain_id=4217 if change == "chainId" else state.chain_id,
+            escrow="0x" + "00" * 20 if change == "escrow" else state.escrow_contract,
+        )
+    challenge = Challenge(
+        id="test",
+        realm="example.com",
+        method="tempo",
+        intent="session",
+        request={
+            "amount": "1",
+            "currency": descriptor.token,
+            "recipient": descriptor.payee,
+            "unitType": "item",
+            "methodDetails": {
+                "chainId": state.chain_id,
+                "escrowContract": state.escrow_contract,
+                "sessionSnapshot": snapshot,
+            },
+        },
+    )
+    reads = signs = 0
+
+    class Buyer(TempoAccount):
+        def sign_hash(self, msg_hash):
+            nonlocal signs
+            signs += 1
+            return super().sign_hash(msg_hash)
+
+    def rpc(request):
+        nonlocal reads
+        body = json.loads(request.content)
+        if body["method"] == "eth_chainId":
+            return httpx.Response(200, json={"id": body["id"], "jsonrpc": "2.0", "result": hex(state.chain_id)})
+        call = body["params"][0]
+        if (
+            body["method"] == "eth_call"
+            and call["to"].lower() == _chain.CONFIGURABLE_ACCOUNT_ADDRESS.lower()
+            and call["data"].lower() == _chain.encode_get_config_commitment(payer.address).lower()
+        ):
+            # A primitive payer has no configurable account commitment.
+            return httpx.Response(200, json={"id": body["id"], "jsonrpc": "2.0", "result": "0x" + "00" * 32})
+        # getChannelState(bytes32) must target this exact channel.
+        reads += 1
+        if (
+            body["method"] != "eth_call"
+            or call["to"].lower() != state.escrow_contract.lower()
+            or call["data"].lower() != "0xd18da8b1" + state.channel_id[2:].lower()
+        ):
+            raise RuntimeError("Unexpected channel read")
+        return httpx.Response(
+            200, json={"id": body["id"], "jsonrpc": "2.0", "result": "0x" + f"{0:064x}{state.deposit:064x}{0:064x}"}
+        )
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(rpc)) as client:
+        buyer = session(
+            account=Buyer(payer),
+            origin="https://example.com",
+            allowed_chain_ids=[state.chain_id],
+            http_client=client,
+            rpc_url="https://rpc.example.com",
+        )
+        try:
+            header = await buyer.create_credential(CredentialParams(challenge=challenge))
+        except ValueError as exc:
+            if not change or "channelId does not match descriptor" not in str(exc) or reads or signs:
+                raise
+            return "refused"
+    if change:
+        raise RuntimeError("Recovered mismatched channel")
+    payload = Credential.from_authorization(header).payload
+    if (
+        reads != 1
+        or signs != 1
+        or payload["action"] != "voucher"
+        or payload["channelId"] != state.channel_id
+        or payload["cumulativeAmount"] != str(amount)
+        or not _voucher.verify_voucher(
+            state.escrow_contract,
+            state.chain_id,
+            protocol.SignedVoucher(
+                channel_id=state.channel_id, cumulative_amount=amount, signature=payload["signature"]
+            ),
+            payer.address,
+        )
+    ):
+        raise RuntimeError("Invalid recovered voucher")
+    return f"recovered:{amount}"
