@@ -5,6 +5,7 @@ from __future__ import annotations
 import unittest
 from unittest.mock import patch
 
+from harness import CONFORMANCE_DIR, load_json
 from tempo_node import (
     RlpItem,
     TempoNode,
@@ -60,6 +61,23 @@ def tx(fee_token: bytes, fee_payer: RlpItem, prefix: int = 0x76, valid_before: i
         b"\x01" * 65,
     ]
     return "0x" + (bytes([prefix]) + rlp(fields)).hex()
+
+
+class NodeFixtureTest(unittest.TestCase):
+    def test_settlements_have_distinct_calls(self) -> None:
+        # A shared payer can sign identical expiring-nonce transactions within
+        # one second. Push versus pull changes who submits, not the signed calls.
+        scenarios = load_json(CONFORMANCE_DIR / "vectors" / "tempo-charge-client.json")["scenarios"]
+        settled = []
+        for scenario in scenarios:
+            value = scenario["expected"].get("value", {})
+            if value.get("settled") is not True:
+                continue
+            calls = value["transaction"]["calls"]
+            for name, previous in settled:
+                self.assertNotEqual(calls, previous, f"{name} and {scenario['name']} can replay the same payment")
+            settled.append((scenario["name"], calls))
+        self.assertTrue(settled)
 
 
 class DecodeTest(unittest.TestCase):
