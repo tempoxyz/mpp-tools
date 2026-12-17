@@ -503,7 +503,7 @@
       ],
       "messagePattern": "Invalid digest format",
       "category": "harmless",
-      "reason": "mpp-rs refuses a challenge whose digest is not an RFC 9530 Content-Digest value, so it never pays for a body it cannot bind. mppx accepts any string."
+      "reason": "mpp-rs refuses a challenge whose digest is not an RFC 9530 Content-Digest value, so it never pays for a body it cannot bind. mppx checks only the sha-256= prefix."
     },
     {
       "id": "rust-escapes-non-ascii-in-quoted-string",
