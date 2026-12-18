@@ -1133,7 +1133,10 @@ fn run_tempo_receipt_verify_sequence(input: &Value) -> Result<Value, (&'static s
     Ok(json!({ "results": results }))
 }
 
-fn new_tempo_store() -> std::sync::Arc<dyn mpp::Store> {
+/// A fresh in-memory replay store. It stays the concrete type so it coerces to
+/// whichever store trait `TempoChargeMethod::with_store` takes: `Store`
+/// through mpp 0.26.1, `AtomicStore` after it.
+fn new_tempo_store() -> std::sync::Arc<mpp::MemoryStore> {
     std::sync::Arc::new(mpp::MemoryStore::new())
 }
 
@@ -1436,7 +1439,7 @@ fn verify_with_fake_tempo_rpc(
     input: &Value,
     receipt: Option<Value>,
     access_keys: Option<Vec<Value>>,
-    store: std::sync::Arc<dyn mpp::Store>,
+    store: std::sync::Arc<mpp::MemoryStore>,
 ) -> Result<Value, (&'static str, String)> {
     use mpp::protocol::traits::ChargeMethod as _;
 
