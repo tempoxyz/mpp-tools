@@ -160,6 +160,29 @@ class VersionTests(unittest.TestCase):
             self.assertEqual(pins.pick_release(releases, pins.cutoff), ("v0.13.3", "v0.13.9"))
         self.assertFalse(any("v0.13.2" in url for url in requested))
 
+    def test_maven_releases_read_back_past_a_burst_of_new_releases(self) -> None:
+        now = datetime(2026, 12, 16, tzinfo=UTC)
+        times = {f"0.4.{n}": now - timedelta(hours=12 - n) for n in range(4, 10)}
+        times["0.4.3"] = now - timedelta(days=3)
+        times["0.4.2"] = now - timedelta(days=4)
+        metadata = "<metadata><versioning><versions>{}</versions></versioning></metadata>".format(
+            "".join(f"<version>{v}</version>" for v in [*times, "0.5.0-RC1"])
+        )
+        requested: list[str] = []
+
+        def published(url: str) -> datetime:
+            requested.append(url)
+            return times[url.rsplit("/", 2)[1]]
+
+        with (
+            mock.patch.object(pins, "fetch", lambda url: metadata.encode()),
+            mock.patch.object(pins, "maven_published", published),
+            mock.patch.object(pins, "cutoff", now - timedelta(days=2)),
+        ):
+            releases = pins.maven_releases("com.stripe", "mpp-java")
+            self.assertEqual(pins.pick_release(releases, pins.cutoff), ("0.4.3", "0.4.9"))
+        self.assertFalse(any("0.4.2" in url for url in requested))
+
     def test_default_min_age_skips_a_release_a_day_old(self) -> None:
         now = datetime(2026, 12, 18, 12, tzinfo=UTC)
         releases = [("v0.13.9", now - timedelta(days=3)), ("v0.13.10", now - timedelta(hours=25))]

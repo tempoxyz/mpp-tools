@@ -201,20 +201,31 @@ def rubygems_releases(gem: str) -> list[Release]:
 
 
 def maven_releases(group: str, artifact: str, newest: int = 5) -> list[Release]:
+    """Return the newest stable releases, newest first, through the first one published before the cutoff.
+
+    Like go_releases, each version is dated by a request of its own, so this reads at least
+    newest versions and keeps going back until one is old enough.
+    """
     base = f"https://repo1.maven.org/maven2/{group.replace('.', '/')}/{artifact}"
     root = ElementTree.fromstring(fetch(f"{base}/maven-metadata.xml"))
     versions = sorted(
         (item.text or "" for item in root.iterfind("versioning/versions/version") if _is_stable(item.text or "")),
         key=_version_tuple,
-    )[-newest:]
+        reverse=True,
+    )
     releases: list[Release] = []
     for version in versions:
-        request = urllib.request.Request(
-            f"{base}/{version}/{artifact}-{version}.pom", method="HEAD", headers={"User-Agent": USER_AGENT}
-        )
-        with urllib.request.urlopen(request, timeout=30) as response:
-            releases.append((version, parsedate_to_datetime(response.headers["Last-Modified"])))
+        published = maven_published(f"{base}/{version}/{artifact}-{version}.pom")
+        releases.append((version, published))
+        if len(releases) >= newest and published <= cutoff:
+            break
     return releases
+
+
+def maven_published(url: str) -> datetime:
+    request = urllib.request.Request(url, method="HEAD", headers={"User-Agent": USER_AGENT})
+    with urllib.request.urlopen(request, timeout=30) as response:
+        return parsedate_to_datetime(response.headers["Last-Modified"])
 
 
 # ---------------------------------------------------------------------------
