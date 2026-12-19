@@ -44,9 +44,10 @@ GOLDEN_PATHS = {
 USER_AGENT = "tempoxyz/mpp-tools bump-reference-pins"
 # GitHub rejects pull request bodies over 65,536 characters.
 MAX_BODY = 60_000
-# The secure runner's registry proxy refuses packages published in about the
-# last day ("recentlyPublished"), so a release that new could not install in CI.
-DEFAULT_MIN_AGE_DAYS = 1
+# The secure runner's registry proxy refuses packages published in the last
+# day or more ("recentlyPublished"): it still refused a release 24 hours old,
+# so wait two days before a release can install in CI.
+DEFAULT_MIN_AGE_DAYS = 2
 # Releases published after this are skipped; bump() sets it.
 cutoff = datetime.now(UTC) - timedelta(days=DEFAULT_MIN_AGE_DAYS)
 

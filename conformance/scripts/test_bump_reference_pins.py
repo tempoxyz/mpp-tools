@@ -160,6 +160,12 @@ class VersionTests(unittest.TestCase):
             self.assertEqual(pins.pick_release(releases, pins.cutoff), ("v0.13.3", "v0.13.9"))
         self.assertFalse(any("v0.13.2" in url for url in requested))
 
+    def test_default_min_age_skips_a_release_a_day_old(self) -> None:
+        now = datetime(2026, 12, 18, 12, tzinfo=UTC)
+        releases = [("v0.13.9", now - timedelta(days=3)), ("v0.13.10", now - timedelta(hours=25))]
+        cutoff = now - timedelta(days=pins.DEFAULT_MIN_AGE_DAYS)
+        self.assertEqual(pins.pick_release(releases, cutoff), ("v0.13.9", "v0.13.10"))
+
     def test_go_style_versions_compare_numerically(self) -> None:
         now = datetime(2026, 11, 21, tzinfo=UTC)
         self.assertEqual(pins.pick_release([("v0.10.0", now), ("v0.9.1", now)], now), ("v0.10.0", "v0.10.0"))
