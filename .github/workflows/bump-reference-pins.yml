@@ -7,8 +7,9 @@ name: Bump reference SDK pins
 # change, every golden or snapshot case that changed (a change in mppx's wire
 # behavior to review) and the suite results; it is opened even when a suite
 # fails, so the failures are reviewable, and merges itself only when every pin
-# bumped, the adapters installed, the goldens regenerated and every suite
-# passed. The reference-pins label keeps the
+# bumped, the adapters installed, the goldens regenerated without changing,
+# every suite passed and every pull request check passed. The reference-pins
+# label keeps the
 # stale workflow away from it. .github/sts/bump-reference-pins.sts.yaml lets
 # this workflow, on main only, mint the token for that pull request.
 #
@@ -40,10 +41,14 @@ jobs:
     name: Open the pull request
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 90
     permissions:
+      # gh pr checks requests checkSuite.workflowRun to identify its own workflow.
+      actions: read
+      checks: read
       contents: read
       id-token: write
+      pull-requests: read
     steps:
       - name: Secure runner
         uses: tempoxyz/gh-actions/actions/secure-runner@ae362fbb5b5ff1100269c86935b781a09845144e # 2026-12-01T02-58-01Z-ae362fbb
@@ -99,6 +104,12 @@ jobs:
           else
             echo "changed=true" >> "$GITHUB_OUTPUT"
           fi
+          # A golden or snapshot change is a change in mppx's wire behavior: leave it for review.
+          if git diff --quiet -- conformance/flows/golden-results.json conformance/pairs/snapshots.json; then
+            echo "goldens-changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "goldens-changed=true" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Fetch GitHub token via STS
         if: steps.apply.outputs.changed == 'true'
@@ -142,23 +153,99 @@ jobs:
             conformance/flows/golden-results.json
             conformance/pairs/snapshots.json
 
-      # A clean bump merges itself once required checks pass. Anything that failed waits for review,
-      # and a reused pull request loses auto-merge armed by an earlier clean run.
-      - name: Set auto-merge
+      # A clean bump (every pin bumped, adapters installed, goldens regenerated and unchanged, every suite
+      # passed) merges once every pull request check passes. The job merges directly instead of arming
+      # GitHub's auto-merge, which waits only for required checks and stays armed after a push; anything
+      # else waits for review.
+      - name: Decide whether to merge
+        id: decide
         if: steps.apply.outputs.changed == 'true'
         env:
-          CLEAN: ${{ needs.build.outputs.bump == '0' && needs.build.outputs.install == 'success' && needs.build.outputs.regenerate == 'success' && needs.build.outputs.suites == '0:0:0' }}
+          CLEAN: ${{ needs.build.outputs.bump == '0' && needs.build.outputs.install == 'success' && needs.build.outputs.regenerate == 'success' && needs.build.outputs.suites == '0:0:0' && steps.apply.outputs.goldens-changed == 'false' }}
           GH_TOKEN: ${{ steps.sts.outputs.token }}
           GH_REPO: ${{ github.repository }}
           PR_NUMBER: ${{ steps.pull-request.outputs.pull-request-number }}
         run: |
           set -euo pipefail
-          if [[ "$CLEAN" == true ]]; then
-            gh pr merge "$PR_NUMBER" --auto --squash ||
-              echo '::warning title=Auto-merge unavailable::Enable auto-merge in the repository settings; the pull request waits for a manual merge.'
-          elif [[ "$(gh pr view "$PR_NUMBER" --json autoMergeRequest --jq '.autoMergeRequest != null')" == true ]]; then
+          # Clear auto-merge armed on this pull request by an earlier version of this workflow.
+          armed=$(gh pr view "$PR_NUMBER" --json autoMergeRequest --jq '.autoMergeRequest != null')
+          if [[ "$armed" == true ]]; then
             gh pr merge "$PR_NUMBER" --disable-auto
           fi
+          echo "merge=$CLEAN" >> "$GITHUB_OUTPUT"
+
+      - name: Wait for checks
+        if: steps.decide.outputs.merge == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ steps.pull-request.outputs.pull-request-number }}
+        run: |
+          previous_signature=""
+          stable_passes=0
+
+          # Up to an hour, one API call every 30 seconds. The merge step's --match-head-commit refuses
+          # a head that moved, so the loop does not re-read the head itself.
+          for _ in $(seq 1 120); do
+            set +e
+            checks=$(gh pr checks "$PR_NUMBER" --json bucket,name,workflow)
+            check_status=$?
+            set -e
+            if [ "$check_status" -ne 0 ] && [ "$check_status" -ne 8 ]; then
+              exit "$check_status"
+            fi
+
+            relevant=$(jq '[.[] | select(.name != "Claude Code Review")]' <<<"$checks")
+            count=$(jq 'length' <<<"$relevant")
+            failures=$(jq '[.[] | select(.bucket == "fail" or .bucket == "cancel")] | length' <<<"$relevant")
+            pending=$(jq '[.[] | select(.bucket == "pending")] | length' <<<"$relevant")
+            signature=$(jq -r '[.[] | (.workflow + "/" + .name)] | sort | join("\n")' <<<"$relevant")
+
+            if [ "$failures" -gt 0 ]; then
+              echo "::warning title=Not merged::A pull request check failed or was cancelled; the pull request waits for review."
+              jq . <<<"$relevant"
+              exit 1
+            fi
+
+            if [ "$count" -gt 0 ] && [ "$pending" -eq 0 ]; then
+              if [ "$signature" = "$previous_signature" ]; then
+                stable_passes=$((stable_passes + 1))
+              else
+                stable_passes=1
+              fi
+
+              if [ "$stable_passes" -ge 3 ]; then
+                jq . <<<"$relevant"
+                exit 0
+              fi
+            else
+              stable_passes=0
+            fi
+
+            previous_signature="$signature"
+            sleep 30
+          done
+
+          echo "Timed out waiting for pull request checks"
+          exit 1
+
+      # The first token's 15-minute lifetime has run out by now.
+      - name: Fetch GitHub token to merge
+        if: steps.decide.outputs.merge == 'true'
+        id: sts-merge
+        uses: tempoxyz/gh-actions/actions/github-sts@ae362fbb5b5ff1100269c86935b781a09845144e # 2026-12-01T02-58-01Z-ae362fbb
+        with:
+          policy: bump-reference-pins
+          ttl: 15m
+
+      - name: Merge the pull request
+        if: steps.decide.outputs.merge == 'true'
+        env:
+          GH_TOKEN: ${{ steps.sts-merge.outputs.token }}
+          GH_REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ steps.pull-request.outputs.head-sha }}
+          PR_NUMBER: ${{ steps.pull-request.outputs.pull-request-number }}
+        run: gh pr merge "$PR_NUMBER" --squash --match-head-commit "$HEAD_SHA"
 
       - name: Fail when a pin, install or regeneration failed
         if: needs.build.outputs.bump != '0' || needs.build.outputs.install == 'failure' || needs.build.outputs.regenerate == 'failure'
