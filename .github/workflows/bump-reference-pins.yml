@@ -188,11 +188,17 @@ jobs:
           # a head that moved, so the loop does not re-read the head itself.
           for _ in $(seq 1 120); do
             set +e
-            checks=$(gh pr checks "$PR_NUMBER" --json bucket,name,workflow)
+            checks=$(gh pr checks "$PR_NUMBER" --json bucket,name,workflow 2>"$RUNNER_TEMP/checks.err")
             check_status=$?
             set -e
             if [ "$check_status" -ne 0 ] && [ "$check_status" -ne 8 ]; then
-              exit "$check_status"
+              # Checks on a just-pushed head may not have registered yet: keep waiting.
+              if grep --quiet 'no checks reported' "$RUNNER_TEMP/checks.err"; then
+                checks='[]'
+              else
+                cat "$RUNNER_TEMP/checks.err" >&2
+                exit "$check_status"
+              fi
             fi
 
             relevant=$(jq '[.[] | select(.name != "Claude Code Review")]' <<<"$checks")
@@ -245,7 +251,14 @@ jobs:
           GH_REPO: ${{ github.repository }}
           HEAD_SHA: ${{ steps.pull-request.outputs.head-sha }}
           PR_NUMBER: ${{ steps.pull-request.outputs.pull-request-number }}
-        run: gh pr merge "$PR_NUMBER" --squash --match-head-commit "$HEAD_SHA"
+        run: |
+          set -euo pipefail
+          # A ruleset that still blocks the merge (a required review, say) leaves the PR for a person.
+          state=$(gh pr view "$PR_NUMBER" --json mergeStateStatus --jq .mergeStateStatus)
+          case "$state" in
+            CLEAN|HAS_HOOKS|UNSTABLE) gh pr merge "$PR_NUMBER" --squash --match-head-commit "$HEAD_SHA" ;;
+            *) echo "::warning title=Not merged::Merge state is $state; the pull request waits for review." ;;
+          esac
 
       - name: Fail when a pin, install or regeneration failed
         if: needs.build.outputs.bump != '0' || needs.build.outputs.install == 'failure' || needs.build.outputs.regenerate == 'failure'
