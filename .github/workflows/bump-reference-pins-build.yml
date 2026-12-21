@@ -21,6 +21,9 @@ on:
       regenerate:
         description: The golden and snapshot regeneration step's outcome.
         value: ${{ jobs.build.outputs.regenerate }}
+      suites:
+        description: The vector, flow and pair suites' exit statuses, as test:flow:pair.
+        value: ${{ jobs.build.outputs.suites }}
 
 permissions: {}
 
@@ -36,6 +39,7 @@ jobs:
       bump: ${{ steps.bump.outputs.status }}
       install: ${{ steps.install.outcome }}
       regenerate: ${{ steps.regenerate.outcome }}
+      suites: ${{ steps.suites.outputs.test }}:${{ steps.suites.outputs.flow }}:${{ steps.suites.outputs.pair }}
     defaults:
       run:
         working-directory: conformance
