@@ -261,6 +261,16 @@ class MandatoryTests(unittest.TestCase):
             )
             self.assertEqual([r.text for r in self.extract_body(body)], ["id | yes if signed"])
 
+    def test_formatted_qualified_presence(self) -> None:
+        for tag in ("td", "th"):
+            for word in ("yes", "true", "required"):
+                body = (
+                    "<table><thead><tr><th>Field</th><th>REQUIRED</th></tr></thead>"
+                    f"<tbody><tr><td>id</td><{tag}><tt>{word}</tt> if <tt>signed</tt></{tag}></tr>"
+                    "<tr><td>memo</td><td>no</td></tr></tbody></table>"
+                )
+                self.assertEqual([r.text for r in self.extract_body(body)], [f"id | `{word}` if `signed`"])
+
     def test_table_prefix_hash_work_scales_linearly(self) -> None:
         import hashlib
         from unittest.mock import patch

@@ -836,10 +836,7 @@ def requirements_from_xml(
                 def presence_value(cell: ET.Element) -> str:
                     # Inline code changes presentation, not a yes/no value.
                     # Keep the original markup in the row text and identity.
-                    value = normalize(read_cell(cell)[0]).lower()
-                    if value.startswith("`") and value.endswith("`"):
-                        return value[1:-1].strip()
-                    return value
+                    return normalize(read_cell(cell)[0].replace("`", "")).casefold()
 
                 starts = (
                     {cell: index for row in rows for index, cell in enumerate(row)}
