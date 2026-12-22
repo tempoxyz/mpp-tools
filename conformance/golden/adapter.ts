@@ -1840,7 +1840,7 @@ async function matchesBodyDigest(request: Request, header: string): Promise<bool
 const COUNTERS_PATH = '/.counters'
 
 
-type SubscriptionEnd = 'canceled' | 'revoked' | 'expired'
+type SubscriptionEnd = 'canceled' | 'revoked' | 'expired' | 'rollover'
 
 async function subscriptionReuse(end: SubscriptionEnd): Promise<AdapterResponse> {
 	const { Subscription } = await import('mppx/tempo')
@@ -1851,26 +1851,32 @@ async function subscriptionReuse(end: SubscriptionEnd): Promise<AdapterResponse>
 	const currency = '0x20c0000000000000000000000000000000000000'
 	const recipient = '0x1111111111111111111111111111111111111111'
 	const subscriptionId = 'c3Vi'
-	// Period 3 is due. Expiry falls within that same period, so a refusal
-	// at the boundary cannot be explained by crossing into another period.
-	const subscriptionExpires = at(0.25)
+	// Isolate expiry within period 3. Only the rollover case stays active into period 4.
+	const subscriptionExpires = at(end === 'rollover' ? 2 : 0.25)
 	await records.put({
 		subscriptionId, lookupKey: 'owner', amount: '1000000', billingAnchor: at(-3.5),
 		periodUnit: 'day', periodCount: '1', chainId: 42431, currency, recipient,
 		reference: '0x' + '22'.repeat(32), timestamp: at(-3.5), lastChargedPeriod: 0, subscriptionExpires,
 	})
 	const events: string[] = []
+	const settlements = new Map<number, { reference: Hex; timestamp: string }>()
 	let identity = 'owner'
 	const method = tempo.subscription({
 		store, recipient, currency, chainId: 42431, decimals: 6,
 		// Stand in for the application's authenticated session, not a client-supplied ID.
 		resolve: () => ({ key: identity }),
-		async renew({ subscription, periodIndex }) {
+		async renew({ subscription, periodIndex, inFlightReference }) {
+			const pending = await records.get(subscriptionId)
+			if (!inFlightReference || pending?.inFlightReference !== inFlightReference ||
+				pending.inFlightPeriod !== periodIndex || pending.lastChargedPeriod >= periodIndex)
+				throw new Error('Missing renewal reservation')
 			events.push('renew:' + periodIndex)
-			const next = {
-				...subscription, lastChargedPeriod: periodIndex,
-				reference: ('0x' + '33'.repeat(32)) as Hex, timestamp: at(0),
+			const settlement = {
+				reference: ('0x' + (periodIndex === 3 ? '33' : '44').repeat(32)) as Hex,
+				timestamp: new Date(Date.now()).toISOString(),
 			}
+			settlements.set(periodIndex, settlement)
+			const next = { ...subscription, lastChargedPeriod: periodIndex, ...settlement }
 			return { subscription: next, receipt: Subscription.fromRecord(next) }
 		},
 	})
@@ -1881,11 +1887,21 @@ async function subscriptionReuse(end: SubscriptionEnd): Promise<AdapterResponse>
 		const result = await route(new Request('https://shop.example/api'))
 		const stored = await records.get(subscriptionId)
 		if (!stored) throw new Error('Missing subscription')
-		if (result.status === 200) events.push('serve:' + label + ':' + stored.lastChargedPeriod)
 		const response = result.status === 200 ? await result.withReceipt(new Response('ok')) : result.challenge
+		const receipt = response.headers.has('Payment-Receipt') ? Receipt.fromResponse(response) : null
+		if (result.status === 200) {
+			const settled = settlements.get(stored.lastChargedPeriod)
+			if (!settled || !receipt || stored.reference !== settled.reference || stored.timestamp !== settled.timestamp ||
+				stored.inFlightPeriod !== undefined || stored.inFlightReference !== undefined ||
+				receipt.method !== 'tempo' || receipt.status !== 'success' ||
+				receipt.reference !== stored.reference || receipt.timestamp !== stored.timestamp ||
+				receipt.subscriptionId !== subscriptionId)
+				throw new Error('Receipt does not match committed renewal')
+			events.push('serve:' + label + ':' + stored.lastChargedPeriod)
+		} else if (receipt) throw new Error('Receipt on refusal')
 		responses.push({
 			label, status: response.status, period: stored.lastChargedPeriod,
-			receipt: response.headers.has('Payment-Receipt') ? Receipt.fromResponse(response).subscriptionId : null,
+			receipt: receipt?.subscriptionId ?? null,
 		})
 	}
 	identity = 'other'
@@ -1896,14 +1912,16 @@ async function subscriptionReuse(end: SubscriptionEnd): Promise<AdapterResponse>
 	await visit('retry')
 	const active = await records.get(subscriptionId)
 	if (!active) throw new Error('Missing renewal')
-	if (end === 'expired') {
+	if (end === 'expired' || end === 'rollover') {
 		// The adapter process handles only this vector. Restore the clock even on failure.
 		const realNow = Date.now
 		try {
-			Date.now = () => Date.parse(subscriptionExpires) - 1
-			await visit('beforeExpiry')
-			Date.now = () => Date.parse(subscriptionExpires)
+			const boundary = Date.parse(end === 'rollover' ? at(0.5) : subscriptionExpires)
+			Date.now = () => boundary - 1
+			await visit(end === 'rollover' ? 'beforeRenewal' : 'beforeExpiry')
+			Date.now = () => boundary
 			await visit(end)
+			if (end === 'rollover') await visit('repeat')
 		} finally {
 			Date.now = realNow
 		}

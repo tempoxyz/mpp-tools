@@ -177,6 +177,77 @@
           ]
         }
       }
+    },
+    {
+      "name": "rollover",
+      "description": "One millisecond before period 4, reuse period 3. At the boundary, renew once before access. A retry at the same instant must not bill again.",
+      "tags": [
+        "subscription"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "end": "rollover"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "events": [
+            "renew:3",
+            "serve:due:3",
+            "serve:retry:3",
+            "serve:beforeRenewal:3",
+            "renew:4",
+            "serve:rollover:4",
+            "serve:repeat:4"
+          ],
+          "responses": [
+            {
+              "label": "unrelated",
+              "status": 402,
+              "period": 0,
+              "receipt": null
+            },
+            {
+              "label": "differentPrice",
+              "status": 402,
+              "period": 0,
+              "receipt": null
+            },
+            {
+              "label": "due",
+              "status": 200,
+              "period": 3,
+              "receipt": "c3Vi"
+            },
+            {
+              "label": "retry",
+              "status": 200,
+              "period": 3,
+              "receipt": "c3Vi"
+            },
+            {
+              "label": "beforeRenewal",
+              "status": 200,
+              "period": 3,
+              "receipt": "c3Vi"
+            },
+            {
+              "label": "rollover",
+              "status": 200,
+              "period": 4,
+              "receipt": "c3Vi"
+            },
+            {
+              "label": "repeat",
+              "status": 200,
+              "period": 4,
+              "receipt": "c3Vi"
+            }
+          ]
+        }
+      }
     }
   ]
 }
