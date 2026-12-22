@@ -8,7 +8,7 @@
   "scenarios": [
     {
       "name": "valid",
-      "description": "Activate once, issue a private Receipt and reject duplicates.",
+      "description": "Ignore conflicting display text when signing daily terms. Activate once, issue a private Receipt and reject duplicates.",
       "tags": [
         "subscription"
       ],
@@ -57,7 +57,7 @@
     },
     {
       "name": "padded",
-      "description": "Reject the invalid settlement ID without persisting it or issuing a Receipt: padded.",
+      "description": "Ignore conflicting display text when signing, then reject the padded settlement ID without persisting it or issuing a Receipt.",
       "tags": [
         "subscription"
       ],
@@ -103,7 +103,7 @@
     },
     {
       "name": "non_url",
-      "description": "Reject the invalid settlement ID without persisting it or issuing a Receipt: non_url.",
+      "description": "Ignore conflicting display text when signing, then reject the non_url settlement ID without persisting it or issuing a Receipt.",
       "tags": [
         "subscription"
       ],
@@ -149,7 +149,7 @@
     },
     {
       "name": "fortnightly",
-      "description": "Check a two-week grant for 2750000 base units, including the challenge echo, expiry, recipient and periodic limit, before racing activation.",
+      "description": "Check a two-week grant for 2750000 base units despite conflicting display text, including the challenge echo, expiry, recipient and periodic limit, before racing activation.",
       "tags": [
         "subscription"
       ],
