@@ -211,6 +211,18 @@ class MandatoryTests(unittest.TestCase):
         self.assertEqual([r.text for r in self.extract_body(body)], ["Clients MUST sign.", "Servers SHALL verify."])
         self.assertFalse(self.extract_body(body, mandatory=False))
 
+    def test_figure_prose_inside_table_cell(self) -> None:
+        table = (
+            "<table><tbody><tr><td>proof</td><td><figure><name>SHALL NOT count</name>"
+            "<preamble>Clients MUST sign.</preamble><artwork>MUST NOT count</artwork>"
+            "<postamble>Servers SHALL verify.</postamble></figure></td></tr></tbody></table>"
+        )
+        rows = self.extract_body(table)
+        self.assertEqual([r.text for r in rows], ["proof | Clients MUST sign. Servers SHALL verify."])
+        self.assertEqual(rows[0].keywords, ["MUST", "SHALL"])
+        self.assertFalse(self.extract_body(table.replace("MUST sign", "sign").replace("SHALL verify", "verify")))
+        self.assertFalse(self.extract_body(table, mandatory=False))
+
     def test_source_positions_do_not_change_claims(self) -> None:
         body = (
             '<t>Introduction</t><section anchor="nested"><?line {0}?><t>MUST sign.</t>'

@@ -813,7 +813,7 @@ def requirements_from_xml(
             physical_rows = list(table.iter("tr"))
             headings = [cell for row in table.findall("./thead/tr") for cell in row if is_element(cell)]
             rows = [[cell for cell in row if is_element(cell)] for row in physical_rows]
-            read_cell = cache(cell_text)
+            read_cell = cache(lambda cell: cell_text(cell, figure_prose=include_tables))
             # Some v3 fragments put the presence header in the body.
             # Require the field label too: a first data row such as
             # "amount | REQUIRED" must remain a requirement in its own right.
@@ -1144,7 +1144,7 @@ def part_label(part: ET.Element) -> str:
     return part.get("anchor") or slugify(part.get("title") or section_title(part))
 
 
-def cell_text(cell: ET.Element) -> tuple[str, str]:
+def cell_text(cell: ET.Element, *, figure_prose: bool = False) -> tuple[str, str]:
     """Keep nested v3 paragraphs and list items in both the row key and keyword scan."""
     parts = []
     pending = list(reversed(inline_items(cell)))
@@ -1152,6 +1152,9 @@ def cell_text(cell: ET.Element) -> tuple[str, str]:
         item = pending.pop()
         if isinstance(item, tuple):
             parts.append(item)
+        elif figure_prose and item.tag == "figure":
+            # Match standalone figures: include surrounding prose but not captions or art.
+            pending.extend(child for child in reversed(item) if child.tag in ("preamble", "postamble"))
         elif item.tag not in CODE_TAGS and item.tag not in TABLE_TAGS:
             pending.extend(reversed(inline_items(item)))
     return " ".join(text for text, _ in parts), " ".join(prose for _, prose in parts)
