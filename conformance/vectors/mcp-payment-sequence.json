@@ -1,7 +1,7 @@
 {
   "version": "1.0.0",
   "spec_ref": "draft-payment-transport-mcp-00: Payment Receipt, Error Code Mapping and Payment Verification Failure",
-  "description": "Verify a paid MCP exchange with a synthetic method and the SDK server transport.",
+  "description": "Reject changes to each bound field before verification, then accept a reordered JSON request in a paid MCP exchange with a synthetic method.",
   "commands": {
     "operation": "mcp.payment.sequence"
   },
