@@ -57,6 +57,25 @@ class MandatoryTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "unknown fixture references"):
                     audit([revised], [claim], Ledger(vectors={"case": [original.key]}), {})
 
+    def test_changed_link_and_inherited_cell_invalidate_claim(self) -> None:
+        for template in (
+            '<t>Clients MUST use <xref target="{}">this procedure</xref>.</t>',
+            '<t>Clients MUST use <eref target="https://example.com/{}">this procedure</eref>.</t>',
+            '<table><tbody><tr><td rowspan="2">{}</td><td>optional</td></tr>'
+            "<tr><td>amount REQUIRED</td></tr></tbody></table>",
+        ):
+
+            def extract(value: str, template: str = template) -> Requirement:
+                xml = f'<rfc><middle><section anchor="terms">{template.format(value)}</section></middle></rfc>'
+                return requirements_from_xml(xml, "", "draft.md", "example", include_tables=True)[0][0]
+
+            before, after = extract("one"), extract("two")
+            self.assertEqual(before.text, after.text)
+            self.assertNotEqual(before.key, after.key)
+            claim = Claim("case", [before.key], flow_mode="raw_http")
+            with self.assertRaisesRegex(ValueError, "unknown fixture references"):
+                audit([after], [claim], Ledger(vectors={"case": [before.key]}), {})
+
     def test_nested_rule_changes_key(self) -> None:
         keys = set()
         for verb in ("accept", "reject"):
