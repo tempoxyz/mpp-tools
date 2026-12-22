@@ -1045,7 +1045,8 @@
       "type": "object", "required": ["subscriptionId"], "additionalProperties": false,
       "properties": {
         "subscriptionId": { "type": "string", "maxLength": 128 },
-        "plan": { "enum": ["daily", "fortnightly"] }
+        "plan": { "enum": ["daily", "fortnightly"] },
+        "challengeExpires": { "type": "string", "format": "date-time" }
       }
     },
     "SubscriptionActivationOutput": {
