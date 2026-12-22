@@ -313,6 +313,13 @@ synthetic; this does not check on-chain settlement.
 not advertise it are skipped; passing it demonstrates conformance for supplied
 receipt fixture verification, not full signed Tempo transaction verification.
 
+The access vector rejects ten altered opening Credentials before accepting
+the original. Simulate settlement and capture at and above their limits
+without changing channel state. On a fresh channel reject nine altered close
+Credentials before accepting the original. Each refusal must return 402
+without a Receipt. With 100 deposited, 30 authorized and 10 spent, require
+a 204 response, a matching Receipt and a payer balance increase of 90.
+
 The top-up, settlement and access vectors open a channel through a paid HTTP
 request. Check the 200 response body and its Payment-Receipt before the next
 step. The Receipt must identify the opening Challenge and channel, with one

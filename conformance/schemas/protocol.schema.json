@@ -1095,8 +1095,18 @@
       }
     },
     "SessionAccessNodeOutput": {
-      "type": "object", "required": ["settle", "close", "topUp", "requestClose", "withdrawBefore", "withdrawAt", "withdrawAfter"],
-      "propertyNames": { "enum": ["settle", "close", "topUp", "requestClose", "withdrawBefore", "withdrawAt", "withdrawAfter"] },
+      "type": "object", "required": ["settle", "close", "topUp", "requestClose", "withdrawBefore", "withdrawAt", "withdrawAfter", "captureBounds", "settleBounds"],
+      "propertyNames": { "enum": ["settle", "close", "topUp", "requestClose", "withdrawBefore", "withdrawAt", "withdrawAfter", "captureBounds", "settleBounds"] },
+      "properties": {
+        "settleBounds": {
+          "type": "array", "minItems": 5, "maxItems": 5,
+          "items": { "enum": ["accepted", "AmountNotIncreasing", "AmountExceedsDeposit"] }
+        },
+        "captureBounds": {
+          "type": "array", "minItems": 4, "maxItems": 4,
+          "items": { "enum": ["accepted", "CaptureAmountInvalid", "AmountExceedsDeposit"] }
+        }
+      },
       "additionalProperties": {
         "type": "array", "minItems": 3, "maxItems": 3,
         "items": { "enum": ["accepted", "notPayer", "notPayeeOrOperator", "closeNotReady"] }
