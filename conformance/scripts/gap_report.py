@@ -867,8 +867,8 @@ def requirements_from_xml(
                     value = presence_value(cell)
                     # Preserve the qualification in the row text. Only the
                     # leading presence token determines column membership.
-                    if re.match(r"^(yes|true|required) (if|when|for|unless) ", value):
-                        value = "yes"
+                    if match := re.match(r"^(yes|true|required|no|false|optional) (if|when|for|unless) ", value):
+                        value = match[1]
                     if value in presence:
                         values.append(bounds(cell))
                         if value in ("yes", "true", "required"):

@@ -273,6 +273,19 @@ class MandatoryTests(unittest.TestCase):
             )
             self.assertEqual([r.text for r in self.extract_body(body)], ["id | yes if signed"])
 
+    def test_qualified_negative_does_not_promote_optional_rows(self) -> None:
+        for negative in ("no if signed", "false when signed", "<tt>no</tt> unless signed", "optional for clients"):
+            with self.subTest(negative=negative):
+                for body in (
+                    "<table><thead><tr><th>Field</th><th>REQUIRED</th></tr></thead>"
+                    "<tbody><tr><td>id</td><td>yes</td></tr>"
+                    f"<tr><td>memo</td><td>{negative}</td></tr>"
+                    "<tr><td>hint</td><td>no</td></tr></tbody></table>",
+                    "<texttable><ttcol>Field</ttcol><ttcol>REQUIRED</ttcol>"
+                    f"<c>id</c><c>yes</c><c>memo</c><c>{negative}</c><c>hint</c><c>no</c></texttable>",
+                ):
+                    self.assertEqual([r.text for r in self.extract_body(body)], ["id | yes"])
+
     def test_formatted_qualified_presence(self) -> None:
         for tag in ("td", "th"):
             for word in ("yes", "true", "required"):
