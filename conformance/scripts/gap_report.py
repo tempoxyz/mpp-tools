@@ -860,42 +860,45 @@ def requirements_from_xml(
                 # every heading it overlaps, including across column spans.
                 values: list[tuple[int, int]] = []
                 positives: dict[ET.Element, tuple[int, int]] = {}
-                other: list[tuple[int, int]] = []
+                other: dict[ET.Element, tuple[int, int]] = {}
                 for cell in starts:
                     if cell in heading_cells or cell.tag not in ("td", "th", "c"):
                         continue
                     value = presence_value(cell)
                     # Keep the qualifier in the text. A negative with an exception
                     # ("no unless signed") still imposes a conditional obligation.
-                    if match := re.match(r"^(yes|true|required|no|false|optional) (if|when|for|unless) ", value):
+                    if match := re.match(
+                        r"^(yes|true|required|no|false|optional)(?: (?:if|when|for|unless) | ?\()", value
+                    ):
                         # A later affirmative branch can qualify an initial negative:
                         # "no for guests; yes for members".
                         later_positive = re.search(
-                            r"(?:[;,.:/]|\b(?:but|or|and|otherwise)\b)\s*(?:yes|true|required)(?:$|\s|[;,.:/])", value
+                            r"(?:[;(,.:/]|\b(?:but|or|and|otherwise)\b)\s*(?:yes|true|required)(?:$|\s|[;),.:/])", value
                         )
-                        value = "yes" if match[2] == "unless" or later_positive else match[1]
+                        exception = re.search(r"\bunless\b", value)
+                        value = "yes" if exception or later_positive else match[1]
                     if value in presence:
                         values.append(bounds(cell))
                         if value in ("yes", "true", "required"):
                             positives[cell] = bounds(cell)
                     elif cell.tag != "th":
-                        other.append(bounds(cell))
+                        other[cell] = bounds(cell)
 
-                # Non-presence text only disqualifies a label when fully
-                # contained: dividers can span unrelated columns. Sweep from
-                # right to left, tracking the earliest end among eligible cells.
-                other.sort()
-                earliest_end: int | None = None
                 overlaps_value = interval_lookup(values)
-                for heading in sorted(candidates, key=starts.__getitem__, reverse=True):
-                    left, right = bounds(heading)
-                    while other and other[-1][0] >= left:
-                        _, end = other.pop()
-                        earliest_end = end if earliest_end is None else min(end, earliest_end)
-                    if (earliest_end is None or earliest_end > right) and overlaps_value(left, right):
-                        labels.add(heading)
+                labels.update(h for h in candidates if overlaps_value(*bounds(h)))
                 overlaps_label = interval_lookup(bounds(h) for h in labels)
                 affirmative.update(cell for cell, span in positives.items() if overlaps_label(*span))
+
+                # Keep an unknown value mandatory without promoting explicit
+                # negatives in other rows. Only inherit from a containing label:
+                # a divider spanning unrelated columns is not a presence value.
+                pending_labels = sorted((bounds(h) for h in labels), reverse=True)
+                furthest = 0
+                for cell, (left, right) in sorted(other.items(), key=lambda item: item[1]):
+                    while pending_labels and pending_labels[-1][0] <= left:
+                        furthest = max(furthest, pending_labels.pop()[1])
+                    if right <= furthest:
+                        affirmative.add(cell)
         heading_prose = (
             " ".join(read_cell(cell)[1] for cell in headings if cell not in labels) if include_tables else ""
         )

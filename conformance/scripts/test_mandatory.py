@@ -286,6 +286,26 @@ class MandatoryTests(unittest.TestCase):
                 ):
                     self.assertEqual([r.text for r in self.extract_body(body)], ["id | yes"])
 
+    def test_unknown_presence_only_affects_its_own_row(self) -> None:
+        for note, required in (
+            ("no (this field is optional)", False),
+            ("false (for guests)", False),
+            ("no (unless signed)", True),
+            ("no (yes for members)", True),
+            ("see conditions", True),
+        ):
+            for body in (
+                "<table><thead><tr><th>Field</th><th>REQUIRED</th></tr></thead>"
+                "<tbody><tr><td>id</td><td>yes</td></tr>"
+                f"<tr><td>proof</td><td>{note}</td></tr>"
+                "<tr><td>memo</td><td>no</td></tr></tbody></table>",
+                "<texttable><ttcol>Field</ttcol><ttcol>REQUIRED</ttcol>"
+                f"<c>id</c><c>yes</c><c>proof</c><c>{note}</c><c>memo</c><c>no</c></texttable>",
+            ):
+                with self.subTest(body=body):
+                    expected = ["id | yes"] + ([f"proof | {note}"] if required else [])
+                    self.assertEqual([r.text for r in self.extract_body(body)], expected)
+
     def test_unless_exception_is_a_conditional_requirement(self) -> None:
         for negative in ("no", "false", "optional"):
             value = f"<tt>{negative}</tt> unless signed"
