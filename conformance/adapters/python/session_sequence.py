@@ -1,6 +1,7 @@
 import asyncio
 import base64
 import json
+import re
 import secrets
 from contextlib import asynccontextmanager
 from dataclasses import replace
@@ -392,6 +393,7 @@ async def _recover(payer, state, change, *, negotiate):
     if change and change != "exact":
         raise RuntimeError("Recovered unavailable channel")
     payload = Credential.from_authorization(header).payload
+    _check_wire_payload(payload, "voucher", str(amount))
     if (
         reads != 1
         or signs != 1
@@ -570,6 +572,27 @@ async def session_open(data: dict, key: str) -> dict:
     }
 
 
+def _check_wire_payload(payload: dict, action: str, amount: str) -> None:
+    """Require v2 wire fields before a successful route can mask missing values."""
+
+    def encoded(value):
+        return isinstance(value, str) and re.fullmatch(r"0x(?:[a-fA-F0-9]{2})+", value)
+
+    if (
+        payload["action"] != action
+        or not re.fullmatch(r"0x[a-fA-F0-9]{64}", payload["channelId"])
+        or not isinstance(payload["descriptor"], dict)
+    ):
+        raise ValueError("Invalid v2 session identity")
+    if action in ("open", "topUp") and (payload["type"] != "transaction" or not encoded(payload["transaction"])):
+        raise ValueError("Invalid session transaction")
+    if action == "topUp":
+        if payload["additionalDeposit"] != amount:
+            raise ValueError("Unexpected top-up amount")
+    elif payload["cumulativeAmount"] != amount or not encoded(payload["signature"]):
+        raise ValueError("Unexpected voucher amount or missing signature")
+
+
 def _altered_channels(payload: dict) -> list[dict]:
     wrong_address = Account.create().address
     wrong_hash = "0x" + "ab" * 32
@@ -616,6 +639,7 @@ async def _funded_session(data: dict, key: str, *, check_open: bool = False):
         if decoded.challenge != first.to_echo():
             raise ValueError("Expected the opening Challenge echo")
         payload = decoded.payload
+        _check_wire_payload(payload, "open", "10")
         if check_open:
             for mutation in _altered_channels(payload):
                 refused = await route(request(replace(decoded, payload=mutation).to_authorization()))
@@ -666,6 +690,9 @@ async def session_top_up(data: dict, key: str) -> dict:
         )
         top = await buyer.create_credential(CredentialParams(challenge=fresh, context=context))
         decoded = Credential.from_authorization(top)
+        _check_wire_payload(decoded.payload, "topUp", "17")
+        if decoded.payload["channelId"] != cid:
+            raise ValueError("Wrong top-up channel")
         if fresh.id == first.id or decoded.challenge.id != fresh.id:
             raise ValueError("Expected a fresh top-up challenge")
         unknown = replace(decoded, challenge=replace(decoded.challenge, id="unknown")).to_authorization()
@@ -971,8 +998,9 @@ async def session_access(data: dict, key: str) -> dict:
         context = SessionContext(action="close", channel_id=cid, descriptor=descriptor, cumulative_amount_raw="30")
         close = await buyer.create_credential(CredentialParams(challenge=offer, context=context))
         decoded = Credential.from_authorization(close)
-        if decoded.payload["action"] != "close" or not decoded.payload.get("descriptor"):
-            raise ValueError("Expected a close descriptor")
+        _check_wire_payload(decoded.payload, "close", "30")
+        if decoded.payload["channelId"] != cid:
+            raise ValueError("Wrong close channel")
         for mutation in _altered_channels(decoded.payload):
             refused = await route(request(replace(decoded, payload=mutation).to_authorization()))
             if (
