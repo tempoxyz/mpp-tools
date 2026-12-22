@@ -57,7 +57,7 @@
     },
     {
       "name": "padded",
-      "description": "Reject the invalid settlement ID without persisting it or issuing a Receipt: padded.",
+      "description": "Ignore conflicting display text when signing, then reject the padded settlement ID without persisting it or issuing a Receipt.",
       "tags": [
         "subscription"
       ],
@@ -103,7 +103,7 @@
     },
     {
       "name": "non_url",
-      "description": "Reject the invalid settlement ID without persisting it or issuing a Receipt: non_url.",
+      "description": "Ignore conflicting display text when signing, then reject the non_url settlement ID without persisting it or issuing a Receipt.",
       "tags": [
         "subscription"
       ],
