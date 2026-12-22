@@ -264,7 +264,7 @@ Required for vector conformance:
 | `tempo.charge.credential_node` | a Tempo charge challenge plus the runner's `rpcUrl` | `{ "payload": object, "source"?: string }`, compared as its decoded view |
 | `tempo.subscription.reuse` | terminal state: canceled, revoked or expired | HTTP statuses, stored periods, Receipt IDs and ordered renewal and access events |
 | `tempo.subscription.renew_sequence` | subscription state and initial refusal flag | billing attempts, reservation state, receipt IDs and stored period after racing and retrying |
-| `stripe.charge.authorize` | expected and offered amounts in USD minor units | ordered authorization, token creation and paid retry events with an exact-amount policy |
+| `stripe.charge.authorize` | expected and offered amounts in USD minor units | ordered challenge, authorization, token creation, retry and simulated settlement events with an exact-amount policy |
 | `stripe.charge.verify` | Stripe route request, credential payload, PaymentIntent fixture, optional Connect settlement, challenge changes and attempts | `{ "results": Result[], "paymentIntents": PaymentIntentCreate[] }` |
 
 Optional MCP server vector:

@@ -159,6 +159,20 @@ class MalformedNodeTest(unittest.TestCase):
     def tearDown(self) -> None:
         patch.stopall()
 
+    def test_malformed_credentials_fail_before_rpc(self) -> None:
+        raw = tx(TOKEN, b"")
+        node = node_answering({})
+        for kind, field, cases in [
+            ("hash", "hash", [None, 1, "ab" * 32, "0x01", "0x" + "ab" * 33, "0x" + "zz" * 32]),
+            ("transaction", "signature", [None, 1, raw[2:], "0x", raw + "0", raw[:4] + " " + raw[4:]]),
+        ]:
+            for value in cases:
+                with (
+                    self.subTest(kind=kind, value_type=type(value).__name__),
+                    self.assertRaisesRegex(ValueError, field),
+                ):
+                    normalize_credential(node, {"payload": {"type": kind, field: value}})
+
     def test_client_fee_token_must_be_explicit_even_if_node_settles(self) -> None:
         for token, currency, expected in [
             (TOKEN, b"USD", True),
@@ -176,7 +190,7 @@ class MalformedNodeTest(unittest.TestCase):
                         "eth_getTransactionReceipt": {"status": "0x1"},
                     }
                 )
-                for payload in ({"type": "hash", "hash": "0x01"}, {"type": "transaction", "signature": raw}):
+                for payload in ({"type": "hash", "hash": "0x" + "01" * 32}, {"type": "transaction", "signature": raw}):
                     view = normalize_credential(node, {"payload": {**payload}})
                     self.assertTrue(view["settled"])
                     transaction = view["transaction"]
@@ -191,7 +205,7 @@ class MalformedNodeTest(unittest.TestCase):
     def test_receipt_that_is_not_an_object_fails_the_view(self) -> None:
         node = node_answering({"eth_getRawTransactionByHash": tx(b"", b""), "eth_getTransactionReceipt": ["0x1"]})
         with self.assertRaisesRegex(AttributeError, "'list' object has no attribute 'get'"):
-            normalize_credential(node, {"payload": {"type": "hash", "hash": "0x01"}})
+            normalize_credential(node, {"payload": {"type": "hash", "hash": "0x" + "01" * 32}})
 
 
 if __name__ == "__main__":
