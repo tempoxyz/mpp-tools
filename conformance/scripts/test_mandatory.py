@@ -367,6 +367,36 @@ class MandatoryTests(unittest.TestCase):
             self.assertEqual(len(self.extract_body(body)), 1)
             self.assertLessEqual(reader.call_count, 5 * width)
 
+    def test_stacked_spans_release_columns_for_a_merged_field(self) -> None:
+        width = 256
+        body = (
+            f'<table><thead><tr><th colspan="{width}">Field</th><th>REQUIRED</th></tr></thead>'
+            "<tbody><tr>"
+            + f'<td rowspan="{width}">key</td>' * width
+            + "<td>no</td></tr>"
+            + "<tr><td>no</td></tr>" * (width - 1)
+            + f'<tr><td colspan="{width}">amount</td><td>yes</td></tr></tbody></table>'
+        )
+        self.assertEqual([r.text for r in self.extract_body(body)], ["amount | yes"])
+
+    def test_required_column_after_partial_span_reuse(self) -> None:
+        body = (
+            '<table><thead><tr><th colspan="3">Field</th><th>REQUIRED</th></tr></thead>'
+            '<tbody><tr><td colspan="2">base</td><td rowspan="2">kind</td><td>no</td></tr>'
+            "<tr><td>a</td><td>b</td><td>yes</td></tr>"
+            '<tr><td colspan="3">last</td><td>no</td></tr></tbody></table>'
+        )
+        self.assertEqual([r.text for r in self.extract_body(body)], ["kind | a | b | yes"])
+
+    def test_colspan_cannot_consume_a_live_rowspan(self) -> None:
+        body = (
+            "<table><thead><tr><th>Field</th><th>REQUIRED</th></tr></thead>"
+            '<tbody><tr><td>one</td><td rowspan="2">no</td></tr>'
+            '<tr><td colspan="2">two</td></tr></tbody></table>'
+        )
+        with self.assertRaisesRegex(ValueError, "overlaps an active rowspan"):
+            self.extract_body(body)
+
     def test_required_column_survives_unrelated_spans(self) -> None:
         body = (
             "<table><thead><tr><th>Field</th><th>Type</th><th>REQUIRED</th></tr></thead>"

@@ -36,6 +36,7 @@ from __future__ import annotations
 import argparse
 import concurrent.futures
 import hashlib
+import heapq
 import json
 import os
 import re
@@ -745,20 +746,35 @@ def requirements_from_xml(
         for group in table:
             if group.tag not in ("thead", "tbody", "tfoot"):
                 continue
-            active: dict[int, tuple[int, int]] = {}
+            # Each expired span returns a free interval. Take the leftmost
+            # interval instead of walking past every live span on each row.
+            # Each cell releases at most one interval, and each heap entry
+            # is consumed once, even for a wide colspan across many holes.
+            releases: dict[int, list[tuple[int, int]]] = {}
+            free: list[tuple[int, int]] = []
+            frontier = 0
             for number, row in enumerate(group.findall("tr")):
-                column = 0
+                for interval in releases.pop(number, []):
+                    heapq.heappush(free, interval)
                 for cell in row:
                     if not is_element(cell):
                         continue
-                    while column in active and active[column][1] > number:
-                        column = active[column][0]
+                    column = free[0][0] if free else frontier
                     starts[cell] = column
                     end = column + max(1, int(cell.get("colspan", "1")))
-                    height = int(cell.get("rowspan", "1"))
-                    if height > 1:
-                        active[column] = end, number + height
-                    column = end
+                    cursor = column
+                    while free and free[0][0] < end:
+                        left, right = heapq.heappop(free)
+                        if left != cursor:
+                            raise ValueError("colspan overlaps an active rowspan")
+                        if right > end:
+                            heapq.heappush(free, (end, right))
+                        cursor = right
+                    if cursor < end and cursor != frontier:
+                        raise ValueError("colspan overlaps an active rowspan")
+                    frontier = max(frontier, end)
+                    height = max(1, int(cell.get("rowspan", "1")))
+                    releases.setdefault(number + height, []).append((column, end))
         return starts
 
     def count_table(table: ET.Element, section: str) -> int:
