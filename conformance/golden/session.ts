@@ -23,6 +23,7 @@ function highSTwin(good: Hex): Hex {
 }
 
 type Step =
+	| { action: 'voucherDuringCharge' | 'chargeDuringVoucher'; amount: string; cumulativeAmount: string }
 	| { action: 'invalidPayloads'; escrow?: Hex }
 	| { action: 'negotiate' }
 	| { action: 'recover'; change?: 'empty' | 'closing' | 'exhausted' | 'exact' | 'salt' | 'channelId' | 'chainId' | 'escrow' }
@@ -56,7 +57,15 @@ export async function sessionSequence(input: { delegated?: boolean; deposit: str
 	let failWrite = false
 	const lostAck = new Error('Simulated lost acknowledgment')
 	let loseAck = false
+	// Commit the competing operation just before the outer atomic update.
+	// Disarm first: the competing operation uses this same backing store.
+	let interleave: (() => Promise<void>) | undefined
 	const update: typeof memory.update = async (key, fn) => {
+		if (interleave) {
+			const run = interleave
+			interleave = undefined
+			await run()
+		}
 		let wrote = false
 		const result = await memory.update(key, (current) => {
 			const change = fn(current)
@@ -415,6 +424,22 @@ export async function sessionSequence(input: { delegated?: boolean; deposit: str
 				next.state.requiredCumulative === step.amount && next.state.channelId === channelId)
 				outcome = 'voucher'
 			else throw new Error('Unexpected voucher recovery action')
+		} else if (action === 'voucherDuringCharge' || action === 'chargeDuringVoucher') {
+			let accepted: string | undefined
+			let charged = false
+			const voucher = async () => {
+				const receipt = await submit(BigInt(step.cumulativeAmount), 'voucher')
+				accepted = String(receipt.acceptedCumulative)
+			}
+			const debit = async () => {
+				const result = await ChannelStore.deductFromChannel(store, channelId, BigInt(step.amount))
+				charged = result.ok && !result.replayed
+			}
+			interleave = action === 'voucherDuringCharge' ? voucher : debit
+			if (action === 'voucherDuringCharge') await debit()
+			else await voucher()
+			if (!accepted || !charged) throw new Error('Incomplete session interleaving')
+			outcome = 'accepted:' + accepted + ';charged:1'
 		} else if (action === 'credit' || action === 'raceCredit') {
 			const credit = (id: Hex) => ChannelStore.creditChannel(store, id, BigInt(step.amount), {
 				idempotencyKey: step.key, units: 1,

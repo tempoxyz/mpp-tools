@@ -2009,6 +2009,156 @@
           ]
         }
       }
+    },
+    {
+      "name": "voucherDuringCharge",
+      "description": "Commit a voucher during a debit on the same channel. Preserve both updates and spend exactly the remaining balance.",
+      "tags": [
+        "tempo",
+        "session"
+      ],
+      "adapters": [
+        "typescript",
+        "python"
+      ],
+      "input": {
+        "deposit": "100",
+        "steps": [
+          {
+            "action": "voucher",
+            "amount": "40"
+          },
+          {
+            "action": "voucherDuringCharge",
+            "amount": "30",
+            "cumulativeAmount": "70"
+          },
+          {
+            "action": "charge",
+            "amount": "41"
+          },
+          {
+            "action": "charge",
+            "amount": "40"
+          },
+          {
+            "action": "voucher",
+            "amount": "70"
+          }
+        ]
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "results": [
+            {
+              "outcome": "accepted:40",
+              "highest": "40",
+              "spent": "0",
+              "units": 0
+            },
+            {
+              "outcome": "accepted:70;charged:1",
+              "highest": "70",
+              "spent": "30",
+              "units": 1
+            },
+            {
+              "outcome": "charged:0",
+              "highest": "70",
+              "spent": "30",
+              "units": 1
+            },
+            {
+              "outcome": "charged:1",
+              "highest": "70",
+              "spent": "70",
+              "units": 2
+            },
+            {
+              "outcome": "accepted:70",
+              "highest": "70",
+              "spent": "70",
+              "units": 2
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "chargeDuringVoucher",
+      "description": "Commit a debit during voucher acceptance on the same channel. Preserve both updates and spend exactly the remaining balance.",
+      "tags": [
+        "tempo",
+        "session"
+      ],
+      "adapters": [
+        "typescript",
+        "python"
+      ],
+      "input": {
+        "deposit": "100",
+        "steps": [
+          {
+            "action": "voucher",
+            "amount": "40"
+          },
+          {
+            "action": "chargeDuringVoucher",
+            "amount": "30",
+            "cumulativeAmount": "70"
+          },
+          {
+            "action": "charge",
+            "amount": "41"
+          },
+          {
+            "action": "charge",
+            "amount": "40"
+          },
+          {
+            "action": "voucher",
+            "amount": "70"
+          }
+        ]
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "results": [
+            {
+              "outcome": "accepted:40",
+              "highest": "40",
+              "spent": "0",
+              "units": 0
+            },
+            {
+              "outcome": "accepted:70;charged:1",
+              "highest": "70",
+              "spent": "30",
+              "units": 1
+            },
+            {
+              "outcome": "charged:0",
+              "highest": "70",
+              "spent": "30",
+              "units": 1
+            },
+            {
+              "outcome": "charged:1",
+              "highest": "70",
+              "spent": "70",
+              "units": 2
+            },
+            {
+              "outcome": "accepted:70",
+              "highest": "70",
+              "spent": "70",
+              "units": 2
+            }
+          ]
+        }
+      }
     }
   ]
 }
