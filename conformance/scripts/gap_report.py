@@ -637,24 +637,33 @@ def requirements_from_xml(
     def count_table(table: ET.Element, section: str) -> int:
         """Keep field names from code spans in the key but ignore keywords inside code."""
         if table.tag == "texttable":
-            headings = [inline_text(cell) for cell in table.iter("ttcol")]
-            cells = [inline_text(cell) for cell in table.iter("c")]
+            headings = list(table.iter("ttcol"))
+            cells = list(table.iter("c"))
             width = max(1, len(headings))
             rows = [headings] + [cells[i : i + width] for i in range(0, len(cells), width)]
+            read_cell = inline_text
         else:
-            rows = [[cell_text(cell) for cell in row if is_element(cell)] for row in table.iter("tr")]
+            headings = list(table.iter("th"))
+            rows = [[cell for cell in row if is_element(cell)] for row in table.iter("tr")]
+            read_cell = cell_text
+
+        # Identical display text can describe a different obligation under
+        # another column heading or caption. Bind claims to the rendered cells
+        # and their context, not the row position or a joined display string.
+        def rendered(elements: list[ET.Element]) -> list[str]:
+            return [ET.tostring(element, encoding="unicode").rstrip() for element in elements]
+
+        context = [table.get("anchor"), table.get("title"), rendered(table.findall("name")), rendered(headings)]
         count = 0
-        for row in rows:
+        for elements in rows:
+            row = [read_cell(cell) for cell in elements]
             prose = " ".join(cell[1] for cell in row)
             if not keywords_in(prose):
                 continue
             count += 1
             if include_tables:
                 text = normalize(" | ".join(cell[0] for cell in row))
-                # A table anchor identifies its context, not any one requirement.
-                # Keep unanchored keys stable; never use table position as identity.
-                anchor = table.get("anchor")
-                identity = f"{anchor}\0{text}" if anchor else text
+                identity = json.dumps([context, rendered(elements)])
                 digest = hashlib.sha256(identity.encode()).hexdigest()[:12]
                 requirements.append(
                     Requirement(

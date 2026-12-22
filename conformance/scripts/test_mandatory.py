@@ -37,6 +37,26 @@ class MandatoryTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unknown fixture references"):
             audit([second], [claim], ledger, {})
 
+    def test_identical_row_under_different_headers_loses_claim(self) -> None:
+        for template in (
+            '<texttable title="Offer"><ttcol>Field</ttcol><ttcol>Client</ttcol><c>amount</c><c>REQUIRED</c></texttable>',
+            "<table><name>Offer</name><thead><tr><th>Field</th><th>Client</th></tr></thead>"
+            "<tbody><tr><td>amount</td><td>REQUIRED</td></tr></tbody></table>",
+        ):
+
+            def extract(table: str) -> Requirement:
+                xml = f'<rfc><middle><section anchor="terms">{table}</section></middle></rfc>'
+                return requirements_from_xml(xml, "", "draft.md", "example", include_tables=True)[0][0]
+
+            original = extract(template)
+            for changed in (template.replace("Client", "Server"), template.replace("Offer", "Receipt")):
+                revised = extract(changed)
+                self.assertEqual(original.text, revised.text)
+                self.assertNotEqual(original.key, revised.key)
+                claim = Claim("case", [original.key], flow_mode="raw_http")
+                with self.assertRaisesRegex(ValueError, "unknown fixture references"):
+                    audit([revised], [claim], Ledger(vectors={"case": [original.key]}), {})
+
     def test_nested_rule_changes_key(self) -> None:
         keys = set()
         for verb in ("accept", "reject"):
