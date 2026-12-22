@@ -721,27 +721,35 @@ def requirements_from_xml(
             sibling_prose[parent] = prose.digest()
         return prefixes[child]
 
-    def block_context(table: ET.Element) -> str:
-        """Include headings and surrounding prose, even above a nested section."""
-        context = [markup(table).encode()]
-        child = table
-        while child in parents:
-            # A fragment or document division can directly contain both a
-            # table and its qualifiers. Stop at self-contained sections,
-            # not before reading those sibling paragraphs.
-            if parents[child].tag in ("middle", "front", "back", "rfc") and child.tag in (
-                "section",
-                "abstract",
-                "note",
-                "middle",
-                "front",
-                "back",
+    ancestors: dict[ET.Element, bytes] = {}
+
+    def block_context(block: ET.Element) -> str:
+        """Share each enclosing path across its descendants, excluding the block itself."""
+        path = []
+        node = block
+        while node not in ancestors:
+            parent = parents.get(node)
+            # Direct tables in a fragment still need their surrounding prose.
+            if parent is None or (
+                parent.tag in ("middle", "front", "back", "rfc")
+                and node.tag in ("section", "abstract", "note", "middle", "front", "back")
             ):
+                ancestors[node] = b""
                 break
-            context.append(prefix(child))
-            context.append(sibling_prose[parents[child]])
-            child = parents[child]
-        return hashlib.sha256(b"\0".join(context)).hexdigest()
+            path.append(node)
+            node = parent
+
+        for child in reversed(path):
+            parent = parents[child]
+            context = [prefix(child), sibling_prose[parent]]
+            if ancestors[parent]:
+                context.append(ancestors[parent])
+            ancestors[child] = hashlib.sha256(b"\0".join(context)).digest()
+
+        content = markup(block).encode()
+        if ancestors[block]:
+            content += b"\0" + ancestors[block]
+        return hashlib.sha256(content).hexdigest()
 
     prose_contexts: dict[ET.Element, str] = {}
 

@@ -271,6 +271,23 @@ class MandatoryTests(unittest.TestCase):
                 )
                 self.assertEqual([r.text for r in self.extract_body(body)], [f"id | `{word}` if `signed`"])
 
+    def test_nested_context_hash_volume_scales_linearly(self) -> None:
+        import hashlib
+        from unittest.mock import patch
+
+        def volume(size: int) -> int:
+            body = (
+                "<section>" * size
+                + ("<section><t>MUST sign.</t></section>" * size)
+                + ("<table><tbody><tr><td>id REQUIRED</td></tr></tbody></table>" * size)
+                + "</section>" * size
+            )
+            with patch("gap_report.hashlib.sha256", wraps=hashlib.sha256) as digest:
+                self.assertEqual(len(self.extract_body(body)), 2 * size)
+                return sum(len(call.args[0]) for call in digest.call_args_list if call.args)
+
+        self.assertLessEqual(volume(80), 5 * volume(20))
+
     def test_table_prefix_hash_work_scales_linearly(self) -> None:
         import hashlib
         from unittest.mock import patch
