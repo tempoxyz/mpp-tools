@@ -19,7 +19,10 @@ def classic(value: str) -> bytes:
 
 
 class XrplCharge(unittest.TestCase):
+    """Check the three XRPL challenge asset forms against independent expectations."""
+
     def test_asset_identity(self) -> None:
+        """Keep exact amounts, classic addresses and destination tags distinct on the wire."""
         path = Path(__file__).resolve().parents[1] / "vectors/xrpl-charge-challenges.json"
         rows = json.loads(path.read_text())["scenarios"]
         cases = {row["name"]: row["object"] for row in rows}
