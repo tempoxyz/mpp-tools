@@ -1,0 +1,107 @@
+{
+  "version": "2.0.0",
+  "spec_ref": "draft-nearintents-charge-01: Request Schema and Credential Schema",
+  "description": "Generic codec fixtures only. No deposit is broadcast and no swap or settlement is performed.",
+  "commands": {
+    "parse": "challenge.parse",
+    "format": "challenge.format"
+  },
+  "scenarios": [
+    {
+      "name": "arbitrum",
+      "description": "Preserve the arbitrum quote, null memo, exact output and minimum deposit.",
+      "tags": [
+        "happy-path"
+      ],
+      "adapters": [
+        "typescript",
+        "rust",
+        "python",
+        "go"
+      ],
+      "object": {
+        "id": "ch_deposit",
+        "realm": "api.example.com",
+        "method": "nearintents",
+        "intent": "charge",
+        "request": {
+          "amount": "1005000",
+          "currency": "eip155:42161/erc20:0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+          "recipient": "0x76b4c56085ED136a8744D52bE956396624a730E8",
+          "description": "Cross-chain premium data access",
+          "externalId": "order_12345",
+          "methodDetails": {
+            "originNetwork": "eip155:42161",
+            "destinationNetwork": "near:mainnet",
+            "destinationAsset": "near:mainnet/nep141:17208628f84f5d6ad33f0da3bbbeb27ffcb398eac501a31bd6ad2011e36133a1",
+            "destinationRecipient": "merchant.near",
+            "amountOut": "1000000",
+            "minAmountIn": "1000000",
+            "depositMemo": null,
+            "slippageTolerance": 100,
+            "timeEstimate": 120,
+            "refundTo": "0x2527D02599Ba641c19FEa793cD0F9a6e8457C317",
+            "settlementBackend": "near-intents",
+            "credentialTypes": [
+              "hash"
+            ]
+          }
+        },
+        "expires": "2026-03-10T20:58:00Z"
+      },
+      "wire": "Payment id=\"ch_deposit\", realm=\"api.example.com\", method=\"nearintents\", intent=\"charge\", request=\"eyJhbW91bnQiOiIxMDA1MDAwIiwiY3VycmVuY3kiOiJlaXAxNTU6NDIxNjEvZXJjMjA6MHhhZjg4ZDA2NWU3N2M4Y0MyMjM5MzI3QzVFRGIzQTQzMjI2OGU1ODMxIiwiZGVzY3JpcHRpb24iOiJDcm9zcy1jaGFpbiBwcmVtaXVtIGRhdGEgYWNjZXNzIiwiZXh0ZXJuYWxJZCI6Im9yZGVyXzEyMzQ1IiwibWV0aG9kRGV0YWlscyI6eyJhbW91bnRPdXQiOiIxMDAwMDAwIiwiY3JlZGVudGlhbFR5cGVzIjpbImhhc2giXSwiZGVwb3NpdE1lbW8iOm51bGwsImRlc3RpbmF0aW9uQXNzZXQiOiJuZWFyOm1haW5uZXQvbmVwMTQxOjE3MjA4NjI4Zjg0ZjVkNmFkMzNmMGRhM2JiYmViMjdmZmNiMzk4ZWFjNTAxYTMxYmQ2YWQyMDExZTM2MTMzYTEiLCJkZXN0aW5hdGlvbk5ldHdvcmsiOiJuZWFyOm1haW5uZXQiLCJkZXN0aW5hdGlvblJlY2lwaWVudCI6Im1lcmNoYW50Lm5lYXIiLCJtaW5BbW91bnRJbiI6IjEwMDAwMDAiLCJvcmlnaW5OZXR3b3JrIjoiZWlwMTU1OjQyMTYxIiwicmVmdW5kVG8iOiIweDI1MjdEMDI1OTlCYTY0MWMxOUZFYTc5M2NEMEY5YTZlODQ1N0MzMTciLCJzZXR0bGVtZW50QmFja2VuZCI6Im5lYXItaW50ZW50cyIsInNsaXBwYWdlVG9sZXJhbmNlIjoxMDAsInRpbWVFc3RpbWF0ZSI6MTIwfSwicmVjaXBpZW50IjoiMHg3NmI0YzU2MDg1RUQxMzZhODc0NEQ1MmJFOTU2Mzk2NjI0YTczMEU4In0\", expires=\"2026-03-10T20:58:00Z\"",
+      "tests": {
+        "parse": true,
+        "format": "exact",
+        "roundtrip": true
+      }
+    },
+    {
+      "name": "bitcoin",
+      "description": "Preserve the bitcoin quote, null memo, exact output and minimum deposit.",
+      "tags": [
+        "happy-path"
+      ],
+      "adapters": [
+        "typescript",
+        "rust",
+        "python",
+        "go"
+      ],
+      "object": {
+        "id": "ch_bitcoin",
+        "realm": "api.example.com",
+        "method": "nearintents",
+        "intent": "charge",
+        "request": {
+          "amount": "38000",
+          "currency": "bip122:000000000019d6689c085ae165831e93/slip44:0",
+          "recipient": "bc1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh",
+          "methodDetails": {
+            "originNetwork": "bip122:000000000019d6689c085ae165831e93",
+            "destinationNetwork": "near:mainnet",
+            "destinationAsset": "near:mainnet/nep141:17208628f84f5d6ad33f0da3bbbeb27ffcb398eac501a31bd6ad2011e36133a1",
+            "destinationRecipient": "merchant.near",
+            "amountOut": "1000000",
+            "minAmountIn": "37500",
+            "depositMemo": null,
+            "slippageTolerance": 150,
+            "timeEstimate": 1800,
+            "refundTo": "bc1qm34lsc65zpw79lxes69zkqmk6ee3ewf0j77s3h",
+            "settlementBackend": "near-intents",
+            "credentialTypes": [
+              "hash"
+            ]
+          }
+        },
+        "expires": "2026-03-10T22:00:00Z"
+      },
+      "wire": "Payment id=\"ch_bitcoin\", realm=\"api.example.com\", method=\"nearintents\", intent=\"charge\", request=\"eyJhbW91bnQiOiIzODAwMCIsImN1cnJlbmN5IjoiYmlwMTIyOjAwMDAwMDAwMDAxOWQ2Njg5YzA4NWFlMTY1ODMxZTkzL3NsaXA0NDowIiwibWV0aG9kRGV0YWlscyI6eyJhbW91bnRPdXQiOiIxMDAwMDAwIiwiY3JlZGVudGlhbFR5cGVzIjpbImhhc2giXSwiZGVwb3NpdE1lbW8iOm51bGwsImRlc3RpbmF0aW9uQXNzZXQiOiJuZWFyOm1haW5uZXQvbmVwMTQxOjE3MjA4NjI4Zjg0ZjVkNmFkMzNmMGRhM2JiYmViMjdmZmNiMzk4ZWFjNTAxYTMxYmQ2YWQyMDExZTM2MTMzYTEiLCJkZXN0aW5hdGlvbk5ldHdvcmsiOiJuZWFyOm1haW5uZXQiLCJkZXN0aW5hdGlvblJlY2lwaWVudCI6Im1lcmNoYW50Lm5lYXIiLCJtaW5BbW91bnRJbiI6IjM3NTAwIiwib3JpZ2luTmV0d29yayI6ImJpcDEyMjowMDAwMDAwMDAwMTlkNjY4OWMwODVhZTE2NTgzMWU5MyIsInJlZnVuZFRvIjoiYmMxcW0zNGxzYzY1enB3NzlseGVzNjl6a3FtazZlZTNld2Ywajc3czNoIiwic2V0dGxlbWVudEJhY2tlbmQiOiJuZWFyLWludGVudHMiLCJzbGlwcGFnZVRvbGVyYW5jZSI6MTUwLCJ0aW1lRXN0aW1hdGUiOjE4MDB9LCJyZWNpcGllbnQiOiJiYzFxeHkya2dkeWdqcnNxdHpxMm4weXJmMjQ5M3A4M2trZmpoeDB3bGgifQ\", expires=\"2026-03-10T22:00:00Z\"",
+      "tests": {
+        "parse": true,
+        "format": "exact",
+        "roundtrip": true
+      }
+    }
+  ]
+}
