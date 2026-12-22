@@ -706,7 +706,7 @@ def requirements_from_xml(
                 prefixes[item] = (with_tables if anonymous else prose).digest()
                 if anonymous and (copies := twins[markup(item)]) > 1:
                     prefixes[item] += f":copies={copies}".encode()
-                if is_element(item) and item.tag != "section":
+                if is_element(item) and item.tag not in ("section", "references", "displayreference"):
                     token = b"\0element:" + markup(item).encode()
                     with_tables.update(token)
                     if item.tag not in TABLE_TAGS:
@@ -725,9 +725,7 @@ def requirements_from_xml(
 
     @cache
     def has_document_prose(container: ET.Element) -> bool:
-        return container.tag in ("middle", "back") and any(
-            is_element(item) and item.tag != "section" for item in container
-        )
+        return container.tag in ("middle", "back") and any(item.tag in BLOCK_TAGS for item in container)
 
     def block_context(block: ET.Element) -> str:
         """Share each enclosing path across its descendants, excluding the block itself."""
@@ -810,6 +808,10 @@ def requirements_from_xml(
 
     def count_table(table: ET.Element, section: str) -> int:
         """Keep field names from code spans in the key but ignore keywords inside code."""
+
+        def presence_label(cell: ET.Element) -> bool:
+            return normalize(read_cell(cell)[1]).rstrip("?: ").strip() == "REQUIRED"
+
         if table.tag == "texttable":
             headings = list(table.iter("ttcol"))
             cells = list(table.iter("c"))
@@ -829,12 +831,12 @@ def requirements_from_xml(
             # Some v3 fragments put the presence header in the body.
             # Require the field label too: a first data row such as
             # "amount | REQUIRED" must remain a requirement in its own right.
-            if include_tables and not headings and rows and parents[physical_rows[0]].tag == "tbody":
-                first = rows[0]
+            if include_tables and not headings:
+                first = next((row for row in rows if row and parents[parents[row[0]]].tag == "tbody"), [])
                 if (
                     len(first) > 1
                     and normalize(read_cell(first[0])[1]).casefold() == "field"
-                    and any(normalize(read_cell(cell)[1]) == "REQUIRED" for cell in first[1:])
+                    and any(presence_label(cell) for cell in first[1:])
                 ):
                     headings = first
 
@@ -849,7 +851,7 @@ def requirements_from_xml(
         labels: set[ET.Element] = set()
         affirmative: set[ET.Element] = set()
         if include_tables and len(headings) > 1:
-            candidates = [h for h in headings if normalize(read_cell(h)[1]) == "REQUIRED"]
+            candidates = [h for h in headings if presence_label(h)]
             if candidates:
                 presence = {"yes", "no", "true", "false", "optional", "required"}
 
@@ -888,31 +890,36 @@ def requirements_from_xml(
                 for cell in starts:
                     if cell in heading_cells or cell.tag not in ("td", "th", "c"):
                         continue
+                    # Footer summaries can carry their own normative prose,
+                    # but they do not describe the presence of a field.
+                    if cell.tag != "c" and parents[parents[cell]].tag == "tfoot":
+                        continue
                     value = presence_value(cell)
                     if value in absent:
                         value = "no"
                     # Keep the qualifier in the text. A negative with an exception
                     # ("no unless signed") still imposes a conditional obligation.
                     if match := re.match(
-                        r"^(yes|true|required|no|false|optional)(?: (?:if|when|for|unless|except) | ?[;,(.:/\u2013\u2014-])",
+                        r"^(yes|true|required|mandatory|no|false|optional)(?: (?:if|when|for|unless|except) | ?[;,(.:/\u2013\u2014-])",
                         value,
                     ):
                         # A later affirmative branch can qualify an initial negative:
                         # "no for guests; yes for members".
                         later_positive = re.search(
-                            r"(?:[;(,.:/\u2013\u2014-]|\b(?:but|or|and|otherwise)\b)\s*(?:yes|true|required)(?:$|\s|[;),.:/\u2013\u2014-])",
+                            r"(?:[;(,.:/\u2013\u2014-]|\b(?:but|or|and|otherwise)\b)\s*(?:yes|true|required|mandatory)(?:$|\s|[;),.:/\u2013\u2014-])",
                             value,
                         )
-                        alternate = re.search(r"(?<!\bnot)\s(?:yes|true|required) (?:for|when|if) ", value)
+                        alternate = re.search(r"(?<!\bnot)\s(?:yes|true|required|mandatory) (?:for|when|if) ", value)
                         exception = re.search(r"\b(?:unless|except)\b", value)
                         # Distinct paragraphs can supply opposite branches without punctuation.
                         positive_paragraph = any(
-                            re.match(r"^(yes|true|required)\b", presence_value(part)) for part in cell.findall("t")[1:]
+                            re.match(r"^(yes|true|required|mandatory)\b", presence_value(part))
+                            for part in cell.findall("t")[1:]
                         )
                         value = "yes" if exception or later_positive or alternate or positive_paragraph else match[1]
                     if value in presence:
                         values.append(bounds(cell))
-                        if value in ("yes", "true", "required"):
+                        if value in ("yes", "true", "required", "mandatory"):
                             positives[cell] = bounds(cell)
                     elif (
                         cell.tag != "th"

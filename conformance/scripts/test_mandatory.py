@@ -610,6 +610,47 @@ class MandatoryTests(unittest.TestCase):
         )
         self.assertEqual([r.text for r in self.extract_body(table)], ["id | yes"])
 
+    def test_appendix_rules_ignore_reference_list_edits(self) -> None:
+        def keys(citation: str, qualifier: str) -> list[str]:
+            xml = (
+                f"<rfc><back>{citation}{qualifier}<section anchor='appendix'>"
+                "<t>Clients MUST sign.</t><table><tbody><tr><td>id REQUIRED</td></tr></tbody></table>"
+                "</section></back></rfc>"
+            )
+            return [r.key for r in requirements_from_xml(xml, "", "draft.md", "example", include_tables=True)[0]]
+
+        references = '<references><reference anchor="BCP14"/></references><displayreference target="BCP14" to="14"/>'
+        for qualifier in ("", "<t>For clients only.</t>"):
+            self.assertEqual(keys("", qualifier), keys(references, qualifier))
+        self.assertNotEqual(keys(references, ""), keys(references, "<t>For clients only.</t>"))
+
+    def test_punctuated_presence_labels(self) -> None:
+        for label in ("REQUIRED?", "REQUIRED:", "REQUIRED ?"):
+            for body in (
+                f"<texttable><ttcol>Field</ttcol><ttcol>{label}</ttcol>"
+                "<c>id</c><c>yes</c><c>memo</c><c>No</c></texttable>",
+                f"<table><thead><tr><th>Field</th><th>{label}</th></tr></thead>"
+                "<tbody><tr><td>id</td><td>yes</td></tr><tr><td>memo</td><td>No</td></tr></tbody></table>",
+                f"<table><tbody><tr><th>Field</th><th>{label}</th></tr>"
+                "<tr><td>id</td><td>yes</td></tr><tr><td>memo</td><td>No</td></tr></tbody></table>",
+            ):
+                with self.subTest(body=body):
+                    self.assertEqual([r.text for r in self.extract_body(body)], ["id | yes"])
+
+    def test_footer_is_not_a_presence_value(self) -> None:
+        body = (
+            "<table><thead><tr><th>Field</th><th>REQUIRED</th></tr></thead>"
+            "<tbody><tr><td>proof</td><td>No for guests; mandatory for members</td></tr>"
+            "<tr><td>memo</td><td>no</td></tr></tbody>"
+            "<tfoot><tr><td>Total</td><td>One field</td></tr>"
+            "<tr><td>Note</td><td>Clients MUST sign.</td></tr></tfoot></table>"
+        )
+        rows = self.extract_body(body)
+        self.assertEqual(
+            [r.text for r in rows], ["proof | No for guests; mandatory for members", "Note | Clients MUST sign."]
+        )
+        self.assertEqual(rows[1].keywords, ["MUST"])
+
     def test_document_prose_qualifies_sections(self) -> None:
         def keys(actor: str) -> list[str]:
             xml = (
