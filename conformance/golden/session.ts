@@ -659,12 +659,18 @@ export async function sessionTopUp({ rpcUrl }: { rpcUrl: string }, key: Hex) {
 		challenge: next,
 		context: { action: 'topUp', channelId: open.channelId as Hex, descriptor: open.descriptor, additionalDepositRaw: '17' },
 	})
-	if (next.id === first.id || Credential.deserialize(top).challenge.id !== next.id)
-		throw new Error('Expected a fresh top-up challenge')
-	// Change only the echoed Challenge ID, then retry the unmodified Credential.
 	const decoded = Credential.deserialize<Record<string, unknown>>(top)
+	if (next.id === first.id || !isDeepStrictEqual(decoded.challenge, next))
+		throw new Error('Expected a fresh top-up Challenge echo')
 	checkWirePayload(decoded.payload, 'topUp', '17')
 	if (decoded.payload.channelId !== open.channelId) throw new Error('Wrong top-up channel')
+	// Keep the signed transaction fixed. Refusal must not spend it or fund the channel.
+	for (const payload of alteredChannels(decoded.payload)) {
+		const refused = await route(request(Credential.serialize({ ...decoded, payload })))
+		if (refused.status !== 402 || refused.challenge.status !== 402 || refused.challenge.headers.has('Payment-Receipt'))
+			throw new Error('Expected top-up refusal without a Receipt')
+		if (await read() !== deposits[0]) throw new Error('Refused top-up changed the deposit')
+	}
 	const unknown = Credential.serialize({ ...decoded, challenge: { ...decoded.challenge, id: 'unknown' } })
 	const refusal = await route(request(unknown))
 	if (refusal.status !== 402 || refusal.challenge.status !== 402 || refusal.challenge.headers.has('Payment-Receipt'))

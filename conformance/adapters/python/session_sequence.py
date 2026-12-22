@@ -747,8 +747,19 @@ async def session_top_up(data: dict, key: str) -> dict:
         _check_wire_payload(decoded.payload, "topUp", "17")
         if decoded.payload["channelId"] != cid:
             raise ValueError("Wrong top-up channel")
-        if fresh.id == first.id or decoded.challenge.id != fresh.id:
-            raise ValueError("Expected a fresh top-up challenge")
+        if fresh.id == first.id or decoded.challenge != fresh.to_echo():
+            raise ValueError("Expected a fresh top-up Challenge echo")
+        # Keep the signed transaction fixed, then retry the original after all refusals.
+        for mutation in _altered_channels(decoded.payload):
+            refused = await route(request(replace(decoded, payload=mutation).to_authorization()))
+            if (
+                refused.status != 402
+                or refused.challenge.status != 402
+                or "Payment-Receipt" in refused.challenge.headers
+            ):
+                raise ValueError("Expected top-up refusal without a Receipt")
+            if await deposit() != deposits[0]:
+                raise ValueError("Refused top-up changed the deposit")
         unknown = replace(decoded, challenge=replace(decoded.challenge, id="unknown")).to_authorization()
         refusal = await route(request(unknown))
         if refusal.status != 402 or refusal.challenge.status != 402 or "Payment-Receipt" in refusal.challenge.headers:
