@@ -1043,7 +1043,10 @@
     },
     "SubscriptionActivationInput": {
       "type": "object", "required": ["subscriptionId"], "additionalProperties": false,
-      "properties": { "subscriptionId": { "type": "string", "maxLength": 128 } }
+      "properties": {
+        "subscriptionId": { "type": "string", "maxLength": 128 },
+        "plan": { "enum": ["daily", "fortnightly"] }
+      }
     },
     "SubscriptionActivationOutput": {
       "type": "object", "required": ["activations", "active", "responses"], "additionalProperties": false,
