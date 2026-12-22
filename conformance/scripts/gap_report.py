@@ -683,7 +683,7 @@ def requirements_from_xml(
         return count
 
     def add_paragraph(
-        text: str, prose: str, section: str, anchor: str | None, links: list[tuple[str, str, str]]
+        text: str, prose: str, section: str, anchor: str | None, links: list[tuple[str, str, dict[str, str]]]
     ) -> None:
         line = source.locate(text, pi_line)
         for ial in LITERAL_IAL_RE.finditer(prose):
@@ -732,14 +732,14 @@ def requirements_from_xml(
         item kramdown-rfc wraps in paragraphs (<li><t>...</t></li>) has no text of its
         own, so its anchor goes to the paragraph that starts it.
         """
-        # A labeled link hides its destination from the display text. Bind
+        # Display text can hide a destination or a section within it. Bind
         # mandatory fallback keys to the ordered links in the enclosing block
         # without changing the legacy gap report or scanning URLs for keywords.
         links = (
             [
-                (node.tag, "".join(node.itertext()), node.get("target", ""))
+                (node.tag, "".join(node.itertext()), dict(sorted(node.attrib.items())))
                 for node in element.iter()
-                if node.tag in ("xref", "eref") and "".join(node.itertext())
+                if node.tag in ("xref", "eref")
             ]
             if include_tables
             else []

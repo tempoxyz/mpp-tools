@@ -2,7 +2,7 @@
   "vectors": {
     "vectors/tempo-session-settle.json#settle_signature_controls": [
       "tempo-session#signature-verification:d6980f58",
-      "tempo-session#signature-verification:c8a10c67",
+      "tempo-session#signature-verification:ba639377",
       "tempo-session#signature-verification:0d3deec9",
       "tempo-session#signature-verification:a262e53a",
       "tempo-session#signature-verification:b267865f",
@@ -10,71 +10,71 @@
     ],
     "vectors/tempo-session-settle.json#close_signature_controls": [
       "tempo-session#signature-verification:d6980f58",
-      "tempo-session#signature-verification:c8a10c67",
+      "tempo-session#signature-verification:ba639377",
       "tempo-session#signature-verification:0d3deec9",
       "tempo-session#signature-verification:a262e53a",
       "tempo-session#signature-verification:b267865f",
       "tempo-session#signature-verification:a828bd35"
     ],
     "vectors/mcp-payment-sequence.json#tools_call": [
-      "transport-mcp#signaling-payment-required:c5b47554",
+      "transport-mcp#signaling-payment-required:0781a7a4",
       "transport-mcp#challenge-structure:246709b9",
       "transport-mcp#challenge-structure:2df84653",
       "transport-mcp#challenge-structure:78bddde3",
       "transport-mcp#challenge-structure:7a236951",
-      "transport-mcp#successful-payment-response:c6d49e3a",
+      "transport-mcp#successful-payment-response:f3a58477",
       "transport-mcp#successful-payment-response:3ace4130",
       "transport-mcp#receipt-structure:ce94503c",
       "transport-mcp#receipt-structure:cd0fa79c",
       "transport-mcp#receipt-structure:f2419a50",
-      "transport-mcp#receipt-structure:93268225",
+      "transport-mcp#receipt-structure:f3c98858",
       "transport-mcp#receipt-structure:34c9c2ac",
       "transport-mcp#challenge-structure:119d0bf3",
-      "transport-mcp#challenge-structure:7eca8119",
+      "transport-mcp#challenge-structure:27eabaca",
       "transport-mcp#payment-verification-failure:9494c9e3",
-      "transport-mcp#challenge-binding:6566ef8e"
+      "transport-mcp#challenge-binding:afa1b7f3"
     ],
     "vectors/mcp-payment-race.json#tools_call": [
       "transport-mcp#replay-protection:085a5cc4"
     ],
     "vectors/mcp-payment-sequence.json#resources_read": [
-      "transport-mcp#signaling-payment-required:c5b47554",
+      "transport-mcp#signaling-payment-required:0781a7a4",
       "transport-mcp#challenge-structure:246709b9",
       "transport-mcp#challenge-structure:2df84653",
       "transport-mcp#challenge-structure:78bddde3",
       "transport-mcp#challenge-structure:7a236951",
-      "transport-mcp#successful-payment-response:c6d49e3a",
+      "transport-mcp#successful-payment-response:f3a58477",
       "transport-mcp#successful-payment-response:3ace4130",
       "transport-mcp#receipt-structure:ce94503c",
       "transport-mcp#receipt-structure:cd0fa79c",
       "transport-mcp#receipt-structure:f2419a50",
-      "transport-mcp#receipt-structure:93268225",
+      "transport-mcp#receipt-structure:f3c98858",
       "transport-mcp#receipt-structure:34c9c2ac",
       "transport-mcp#challenge-structure:119d0bf3",
-      "transport-mcp#challenge-structure:7eca8119",
+      "transport-mcp#challenge-structure:27eabaca",
       "transport-mcp#payment-verification-failure:9494c9e3",
-      "transport-mcp#challenge-binding:6566ef8e"
+      "transport-mcp#challenge-binding:afa1b7f3"
     ],
     "vectors/mcp-payment-race.json#resources_read": [
       "transport-mcp#replay-protection:085a5cc4"
     ],
     "vectors/mcp-payment-sequence.json#prompts_get": [
-      "transport-mcp#signaling-payment-required:c5b47554",
+      "transport-mcp#signaling-payment-required:0781a7a4",
       "transport-mcp#challenge-structure:246709b9",
       "transport-mcp#challenge-structure:2df84653",
       "transport-mcp#challenge-structure:78bddde3",
       "transport-mcp#challenge-structure:7a236951",
-      "transport-mcp#successful-payment-response:c6d49e3a",
+      "transport-mcp#successful-payment-response:f3a58477",
       "transport-mcp#successful-payment-response:3ace4130",
       "transport-mcp#receipt-structure:ce94503c",
       "transport-mcp#receipt-structure:cd0fa79c",
       "transport-mcp#receipt-structure:f2419a50",
-      "transport-mcp#receipt-structure:93268225",
+      "transport-mcp#receipt-structure:f3c98858",
       "transport-mcp#receipt-structure:34c9c2ac",
       "transport-mcp#challenge-structure:119d0bf3",
-      "transport-mcp#challenge-structure:7eca8119",
+      "transport-mcp#challenge-structure:27eabaca",
       "transport-mcp#payment-verification-failure:9494c9e3",
-      "transport-mcp#challenge-binding:6566ef8e"
+      "transport-mcp#challenge-binding:afa1b7f3"
     ],
     "vectors/mcp-payment-race.json#prompts_get": [
       "transport-mcp#replay-protection:085a5cc4"
@@ -152,8 +152,8 @@
       "tempo-session#wire-format:table:8ac3b2d1ded0"
     ],
     "vectors/tempo-session.json#protected_resource_invalid_payloads": [
-      "tempo-session#error-responses:2331e259",
-      "tempo-session#error-responses:e27707f9",
+      "tempo-session#error-responses:bb3e80fb",
+      "tempo-session#error-responses:cca56938",
       "tempo-session#fields:table:84a03e16cadf",
       "tempo-session#fields:table:4309206870d3",
       "tempo-session#fields:table:46f3fea2c47f",
@@ -283,8 +283,8 @@
       "discovery#relationship-to-the-402-challenge:7a4db39c"
     ],
     "vectors/tempo-session-access.json#channel_caller_roles": [
-      "tempo-session#open-payload:10f2aa5f",
-      "tempo-session#open-payload:5cce1b7e",
+      "tempo-session#open-payload:db4747be",
+      "tempo-session#open-payload:5e33169f",
       "tempo-session#close-payload:2061dbe8",
       "tempo-session#cooperative-close:ab02ac57",
       "tempo-session#cooperative-close:e0a430a4",

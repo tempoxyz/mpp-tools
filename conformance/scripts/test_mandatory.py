@@ -59,6 +59,8 @@ class MandatoryTests(unittest.TestCase):
 
     def test_changed_link_and_inherited_cell_invalidate_claim(self) -> None:
         for template in (
+            '<t>Clients MUST use <xref target="spec" section="{}"/>.</t>',
+            '<t>Clients MUST use <xref target="spec" section="{}">this procedure</xref>.</t>',
             '<t>Clients MUST use <xref target="{}">this procedure</xref>.</t>',
             '<t>Clients MUST use <eref target="https://example.com/{}">this procedure</eref>.</t>',
             '<table><tbody><tr><td rowspan="2">{}</td><td>optional</td></tr>'
