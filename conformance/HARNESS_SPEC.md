@@ -260,7 +260,7 @@ Required for vector conformance:
 | `tempo.proof.verify` | zero-amount Tempo proof credential plus AccountKeychain fixture | `{ "status": "success", "reference": string }` |
 | `stripe.external_id_binding` | Stripe request, credential payload, and PaymentIntent fixture | verification outcome |
 | `tempo.session.voucher_digest` | v2 channel ID, cumulative amount, escrow and chain ID | EIP-712 signing digest as lowercase prefixed hex; `format_error` outside uint96 |
-| `tempo.session.channel_id` | v2 descriptor fields, escrow address and chain ID | 32-byte channel ID as lowercase prefixed hex |
+| `tempo.session.channel_id` | v2 descriptor by default, or `sessionProtocol: "v1"` without operator or expiringNonceHash (TypeScript); both include escrow and chain ID | 32-byte channel ID as lowercase prefixed hex |
 | `tempo.charge.credential` | a Tempo charge challenge | `{ "payload": object, "source"?: string }` |
 | `tempo.charge.credential_node` | a Tempo charge challenge plus the runner's `rpcUrl` | `{ "payload": object, "source"?: string }`, compared as its decoded view |
 | `tempo.subscription.reuse` | cancellation, revocation, expiry or billing-period rollover | HTTP statuses, stored periods, Receipt IDs and ordered renewal and access events |
