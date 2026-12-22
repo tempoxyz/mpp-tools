@@ -610,6 +610,40 @@ class MandatoryTests(unittest.TestCase):
         )
         self.assertEqual([r.text for r in self.extract_body(table)], ["id | yes"])
 
+    def test_nested_table_does_not_consume_outer_rowspan(self) -> None:
+        body = (
+            '<table><tbody><tr><td rowspan="2">MUST</td><td>one'
+            "<table><tbody><tr><td>inner SHALL sign</td></tr></tbody></table>"
+            "</td></tr><tr><td>two</td></tr><tr><td>three</td></tr></tbody></table>"
+        )
+        self.assertCountEqual(
+            [r.text for r in self.extract_body(body)], ["MUST | one", "MUST | two", "inner SHALL sign"]
+        )
+
+    def test_conditions_across_adjacent_required_columns(self) -> None:
+        body = (
+            "<table><thead><tr><th>Field</th><th>REQUIRED</th><th>REQUIRED</th></tr></thead>"
+            '<tbody><tr><td colspan="3">Options</td></tr>'
+            '<tr><td>proof</td><td colspan="2">only if signed</td></tr>'
+            "<tr><td>memo</td><td>no</td><td>no</td></tr></tbody></table>"
+        )
+        self.assertEqual([r.text for r in self.extract_body(body)], ["proof | only if signed"])
+
+    def test_body_header_conditions_and_separate_affirmative_branches(self) -> None:
+        for value in (
+            "if signed",
+            "only when signed",
+            "no for guests — yes for members",
+            "<t>no for guests</t><t>yes for members</t>",
+        ):
+            with self.subTest(value=value):
+                body = (
+                    "<table><thead><tr><th>Field</th><th>REQUIRED</th></tr></thead>"
+                    f"<tbody><tr><td>proof</td><th>{value}</th></tr>"
+                    "<tr><td>memo</td><td>no</td></tr></tbody></table>"
+                )
+                self.assertEqual([r.text.split(" | ")[0] for r in self.extract_body(body)], ["proof"])
+
     def test_presence_column_ignores_body_subheadings(self) -> None:
         body = (
             '<table><thead><tr><th>Field</th><th colspan="2">REQUIRED</th></tr></thead>'

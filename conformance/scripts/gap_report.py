@@ -810,7 +810,12 @@ def requirements_from_xml(
             rows = [headings] + [cells[i : i + width] for i in range(0, len(cells), width)]
             read_cell = inline_text
         else:
-            physical_rows = list(table.iter("tr"))
+            # Nested tables have their own row groups and span lifetimes.
+            physical_rows = (
+                [row for group in table for row in ([group] if group.tag == "tr" else group.findall("tr"))]
+                if include_tables
+                else list(table.iter("tr"))
+            )
             headings = [cell for row in table.findall("./thead/tr") for cell in row if is_element(cell)]
             rows = [[cell for cell in row if is_element(cell)] for row in physical_rows]
             read_cell = cache(lambda cell: cell_text(cell, figure_prose=include_tables))
@@ -861,6 +866,7 @@ def requirements_from_xml(
                 values: list[tuple[int, int]] = []
                 positives: dict[ET.Element, tuple[int, int]] = {}
                 other: dict[ET.Element, tuple[int, int]] = {}
+                data_rows = {parents[cell] for cell in starts if cell.tag == "td"}
                 for cell in starts:
                     if cell in heading_cells or cell.tag not in ("td", "th", "c"):
                         continue
@@ -878,12 +884,20 @@ def requirements_from_xml(
                             value,
                         )
                         exception = re.search(r"\b(?:unless|except)\b", value)
-                        value = "yes" if exception or later_positive else match[1]
+                        # Distinct paragraphs can supply opposite branches without punctuation.
+                        positive_paragraph = any(
+                            re.match(r"^(yes|true|required)\b", presence_value(part)) for part in cell.findall("t")[1:]
+                        )
+                        value = "yes" if exception or later_positive or positive_paragraph else match[1]
                     if value in presence:
                         values.append(bounds(cell))
                         if value in ("yes", "true", "required"):
                             positives[cell] = bounds(cell)
-                    elif cell.tag != "th":
+                    elif (
+                        cell.tag != "th"
+                        or parents[cell] in data_rows
+                        or re.match(r"^(?:only )?(?:if|when|for|unless|except) ", value)
+                    ):
                         other[cell] = bounds(cell)
 
                 overlaps_value = interval_lookup(values)
@@ -891,15 +905,18 @@ def requirements_from_xml(
                 overlaps_label = interval_lookup(bounds(h) for h in labels)
                 affirmative.update(cell for cell, span in positives.items() if overlaps_label(*span))
 
-                # Keep an unknown value mandatory without promoting explicit
-                # negatives in other rows. Only inherit from a containing label:
-                # a divider spanning unrelated columns is not a presence value.
-                pending_labels = sorted((bounds(h) for h in labels), reverse=True)
-                furthest = 0
-                for cell, (left, right) in sorted(other.items(), key=lambda item: item[1]):
-                    while pending_labels and pending_labels[-1][0] <= left:
-                        furthest = max(furthest, pending_labels.pop()[1])
-                    if right <= furthest:
+                # Adjacent labels can jointly cover a merged condition. Never
+                # bridge a gap or include a divider spanning unrelated columns.
+                covered: list[tuple[int, int]] = []
+                for left, right in sorted(bounds(h) for h in labels):
+                    if covered and left <= covered[-1][1]:
+                        start, end = covered[-1]
+                        covered[-1] = (start, max(end, right))
+                    else:
+                        covered.append((left, right))
+                for cell, (left, right) in other.items():
+                    index = bisect_right(covered, left, key=lambda span: span[0]) - 1
+                    if index >= 0 and right <= covered[index][1]:
                         affirmative.add(cell)
         heading_prose = (
             " ".join(read_cell(cell)[1] for cell in headings if cell not in labels) if include_tables else ""
@@ -1066,6 +1083,14 @@ def requirements_from_xml(
                     read_rule_block(preamble, section, None)
             if tag in TABLE_TAGS:
                 table_rows += count_table(child, section)
+                if include_tables:
+                    # Scan the outer row groups once, including tables inside lists
+                    # or paragraphs, without rewalking descendants for each depth.
+                    for group in child:
+                        if group.tag in ("thead", "tbody", "tfoot", "tr", "c"):
+                            for nested in group.iter():
+                                if nested.tag in TABLE_TAGS:
+                                    table_rows += count_table(nested, section)
             if has_prose:
                 for postamble in child.findall("postamble"):
                     read_rule_block(postamble, section, None)
