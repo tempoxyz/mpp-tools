@@ -683,6 +683,167 @@
           "status": "invalidExpiry"
         }
       }
+    },
+    {
+      "name": "scope_noScopes",
+      "description": "Reject a signed grant that omits call restrictions.",
+      "tags": [
+        "subscription",
+        "tempo"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "periodUnit": "day",
+        "periodCount": "1",
+        "change": "noScopes"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "status": "rejected",
+          "periodSeconds": 86400
+        }
+      }
+    },
+    {
+      "name": "scope_wildcard",
+      "description": "Reject a signed grant that allows every selector on the token.",
+      "tags": [
+        "subscription",
+        "tempo"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "periodUnit": "day",
+        "periodCount": "1",
+        "change": "wildcard"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "status": "rejected",
+          "periodSeconds": 86400
+        }
+      }
+    },
+    {
+      "name": "scope_approve",
+      "description": "Reject a signed grant that grants approval instead of a transfer.",
+      "tags": [
+        "subscription",
+        "tempo"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "periodUnit": "day",
+        "periodCount": "1",
+        "change": "approve"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "status": "rejected",
+          "periodSeconds": 86400
+        }
+      }
+    },
+    {
+      "name": "scope_otherTarget",
+      "description": "Reject a signed grant that permits another target as well.",
+      "tags": [
+        "subscription",
+        "tempo"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "periodUnit": "day",
+        "periodCount": "1",
+        "change": "otherTarget"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "status": "rejected",
+          "periodSeconds": 86400
+        }
+      }
+    },
+    {
+      "name": "scope_anyRecipient",
+      "description": "Reject a signed grant that omits the recipient list.",
+      "tags": [
+        "subscription",
+        "tempo"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "periodUnit": "day",
+        "periodCount": "1",
+        "change": "anyRecipient"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "status": "rejected",
+          "periodSeconds": 86400
+        }
+      }
+    },
+    {
+      "name": "scope_extraRecipient",
+      "description": "Reject a signed grant that includes a second recipient.",
+      "tags": [
+        "subscription",
+        "tempo"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "periodUnit": "day",
+        "periodCount": "1",
+        "change": "extraRecipient"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "status": "rejected",
+          "periodSeconds": 86400
+        }
+      }
+    },
+    {
+      "name": "scope_extraSelector",
+      "description": "Reject a signed grant that adds approval alongside the allowed transfer.",
+      "tags": [
+        "subscription",
+        "tempo"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "periodUnit": "day",
+        "periodCount": "1",
+        "change": "extraSelector"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "status": "rejected",
+          "periodSeconds": 86400
+        }
+      }
     }
   ]
 }
