@@ -652,7 +652,18 @@ def requirements_from_xml(
         """Index each sibling list once, preserving mixed text around inline elements."""
         if child not in prefixes:
             parent = parents[child]
-            seed = json.dumps([parent.tag, parent.attrib, parent.text], sort_keys=True).encode()
+            # Source markers can split a text run at any character. Coalesce
+            # their tails into the preceding text without changing the XML.
+            runs: dict[ET.Element | None, list[str]] = {None: [parent.text or ""]}
+            previous = None
+            for sibling in parent:
+                if is_element(sibling):
+                    previous = sibling
+                    runs[previous] = []
+                if sibling.tail:
+                    runs[previous].append(sibling.tail)
+            lead = "".join(runs[None]) or None
+            seed = json.dumps([parent.tag, parent.attrib, lead], sort_keys=True).encode()
             # A prefix alone cannot distinguish the first of two identical
             # anonymous tables from the survivor after one is removed.
             twins = Counter(markup(item) for item in parent if item.tag in TABLE_TAGS and not item.get("anchor"))
@@ -669,8 +680,9 @@ def requirements_from_xml(
                     with_tables.update(token)
                     if item.tag not in TABLE_TAGS:
                         prose.update(token)
-                if item.tail and item.tail.strip():
-                    tail = b"\0tail:" + item.tail.encode()
+                text = "".join(runs.get(item, []))
+                if text.strip():
+                    tail = b"\0tail:" + text.encode()
                     prose.update(tail)
                     with_tables.update(tail)
         return prefixes[child]
@@ -694,7 +706,8 @@ def requirements_from_xml(
             block = parents[block]
         if block not in prose_contexts:
             prose_contexts[block] = block_context(block)
-        return prose_contexts[block]
+        # Same visible label, different link targets within this section.
+        return prose_contexts[block] + markup(element)
 
     def inherited_cells(table: ET.Element) -> dict[ET.Element, list[ET.Element]]:
         """Track vertical spans within each row group, without expanding column widths."""
@@ -743,7 +756,7 @@ def requirements_from_xml(
             read_cell = inline_text
         else:
             spans = inherited_cells(table) if include_tables else {}
-            headings = table.findall("./thead/tr/th")
+            headings = [cell for row in table.findall("./thead/tr") for cell in row if is_element(cell)]
             rows = [[*spans.get(row, []), *(cell for cell in row if is_element(cell))] for row in table.iter("tr")]
             read_cell = cell_text
 
@@ -759,6 +772,8 @@ def requirements_from_xml(
         if include_tables and len(headings) > 1:
             candidates = [h for h in headings if normalize(read_cell(h)[1]) == "REQUIRED"]
             if candidates:
+                heading_cells = set(headings)
+                presence = {"yes", "no", "true", "false", "optional", "required"}
                 starts = (
                     {cell: index for row in rows for index, cell in enumerate(row)}
                     if table.tag == "texttable"
@@ -773,11 +788,14 @@ def requirements_from_xml(
                         cell: normalize(read_cell(cell)[0]).lower()
                         for row in rows
                         for cell in row
-                        if cell.tag in ("td", "c")
+                        if cell.tag in ("td", "th", "c")
+                        and cell not in heading_cells
+                        # Body th cells may carry presence values or subheadings.
+                        and (cell.tag != "th" or normalize(read_cell(cell)[0]).lower() in presence)
                         and left <= starts.get(cell, -1)
                         and starts[cell] + max(1, int(cell.get("colspan", "1"))) <= right
                     }
-                    if values and set(values.values()) <= {"yes", "no", "true", "false", "optional", "required"}:
+                    if values and set(values.values()) <= presence:
                         labels.add(heading)
                         affirmative.update(
                             cell for cell, value in values.items() if value in ("yes", "true", "required")

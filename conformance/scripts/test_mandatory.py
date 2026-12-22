@@ -194,6 +194,13 @@ class MandatoryTests(unittest.TestCase):
         self.assertEqual(len(before), 2)
         self.assertEqual(before, after)
 
+    def test_line_markers_do_not_split_table_lead_in(self) -> None:
+        table = "<table><tbody><tr><td>id REQUIRED</td></tr></tbody></table>"
+        for prefix in ("", "<em>For</em>"):
+            original = self.extract_body(f"<t>{prefix} clients:{table}</t>")[0]
+            for lead in ("<?line 10?> clients:", " cli<?line 10?>ents:"):
+                self.assertEqual(self.extract_body(f"<t>{prefix}{lead}{table}</t>")[0].key, original.key)
+
     def test_qualifier_after_inline_element_changes_table_key(self) -> None:
         table = "<table><tbody><tr><td>id REQUIRED</td></tr></tbody></table>"
         for prefix in ("<em>For</em>", "<?line 10?>"):
@@ -221,6 +228,24 @@ class MandatoryTests(unittest.TestCase):
         ):
             rules = self.extract_body(body)
             self.assertEqual([r.text for r in rules if "REQUIRED" in r.keywords], ["id | yes"])
+
+    def test_required_column_uses_row_group_not_cell_tag(self) -> None:
+        for heading in ("td", "th"):
+            body = (
+                f"<table><thead><tr><th>Field</th><{heading}>REQUIRED</{heading}></tr></thead>"
+                "<tbody><tr><th>id</th><th>yes</th></tr>"
+                "<tr><td>note</td><td>no</td></tr></tbody></table>"
+            )
+            self.assertEqual([r.text for r in self.extract_body(body)], ["id | yes"])
+
+    def test_equal_labels_in_one_section_have_independent_targets(self) -> None:
+        first, second = self.extract_body(
+            '<t>Clients MUST follow <xref target="open">the procedure</xref>.</t>'
+            '<t>Clients MUST follow <xref target="close">the procedure</xref>.</t>'
+        )
+        self.assertEqual(first.text, second.text)
+        rows = audit([first, second], [Claim("case", [first.key], flow_mode="raw_http")], Ledger(vectors={}), {})
+        self.assertEqual([row["status"] for row in rows], ["claimed", "open"])
 
     def test_required_column_survives_unrelated_spans(self) -> None:
         body = (
