@@ -326,6 +326,9 @@ class MandatoryTests(unittest.TestCase):
             "no for guests; yes for members",
             "optional when public, required when private",
             "false if anonymous but true if signed",
+            "No, except for signed requests",
+            "optional (except when renewed)",
+            "false for guests except administrators",
         ):
             value = clause
             for body in (
@@ -347,6 +350,7 @@ class MandatoryTests(unittest.TestCase):
             ("required — when signed", "optional — when signed"),
             ("no; yes for members", "no."),
             ("no, unless signed", "no (optional)"),
+            ("no except for members", "no for guests"),
         ):
             with self.subTest(positive=positive):
                 body = (
