@@ -865,10 +865,10 @@ def requirements_from_xml(
                     if cell in heading_cells or cell.tag not in ("td", "th", "c"):
                         continue
                     value = presence_value(cell)
-                    # Preserve the qualification in the row text. Only the
-                    # leading presence token determines column membership.
+                    # Keep the qualifier in the text. A negative with an exception
+                    # ("no unless signed") still imposes a conditional obligation.
                     if match := re.match(r"^(yes|true|required|no|false|optional) (if|when|for|unless) ", value):
-                        value = match[1]
+                        value = "yes" if match[2] == "unless" else match[1]
                     if value in presence:
                         values.append(bounds(cell))
                         if value in ("yes", "true", "required"):
