@@ -1,0 +1,248 @@
+{
+  "version": "1.0.0",
+  "spec_ref": "draft-evm-session-00, draft-hedera-session-00 and draft-tempo-session-00: Insufficient Balance During Streaming",
+  "description": "Use the Tempo SSE codec to check the common event shape against EVM and Hedera channel examples, not method-specific SDK support.",
+  "commands": {
+    "operation": "tempo.session.need_voucher"
+  },
+  "scenarios": [
+    {
+      "name": "evm_fields",
+      "description": "Preserve all four strings at the exact deposit boundary.",
+      "tags": [
+        "session"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "block": "event: payment-need-voucher\ndata: {\"channelId\":\"0xb42db763ae02f1701b18e1b5ce28213e905f107ee2f6d875b293281c00238346\",\"acceptedCumulative\":\"9007199254740992\",\"requiredCumulative\":\"9007199254740993\",\"deposit\":\"9007199254740993\"}"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "event": {
+            "channelId": "0xb42db763ae02f1701b18e1b5ce28213e905f107ee2f6d875b293281c00238346",
+            "acceptedCumulative": "9007199254740992",
+            "requiredCumulative": "9007199254740993",
+            "deposit": "9007199254740993"
+          }
+        }
+      }
+    },
+    {
+      "name": "hedera_fields",
+      "description": "Preserve all four strings one unit above deposit across multiple data lines.",
+      "tags": [
+        "session"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "block": "event: payment-need-voucher\r\ndata: {\"channelId\":\"0x9ddd264c8369364a6c9adfe971fb80ec519f4d028c65854e733645d8d59a7e3c\",\r\ndata: \"acceptedCumulative\":\"9007199254740992\",\r\ndata: \"requiredCumulative\":\"9007199254740994\",\r\ndata: \"deposit\":\"9007199254740993\"}"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "event": {
+            "channelId": "0x9ddd264c8369364a6c9adfe971fb80ec519f4d028c65854e733645d8d59a7e3c",
+            "acceptedCumulative": "9007199254740992",
+            "requiredCumulative": "9007199254740994",
+            "deposit": "9007199254740993"
+          }
+        }
+      }
+    },
+    {
+      "name": "missing_channelId",
+      "description": "A voucher request without channelId is incomplete.",
+      "tags": [
+        "session"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "block": "event: payment-need-voucher\ndata: {\"acceptedCumulative\":\"9007199254740992\",\"requiredCumulative\":\"9007199254740994\",\"deposit\":\"9007199254740993\"}"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "event": null
+        }
+      }
+    },
+    {
+      "name": "numeric_channelId",
+      "description": "Do not coerce numeric channelId to a string.",
+      "tags": [
+        "session"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "block": "event: payment-need-voucher\ndata: {\"channelId\":1,\"acceptedCumulative\":\"9007199254740992\",\"requiredCumulative\":\"9007199254740994\",\"deposit\":\"9007199254740993\"}"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "event": null
+        }
+      }
+    },
+    {
+      "name": "missing_acceptedCumulative",
+      "description": "A voucher request without acceptedCumulative is incomplete.",
+      "tags": [
+        "session"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "block": "event: payment-need-voucher\ndata: {\"channelId\":\"0x9ddd264c8369364a6c9adfe971fb80ec519f4d028c65854e733645d8d59a7e3c\",\"requiredCumulative\":\"9007199254740994\",\"deposit\":\"9007199254740993\"}"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "event": null
+        }
+      }
+    },
+    {
+      "name": "numeric_acceptedCumulative",
+      "description": "Do not coerce numeric acceptedCumulative to a string.",
+      "tags": [
+        "session"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "block": "event: payment-need-voucher\ndata: {\"channelId\":\"0x9ddd264c8369364a6c9adfe971fb80ec519f4d028c65854e733645d8d59a7e3c\",\"acceptedCumulative\":1,\"requiredCumulative\":\"9007199254740994\",\"deposit\":\"9007199254740993\"}"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "event": null
+        }
+      }
+    },
+    {
+      "name": "missing_requiredCumulative",
+      "description": "A voucher request without requiredCumulative is incomplete.",
+      "tags": [
+        "session"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "block": "event: payment-need-voucher\ndata: {\"channelId\":\"0x9ddd264c8369364a6c9adfe971fb80ec519f4d028c65854e733645d8d59a7e3c\",\"acceptedCumulative\":\"9007199254740992\",\"deposit\":\"9007199254740993\"}"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "event": null
+        }
+      }
+    },
+    {
+      "name": "numeric_requiredCumulative",
+      "description": "Do not coerce numeric requiredCumulative to a string.",
+      "tags": [
+        "session"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "block": "event: payment-need-voucher\ndata: {\"channelId\":\"0x9ddd264c8369364a6c9adfe971fb80ec519f4d028c65854e733645d8d59a7e3c\",\"acceptedCumulative\":\"9007199254740992\",\"requiredCumulative\":1,\"deposit\":\"9007199254740993\"}"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "event": null
+        }
+      }
+    },
+    {
+      "name": "missing_deposit",
+      "description": "A voucher request without deposit is incomplete.",
+      "tags": [
+        "session"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "block": "event: payment-need-voucher\ndata: {\"channelId\":\"0x9ddd264c8369364a6c9adfe971fb80ec519f4d028c65854e733645d8d59a7e3c\",\"acceptedCumulative\":\"9007199254740992\",\"requiredCumulative\":\"9007199254740994\"}"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "event": null
+        }
+      }
+    },
+    {
+      "name": "numeric_deposit",
+      "description": "Do not coerce numeric deposit to a string.",
+      "tags": [
+        "session"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "block": "event: payment-need-voucher\ndata: {\"channelId\":\"0x9ddd264c8369364a6c9adfe971fb80ec519f4d028c65854e733645d8d59a7e3c\",\"acceptedCumulative\":\"9007199254740992\",\"requiredCumulative\":\"9007199254740994\",\"deposit\":1}"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "event": null
+        }
+      }
+    },
+    {
+      "name": "array",
+      "description": "Event data must be an object.",
+      "tags": [
+        "session"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "block": "event: payment-need-voucher\ndata: [{\"channelId\":\"0x9ddd264c8369364a6c9adfe971fb80ec519f4d028c65854e733645d8d59a7e3c\",\"acceptedCumulative\":\"9007199254740992\",\"requiredCumulative\":\"9007199254740994\",\"deposit\":\"9007199254740993\"}]"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "event": null
+        }
+      }
+    },
+    {
+      "name": "message",
+      "description": "A message with the same fields is not a voucher request.",
+      "tags": [
+        "session"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "block": "event: message\ndata: {\"channelId\":\"0x9ddd264c8369364a6c9adfe971fb80ec519f4d028c65854e733645d8d59a7e3c\",\"acceptedCumulative\":\"9007199254740992\",\"requiredCumulative\":\"9007199254740994\",\"deposit\":\"9007199254740993\"}"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "event": null
+        }
+      }
+    }
+  ]
+}

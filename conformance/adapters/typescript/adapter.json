@@ -52,6 +52,7 @@
     "tempo.charge.sponsored_node",
     "tempo.charge.credential_node",
     "tempo.subscription.activation",
+    "tempo.session.need_voucher",
     "tempo.subscription.terms",
     "tempo.receipt.verify",
     "tempo.session.access_node",

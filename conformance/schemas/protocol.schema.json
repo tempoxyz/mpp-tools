@@ -27,6 +27,7 @@
         "tempo.fee_payer.cosign",
         "tempo.charge.validate_transaction",
         "tempo.subscription.activation",
+        "tempo.session.need_voucher",
         "tempo.subscription.terms",
         "tempo.receipt.verify",
         "tempo.session.access_node",
@@ -1063,6 +1064,25 @@
             "hasChallenge": { "type": "boolean" }, "receipt": { "type": ["object", "null"] }
           }
         } }
+      }
+    },
+    "NeedVoucherInput": {
+      "type": "object", "required": ["block"], "additionalProperties": false,
+      "properties": { "block": { "type": "string", "maxLength": 4096 } }
+    },
+    "NeedVoucherOutput": {
+      "type": "object", "required": ["event"], "additionalProperties": false,
+      "properties": {
+        "event": {
+          "type": ["object", "null"],
+          "required": ["channelId", "acceptedCumulative", "requiredCumulative", "deposit"],
+          "properties": {
+            "channelId": { "type": "string" },
+            "acceptedCumulative": { "type": "string" },
+            "requiredCumulative": { "type": "string" },
+            "deposit": { "type": "string" }
+          }
+        }
       }
     },
     "SubscriptionTermsInput": {

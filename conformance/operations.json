@@ -282,6 +282,14 @@
       "comparison": "exact",
       "description": "Race a signed subscription activation, replay it and inspect HTTP cache policy and stored state."
     },
+    "tempo.session.need_voucher": {
+      "category": "vector",
+      "inputRef": "protocol.schema.json#/$defs/NeedVoucherInput",
+      "successRef": "protocol.schema.json#/$defs/NeedVoucherOutput",
+      "errorTypes": ["verification_error"],
+      "comparison": "exact",
+      "description": "Parse one SSE block with the Tempo SDK and return the payment-need-voucher data or null."
+    },
     "tempo.subscription.terms": {
       "category": "vector",
       "inputRef": "protocol.schema.json#/$defs/SubscriptionTermsInput",
