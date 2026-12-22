@@ -253,7 +253,7 @@ Required for vector conformance:
 | `tempo.charge.validate_transaction` | fee-payer transaction params, sponsor config, challenge and request | `{ "mode": "pull", "payer": string }` |
 | `tempo.subscription.activation` | synthetic settlement `subscriptionId`, optional `plan` and either `challengeExpires` or `settlement` | activation count, stored ID and responses to the initial request, concurrent attempts and replay |
 | `tempo.session.need_voucher` | one SSE block, without its blank-line delimiter | `event` is the parsed payment-need-voucher data or null for any other result. Tests the shared field shape only, not server emission, pause or recovery. |
-| `tempo.subscription.terms` | billing period, optional subscriptionExpires and optional changed verification field or re-signed call scope | expiry rejection (schema or key conversion), period rejection (including inexact SDK conversion) or mapped seconds and verification outcome for an SDK-issued grant |
+| `tempo.subscription.terms` | billing period, optional subscriptionExpires and either a six-decimal amount fixture or an optional changed grant field | expiry rejection (schema or key conversion), period rejection (including inexact SDK conversion) or mapped seconds and verification outcome for an SDK-issued grant; amount fixtures also return the request amount and signed limit in base units |
 | `tempo.receipt.verify` | Tempo credential plus receipt fixture | `{ "status": "success", "reference": string }` |
 | `tempo.session.sequence` | deposit and ordered voucher or charge steps | outcome, highest voucher, spend and units after each step |
 | `tempo.receipt.verify_sequence` | ordered `steps`, each a `tempo.receipt.verify` input | `{ "results": StepResult[] }` |
