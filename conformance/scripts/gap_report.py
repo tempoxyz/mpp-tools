@@ -845,16 +845,19 @@ def requirements_from_xml(
         heading_prose = (
             " ".join(read_cell(cell)[1] for cell in headings if cell not in labels) if include_tables else ""
         )
+        # A heading can be much longer than the rows it qualifies. Only
+        # inherit its parsed keywords, not the full text, in each body row.
+        heading_keywords = keywords_in(heading_prose)
         count = 0
         for position, elements in enumerate(rows):
             row = [read_cell(cell) for cell in elements]
             prose = " ".join(pair[1] for cell, pair in zip(elements, row, strict=True) if cell not in labels)
+            keywords = set(keywords_in(prose))
             if any(cell not in heading_cells for cell in elements):
-                if heading_prose:
-                    prose = f"{heading_prose} {prose}"
+                keywords.update(heading_keywords)
                 if affirmative.intersection(elements):
-                    prose = f"REQUIRED {prose}"
-            if not keywords_in(prose):
+                    keywords.add("REQUIRED")
+            if not keywords:
                 continue
             count += 1
             if include_tables:
@@ -868,7 +871,7 @@ def requirements_from_xml(
                         line=pi_line,
                         section=section,
                         text=text,
-                        keywords=keywords_in(prose),
+                        keywords=sorted(keywords),
                         fallback_key=f"{draft}#{section}:table:{digest}",
                     )
                 )

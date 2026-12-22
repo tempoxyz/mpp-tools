@@ -289,6 +289,24 @@ class MandatoryTests(unittest.TestCase):
             )
             self.assertEqual([r.text for r in self.extract_body(body)], ["amount | yes"])
 
+    def test_heading_keywords_are_scanned_once_for_all_body_rows(self) -> None:
+        from unittest.mock import patch
+
+        from gap_report import keywords_in
+
+        heading = "Terms " * 500 + "MUST NOT"
+        body = (
+            f"<table><thead><tr><th>{heading}</th></tr></thead><tbody>"
+            + "<tr><td>SHALL verify</td></tr>" * 50
+            + "</tbody></table>"
+        )
+        with patch("gap_report.keywords_in", wraps=keywords_in) as scan:
+            rules = self.extract_body(body)
+            self.assertEqual(len(rules), 51)
+            self.assertEqual(rules[0].keywords, ["MUST NOT"])
+            self.assertTrue(all(row.keywords == ["MUST NOT", "SHALL"] for row in rules[1:]))
+            self.assertLessEqual(sum(len(call.args[0]) for call in scan.call_args_list), 3 * len(body))
+
     def test_presence_cells_are_not_reparsed_per_heading(self) -> None:
         from unittest.mock import patch
 
