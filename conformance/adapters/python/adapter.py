@@ -1485,6 +1485,8 @@ async def create_tempo_charge_credential(input_value: dict):
             return adapter_error(str(exc), "generation_error")
 
     credential = Credential.from_authorization(serialized)
+    if credential.challenge != challenge.to_echo():
+        return adapter_error("Incorrect Tempo challenge echo", "generation_error")
     payload = dict(credential.payload)
     signature = payload.get("signature")
     if isinstance(signature, str) and len(signature) == 132:
@@ -1540,6 +1542,8 @@ async def create_tempo_charge_credential_node(input_value: dict):
     except Exception as exc:
         return adapter_error(str(exc), "generation_error")
     credential = Credential.from_authorization(serialized)
+    if credential.challenge != challenge.to_echo():
+        return adapter_error("Incorrect Tempo challenge echo", "generation_error")
     value = {"payload": dict(credential.payload)}
     source = credential.source
     if isinstance(source, str):
