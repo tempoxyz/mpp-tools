@@ -643,21 +643,13 @@ def requirements_from_xml(
             rows = [headings] + [cells[i : i + width] for i in range(0, len(cells), width)]
             read_cell = inline_text
         else:
-            headings = list(table.iter("th"))
             rows = [[cell for cell in row if is_element(cell)] for row in table.iter("tr")]
             read_cell = cell_text
 
-        # Identical display text can describe a different obligation under
-        # another column heading or caption. Bind claims to the rendered cells
-        # and their context, not the row position or a joined display string.
-        def rendered(elements: list[ET.Element]) -> list[str]:
-            return [ET.tostring(element, encoding="unicode").rstrip() for element in elements]
-
-        context = [table.get("anchor"), table.get("title"), rendered(table.findall("name")), rendered(headings)]
-        # Spanning cells may give a later row its subject without appearing
-        # in that row. Require a fresh mapping after any edit to such a table.
-        if include_tables and any(cell.get("rowspan", "1") != "1" for cell in table.iter()):
-            context.append(rendered([table]))
+        # A preamble, divider, or spanning cell can change the meaning of
+        # another row. Fingerprint the entire table once; any edit requires
+        # reviewing its mappings. Keep the row identity independent of ordinals.
+        context = hashlib.sha256(ET.tostring(table).rstrip()).hexdigest() if include_tables else None
         count = 0
         for elements in rows:
             row = [read_cell(cell) for cell in elements]
@@ -667,7 +659,7 @@ def requirements_from_xml(
             count += 1
             if include_tables:
                 text = normalize(" | ".join(cell[0] for cell in row))
-                identity = json.dumps([context, rendered(elements)])
+                identity = json.dumps([context, [ET.tostring(cell, encoding="unicode").rstrip() for cell in elements]])
                 digest = hashlib.sha256(identity.encode()).hexdigest()[:12]
                 requirements.append(
                     Requirement(

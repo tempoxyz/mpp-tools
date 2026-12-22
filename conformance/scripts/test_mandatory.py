@@ -96,6 +96,28 @@ class MandatoryTests(unittest.TestCase):
             self.assertEqual(original.text, changed.text)
             self.assertNotEqual(original.key, changed.key)
 
+    def test_table_context_invalidates_unchanged_row(self) -> None:
+        def extract(body: str) -> Requirement:
+            xml = f'<rfc><middle><section anchor="terms">{body}</section></middle></rfc>'
+            return requirements_from_xml(xml, "", "draft.md", "example", include_tables=True)[0][0]
+
+        legacy = "<texttable><preamble>{}</preamble><ttcol>Field</ttcol><c>amount REQUIRED</c></texttable>"
+        grouped = (
+            '<table><tbody><tr><td colspan="2">Client</td></tr><tr><td>amount</td><td>{}</td></tr></tbody>'
+            '<tbody><tr><td colspan="2">Server</td></tr><tr><td>amount</td><td>{}</td></tr></tbody></table>'
+        )
+        for old, new in (
+            (legacy.format("Client"), legacy.format("Server")),
+            (grouped.format("REQUIRED", "optional"), grouped.format("optional", "REQUIRED")),
+        ):
+            with self.subTest(original=old):
+                before, after = extract(old), extract(new)
+                self.assertEqual(before.text, after.text)
+                self.assertNotEqual(before.key, after.key)
+                claim = Claim("case", [before.key], flow_mode="raw_http")
+                with self.assertRaisesRegex(ValueError, "unknown fixture references"):
+                    audit([after], [claim], Ledger(vectors={"case": [before.key]}), {})
+
     def test_nested_rule_changes_key(self) -> None:
         keys = set()
         for verb in ("accept", "reject"):
