@@ -558,7 +558,7 @@ Required for flow conformance:
 
 | Operation | Input | Output |
 |---|---|---|
-| `http.payment_redirect` | initial scheme and optional redirect scheme and status | ordered synthetic requests, credential calls and outcome with HTTPS enforcement enabled |
+| `http.payment_redirect` | initial scheme, optional redirect scheme and status, optional relay (Payment first, last or stripped) | ordered synthetic requests, credential calls and outcome with HTTPS enforcement enabled |
 | `http.payment_request` | normalized HTTP request plus payment config | normalized HTTP response |
 
 The built-in flow runner owns the end-to-end 402 state machine and calls the vector operations above to parse challenges, format credentials, and parse receipts.

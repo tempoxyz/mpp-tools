@@ -1451,6 +1451,7 @@ async function mcpChoice({ supported }: McpChoice): Promise<AdapterResponse> {
 }
 
 type PaymentRedirect = {
+	relay?: 'first' | 'last' | 'stripped'
 	start: 'http' | 'https'
 	redirect?: 'http' | 'https'
 	status?: 301 | 302 | 303 | 307 | 308
@@ -1470,23 +1471,41 @@ async function runPaymentRedirect(input: PaymentRedirect): Promise<AdapterRespon
 			const request = new Request(url, init)
 			const paid = request.headers.has('Authorization') || request.headers.has('Payment-Authorization')
 			requests.push((paid ? 'paid ' : 'unpaid ') + request.url)
-			if (paid) return new Response(null, { status: 200 })
+			if (paid) {
+				if (input.relay) {
+					const value = request.headers.get('Authorization')
+					if (!value) throw new Error('Missing payment authorization')
+					const echoed = Credential.deserialize(value).challenge
+					if (echoed.id !== 'offer' || echoed.realm !== 'shop.example' ||
+						!isDeepStrictEqual(echoed.request, { amount: '1', currency: 'USD', recipient: 'shop' }))
+						throw new Error('Incorrect forwarded offer')
+				}
+				return new Response(null, { status: 200 })
+			}
 			if (input.redirect && requests.length === 1)
 				return Response.redirect(input.redirect + '://shop.example/paid', input.status)
-			return new Response(null, {
-				status: 402,
-				headers: { 'WWW-Authenticate': 'Payment id="offer", realm="shop.example", method="tempo", intent="charge", request="' + offer + '"' },
-			})
+			const payment = 'Payment id="offer", realm="shop.example", method="tempo", intent="charge", request="' + offer + '"'
+			if (!input.relay) return new Response(null, { status: 402, headers: { 'WWW-Authenticate': payment } })
+			// An intermediary can combine authentication fields and replace the body.
+			const headers = new Headers({ Via: '1.1 edge, 2 gateway' })
+			if (input.relay === 'first') headers.append('WWW-Authenticate', payment)
+			headers.append('WWW-Authenticate', 'Basic realm="accounts, members"')
+			if (input.relay === 'last') headers.append('WWW-Authenticate', payment)
+			return new Response('Gateway: payment required', { status: 402, headers })
 		},
 	})
 	currentHttpPayment = state
 	try {
 		const prepared = await client.prepareRequest(input.start + '://shop.example/start')
+		if (input.relay === 'stripped' && !prepared.payment && prepared.response.status === 402)
+			return adapterSuccess({ outcome: 'unpaid', requests, credentialCalls: state.calls })
 		if (!prepared.payment || (await prepared.payment.pay()).status !== 200)
 			return adapterError('Expected paid retry', 'http_error')
 		return adapterSuccess({ outcome: 'paid', requests, credentialCalls: state.calls })
 	} catch (err) {
 		const message = err instanceof Error ? err.message : ''
+		if (input.relay === 'stripped' && message.startsWith('No method found for challenges:'))
+			return adapterSuccess({ outcome: 'unpaid', requests, credentialCalls: state.calls })
 		if (message.startsWith('Payment request refused HTTPS downgrade redirect to http://'))
 			return adapterSuccess({ outcome: 'downgrade', requests, credentialCalls: state.calls })
 		// mppx 0.22.17 and later refuse a plain-HTTP hop before sending it, not only before paying.
