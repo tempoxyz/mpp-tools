@@ -651,7 +651,11 @@ def requirements_from_xml(
             count += 1
             if include_tables:
                 text = normalize(" | ".join(cell[0] for cell in row))
-                digest = hashlib.sha256(text.encode()).hexdigest()[:12]
+                # A table anchor identifies its context, not any one requirement.
+                # Keep unanchored keys stable; never use table position as identity.
+                anchor = table.get("anchor")
+                identity = f"{anchor}\0{text}" if anchor else text
+                digest = hashlib.sha256(identity.encode()).hexdigest()[:12]
                 requirements.append(
                     Requirement(
                         draft=draft,

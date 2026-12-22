@@ -19,6 +19,24 @@ class MandatoryTests(unittest.TestCase):
             self.assertTrue(rules[0].key.startswith("example#terms:table:"))
             self.assertFalse(requirements_from_xml(xml, "", "draft.md", "example")[0])
 
+    def test_table_anchors_distinguish_repeated_fields(self) -> None:
+        def extract(*names: str) -> list[Requirement]:
+            tables = "".join(
+                f'<texttable anchor="{name}"><ttcol>Field</ttcol><c>amount REQUIRED</c></texttable>' for name in names
+            )
+            xml = f'<rfc><middle><section anchor="terms">{tables}</section></middle></rfc>'
+            return requirements_from_xml(xml, "", "draft.md", "example", include_tables=True)[0]
+
+        first, second = extract("offer", "credential")
+        self.assertNotEqual(first.key, second.key)
+        self.assertEqual(extract("credential")[0].key, second.key)
+        ledger = Ledger(vectors={"case": [first.key]})
+        claim = Claim("case", [first.key], flow_mode="raw_http")
+        rows = audit([first, second], [claim], ledger, {})
+        self.assertEqual([r["status"] for r in rows], ["claimed", "open"])
+        with self.assertRaisesRegex(ValueError, "unknown fixture references"):
+            audit([second], [claim], ledger, {})
+
     def test_nested_rule_changes_key(self) -> None:
         keys = set()
         for verb in ("accept", "reject"):
