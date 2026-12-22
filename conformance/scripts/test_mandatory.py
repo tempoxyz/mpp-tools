@@ -267,6 +267,18 @@ class MandatoryTests(unittest.TestCase):
         )
         self.assertEqual([r.text for r in self.extract_body(table)], ["id | yes"])
 
+    def test_presence_column_ignores_body_subheadings(self) -> None:
+        body = (
+            '<table><thead><tr><th>Field</th><th colspan="2">REQUIRED</th></tr></thead>'
+            '<tbody><tr><th>Role</th><th colspan="2">Clients</th></tr>'
+            "<tr><td>id</td><td>yes</td><td>no</td></tr>"
+            '<tr><td>hint</td><td colspan="2">no</td></tr>'
+            '<tr><th>Other</th><th colspan="2">MUST verify</th></tr></tbody></table>'
+        )
+        rows = self.extract_body(body)
+        self.assertEqual([r.text for r in rows], ["id | yes | no", "Other | MUST verify"])
+        self.assertEqual(rows[1].keywords, ["MUST"])
+
     def test_labeled_target_change_invalidates_exemption(self) -> None:
         body = '<t>Clients MUST follow <xref target="{}">the verification procedure</xref>.</t>'
         original = self.extract_body(body.format("first"))[0]

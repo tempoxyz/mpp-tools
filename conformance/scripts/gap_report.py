@@ -773,7 +773,7 @@ def requirements_from_xml(
                         cell: normalize(read_cell(cell)[0]).lower()
                         for row in rows
                         for cell in row
-                        if cell not in headings
+                        if cell.tag in ("td", "c")
                         and left <= starts.get(cell, -1)
                         and starts[cell] + max(1, int(cell.get("colspan", "1"))) <= right
                     }
