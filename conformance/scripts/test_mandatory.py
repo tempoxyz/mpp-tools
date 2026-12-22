@@ -257,6 +257,16 @@ class MandatoryTests(unittest.TestCase):
         )
         self.assertEqual([r.text for r in self.extract_body(table)], ["client | yes | no", "server | no | yes"])
 
+    def test_presence_values_merged_under_a_spanning_heading(self) -> None:
+        table = (
+            '<table><thead><tr><th>Field</th><th colspan="2">REQUIRED</th></tr></thead>'
+            '<tbody><tr><td colspan="3">Options</td></tr>'
+            '<tr><td>id</td><td colspan="2">yes</td></tr>'
+            "<tr><td>hint</td><td>no</td><td>no</td></tr>"
+            '<tr><td>note</td><td colspan="2">no</td></tr></tbody></table>'
+        )
+        self.assertEqual([r.text for r in self.extract_body(table)], ["id | yes"])
+
     def test_labeled_target_change_invalidates_exemption(self) -> None:
         body = '<t>Clients MUST follow <xref target="{}">the verification procedure</xref>.</t>'
         original = self.extract_body(body.format("first"))[0]

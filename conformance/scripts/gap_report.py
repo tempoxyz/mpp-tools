@@ -767,14 +767,15 @@ def requirements_from_xml(
                 for heading in candidates:
                     left = starts[heading]
                     right = left + max(1, int(heading.get("colspan", "1")))
-                    # A divider spanning the table isn't a presence value.
+                    # A merged value can cover several presence columns.
+                    # Ignore dividers extending outside the heading's range.
                     values = {
                         cell: normalize(read_cell(cell)[0]).lower()
                         for row in rows
                         for cell in row
                         if cell not in headings
-                        and cell.get("colspan", "1") == "1"
-                        and left <= starts.get(cell, -1) < right
+                        and left <= starts.get(cell, -1)
+                        and starts[cell] + max(1, int(cell.get("colspan", "1"))) <= right
                     }
                     if values and set(values.values()) <= {"yes", "no", "true", "false", "optional", "required"}:
                         labels.add(heading)
