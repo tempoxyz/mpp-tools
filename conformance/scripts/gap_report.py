@@ -726,7 +726,7 @@ def requirements_from_xml(
 
     @cache
     def has_document_prose(container: ET.Element) -> bool:
-        return container.tag in ("middle", "back") and any(item.tag in BLOCK_TAGS for item in container)
+        return container.tag in ("middle", "back", "rfc") and any(item.tag in BLOCK_TAGS for item in container)
 
     def block_context(block: ET.Element) -> str:
         """Share each enclosing path across its descendants, excluding the block itself."""
@@ -807,6 +807,12 @@ def requirements_from_xml(
                     releases.setdefault(number + height, []).append((column, end))
         return starts
 
+    # In a presence answer these words describe an absence or a past rule,
+    # not an additional obligation. Keep unrelated keywords in the same cell.
+    inactive_presence = re.compile(
+        r"\b(?:not|never|formerly|previously|once|no longer|no more)\s+(?:required|mandatory)\b", re.I
+    )
+
     def count_table(table: ET.Element, section: str) -> int:
         """Keep field names from code spans in the key but ignore keywords inside code."""
 
@@ -836,7 +842,7 @@ def requirements_from_xml(
                 first = next((row for row in rows if row and parents[parents[row[0]]].tag in ("tbody", "table")), [])
                 if (
                     len(first) > 1
-                    and normalize(read_cell(first[0])[1]).casefold() == "field"
+                    and normalize(read_cell(first[0])[1]).casefold() in {"field", "parameter", "name", "property"}
                     and any(presence_label(cell) for cell in first[1:])
                 ):
                     headings = first
@@ -851,6 +857,7 @@ def requirements_from_xml(
         heading_cells = set(headings)
         labels: set[ET.Element] = set()
         affirmative: set[ET.Element] = set()
+        negative: set[ET.Element] = set()
         if include_tables and len(headings) > 1:
             candidates = [h for h in headings if presence_label(h)]
             if candidates:
@@ -876,6 +883,7 @@ def requirements_from_xml(
                 # every heading it overlaps, including across column spans.
                 values: list[tuple[int, int]] = []
                 positives: dict[ET.Element, tuple[int, int]] = {}
+                negatives: dict[ET.Element, tuple[int, int]] = {}
                 other: dict[ET.Element, tuple[int, int]] = {}
                 # A row of subheadings can start with a td (e.g. Role | Clients).
                 # Identify the stub once per row rather than re-scanning for each cell.
@@ -884,7 +892,7 @@ def requirements_from_xml(
                     for row in rows
                     if row
                     and row[0].tag == "td"
-                    and presence_value(row[0]) in {"role", "field", "parameter", "name"}
+                    and presence_value(row[0]) == "role"
                     and any(cell.tag == "th" for cell in row[1:])
                 }
                 data_rows = {parents[cell] for cell in starts if cell.tag == "td"} - subheadings
@@ -896,7 +904,7 @@ def requirements_from_xml(
                     # but they do not describe the presence of a field.
                     if cell.tag != "c" and parents[parents[cell]].tag == "tfoot":
                         continue
-                    value = presence_value(cell)
+                    value = inactive_presence.sub("no", presence_value(cell))
                     if value in absent:
                         value = "no"
                     # Keep the qualifier in the text. A negative with an exception
@@ -923,6 +931,8 @@ def requirements_from_xml(
                         values.append(bounds(cell))
                         if value in positive_tokens:
                             positives[cell] = bounds(cell)
+                        else:
+                            negatives[cell] = bounds(cell)
                     elif (
                         cell.tag != "th"
                         or parents[cell] in data_rows
@@ -934,6 +944,7 @@ def requirements_from_xml(
                 labels.update(h for h in candidates if overlaps_value(*bounds(h)))
                 overlaps_label = interval_lookup(bounds(h) for h in labels)
                 affirmative.update(cell for cell, span in positives.items() if overlaps_label(*span))
+                negative.update(cell for cell, span in negatives.items() if overlaps_label(*span))
 
                 # Adjacent labels can jointly cover a merged condition. Never
                 # bridge a gap or include a divider spanning unrelated columns.
@@ -978,7 +989,10 @@ def requirements_from_xml(
             keywords = {word for word, n in inherited.items() if n > 0}
             pending = []
             for cell in elements:
-                words = set() if cell in labels else set(keywords_in(read_cell(cell)[1]))
+                prose = read_cell(cell)[1]
+                if cell in negative:
+                    prose = inactive_presence.sub(" ", prose)
+                words = set() if cell in labels else set(keywords_in(prose))
                 if cell in affirmative:
                     words.add("REQUIRED")
                 keywords.update(words)
@@ -1121,6 +1135,8 @@ def requirements_from_xml(
                             for nested in group.iter():
                                 if nested.tag in TABLE_TAGS:
                                     table_rows += count_table(nested, section)
+                                elif nested.tag in ("preamble", "postamble") and parents[nested].tag == "texttable":
+                                    read_rule_block(nested, section, None)
             if has_prose:
                 for postamble in child.findall("postamble"):
                     read_rule_block(postamble, section, None)

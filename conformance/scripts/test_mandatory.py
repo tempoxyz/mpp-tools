@@ -648,6 +648,42 @@ class MandatoryTests(unittest.TestCase):
                     [["first", "yes"], ["second", "yes"]],
                 )
 
+    def test_negative_presence_does_not_reintroduce_required(self) -> None:
+        for value in (
+            "NOT REQUIRED",
+            "no (formerly required for v1)",
+            "no, never REQUIRED for clients",
+            "no (no longer mandatory for v2)",
+        ):
+            with self.subTest(value=value):
+                body = (
+                    "<table><thead><tr><th>Field</th><th>REQUIRED</th></tr></thead>"
+                    f"<tbody><tr><td>id</td><td>yes</td></tr><tr><td>memo</td><td>{value}</td></tr>"
+                    "<tr><td>note</td><td>NOT REQUIRED; clients MUST ignore</td></tr></tbody></table>"
+                )
+                rows = self.extract_body(body)
+                self.assertEqual([r.keywords for r in rows], [["REQUIRED"], ["MUST"]])
+
+    def test_body_headers_and_conditional_name_field(self) -> None:
+        for label in ("Parameter", "Name", "Property"):
+            with self.subTest(label=label):
+                body = (
+                    f"<table><tbody><tr><th>{label}</th><th>REQUIRED</th></tr>"
+                    "<tr><td>id</td><td>yes</td></tr><tr><td>name</td><th>signed requests only</th></tr>"
+                    "<tr><td>memo</td><td>no</td></tr></tbody></table>"
+                )
+                self.assertEqual([r.text for r in self.extract_body(body)], ["id | yes", "name | signed requests only"])
+
+    def test_nested_texttable_keeps_surrounding_requirements(self) -> None:
+        body = (
+            "<table><tbody><tr><td>outer<texttable><preamble>Clients MUST sign.</preamble>"
+            "<ttcol>Info</ttcol><c>proof REQUIRED</c><postamble>Servers SHALL verify.</postamble>"
+            "</texttable></td></tr></tbody></table>"
+        )
+        self.assertCountEqual(
+            [r.text for r in self.extract_body(body)], ["Clients MUST sign.", "proof REQUIRED", "Servers SHALL verify."]
+        )
+
     def test_punctuated_presence_labels(self) -> None:
         for label in ("REQUIRED?", "REQUIRED:", "REQUIRED ?"):
             for body in (
@@ -674,6 +710,19 @@ class MandatoryTests(unittest.TestCase):
             [r.text for r in rows], ["proof | No for guests; mandatory for members", "Note | Clients MUST sign."]
         )
         self.assertEqual(rows[1].keywords, ["MUST"])
+
+    def test_fragment_prose_qualifies_table_rows(self) -> None:
+        def extract(actor: str) -> Requirement:
+            xml = (
+                f'<rfc><t>For {actor} only.</t><section anchor="terms">'
+                "<table><tbody><tr><td>proof REQUIRED</td></tr></tbody></table></section></rfc>"
+            )
+            return requirements_from_xml(xml, "", "draft.md", "example", include_tables=True)[0][0]
+
+        original = extract("clients")
+        revised = extract("servers")
+        self.assertEqual(original.text, revised.text)
+        self.assertNotEqual(original.key, revised.key)
 
     def test_document_prose_qualifies_sections(self) -> None:
         def keys(actor: str) -> list[str]:
