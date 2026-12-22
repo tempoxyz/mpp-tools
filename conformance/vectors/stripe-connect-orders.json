@@ -9,8 +9,6 @@
     {
       "name": "connect_order_alpha",
       "requirements": [
-        "req-stripe-charge-016",
-        "req-stripe-charge-020",
         "req-stripe-charge-021"
       ],
       "description": "Only the alpha order is authorized. Ignore the beta account, business of record, destination and transfer group in the Credential.",
@@ -102,8 +100,6 @@
     {
       "name": "connect_order_beta",
       "requirements": [
-        "req-stripe-charge-016",
-        "req-stripe-charge-020",
         "req-stripe-charge-021"
       ],
       "description": "Only the beta order is authorized. Ignore the alpha account, business of record, destination and transfer group in the Credential.",
