@@ -117,10 +117,8 @@ function stableStringify(value: unknown): string {
 	}
 
 	if (value && typeof value === 'object') {
-		// Sort by Unicode code point, never by locale: this string feeds the
-		// challenge-id HMAC, and localeCompare both diverges from the other
-		// SDKs (which sort by code point) and varies with the runtime's ICU
-		// data, making the reference id environment-dependent.
+		// JCS orders keys by UTF-16 code units. JS string comparison does so
+		// without depending on the runtime's locale or ICU data.
 		const entries = Object.entries(value as Record<string, unknown>).sort(([left], [right]) =>
 			left < right ? -1 : left > right ? 1 : 0,
 		)
@@ -1956,8 +1954,9 @@ async function mcpSequence({ method }: { method: string }): Promise<AdapterRespo
 			},
 		},
 	)
+	const secretKey = 'synthetic-conformance-local-test-only'
 	const server = Mppx.create({
-		methods: [payment], realm: 'shop.example', secretKey: 'synthetic-conformance-local-test-only', transport: Transport.mcp(),
+		methods: [payment], realm: 'shop.example', secretKey, transport: Transport.mcp(),
 	})
 	const route = server.tempo.charge({ amount: '1', currency: 'USD' })
 	const params = method === 'resources/read' ? { uri: 'file:///sample' } : { name: 'lookup' }
@@ -1970,6 +1969,28 @@ async function mcpSequence({ method }: { method: string }): Promise<AdapterRespo
 		const data = reply.error?.data
 		const challenge = data?.challenges[0]
 		if (!challenge?.id || !data) throw new Error('Missing challenge')
+		if (!challenge.expires || !(Date.parse(challenge.expires) > Date.now()) ||
+			challenge.id !== generateConformanceChallengeId({ ...challenge, secretKey }))
+			throw new Error('Unexpected MCP challenge binding')
+		if (!approved) {
+			// A valid proof must not reach the verifier under modified terms.
+			const changes = [
+				{ realm: 'other.example' }, { method: 'stripe' }, { intent: 'session' },
+				{ request: { ...challenge.request, amount: '2' } },
+				{ expires: '2099-12-01T00:00:00.000Z' }, { id: 'other' },
+			]
+			for (const [index, change] of changes.entries()) {
+				const id = 10 + index
+				const credential = { challenge: { ...challenge, ...change }, payload: { approved: true } }
+				const rejected = await route({
+					...input, id, params: { ...params, _meta: { 'org.paymentauth/credential': credential } },
+				})
+				if (verified.length || rejected.status !== 402 || rejected.challenge.id !== id ||
+					rejected.challenge.error?.code !== -32043 || !rejected.challenge.error.data?.challenges[0]?.id ||
+					JSON.stringify(rejected.challenge).includes('"org.paymentauth/receipt"'))
+					throw new Error('Expected rejection before MCP verification')
+			}
+		}
 		errors.push({
 			id: reply.id, code: reply.error?.code, httpStatus: data.httpStatus,
 			offer: {
@@ -1980,7 +2001,9 @@ async function mcpSequence({ method }: { method: string }): Promise<AdapterRespo
 			...(approved ? { hasDetails: Boolean(data.problem?.detail) } : {}),
 		})
 		// A refusal can refresh the challenge. Always answer the one just received.
-		const credential = { challenge, payload: { approved } }
+		// Equivalent JSON property orders must be accepted with the original ID.
+		const request = Object.fromEntries(Object.entries(challenge.request).reverse())
+		const credential = { challenge: { ...challenge, request }, payload: { approved } }
 		attempt = await route({
 			...input, id: approved ? 3 : 2, params: { ...params, _meta: { 'org.paymentauth/credential': credential } },
 		})
