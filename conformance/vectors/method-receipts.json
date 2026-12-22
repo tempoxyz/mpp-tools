@@ -316,6 +316,188 @@
         "format": true,
         "roundtrip": true
       }
+    },
+    {
+      "name": "xrpl_charge",
+      "description": "Expose the uppercase settlement hash as both reference and txHash.",
+      "tags": [
+        "happy-path",
+        "extension-fields"
+      ],
+      "adapters": [
+        "typescript",
+        "rust",
+        "python",
+        "go"
+      ],
+      "object": {
+        "method": "xrpl",
+        "status": "success",
+        "timestamp": "2026-03-10T21:00:00Z",
+        "reference": "ABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABAB",
+        "txHash": "ABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABAB",
+        "challengeId": "ch_charge"
+      },
+      "wire": "eyJjaGFsbGVuZ2VJZCI6ImNoX2NoYXJnZSIsIm1ldGhvZCI6InhycGwiLCJyZWZlcmVuY2UiOiJBQkFCQUJBQkFCQUJBQkFCQUJBQkFCQUJBQkFCQUJBQkFCQUJBQkFCQUJBQkFCQUJBQkFCQUJBQkFCQUJBQkFCIiwic3RhdHVzIjoic3VjY2VzcyIsInRpbWVzdGFtcCI6IjIwMjYtMDMtMTBUMjE6MDA6MDBaIiwidHhIYXNoIjoiQUJBQkFCQUJBQkFCQUJBQkFCQUJBQkFCQUJBQkFCQUJBQkFCQUJBQkFCQUJBQkFCQUJBQkFCQUJBQkFCQUJBQiJ9",
+      "tests": {
+        "parse": true,
+        "format": true,
+        "roundtrip": true
+      }
+    },
+    {
+      "name": "xrpl_open",
+      "description": "Include the channel creation transaction.",
+      "tags": [
+        "happy-path",
+        "extension-fields"
+      ],
+      "adapters": [
+        "typescript",
+        "rust",
+        "python",
+        "go"
+      ],
+      "object": {
+        "method": "xrpl",
+        "status": "success",
+        "timestamp": "2026-03-10T21:00:00Z",
+        "intent": "session",
+        "challengeId": "ch_open",
+        "reference": "claim_open",
+        "channelId": "1212121212121212121212121212121212121212121212121212121212121212",
+        "txHash": "CDCDCDCDCDCDCDCDCDCDCDCDCDCDCDCDCDCDCDCDCDCDCDCDCDCDCDCDCDCDCDCD"
+      },
+      "wire": "eyJjaGFsbGVuZ2VJZCI6ImNoX29wZW4iLCJjaGFubmVsSWQiOiIxMjEyMTIxMjEyMTIxMjEyMTIxMjEyMTIxMjEyMTIxMjEyMTIxMjEyMTIxMjEyMTIxMjEyMTIxMjEyMTIxMjEyIiwiaW50ZW50Ijoic2Vzc2lvbiIsIm1ldGhvZCI6InhycGwiLCJyZWZlcmVuY2UiOiJjbGFpbV9vcGVuIiwic3RhdHVzIjoic3VjY2VzcyIsInRpbWVzdGFtcCI6IjIwMjYtMDMtMTBUMjE6MDA6MDBaIiwidHhIYXNoIjoiQ0RDRENEQ0RDRENEQ0RDRENEQ0RDRENEQ0RDRENEQ0RDRENEQ0RDRENEQ0RDRENEQ0RDRENEQ0RDRENEQ0RDRCJ9",
+      "tests": {
+        "parse": true,
+        "format": true,
+        "roundtrip": true
+      }
+    },
+    {
+      "name": "xrpl_voucher",
+      "description": "Preserve the exact authorized total without inventing a transaction.",
+      "tags": [
+        "happy-path",
+        "extension-fields"
+      ],
+      "adapters": [
+        "typescript",
+        "rust",
+        "python",
+        "go"
+      ],
+      "object": {
+        "method": "xrpl",
+        "status": "success",
+        "timestamp": "2026-03-10T21:00:00Z",
+        "intent": "session",
+        "challengeId": "ch_voucher",
+        "reference": "claim_voucher",
+        "channelId": "1212121212121212121212121212121212121212121212121212121212121212",
+        "cumulative": "9007199254740993"
+      },
+      "wire": "eyJjaGFsbGVuZ2VJZCI6ImNoX3ZvdWNoZXIiLCJjaGFubmVsSWQiOiIxMjEyMTIxMjEyMTIxMjEyMTIxMjEyMTIxMjEyMTIxMjEyMTIxMjEyMTIxMjEyMTIxMjEyMTIxMjEyMTIxMjEyIiwiY3VtdWxhdGl2ZSI6IjkwMDcxOTkyNTQ3NDA5OTMiLCJpbnRlbnQiOiJzZXNzaW9uIiwibWV0aG9kIjoieHJwbCIsInJlZmVyZW5jZSI6ImNsYWltX3ZvdWNoZXIiLCJzdGF0dXMiOiJzdWNjZXNzIiwidGltZXN0YW1wIjoiMjAyNi0wMy0xMFQyMTowMDowMFoifQ",
+      "tests": {
+        "parse": true,
+        "format": true,
+        "roundtrip": true
+      }
+    },
+    {
+      "name": "xrpl_deferred_close",
+      "description": "A deferred redemption has no transaction hash.",
+      "tags": [
+        "happy-path",
+        "extension-fields"
+      ],
+      "adapters": [
+        "typescript",
+        "rust",
+        "python",
+        "go"
+      ],
+      "object": {
+        "method": "xrpl",
+        "status": "success",
+        "timestamp": "2026-03-10T21:00:00Z",
+        "intent": "session",
+        "challengeId": "ch_deferred_close",
+        "reference": "claim_deferred_close",
+        "channelId": "1212121212121212121212121212121212121212121212121212121212121212",
+        "cumulative": "9007199254740995"
+      },
+      "wire": "eyJjaGFsbGVuZ2VJZCI6ImNoX2RlZmVycmVkX2Nsb3NlIiwiY2hhbm5lbElkIjoiMTIxMjEyMTIxMjEyMTIxMjEyMTIxMjEyMTIxMjEyMTIxMjEyMTIxMjEyMTIxMjEyMTIxMjEyMTIxMjEyMTIxMiIsImN1bXVsYXRpdmUiOiI5MDA3MTk5MjU0NzQwOTk1IiwiaW50ZW50Ijoic2Vzc2lvbiIsIm1ldGhvZCI6InhycGwiLCJyZWZlcmVuY2UiOiJjbGFpbV9kZWZlcnJlZF9jbG9zZSIsInN0YXR1cyI6InN1Y2Nlc3MiLCJ0aW1lc3RhbXAiOiIyMDI2LTAzLTEwVDIxOjAwOjAwWiJ9",
+      "tests": {
+        "parse": true,
+        "format": true,
+        "roundtrip": true
+      }
+    },
+    {
+      "name": "xrpl_redeemed_close",
+      "description": "A redeemed close carries the submitted transaction hash.",
+      "tags": [
+        "happy-path",
+        "extension-fields"
+      ],
+      "adapters": [
+        "typescript",
+        "rust",
+        "python",
+        "go"
+      ],
+      "object": {
+        "method": "xrpl",
+        "status": "success",
+        "timestamp": "2026-03-10T21:00:00Z",
+        "intent": "session",
+        "challengeId": "ch_redeemed_close",
+        "reference": "claim_redeemed_close",
+        "channelId": "1212121212121212121212121212121212121212121212121212121212121212",
+        "cumulative": "9007199254740995",
+        "txHash": "EFEFEFEFEFEFEFEFEFEFEFEFEFEFEFEFEFEFEFEFEFEFEFEFEFEFEFEFEFEFEFEF"
+      },
+      "wire": "eyJjaGFsbGVuZ2VJZCI6ImNoX3JlZGVlbWVkX2Nsb3NlIiwiY2hhbm5lbElkIjoiMTIxMjEyMTIxMjEyMTIxMjEyMTIxMjEyMTIxMjEyMTIxMjEyMTIxMjEyMTIxMjEyMTIxMjEyMTIxMjEyMTIxMiIsImN1bXVsYXRpdmUiOiI5MDA3MTk5MjU0NzQwOTk1IiwiaW50ZW50Ijoic2Vzc2lvbiIsIm1ldGhvZCI6InhycGwiLCJyZWZlcmVuY2UiOiJjbGFpbV9yZWRlZW1lZF9jbG9zZSIsInN0YXR1cyI6InN1Y2Nlc3MiLCJ0aW1lc3RhbXAiOiIyMDI2LTAzLTEwVDIxOjAwOjAwWiIsInR4SGFzaCI6IkVGRUZFRkVGRUZFRkVGRUZFRkVGRUZFRkVGRUZFRkVGRUZFRkVGRUZFRkVGRUZFRkVGRUZFRkVGRUZFRkVGRUYifQ",
+      "tests": {
+        "parse": true,
+        "format": true,
+        "roundtrip": true
+      }
+    },
+    {
+      "name": "nearintents_topup",
+      "description": "Preserve the second deposit hash and distinguish available authorization from unused funding.",
+      "tags": [
+        "happy-path",
+        "extension-fields"
+      ],
+      "adapters": [
+        "typescript",
+        "rust",
+        "python",
+        "go"
+      ],
+      "object": {
+        "method": "nearintents",
+        "reference": "eip155:42161:0x1212121212121212121212121212121212121212",
+        "status": "success",
+        "timestamp": "2026-03-10T21:00:00Z",
+        "challengeId": "ch_topup",
+        "intent": "session",
+        "funded": "10000000",
+        "authorized": "1000",
+        "spent": "870",
+        "remaining": "130",
+        "originTxHash": "0x3434343434343434343434343434343434343434343434343434343434343434"
+      },
+      "wire": "eyJhdXRob3JpemVkIjoiMTAwMCIsImNoYWxsZW5nZUlkIjoiY2hfdG9wdXAiLCJmdW5kZWQiOiIxMDAwMDAwMCIsImludGVudCI6InNlc3Npb24iLCJtZXRob2QiOiJuZWFyaW50ZW50cyIsIm9yaWdpblR4SGFzaCI6IjB4MzQzNDM0MzQzNDM0MzQzNDM0MzQzNDM0MzQzNDM0MzQzNDM0MzQzNDM0MzQzNDM0MzQzNDM0MzQzNDM0MzQzNCIsInJlZmVyZW5jZSI6ImVpcDE1NTo0MjE2MToweDEyMTIxMjEyMTIxMjEyMTIxMjEyMTIxMjEyMTIxMjEyMTIxMjEyMTIiLCJyZW1haW5pbmciOiIxMzAiLCJzcGVudCI6Ijg3MCIsInN0YXR1cyI6InN1Y2Nlc3MiLCJ0aW1lc3RhbXAiOiIyMDI2LTAzLTEwVDIxOjAwOjAwWiJ9",
+      "tests": {
+        "parse": true,
+        "format": true,
+        "roundtrip": true
+      }
     }
   ]
 }
