@@ -594,6 +594,95 @@
           "status": "invalidPeriod"
         }
       }
+    },
+    {
+      "name": "whole_second",
+      "description": "Verify a grant at an exact second expressed with milliseconds.",
+      "tags": [
+        "subscription",
+        "tempo"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "periodUnit": "day",
+        "periodCount": "1",
+        "subscriptionExpires": "2099-01-01T00:00:00.000Z"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "status": "verified",
+          "periodSeconds": 86400
+        }
+      }
+    },
+    {
+      "name": "fractional_second",
+      "description": "Reject one extra millisecond rather than truncating to seconds.",
+      "tags": [
+        "subscription",
+        "tempo"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "periodUnit": "day",
+        "periodCount": "1",
+        "subscriptionExpires": "2099-01-01T00:00:00.001Z"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "status": "invalidExpiry"
+        }
+      }
+    },
+    {
+      "name": "epoch",
+      "description": "Reject zero as a subscription key expiry.",
+      "tags": [
+        "subscription",
+        "tempo"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "periodUnit": "day",
+        "periodCount": "1",
+        "subscriptionExpires": "1970-01-01T00:00:00Z"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "status": "invalidExpiry"
+        }
+      }
+    },
+    {
+      "name": "before_epoch",
+      "description": "Reject negative Unix seconds for a subscription key.",
+      "tags": [
+        "subscription",
+        "tempo"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "periodUnit": "day",
+        "periodCount": "1",
+        "subscriptionExpires": "1969-12-31T23:59:59Z"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "status": "invalidExpiry"
+        }
+      }
     }
   ]
 }

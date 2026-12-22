@@ -882,9 +882,19 @@ async function validateTempoChargeTransaction(input: TempoChargeValidateTransact
 	return result
 }
 
-type ActivationInput = { subscriptionId: string; challengeExpires?: string; plan?: 'daily' | 'fortnightly' }
+type ActivationInput = {
+	subscriptionId: string
+	challengeExpires?: string
+	plan?: 'daily' | 'fortnightly'
+	settlement?: 'before' | 'equal' | 'after' | 'declined' | 'wrongReference' | 'wrongId' | 'wrongTimestamp'
+}
 
-async function subscriptionActivation({ subscriptionId, challengeExpires, plan = 'daily' }: ActivationInput): Promise<AdapterResponse> {
+async function subscriptionActivation(input: ActivationInput): Promise<AdapterResponse> {
+	const { subscriptionId, challengeExpires, plan = 'daily', settlement } = input
+	const deadline = '2030-01-01T00:00:00Z'
+	const offset = settlement === 'after' ? 1000 : settlement === 'equal' ? 0 : -1000
+	const settledAt = settlement && new Date(Date.parse(deadline) + offset).toISOString()
+	let observedPending = false
 	const { Subscription } = await import('mppx/tempo')
 	const account = privateKeyToAccount(generatePrivateKey())
 	const accessKey = { accessKeyAddress: '0x1111111111111111111111111111111111111111', keyType: 'secp256k1' } as const
@@ -909,13 +919,23 @@ async function subscriptionActivation({ subscriptionId, challengeExpires, plan =
 			activations++
 			if (!source || source.chainId !== 42431 || !isAddressEqual(source.address, account.address))
 				throw new Error('Unexpected payer')
-			const now = new Date().toISOString()
+			if (settlement) {
+				if (await Subscription.fromStore(store).getByKey('lookup'))
+					throw new Error('Subscription visible before settlement')
+				observedPending = true
+				if (settlement === 'declined') throw new Errors.VerificationFailedError({ reason: 'declined' })
+			}
+			const now = settledAt ?? new Date().toISOString()
 			const subscription = {
 				...request, chainId: 42431, lookupKey: 'lookup', subscriptionId,
 				reference: ('0x' + '11'.repeat(32)) as Hex, billingAnchor: now, timestamp: now,
 				lastChargedPeriod: 0, payer: source,
 			}
-			return { subscription, receipt: Subscription.fromRecord(subscription) }
+			const receipt = Subscription.fromRecord(subscription)
+			if (settlement === 'wrongReference') return { subscription, receipt: { ...receipt, reference: '0x' + '33'.repeat(32) } }
+			if (settlement === 'wrongId') return { subscription, receipt: { ...receipt, subscriptionId: 'b3RoZXI' } }
+			if (settlement === 'wrongTimestamp') return { subscription, receipt: { ...receipt, timestamp: '2029-12-31T23:59:58.000Z' } }
+			return { subscription, receipt }
 		},
 	})
 	const server = Mppx.create({ methods: [method], realm: 'shop.example', secretKey: 'synthetic-conformance-local-test-only' })
@@ -923,7 +943,7 @@ async function subscriptionActivation({ subscriptionId, challengeExpires, plan =
 		? { amount: '1', periodUnit: 'day', periodCount: '1' } as const
 		: { amount: '2.75', periodUnit: 'week', periodCount: '2' } as const
 	const route = server.tempo.subscription({
-		...terms, subscriptionExpires: '2030-01-01T00:00:00Z',
+		...terms, subscriptionExpires: deadline,
 		...(challengeExpires !== undefined ? { expires: challengeExpires } : {}),
 	})
 	const url = 'https://shop.example/api'
@@ -1002,11 +1022,15 @@ async function subscriptionActivation({ subscriptionId, challengeExpires, plan =
 		})
 	}
 	const active = await Subscription.fromStore(store).getByKey('lookup')
+	if (settlement && !observedPending) throw new Error('Settlement control was not exercised')
+	if (settledAt && active && (active.billingAnchor !== settledAt || active.timestamp !== settledAt))
+		throw new Error('Settlement time was not preserved')
 	return adapterSuccess({ activations, responses, active: active?.subscriptionId ?? null })
 }
 
 type SubscriptionTerms = {
 	periodCount: string
+	subscriptionExpires?: string
 	periodUnit: string
 	change?: 'amount' | 'currency' | 'recipient' | 'period' | 'expiry' | 'chain' | 'address' | 'keyType' | 'challenge'
 }
@@ -1027,9 +1051,14 @@ async function subscriptionTerms(input: SubscriptionTerms): Promise<AdapterRespo
 		periodCount: input.periodCount,
 		periodUnit: input.periodUnit,
 		recipient: '0x2222222222222222222222222222222222222222',
-		subscriptionExpires: '2099-01-01T00:00:00Z',
+		subscriptionExpires: input.subscriptionExpires ?? '2099-01-01T00:00:00Z',
 	})
-	if (!parsed.success) return adapterSuccess({ status: 'invalidPeriod' })
+	if (!parsed.success) {
+		const expiryOnly = parsed.error.issues.length > 0 && parsed.error.issues.every(
+			(issue) => issue.path?.[0] === 'subscriptionExpires',
+		)
+		return adapterSuccess({ status: expiryOnly ? 'invalidExpiry' : 'invalidPeriod' })
+	}
 	const request = parsed.data
 	// The wire period can fit uint64 but exceed this SDK's safe integer range.
 	let periodSeconds: number
@@ -1038,6 +1067,12 @@ async function subscriptionTerms(input: SubscriptionTerms): Promise<AdapterRespo
 	} catch (error) {
 		if (!(error instanceof Errors.VerificationFailedError)) throw error
 		return adapterSuccess({ status: 'invalidPeriod' })
+	}
+	try {
+		Subscription.toSubscriptionExpirySeconds(Subscription.toSubscriptionExpiryDate(request.subscriptionExpires))
+	} catch (error) {
+		if (!(error instanceof Errors.VerificationFailedError)) throw error
+		return adapterSuccess({ status: 'invalidExpiry' })
 	}
 	const account = privateKeyToAccount(generatePrivateKey())
 	const params = { accessKey, chainId, challengeId: Buffer.alloc(32, 5).toString('base64url'), request }
