@@ -669,6 +669,31 @@ async def _funded_session(data: dict, key: str, *, check_open: bool = False):
             or receipt.units != 1
         ):
             raise ValueError("Unexpected paid open response")
+        if check_open:
+            resume = server["tempo/session"](amount="0.000007", unitType="item", channelId=payload["channelId"])
+            result = await resume(request())
+            if result.status != 402 or "Payment-Receipt" in result.challenge.headers:
+                raise ValueError("Expected recovery challenge")
+            terms = parse_www_authenticate(result.challenge.headers["www-authenticate"]).request
+            details = terms["methodDetails"]
+            snapshot = details["sessionSnapshot"]
+            if (
+                terms["amount"] != "7"
+                or terms["currency"] != first.request["currency"]
+                or terms["recipient"] != recipient.address
+                or details["chainId"] != 1337
+                or details["escrowContract"] != protocol.ESCROW_ADDRESS
+                or snapshot["chainId"] != 1337
+                or snapshot["escrow"] != details["escrowContract"]
+                or snapshot["channelId"] != payload["channelId"]
+                or any(snapshot["descriptor"][k].lower() != v.lower() for k, v in payload["descriptor"].items())
+                or snapshot["spent"] != "10"
+                or snapshot["acceptedCumulative"] != "10"
+                or snapshot["settled"] != "0"
+                or snapshot["deposit"] != "100"
+                or snapshot["requiredCumulative"] != "17"
+            ):
+                raise ValueError("Unexpected recovery terms or snapshot")
         yield buyer, client, url, payload, route, request, challenge, first
 
 
