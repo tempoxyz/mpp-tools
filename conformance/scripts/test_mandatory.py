@@ -126,6 +126,19 @@ class MandatoryTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "unknown fixture references"):
                     audit([after], [claim], Ledger(vectors={"case": [before.key]}), {})
 
+    def test_document_level_table_qualifiers(self) -> None:
+        table = "<table><tbody><tr><td>id REQUIRED</td></tr></tbody></table>"
+        for wrapper in ("<middle>{}</middle>", "<back>{}</back>", "{}"):
+            for body in ("<t>For {} only.</t>" + table, table + "<t>For {} only.</t>"):
+                with self.subTest(wrapper=wrapper, body=body):
+                    keys = set()
+                    for role in ("clients", "servers"):
+                        xml = "<rfc>" + wrapper.format(body.format(role)) + "</rfc>"
+                        rows, _, _ = requirements_from_xml(xml, "", "draft.md", "example", include_tables=True)
+                        self.assertEqual(len(rows), 1)
+                        keys.add(rows[0].key)
+                    self.assertEqual(len(keys), 2)
+
     def test_trailing_qualifier_invalidates_row_claim(self) -> None:
         table = "<table><tbody><tr><td>id REQUIRED</td></tr></tbody></table>"
         for template in (

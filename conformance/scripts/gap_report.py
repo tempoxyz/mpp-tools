@@ -708,7 +708,19 @@ def requirements_from_xml(
         """Include headings and surrounding prose, even above a nested section."""
         context = [markup(table).encode()]
         child = table
-        while child in parents and parents[child].tag not in ("middle", "front", "back", "rfc"):
+        while child in parents:
+            # A fragment or document division can directly contain both a
+            # table and its qualifiers. Stop at self-contained sections,
+            # not before reading those sibling paragraphs.
+            if parents[child].tag in ("middle", "front", "back", "rfc") and child.tag in (
+                "section",
+                "abstract",
+                "note",
+                "middle",
+                "front",
+                "back",
+            ):
+                break
             context.append(prefix(child))
             context.append(sibling_prose[parents[child]])
             child = parents[child]
