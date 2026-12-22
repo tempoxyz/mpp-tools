@@ -37,6 +37,25 @@ class MandatoryTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "case: unknown fixture references.*optional"):
             audit([], [claim], Ledger(vectors={}), {})
 
+    def test_repeated_prose_cannot_be_cited_by_position(self) -> None:
+        document = '<rfc><middle><section anchor="terms"><t>MUST pay</t><t>MUST pay</t></section></middle></rfc>'
+        rules, _, _ = requirements_from_xml(document, "", "draft.md", "example", include_tables=True)
+        self.assertEqual(len(rules), 2)
+        self.assertEqual([row["status"] for row in audit(rules, [], Ledger(vectors={}), {})], ["open", "open"])
+        for rule in rules:
+            with self.assertRaisesRegex(ValueError, "stable IDs"):
+                audit(rules, [], Ledger(vectors={}, exemptions={rule.key: "No external signal"}), {})
+            with self.assertRaisesRegex(ValueError, "stable IDs"):
+                audit(
+                    rules, [Claim("case", [rule.key], flow_mode="raw_http")], Ledger(vectors={"case": [rule.key]}), {}
+                )
+
+    def test_ambiguous_scenario_name(self) -> None:
+        rule = Requirement("example", "draft.md", 1, "terms", "MUST pay", fallback_key="k", keywords=["MUST"])
+        claim = Claim("vectors/test.json#case", ["k"], operation="challenge.parse")
+        with self.assertRaisesRegex(ValueError, "ambiguous scenario"):
+            audit([rule], [claim, claim], Ledger(vectors={claim.source: ["k"]}), {"go": ["challenge.parse"]})
+
     def test_claim_requires_runnable_adapter(self) -> None:
         rule = Requirement("example", "draft.md", 1, "terms", "MUST respond", fallback_key="k", keywords=["MUST"])
         ledger = Ledger(vectors={"case": ["k"]})

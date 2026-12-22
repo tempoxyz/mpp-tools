@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import shlex
 from collections import Counter, defaultdict
 from collections.abc import Mapping, Sequence
@@ -42,12 +43,26 @@ def audit(
     ]
     if invalid:
         raise ValueError("Invalid mandatory rules: " + "; ".join(invalid))
+
+    # gap_report uses ordinal suffixes for display. Those ordinals move when
+    # a duplicate disappears, so only stable IDs can distinguish repeated rules.
+    def base_key(rule: gap.Requirement) -> str:
+        return re.sub(r"-[0-9]+$", "", rule.fallback_key)
+
+    occurrences = Counter(base_key(rule) for rule in rules if rule.fallback_key)
+    ambiguous = {rule.key for rule in mandatory if not rule.req_id and occurrences[base_key(rule)] > 1}
+    references = set(ledger.exemptions).union(*ledger.vectors.values(), *(claim.requirements for claim in claims))
+    if ambiguous & references:
+        raise ValueError(f"Repeated rules need stable IDs: {sorted(ambiguous & references)}")
+    sources_count = Counter(claim.source for claim in claims)
     known = {rule.key for rule in rules}
     for claim in claims:
         missing = set(claim.requirements) - known
         if missing:
             raise ValueError(f"{claim.source}: unknown fixture references: {sorted(missing)}")
     for name, ids in ledger.vectors.items():
+        if sources_count[name] > 1:
+            raise ValueError(f"{name}: ambiguous scenario name")
         if not ids or len(set(ids)) != len(ids):
             raise ValueError(f"{name}: expected a nonempty list of unique requirements")
     stale = set(ledger.vectors) - {claim.source for claim in claims}
