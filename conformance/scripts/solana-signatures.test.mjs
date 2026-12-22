@@ -55,9 +55,10 @@ function checkTransaction(credential, payer, puller) {
 }
 
 const charges = examples('solana-charge-credentials')
+const ata = examples('solana-charge-ata')
 const usdc = examples('usdc-solana-credentials')
 for (const row of [charges.native_transaction, charges.spl_transaction, charges.sponsored_2022_transaction,
-  usdc.usdc_solana, usdc.usdc_solana_sponsored]) {
+  ata.spl, ata.sponsored_2022, usdc.usdc_solana, usdc.usdc_solana_sponsored]) {
   test(`charge: ${row.challenge.id}`, () => {
     assert.equal(row.payload.type, 'transaction')
     checkTransaction(row, row.source)
