@@ -267,6 +267,16 @@ Required for vector conformance:
 | `stripe.charge.authorize` | expected and offered amounts in USD minor units | ordered challenge, authorization, token creation, retry and simulated settlement events with an exact-amount policy |
 | `stripe.charge.verify` | Stripe route request, credential payload, PaymentIntent fixture, optional Connect settlement, challenge changes and attempts | `{ "results": Result[], "paymentIntents": PaymentIntentCreate[] }` |
 
+For `tempo.subscription.reuse`, use an application-defined `subscriptionId`
+query parameter to present the same valid Receipt ID on four requests.
+This parameter is a fixture convention, not a protocol requirement. Resolve
+the authenticated account independently of the parameter. Another account
+whose lookup key equals the ID must get a 402 without a Receipt or a change
+to the owner's record, both before renewal and after it. The owner must
+renew once and reuse that period on retry with the same selector. In the
+expiry case, also present the ID as the owner at the next period boundary:
+require a 402 and no new charge.
+
 Optional MCP server vector:
 
 | Operation | Input | Output |

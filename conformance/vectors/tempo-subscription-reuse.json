@@ -34,6 +34,12 @@
               "receipt": null
             },
             {
+              "label": "idBeforeRenewal",
+              "status": 402,
+              "period": 0,
+              "receipt": null
+            },
+            {
               "label": "differentPrice",
               "status": 402,
               "period": 0,
@@ -44,6 +50,12 @@
               "status": 200,
               "period": 3,
               "receipt": "c3Vi"
+            },
+            {
+              "label": "idAfterRenewal",
+              "status": 402,
+              "period": 3,
+              "receipt": null
             },
             {
               "label": "retry",
@@ -89,6 +101,12 @@
               "receipt": null
             },
             {
+              "label": "idBeforeRenewal",
+              "status": 402,
+              "period": 0,
+              "receipt": null
+            },
+            {
               "label": "differentPrice",
               "status": 402,
               "period": 0,
@@ -99,6 +117,12 @@
               "status": 200,
               "period": 3,
               "receipt": "c3Vi"
+            },
+            {
+              "label": "idAfterRenewal",
+              "status": 402,
+              "period": 3,
+              "receipt": null
             },
             {
               "label": "retry",
@@ -118,7 +142,7 @@
     },
     {
       "name": "expired",
-      "description": "Reject unrelated account and changed price, renew once before access and refuse reuse when expired.",
+      "description": "Refuse an unrelated caller presenting the ID, then stop owner access at expiry and refuse the next renewal.",
       "tags": [
         "subscription"
       ],
@@ -145,6 +169,12 @@
               "receipt": null
             },
             {
+              "label": "idBeforeRenewal",
+              "status": 402,
+              "period": 0,
+              "receipt": null
+            },
+            {
               "label": "differentPrice",
               "status": 402,
               "period": 0,
@@ -155,6 +185,12 @@
               "status": 200,
               "period": 3,
               "receipt": "c3Vi"
+            },
+            {
+              "label": "idAfterRenewal",
+              "status": 402,
+              "period": 3,
+              "receipt": null
             },
             {
               "label": "retry",
@@ -170,6 +206,12 @@
             },
             {
               "label": "expired",
+              "status": 402,
+              "period": 3,
+              "receipt": null
+            },
+            {
+              "label": "expiredAtRenewal",
               "status": 402,
               "period": 3,
               "receipt": null
@@ -210,6 +252,12 @@
               "receipt": null
             },
             {
+              "label": "idBeforeRenewal",
+              "status": 402,
+              "period": 0,
+              "receipt": null
+            },
+            {
               "label": "differentPrice",
               "status": 402,
               "period": 0,
@@ -220,6 +268,12 @@
               "status": 200,
               "period": 3,
               "receipt": "c3Vi"
+            },
+            {
+              "label": "idAfterRenewal",
+              "status": 402,
+              "period": 3,
+              "receipt": null
             },
             {
               "label": "retry",
