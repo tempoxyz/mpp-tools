@@ -558,7 +558,7 @@ async function createTempoChargeCredential(input: TempoChargeCredentialInput): P
 		const serialized = await method.createCredential({ challenge })
 		const credential = Credential.deserialize(serialized)
 		if (!isDeepStrictEqual(credential.challenge, challenge))
-			return adapterError('Incorrect Tempo challenge echo', 'verification_error')
+			return adapterError('Incorrect Tempo challenge echo', 'generation_error')
 		const source = typeof credential.source === 'string' ? credential.source.replace(/0x[0-9a-fA-F]{40}$/, (address) => address.toLowerCase()) : undefined
 		return adapterSuccess({ payload: credential.payload, ...(source === undefined ? {} : { source }) })
 	} catch (err) {
@@ -682,7 +682,7 @@ async function createTempoChargeCredentialNode(input: TempoChargeCredentialNodeI
 		const serialized = await method.createCredential({ challenge })
 		const credential = Credential.deserialize(serialized)
 		if (!isDeepStrictEqual(credential.challenge, challenge))
-			return adapterError('Incorrect Tempo challenge echo', 'verification_error')
+			return adapterError('Incorrect Tempo challenge echo', 'generation_error')
 		const source = typeof credential.source === 'string' ? credential.source.replace(/0x[0-9a-fA-F]{40}$/, (address) => address.toLowerCase()) : undefined
 		return adapterSuccess({ payload: credential.payload, ...(source === undefined ? {} : { source }) })
 	} catch (err) {
