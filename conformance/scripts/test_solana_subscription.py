@@ -70,9 +70,26 @@ class SolanaSubscription(unittest.TestCase):
             self.assertEqual(slots[0 if sponsor else 1], bytes(64))
             self.assertNotEqual(slots[1 if sponsor else 0], bytes(64))
             self.assertEqual(stream.read(2), b"\x80\x02")
-            stream.read(2)
+            # Only the fee payer and subscriber are writable signers.
+            self.assertEqual(stream.read(2), bytes([0 if sponsor else 1, 6]))
             keys = [stream.read(32) for _ in range(stream.read(1)[0])]
             self.assertEqual(keys[:2], [puller, payer] if sponsor else [payer, puller])
+            mint = decode58(request["currency"], 32)
+            token = decode58(details["tokenProgram"], 32)
+            recipient = decode58(request["recipient"], 32)
+            # Known canonical bumps for these localnet keys, independently derived with solders.
+            authority = hashlib.sha256(
+                b"authority" + payer + mint + b"\xfe" + program + b"ProgramDerivedAddress"
+            ).digest()
+            associated = decode58("ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL", 32)
+
+            source, destination = [
+                hashlib.sha256(owner + token + mint + b"\xfc" + associated + b"ProgramDerivedAddress").digest()
+                for owner in (payer, recipient)
+            ]
+            self.assertEqual(len(keys), 11)
+            self.assertCountEqual(keys[2:5], [delegation, source, destination])
+            self.assertCountEqual(keys[5:], [program, plan, authority, token, mint, bytes(32)])
             self.assertEqual(stream.read(32), decode58(details["recentBlockhash"], 32))
             self.assertEqual(stream.read(1), b"\x02")
             for op in ("subscribe", "transfer_subscription"):
@@ -80,11 +97,7 @@ class SolanaSubscription(unittest.TestCase):
                 accounts = [keys[i] for i in stream.read(stream.read(1)[0])]
                 self.assertEqual(stream.read(stream.read(1)[0]), hashlib.sha256(("global:" + op).encode()).digest()[:8])
                 if op == "subscribe":
-                    self.assertEqual(accounts[:2], [plan, delegation])
-                    self.assertEqual(accounts[3], payer)
+                    self.assertEqual(accounts, [plan, delegation, authority, payer, bytes(32)])
                 else:
-                    self.assertEqual(accounts[:2], [delegation, plan])
-                    self.assertEqual(
-                        accounts[5:], [decode58(request["currency"], 32), decode58(details["tokenProgram"], 32), puller]
-                    )
+                    self.assertEqual(accounts, [delegation, plan, authority, source, destination, mint, token, puller])
             self.assertEqual(stream.read(), b"\x00")
