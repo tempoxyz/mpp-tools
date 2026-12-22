@@ -147,10 +147,8 @@ def challenge_to_dict(challenge: Challenge) -> dict:
         result["digest"] = challenge.digest
     opaque = getattr(challenge, "opaque", None)
     if isinstance(opaque, dict):
-        # pympp decodes opaque; canonical values carry its wire form (JCS base64url).
-        opaque = base64url_encode(
-            json.dumps(opaque, separators=(",", ":"), sort_keys=True, ensure_ascii=False)
-        )
+        # Keep the issuer's wire value instead of sorting the decoded map again.
+        opaque = challenge.to_echo().opaque
     if opaque is not None:
         result["opaque"] = opaque
     header = getattr(challenge, "header", None)

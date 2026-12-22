@@ -769,6 +769,13 @@ timestamp = st.datetimes(
 )
 
 
+def opaque_wire(value: dict[str, str]) -> str:
+    """Encode a string map in RFC 8785 order before binding its wire value."""
+    # Python orders by code point, but JCS compares UTF-16 code units.
+    ordered = {key: value[key] for key in sorted(value, key=lambda k: k.encode("utf-16-be"))}
+    return b64url(json.dumps(ordered, separators=(",", ":"), ensure_ascii=False))
+
+
 @st.composite
 def challenges(draw: st.DrawFn) -> JsonObject:
     challenge: JsonObject = {
@@ -783,9 +790,7 @@ def challenges(draw: st.DrawFn) -> JsonObject:
         "digest": st.binary(min_size=32, max_size=32).map(lambda raw: "sha-256=" + base64.b64encode(raw).decode()),
         "expires": timestamp,
         # Servers emit opaque as JCS of a string map; keep it canonical.
-        "opaque": st.dictionaries(any_text, any_text, max_size=3).map(
-            lambda value: b64url(json.dumps(value, separators=(",", ":"), ensure_ascii=False, sort_keys=True))
-        ),
+        "opaque": st.dictionaries(any_text, any_text, max_size=3).map(opaque_wire),
     }
     for key, strategy in optional.items():
         if draw(st.booleans()):
