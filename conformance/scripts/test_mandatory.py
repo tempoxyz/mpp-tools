@@ -320,6 +320,36 @@ class MandatoryTests(unittest.TestCase):
             self.assertTrue(all(row.keywords == ["MUST NOT", "SHALL"] for row in rules[1:]))
             self.assertLessEqual(sum(len(call.args[0]) for call in scan.call_args_list), 3 * len(body))
 
+    def test_spanning_cells_are_read_and_scanned_once(self) -> None:
+        from unittest.mock import patch
+
+        from gap_report import cell_text, keywords_in
+
+        for keyword in ("", "MUST"):
+            long_cell = "conditions " * 500 + keyword
+            body = (
+                f'<table><tbody><tr><td rowspan="50">{long_cell}</td></tr>'
+                + '<tr><td rowspan="50">value</td></tr>' * 49
+                + "</tbody></table>"
+            )
+            with (
+                patch("gap_report.keywords_in", wraps=keywords_in) as scan,
+                patch("gap_report.cell_text", wraps=cell_text) as reader,
+            ):
+                rules = self.extract_body(body)
+                self.assertEqual(len(rules), 50 if keyword else 0)
+                self.assertLessEqual(reader.call_count, 50)
+                self.assertLessEqual(sum(len(call.args[0]) for call in scan.call_args_list), 2 * len(body))
+
+    def test_spans_expire_and_do_not_cross_row_groups(self) -> None:
+        body = (
+            '<table><tbody><tr><td rowspan="2">MUST</td><td>one</td></tr>'
+            "<tr><td>two</td></tr><tr><td>three</td></tr></tbody>"
+            '<tbody><tr><td rowspan="9">SHALL</td></tr></tbody>'
+            "<tbody><tr><td>four</td></tr></tbody></table>"
+        )
+        self.assertEqual([r.text for r in self.extract_body(body)], ["MUST | one", "MUST | two", "SHALL"])
+
     def test_presence_cells_are_not_reparsed_per_heading(self) -> None:
         from unittest.mock import patch
 

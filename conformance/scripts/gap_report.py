@@ -739,21 +739,6 @@ def requirements_from_xml(
         # Same visible label, different link targets within this section.
         return prose_contexts[block] + markup(element)
 
-    def inherited_cells(table: ET.Element) -> dict[ET.Element, list[ET.Element]]:
-        """Track vertical spans within each row group, without expanding column widths."""
-        inherited: dict[ET.Element, list[ET.Element]] = {}
-        for group in table:
-            if group.tag not in ("thead", "tbody", "tfoot"):
-                continue
-            active: list[tuple[ET.Element, int]] = []
-            for row in group.findall("tr"):
-                inherited[row] = [cell for cell, _ in active]
-                active = [(cell, left - 1) for cell, left in active if left > 1]
-                for cell in row:
-                    if is_element(cell) and (span := int(cell.get("rowspan", "1"))) > 1:
-                        active.append((cell, span - 1))
-        return inherited
-
     def column_starts(table: ET.Element) -> dict[ET.Element, int]:
         """Locate cells by logical column without expanding large span counts."""
         starts: dict[ET.Element, int] = {}
@@ -785,10 +770,10 @@ def requirements_from_xml(
             rows = [headings] + [cells[i : i + width] for i in range(0, len(cells), width)]
             read_cell = inline_text
         else:
-            spans = inherited_cells(table) if include_tables else {}
+            physical_rows = list(table.iter("tr"))
             headings = [cell for row in table.findall("./thead/tr") for cell in row if is_element(cell)]
-            rows = [[*spans.get(row, []), *(cell for cell in row if is_element(cell))] for row in table.iter("tr")]
-            read_cell = cell_text
+            rows = [[cell for cell in row if is_element(cell)] for row in physical_rows]
+            read_cell = cache(cell_text)
 
         # A preamble, divider, or spanning cell can change the meaning of
         # another row. Fingerprint the entire table once; any edit requires
@@ -860,20 +845,51 @@ def requirements_from_xml(
         # A heading can be much longer than the rows it qualifies. Only
         # inherit its parsed keywords, not the full text, in each body row.
         heading_keywords = keywords_in(heading_prose)
+        # Track active cells in insertion order, but expand them only for
+        # emitted rows. Each cell enters and leaves the keyword counts once.
+        active: dict[ET.Element, set[str]] = {}
+        ending: dict[int, list[ET.Element]] = {}
+        inherited: Counter[str] = Counter()
+        group = None
         count = 0
         for position, elements in enumerate(rows):
-            row = [read_cell(cell) for cell in elements]
-            prose = " ".join(pair[1] for cell, pair in zip(elements, row, strict=True) if cell not in labels)
-            keywords = set(keywords_in(prose))
-            if any(cell not in heading_cells for cell in elements):
-                keywords.update(heading_keywords)
-                if affirmative.intersection(elements):
-                    keywords.add("REQUIRED")
-            if not keywords:
+            if not include_tables:
+                if keywords_in(" ".join(read_cell(cell)[1] for cell in elements)):
+                    count += 1
                 continue
-            count += 1
-            if include_tables:
-                text = normalize(" | ".join(cell[0] for cell in row))
+            if table.tag != "texttable":
+                parent = parents[physical_rows[position]]
+                if parent is not group:
+                    group = parent
+                    active.clear()
+                    ending.clear()
+                    inherited.clear()
+            for expired in ending.pop(position, []):
+                inherited.subtract(active.pop(expired))
+            keywords = {word for word, n in inherited.items() if n > 0}
+            pending = []
+            for cell in elements:
+                words = set() if cell in labels else set(keywords_in(read_cell(cell)[1]))
+                if cell in affirmative:
+                    words.add("REQUIRED")
+                keywords.update(words)
+                if group is not None and group.tag in ("thead", "tbody", "tfoot"):
+                    height = int(cell.get("rowspan", "1"))
+                    if height > 1:
+                        pending.append((cell, words, position + height))
+            if (active and group is not None and group.tag != "thead") or any(
+                cell not in heading_cells for cell in elements
+            ):
+                keywords.update(heading_keywords)
+            if keywords:
+                elements = [*active, *elements]
+            for cell, words, end in pending:
+                active[cell] = words
+                ending.setdefault(end, []).append(cell)
+                inherited.update(words)
+            if keywords:
+                count += 1
+                text = normalize(" | ".join(read_cell(cell)[0] for cell in elements))
                 identity = json.dumps([context, position, [markup(cell) for cell in elements]])
                 digest = hashlib.sha256(identity.encode()).hexdigest()[:12]
                 requirements.append(
