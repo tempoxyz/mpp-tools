@@ -1,0 +1,136 @@
+{
+  "version": "1.0.0",
+  "spec_ref": "draft-usdc-charge-00: Receipt Schema",
+  "description": "Synthetic settlement pointers for the four USDC challenge profiles. Generic codec checks only, not issuance or settlement.",
+  "commands": {
+    "parse": "receipt.parse",
+    "format": "receipt.format"
+  },
+  "scenarios": [
+    {
+      "name": "usdc_evm_receipt",
+      "description": "Preserve the evm settlement locator and invoice.",
+      "tags": [
+        "happy-path",
+        "extension-fields"
+      ],
+      "adapters": [
+        "typescript",
+        "rust",
+        "python",
+        "go"
+      ],
+      "object": {
+        "method": "usdc",
+        "type": "evm",
+        "challengeId": "usdc_evm",
+        "reference": "0x7aa2781a7c571e0ab14320190e5ba699ce14bce0668e37462daf2124207dcc9d",
+        "status": "success",
+        "timestamp": "2026-12-01T00:00:00Z",
+        "network": "eip155:5042002",
+        "externalId": "invoice-evm-001"
+      },
+      "wire": "eyJjaGFsbGVuZ2VJZCI6InVzZGNfZXZtIiwiZXh0ZXJuYWxJZCI6Imludm9pY2UtZXZtLTAwMSIsIm1ldGhvZCI6InVzZGMiLCJuZXR3b3JrIjoiZWlwMTU1OjUwNDIwMDIiLCJyZWZlcmVuY2UiOiIweDdhYTI3ODFhN2M1NzFlMGFiMTQzMjAxOTBlNWJhNjk5Y2UxNGJjZTA2NjhlMzc0NjJkYWYyMTI0MjA3ZGNjOWQiLCJzdGF0dXMiOiJzdWNjZXNzIiwidGltZXN0YW1wIjoiMjAyNi0xMi0wMVQwMDowMDowMFoiLCJ0eXBlIjoiZXZtIn0",
+      "tests": {
+        "parse": true,
+        "format": true,
+        "roundtrip": true
+      }
+    },
+    {
+      "name": "usdc_solana_receipt",
+      "description": "Preserve the solana settlement locator and invoice.",
+      "tags": [
+        "happy-path",
+        "extension-fields"
+      ],
+      "adapters": [
+        "typescript",
+        "rust",
+        "python",
+        "go"
+      ],
+      "object": {
+        "method": "usdc",
+        "type": "solana",
+        "challengeId": "usdc_solana",
+        "reference": "5iKhwytRKU996wiWNJC1XD5AAdwYmaYvvnNgxdzVadBeBASzWpDbKFSTZpQNkc1o6GDF5zasdF1UW66AYTj8ANVA",
+        "status": "success",
+        "timestamp": "2026-12-01T00:00:00Z",
+        "network": "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1",
+        "externalId": "invoice-sol-001"
+      },
+      "wire": "eyJjaGFsbGVuZ2VJZCI6InVzZGNfc29sYW5hIiwiZXh0ZXJuYWxJZCI6Imludm9pY2Utc29sLTAwMSIsIm1ldGhvZCI6InVzZGMiLCJuZXR3b3JrIjoic29sYW5hOkV0V1RSQUJaYVlxNmlNZmVZS291UnUxNjZWVTJ4cWExIiwicmVmZXJlbmNlIjoiNWlLaHd5dFJLVTk5NndpV05KQzFYRDVBQWR3WW1hWXZ2bk5neGR6VmFkQmVCQVN6V3BEYktGU1RacFFOa2MxbzZHREY1emFzZEYxVVc2NkFZVGo4QU5WQSIsInN0YXR1cyI6InN1Y2Nlc3MiLCJ0aW1lc3RhbXAiOiIyMDI2LTEyLTAxVDAwOjAwOjAwWiIsInR5cGUiOiJzb2xhbmEifQ",
+      "tests": {
+        "parse": true,
+        "format": true,
+        "roundtrip": true
+      }
+    },
+    {
+      "name": "usdc_stacks_receipt",
+      "description": "Preserve the stacks settlement locator and invoice.",
+      "tags": [
+        "happy-path",
+        "extension-fields"
+      ],
+      "adapters": [
+        "typescript",
+        "rust",
+        "python",
+        "go"
+      ],
+      "object": {
+        "method": "usdc",
+        "type": "stacks",
+        "challengeId": "usdc_stacks",
+        "reference": "0x5eb91b6c180165f79fe6fe42e43291d22fb8ee16efd3febac6531f3539eb592f",
+        "status": "success",
+        "timestamp": "2026-12-01T00:00:00Z",
+        "network": "stacks:2147483648",
+        "externalId": "invoice-stx-001"
+      },
+      "wire": "eyJjaGFsbGVuZ2VJZCI6InVzZGNfc3RhY2tzIiwiZXh0ZXJuYWxJZCI6Imludm9pY2Utc3R4LTAwMSIsIm1ldGhvZCI6InVzZGMiLCJuZXR3b3JrIjoic3RhY2tzOjIxNDc0ODM2NDgiLCJyZWZlcmVuY2UiOiIweDVlYjkxYjZjMTgwMTY1Zjc5ZmU2ZmU0MmU0MzI5MWQyMmZiOGVlMTZlZmQzZmViYWM2NTMxZjM1MzllYjU5MmYiLCJzdGF0dXMiOiJzdWNjZXNzIiwidGltZXN0YW1wIjoiMjAyNi0xMi0wMVQwMDowMDowMFoiLCJ0eXBlIjoic3RhY2tzIn0",
+      "tests": {
+        "parse": true,
+        "format": true,
+        "roundtrip": true
+      }
+    },
+    {
+      "name": "usdc_gateway_receipt",
+      "description": "Preserve the gateway settlement locator and invoice.",
+      "tags": [
+        "happy-path",
+        "extension-fields"
+      ],
+      "adapters": [
+        "typescript",
+        "rust",
+        "python",
+        "go"
+      ],
+      "object": {
+        "method": "usdc",
+        "type": "gateway",
+        "challengeId": "usdc_gateway",
+        "reference": "642yfK36p3pSoZXNr4GiADfDJJ3f2jWJRJUpTNzj1MgnS8oWYnKT1zAyYFwz9qcaoSpPngk3jkAtr1rwPVAKYQz8",
+        "status": "success",
+        "timestamp": "2026-12-01T00:00:00Z",
+        "network": "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1",
+        "externalId": "invoice-gw-001",
+        "gateway": {
+          "transferId": "519412f0-1d43-46ad-9ca1-060b957e577f",
+          "sourceNetwork": "eip155:5042002",
+          "destinationNetwork": "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1"
+        }
+      },
+      "wire": "eyJjaGFsbGVuZ2VJZCI6InVzZGNfZ2F0ZXdheSIsImV4dGVybmFsSWQiOiJpbnZvaWNlLWd3LTAwMSIsImdhdGV3YXkiOnsiZGVzdGluYXRpb25OZXR3b3JrIjoic29sYW5hOkV0V1RSQUJaYVlxNmlNZmVZS291UnUxNjZWVTJ4cWExIiwic291cmNlTmV0d29yayI6ImVpcDE1NTo1MDQyMDAyIiwidHJhbnNmZXJJZCI6IjUxOTQxMmYwLTFkNDMtNDZhZC05Y2ExLTA2MGI5NTdlNTc3ZiJ9LCJtZXRob2QiOiJ1c2RjIiwibmV0d29yayI6InNvbGFuYTpFdFdUUkFCWmFZcTZpTWZlWUtvdVJ1MTY2VlUyeHFhMSIsInJlZmVyZW5jZSI6IjY0MnlmSzM2cDNwU29aWE5yNEdpQURmREpKM2YyaldKUkpVcFROemoxTWduUzhvV1luS1QxekF5WUZ3ejlxY2FvU3BQbmdrM2prQXRyMXJ3UFZBS1lRejgiLCJzdGF0dXMiOiJzdWNjZXNzIiwidGltZXN0YW1wIjoiMjAyNi0xMi0wMVQwMDowMDowMFoiLCJ0eXBlIjoiZ2F0ZXdheSJ9",
+      "tests": {
+        "parse": true,
+        "format": true,
+        "roundtrip": true
+      }
+    }
+  ]
+}
