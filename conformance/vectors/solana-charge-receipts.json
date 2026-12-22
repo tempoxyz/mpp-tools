@@ -1,0 +1,63 @@
+{
+  "version": "2.0.0",
+  "spec_ref": "draft-solana-charge: Request Schema, Transaction and Signature Payloads",
+  "description": "Offline v0 examples for SOL, SPL and Token-2022. Accounts, mints and blockhashes are synthetic; no RPC calls or payments.",
+  "commands": {
+    "parse": "receipt.parse",
+    "format": "receipt.format"
+  },
+  "scenarios": [
+    {
+      "name": "native",
+      "description": "Match the client-paid transaction signature.",
+      "tags": [
+        "happy-path"
+      ],
+      "adapters": [
+        "typescript",
+        "rust",
+        "python",
+        "go"
+      ],
+      "object": {
+        "method": "solana",
+        "status": "success",
+        "challengeId": "ch_native",
+        "reference": "6724LHnJPtktXRG9yUspFxpm6zE2Z761G4r1MgR7phYd18NvPQkd5aShWMxP5CZbN2aGPwdBs2LuAFQpfnD2emKe",
+        "timestamp": "2026-03-10T21:00:00Z"
+      },
+      "wire": "eyJjaGFsbGVuZ2VJZCI6ImNoX25hdGl2ZSIsIm1ldGhvZCI6InNvbGFuYSIsInJlZmVyZW5jZSI6IjY3MjRMSG5KUHRrdFhSRzl5VXNwRnhwbTZ6RTJaNzYxRzRyMU1nUjdwaFlkMThOdlBRa2Q1YVNoV014UDVDWmJOMmFHUHdkQnMyTHVBRlFwZm5EMmVtS2UiLCJzdGF0dXMiOiJzdWNjZXNzIiwidGltZXN0YW1wIjoiMjAyNi0wMy0xMFQyMTowMDowMFoifQ",
+      "tests": {
+        "parse": true,
+        "format": true,
+        "roundtrip": true
+      }
+    },
+    {
+      "name": "spl",
+      "description": "Match the client-paid transaction signature.",
+      "tags": [
+        "happy-path"
+      ],
+      "adapters": [
+        "typescript",
+        "rust",
+        "python",
+        "go"
+      ],
+      "object": {
+        "method": "solana",
+        "status": "success",
+        "challengeId": "ch_spl",
+        "reference": "2YqpEowq8CwjBhr16c2wgcXxKGwdxLU4i9AiGnmeK9P1VY9SK87a75FY5dqMZYHx8yWyFkJSZZDozkQZUFaNNfwz",
+        "timestamp": "2026-03-10T21:00:00Z"
+      },
+      "wire": "eyJjaGFsbGVuZ2VJZCI6ImNoX3NwbCIsIm1ldGhvZCI6InNvbGFuYSIsInJlZmVyZW5jZSI6IjJZcXBFb3dxOEN3akJocjE2YzJ3Z2NYeEtHd2R4TFU0aTlBaUdubWVLOVAxVlk5U0s4N2E3NUZZNWRxTVpZSHg4eVd5RmtKU1paRG96a1FaVUZhTk5md3oiLCJzdGF0dXMiOiJzdWNjZXNzIiwidGltZXN0YW1wIjoiMjAyNi0wMy0xMFQyMTowMDowMFoifQ",
+      "tests": {
+        "parse": true,
+        "format": true,
+        "roundtrip": true
+      }
+    }
+  ]
+}
