@@ -6,16 +6,7 @@ import struct
 import unittest
 from pathlib import Path
 
-
-def decode58(value: str, size: int) -> bytes:
-    alphabet = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
-    number = 0
-    for char in value:
-        number = number * 58 + alphabet.index(char)
-    result = bytes(len(value) - len(value.lstrip("1"))) + number.to_bytes((number.bit_length() + 7) // 8, "big")
-    if len(result) != size:
-        raise ValueError(f"expected {size} bytes")
-    return result
+from solana_fixtures import decode58
 
 
 class SolanaSessionExamples(unittest.TestCase):
