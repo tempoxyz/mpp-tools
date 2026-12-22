@@ -7,11 +7,14 @@ from pathlib import Path
 
 
 def objects(kind: str) -> dict[str, dict]:
+    """Index the decoded Lightning fixtures by scenario name."""
     path = Path(__file__).resolve().parents[1] / "vectors" / f"lightning-session-{kind}.json"
     return {s["name"]: s["object"] for s in json.loads(path.read_text())["scenarios"]}
 
 
 class LightningSessionTest(unittest.TestCase):
+    """Check deposit proofs, session identity and refund fields across fixtures."""
+
     def test_action_proofs(self):
         challenges = objects("challenges")
         credentials = objects("credentials")
