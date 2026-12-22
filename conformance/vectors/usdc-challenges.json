@@ -1,0 +1,185 @@
+{
+  "version": "2.0.0",
+  "spec_ref": "draft-usdc-charge-00: Request Schema and Examples",
+  "description": "Check exact Challenge encoding for the four USDC charge profiles. These fixtures exercise generic codecs, not payment execution or profile validation.",
+  "commands": {
+    "parse": "challenge.parse",
+    "format": "challenge.format"
+  },
+  "scenarios": [
+    {
+      "name": "usdc_evm",
+      "description": "Keep the chain ID numeric and the authorization type in an array.",
+      "adapters": [
+        "typescript",
+        "rust",
+        "python",
+        "go"
+      ],
+      "tags": [
+        "happy-path"
+      ],
+      "object": {
+        "id": "usdc_evm",
+        "realm": "pay.example",
+        "method": "usdc",
+        "intent": "charge",
+        "request": {
+          "amount": "1000000",
+          "currency": "0x3600000000000000000000000000000000000000",
+          "recipient": "0xc04193C50cD2E6a1C79593e46364496Fe5fcd9b6",
+          "description": "Arc Testnet USDC charge",
+          "externalId": "invoice-evm-001",
+          "methodDetails": {
+            "type": "evm",
+            "evm": {
+              "chainId": 5042002,
+              "decimals": 6,
+              "credentialTypes": [
+                "authorization"
+              ]
+            }
+          }
+        }
+      },
+      "wire": "Payment id=\"usdc_evm\", realm=\"pay.example\", method=\"usdc\", intent=\"charge\", request=\"eyJhbW91bnQiOiIxMDAwMDAwIiwiY3VycmVuY3kiOiIweDM2MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAiLCJkZXNjcmlwdGlvbiI6IkFyYyBUZXN0bmV0IFVTREMgY2hhcmdlIiwiZXh0ZXJuYWxJZCI6Imludm9pY2UtZXZtLTAwMSIsIm1ldGhvZERldGFpbHMiOnsiZXZtIjp7ImNoYWluSWQiOjUwNDIwMDIsImNyZWRlbnRpYWxUeXBlcyI6WyJhdXRob3JpemF0aW9uIl0sImRlY2ltYWxzIjo2fSwidHlwZSI6ImV2bSJ9LCJyZWNpcGllbnQiOiIweGMwNDE5M0M1MGNEMkU2YTFDNzk1OTNlNDYzNjQ0OTZGZTVmY2Q5YjYifQ\"",
+      "tests": {
+        "parse": true,
+        "format": "exact",
+        "roundtrip": true
+      }
+    },
+    {
+      "name": "usdc_solana",
+      "description": "Preserve the devnet mint, token program and numeric precision.",
+      "adapters": [
+        "typescript",
+        "rust",
+        "python",
+        "go"
+      ],
+      "tags": [
+        "happy-path"
+      ],
+      "object": {
+        "id": "usdc_solana",
+        "realm": "pay.example",
+        "method": "usdc",
+        "intent": "charge",
+        "request": {
+          "amount": "1000000",
+          "currency": "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU",
+          "recipient": "AKnL4NNf3DGWZJS6cPknBuEGnVsV4A4m5tgebLHaRSZ9",
+          "description": "Solana devnet USDC charge",
+          "externalId": "invoice-sol-001",
+          "methodDetails": {
+            "type": "solana",
+            "solana": {
+              "network": "devnet",
+              "decimals": 6,
+              "tokenProgram": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+            }
+          }
+        }
+      },
+      "wire": "Payment id=\"usdc_solana\", realm=\"pay.example\", method=\"usdc\", intent=\"charge\", request=\"eyJhbW91bnQiOiIxMDAwMDAwIiwiY3VycmVuY3kiOiI0ek1NQzlzcnQ1Umk1WDE0R0FnWGhhSGlpM0duUEFFRVJZUEpnWkpEbmNEVSIsImRlc2NyaXB0aW9uIjoiU29sYW5hIGRldm5ldCBVU0RDIGNoYXJnZSIsImV4dGVybmFsSWQiOiJpbnZvaWNlLXNvbC0wMDEiLCJtZXRob2REZXRhaWxzIjp7InNvbGFuYSI6eyJkZWNpbWFscyI6NiwibmV0d29yayI6ImRldm5ldCIsInRva2VuUHJvZ3JhbSI6IlRva2Vua2VnUWZlWnlpTndBSmJOYkdLUEZYQ1d1QnZmOVNzNjIzVlE1REEifSwidHlwZSI6InNvbGFuYSJ9LCJyZWNpcGllbnQiOiJBS25MNE5OZjNER1daSlM2Y1BrbkJ1RUduVnNWNEE0bTV0Z2ViTEhhUlNaOSJ9\"",
+      "tests": {
+        "parse": true,
+        "format": "exact",
+        "roundtrip": true
+      }
+    },
+    {
+      "name": "usdc_stacks",
+      "description": "Keep the chain ID as a string alongside the matching USDCx asset components.",
+      "adapters": [
+        "typescript",
+        "rust",
+        "python",
+        "go"
+      ],
+      "tags": [
+        "happy-path"
+      ],
+      "object": {
+        "id": "usdc_stacks",
+        "realm": "pay.example",
+        "method": "usdc",
+        "intent": "charge",
+        "request": {
+          "amount": "1000000",
+          "currency": "ST1PQHQKV0RJXZFY1DGX8MNSNYVE3VGZJSRTPGZGM.usdcx::usdcx-token",
+          "recipient": "ST3FBR2AGK5H9QBDH3EEN6DF8EK8JY7RX8NQXMNRQ",
+          "description": "Stacks testnet USDCx charge",
+          "externalId": "invoice-stx-001",
+          "methodDetails": {
+            "type": "stacks",
+            "stacks": {
+              "network": "testnet",
+              "chainId": "2147483648",
+              "contractAddress": "ST1PQHQKV0RJXZFY1DGX8MNSNYVE3VGZJSRTPGZGM",
+              "contractName": "usdcx",
+              "assetName": "usdcx-token",
+              "functionName": "transfer",
+              "decimals": 6,
+              "feePayer": true,
+              "feePayerAddress": "ST4488BK2MKPFQBWPC7YYZKCRMQN52ST0ZV6EWT5"
+            }
+          }
+        }
+      },
+      "wire": "Payment id=\"usdc_stacks\", realm=\"pay.example\", method=\"usdc\", intent=\"charge\", request=\"eyJhbW91bnQiOiIxMDAwMDAwIiwiY3VycmVuY3kiOiJTVDFQUUhRS1YwUkpYWkZZMURHWDhNTlNOWVZFM1ZHWkpTUlRQR1pHTS51c2RjeDo6dXNkY3gtdG9rZW4iLCJkZXNjcmlwdGlvbiI6IlN0YWNrcyB0ZXN0bmV0IFVTREN4IGNoYXJnZSIsImV4dGVybmFsSWQiOiJpbnZvaWNlLXN0eC0wMDEiLCJtZXRob2REZXRhaWxzIjp7InN0YWNrcyI6eyJhc3NldE5hbWUiOiJ1c2RjeC10b2tlbiIsImNoYWluSWQiOiIyMTQ3NDgzNjQ4IiwiY29udHJhY3RBZGRyZXNzIjoiU1QxUFFIUUtWMFJKWFpGWTFER1g4TU5TTllWRTNWR1pKU1JUUEdaR00iLCJjb250cmFjdE5hbWUiOiJ1c2RjeCIsImRlY2ltYWxzIjo2LCJmZWVQYXllciI6dHJ1ZSwiZmVlUGF5ZXJBZGRyZXNzIjoiU1Q0NDg4QksyTUtQRlFCV1BDN1lZWktDUk1RTjUyU1QwWlY2RVdUNSIsImZ1bmN0aW9uTmFtZSI6InRyYW5zZmVyIiwibmV0d29yayI6InRlc3RuZXQifSwidHlwZSI6InN0YWNrcyJ9LCJyZWNpcGllbnQiOiJTVDNGQlIyQUdLNUg5UUJESDNFRU42REY4RUs4Slk3Ulg4TlFYTU5SUSJ9\"",
+      "tests": {
+        "parse": true,
+        "format": "exact",
+        "roundtrip": true
+      }
+    },
+    {
+      "name": "usdc_gateway",
+      "description": "Preserve the ordered sources, destination network and decimal-string fee cap.",
+      "adapters": [
+        "typescript",
+        "rust",
+        "python",
+        "go"
+      ],
+      "tags": [
+        "happy-path"
+      ],
+      "object": {
+        "id": "usdc_gateway",
+        "realm": "pay.example",
+        "method": "usdc",
+        "intent": "charge",
+        "request": {
+          "amount": "25000000",
+          "currency": "usdc",
+          "recipient": "AKnL4NNf3DGWZJS6cPknBuEGnVsV4A4m5tgebLHaRSZ9",
+          "description": "Arc Gateway balance to Solana merchant",
+          "externalId": "invoice-gw-001",
+          "methodDetails": {
+            "type": "gateway",
+            "gateway": {
+              "acceptedSources": [
+                "eip155:5042002",
+                "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1"
+              ],
+              "destinationNetwork": "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1",
+              "maxFee": "500000",
+              "credentialTypes": [
+                "transfer"
+              ]
+            }
+          }
+        }
+      },
+      "wire": "Payment id=\"usdc_gateway\", realm=\"pay.example\", method=\"usdc\", intent=\"charge\", request=\"eyJhbW91bnQiOiIyNTAwMDAwMCIsImN1cnJlbmN5IjoidXNkYyIsImRlc2NyaXB0aW9uIjoiQXJjIEdhdGV3YXkgYmFsYW5jZSB0byBTb2xhbmEgbWVyY2hhbnQiLCJleHRlcm5hbElkIjoiaW52b2ljZS1ndy0wMDEiLCJtZXRob2REZXRhaWxzIjp7ImdhdGV3YXkiOnsiYWNjZXB0ZWRTb3VyY2VzIjpbImVpcDE1NTo1MDQyMDAyIiwic29sYW5hOkV0V1RSQUJaYVlxNmlNZmVZS291UnUxNjZWVTJ4cWExIl0sImNyZWRlbnRpYWxUeXBlcyI6WyJ0cmFuc2ZlciJdLCJkZXN0aW5hdGlvbk5ldHdvcmsiOiJzb2xhbmE6RXRXVFJBQlphWXE2aU1mZVlLb3VSdTE2NlZVMnhxYTEiLCJtYXhGZWUiOiI1MDAwMDAifSwidHlwZSI6ImdhdGV3YXkifSwicmVjaXBpZW50IjoiQUtuTDROTmYzREdXWkpTNmNQa25CdUVHblZzVjRBNG01dGdlYkxIYVJTWjkifQ\"",
+      "tests": {
+        "parse": true,
+        "format": "exact",
+        "roundtrip": true
+      }
+    }
+  ]
+}
