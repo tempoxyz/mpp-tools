@@ -487,6 +487,113 @@
           "periodSeconds": 86400
         }
       }
+    },
+    {
+      "name": "day_last_safe",
+      "description": "Verify the largest day count whose elapsed seconds fit the SDK safe integer range.",
+      "tags": [
+        "subscription",
+        "tempo"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "periodUnit": "day",
+        "periodCount": "104249991374"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "status": "verified",
+          "periodSeconds": 9007199254713600
+        }
+      }
+    },
+    {
+      "name": "day_first_unsafe",
+      "description": "Reject the next day count instead of rounding elapsed seconds.",
+      "tags": [
+        "subscription",
+        "tempo"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "periodUnit": "day",
+        "periodCount": "104249991375"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "status": "invalidPeriod"
+        }
+      }
+    },
+    {
+      "name": "week_last_safe",
+      "description": "Verify the largest week count whose elapsed seconds fit the SDK safe integer range.",
+      "tags": [
+        "subscription",
+        "tempo"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "periodUnit": "week",
+        "periodCount": "14892855910"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "status": "verified",
+          "periodSeconds": 9007199254368000
+        }
+      }
+    },
+    {
+      "name": "week_first_unsafe",
+      "description": "Reject the next week count instead of rounding elapsed seconds.",
+      "tags": [
+        "subscription",
+        "tempo"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "periodUnit": "week",
+        "periodCount": "14892855911"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "status": "invalidPeriod"
+        }
+      }
+    },
+    {
+      "name": "week_uint64_overflow",
+      "description": "Reject the first week count whose elapsed seconds exceed uint64.",
+      "tags": [
+        "subscription",
+        "tempo"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "periodUnit": "week",
+        "periodCount": "30500568904944"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "status": "invalidPeriod"
+        }
+      }
     }
   ]
 }

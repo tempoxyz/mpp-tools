@@ -882,9 +882,9 @@ async function validateTempoChargeTransaction(input: TempoChargeValidateTransact
 	return result
 }
 
-type ActivationInput = { subscriptionId: string; plan?: 'daily' | 'fortnightly' }
+type ActivationInput = { subscriptionId: string; challengeExpires?: string; plan?: 'daily' | 'fortnightly' }
 
-async function subscriptionActivation({ subscriptionId, plan = 'daily' }: ActivationInput): Promise<AdapterResponse> {
+async function subscriptionActivation({ subscriptionId, challengeExpires, plan = 'daily' }: ActivationInput): Promise<AdapterResponse> {
 	const { Subscription } = await import('mppx/tempo')
 	const account = privateKeyToAccount(generatePrivateKey())
 	const accessKey = { accessKeyAddress: '0x1111111111111111111111111111111111111111', keyType: 'secp256k1' } as const
@@ -922,11 +922,16 @@ async function subscriptionActivation({ subscriptionId, plan = 'daily' }: Activa
 	const terms = plan === 'daily'
 		? { amount: '1', periodUnit: 'day', periodCount: '1' } as const
 		: { amount: '2.75', periodUnit: 'week', periodCount: '2' } as const
-	const route = server.tempo.subscription({ ...terms, subscriptionExpires: '2030-01-01T00:00:00Z' })
+	const route = server.tempo.subscription({
+		...terms, subscriptionExpires: '2030-01-01T00:00:00Z',
+		...(challengeExpires !== undefined ? { expires: challengeExpires } : {}),
+	})
 	const url = 'https://shop.example/api'
 	const first = await route(new Request(url))
 	if (first.status !== 402) throw new Error('Expected subscription Challenge')
 	const challenge = Challenge.fromResponse(first.challenge, { methods: [method[0]] })
+	if (challengeExpires !== undefined && (!challenge.expires || Date.parse(challenge.expires) !== Date.parse(challengeExpires)))
+		throw new Error('Unexpected challenge deadline')
 	// Keep these fixed ASCII keys in JCS order, independently of the SDK serializer.
 	const expected = {
 		amount: plan === 'daily' ? '1000000' : '2750000', currency, methodDetails: { accessKey, chainId: 42431 },
@@ -1026,7 +1031,14 @@ async function subscriptionTerms(input: SubscriptionTerms): Promise<AdapterRespo
 	})
 	if (!parsed.success) return adapterSuccess({ status: 'invalidPeriod' })
 	const request = parsed.data
-	const periodSeconds = Subscription.toSubscriptionPeriodSeconds(request)
+	// The wire period can fit uint64 but exceed this SDK's safe integer range.
+	let periodSeconds: number
+	try {
+		periodSeconds = Subscription.toSubscriptionPeriodSeconds(request)
+	} catch (error) {
+		if (!(error instanceof Errors.VerificationFailedError)) throw error
+		return adapterSuccess({ status: 'invalidPeriod' })
+	}
 	const account = privateKeyToAccount(generatePrivateKey())
 	const params = { accessKey, chainId, challengeId: Buffer.alloc(32, 5).toString('base64url'), request }
 	// Keep the wire signature: the SDK and adapter can use different ox scalar representations.
