@@ -194,6 +194,34 @@ class MandatoryTests(unittest.TestCase):
         self.assertEqual(len(before), 2)
         self.assertEqual(before, after)
 
+    def test_qualifier_after_inline_element_changes_table_key(self) -> None:
+        table = "<table><tbody><tr><td>id REQUIRED</td></tr></tbody></table>"
+        for prefix in ("<em>For</em>", "<?line 10?>"):
+            first = self.extract_body(f"<t>{prefix} clients:{table}</t>")[0]
+            second = self.extract_body(f"<t>{prefix} servers:{table}</t>")[0]
+            self.assertNotEqual(first.key, second.key)
+
+    def test_table_prefix_hash_work_scales_linearly(self) -> None:
+        import hashlib
+        from unittest.mock import patch
+
+        def calls(count: int) -> int:
+            body = "<table><tbody><tr><td>id REQUIRED</td></tr></tbody></table>" * count
+            with patch("gap_report.hashlib.sha256", wraps=hashlib.sha256) as digest:
+                self.assertEqual(len(self.extract_body(body)), count)
+                return digest.call_count
+
+        self.assertLessEqual(calls(40), 2 * calls(20) + 2)
+
+    def test_required_column_is_not_a_rule_for_optional_fields(self) -> None:
+        for body in (
+            "<texttable><ttcol>Field</ttcol><ttcol>REQUIRED</ttcol><c>id</c><c>yes</c><c>note</c><c>no</c></texttable>",
+            "<table><thead><tr><th>Field</th><th>REQUIRED</th></tr></thead><tbody>"
+            "<tr><td>id</td><td>yes</td></tr><tr><td>note</td><td>OPTIONAL</td></tr></tbody></table>",
+        ):
+            rules = self.extract_body(body)
+            self.assertEqual([r.text for r in rules if "REQUIRED" in r.keywords], ["id | yes"])
+
     def test_anonymous_table_position_distinguishes_roles(self) -> None:
         row = "<table><tbody><tr><td>amount REQUIRED</td></tr></tbody></table>"
         other = row.replace("REQUIRED", "optional")

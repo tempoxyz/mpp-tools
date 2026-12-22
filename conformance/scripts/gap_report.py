@@ -51,6 +51,7 @@ from bisect import bisect_left
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from fractions import Fraction
+from functools import cache
 from pathlib import Path
 from typing import Literal, NotRequired, TypedDict, cast
 
@@ -634,6 +635,7 @@ def requirements_from_xml(
             line = source.anchor_line(anchor, pi_line)
             warnings.append(f"{relative}:{line}: {anchor} goes on {place}, so it tags nothing")
 
+    @cache
     def markup(node: ET.Element) -> str:
         """Hash rendered structure, not source-location instructions. Keep their tails."""
         parts = [node.text or ""]
@@ -643,28 +645,37 @@ def requirements_from_xml(
             parts[-1] += item.tail or ""
         return hashlib.sha256(json.dumps([node.tag, node.attrib, parts], sort_keys=True).encode()).hexdigest()
 
+    prefixes: dict[ET.Element, bytes] = {}
+
+    def prefix(child: ET.Element) -> bytes:
+        """Index each sibling list once, preserving mixed text around inline elements."""
+        if child not in prefixes:
+            parent = parents[child]
+            seed = json.dumps([parent.tag, parent.attrib, parent.text], sort_keys=True).encode()
+            prose = hashlib.sha256(seed)
+            with_tables = prose.copy()
+            for item in parent:
+                # Only anonymous tables depend on earlier tables for their identity.
+                anonymous = item.tag in TABLE_TAGS and not item.get("anchor")
+                prefixes[item] = (with_tables if anonymous else prose).digest()
+                if is_element(item) and item.tag != "section":
+                    token = b"\0element:" + markup(item).encode()
+                    with_tables.update(token)
+                    if item.tag not in TABLE_TAGS:
+                        prose.update(token)
+                if item.tail and item.tail.strip():
+                    tail = b"\0tail:" + item.tail.encode()
+                    prose.update(tail)
+                    with_tables.update(tail)
+        return prefixes[child]
+
     def block_context(table: ET.Element) -> str:
         """Include headings and introductory prose, even above a nested section."""
         context = [markup(table).encode()]
         child = table
-        while child in parents:
-            parent = parents[child]
-            if parent.tag in ("middle", "front", "back", "rfc"):
-                break
-            context.append(json.dumps([parent.tag, parent.attrib, parent.text], sort_keys=True).encode())
-            # Anonymous tables have no durable name. Include earlier tables
-            # so swapping two tables cannot silently transfer a row claim.
-            for sibling in parent:
-                if sibling is child:
-                    break
-                # Independent tables and sections are not introductions.
-                if (
-                    is_element(sibling)
-                    and sibling.tag != "section"
-                    and (sibling.tag not in TABLE_TAGS or (child.tag in TABLE_TAGS and not child.get("anchor")))
-                ):
-                    context.append(markup(sibling).encode())
-            child = parent
+        while child in parents and parents[child].tag not in ("middle", "front", "back", "rfc"):
+            context.append(prefix(child))
+            child = parents[child]
         return hashlib.sha256(b"\0".join(context)).hexdigest()
 
     prose_contexts: dict[ET.Element, str] = {}
@@ -713,13 +724,39 @@ def requirements_from_xml(
         # reviewing its mappings. Within that fixed table, distinguish rows
         # whose inherited cells have identical text but occupy different columns.
         context = block_context(table) if include_tables else None
-        heading_prose = " ".join(read_cell(cell)[1] for cell in headings) if include_tables else ""
+        # A REQUIRED column with explicit yes/no values describes presence
+        # per row. A normative heading without such values still applies to all.
+        presence: set[int] = set()
+        if (
+            include_tables
+            and len(headings) > 1
+            and all(
+                len(cells) == len(headings)
+                and all(cell.get("rowspan", "1") == cell.get("colspan", "1") == "1" for cell in cells)
+                for cells in rows
+            )
+        ):
+            for index, heading in enumerate(headings):
+                if normalize(read_cell(heading)[1]) != "REQUIRED":
+                    continue
+                values = {
+                    normalize(read_cell(cells[index])[0]).lower() for cells in rows if cells[index] not in headings
+                }
+                if values and values <= {"yes", "no", "true", "false", "optional", "required"}:
+                    presence.add(index)
+        labels = {headings[index] for index in presence}
+        heading_prose = (
+            " ".join(read_cell(cell)[1] for cell in headings if cell not in labels) if include_tables else ""
+        )
         count = 0
         for position, elements in enumerate(rows):
             row = [read_cell(cell) for cell in elements]
-            prose = " ".join(cell[1] for cell in row)
-            if heading_prose and any(cell not in headings for cell in elements):
-                prose = f"{heading_prose} {prose}"
+            prose = " ".join(pair[1] for cell, pair in zip(elements, row, strict=True) if cell not in labels)
+            if any(cell not in headings for cell in elements):
+                if heading_prose:
+                    prose = f"{heading_prose} {prose}"
+                if any(i < len(row) and normalize(row[i][0]).lower() in ("yes", "true", "required") for i in presence):
+                    prose = f"REQUIRED {prose}"
             if not keywords_in(prose):
                 continue
             count += 1
