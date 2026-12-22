@@ -790,6 +790,17 @@ def requirements_from_xml(
             headings = [cell for row in table.findall("./thead/tr") for cell in row if is_element(cell)]
             rows = [[cell for cell in row if is_element(cell)] for row in physical_rows]
             read_cell = cache(cell_text)
+            # Some v3 fragments put the presence header in the body.
+            # Require the field label too: a first data row such as
+            # "amount | REQUIRED" must remain a requirement in its own right.
+            if include_tables and not headings and rows and parents[physical_rows[0]].tag == "tbody":
+                first = rows[0]
+                if (
+                    len(first) > 1
+                    and normalize(read_cell(first[0])[1]).casefold() == "field"
+                    and any(normalize(read_cell(cell)[1]) == "REQUIRED" for cell in first[1:])
+                ):
+                    headings = first
 
         # A preamble, divider, or spanning cell can change the meaning of
         # another row. Fingerprint the entire table once; any edit requires

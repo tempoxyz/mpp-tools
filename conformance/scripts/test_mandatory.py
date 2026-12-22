@@ -255,6 +255,20 @@ class MandatoryTests(unittest.TestCase):
             rules = self.extract_body(body)
             self.assertEqual([r.text for r in rules if "REQUIRED" in r.keywords], ["id | yes"])
 
+    def test_presence_header_in_body_without_thead(self) -> None:
+        for tag in ("th", "td"):
+            body = (
+                f"<table><tbody><tr><{tag}>Field</{tag}><{tag}>REQUIRED</{tag}></tr>"
+                "<tr><td>id</td><td>yes</td></tr><tr><td>note</td><td>no</td></tr></tbody></table>"
+            )
+            self.assertEqual([r.text for r in self.extract_body(body)], ["id | yes"])
+
+    def test_first_required_data_cell_is_not_a_header(self) -> None:
+        body = (
+            "<table><tbody><tr><td>amount</td><td>REQUIRED</td></tr><tr><td>note</td><td>no</td></tr></tbody></table>"
+        )
+        self.assertEqual([r.text for r in self.extract_body(body)], ["amount | REQUIRED"])
+
     def test_inline_presence_tokens_do_not_promote_optional_rows(self) -> None:
         for body in (
             "<texttable><ttcol>Field</ttcol><ttcol>REQUIRED</ttcol>"
