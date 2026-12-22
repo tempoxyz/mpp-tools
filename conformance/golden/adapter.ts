@@ -944,14 +944,25 @@ async function subscriptionActivation({ subscriptionId, plan = 'daily' }: Activa
 		!signature || !/^0x(?:[a-f0-9]{2})+$/.test(signature))
 		throw new Error('Unexpected subscription credential')
 	const { KeyAuthorization } = await import('ox/tempo')
-	const grant = KeyAuthorization.deserialize(signature)
-	if (grant.signature?.type !== 'secp256k1' || grant.chainId !== 42431n ||
-		grant.address !== accessKey.accessKeyAddress || grant.type !== accessKey.keyType ||
-		grant.expiry !== Date.parse(expected.subscriptionExpires) / 1000 ||
-		!isDeepStrictEqual(grant.limits, [{ token: currency, limit: BigInt(expected.amount), period: plan === 'daily' ? 86400 : 1209600 }]) ||
-		!grant.scopes?.length || !grant.scopes.every(scope =>
-			scope.address === currency && isDeepStrictEqual(scope.recipients, [recipient])))
+	const { signature: signer, scopes, ...grant } = KeyAuthorization.deserialize(signature)
+	const expectedGrant = {
+		address: accessKey.accessKeyAddress,
+		chainId: 42431n,
+		expiry: Date.parse(expected.subscriptionExpires) / 1000,
+		limits: [{ token: currency, limit: BigInt(expected.amount), period: plan === 'daily' ? 86400 : 1209600 }],
+		type: accessKey.keyType,
+		witness: '0x' + Buffer.from(original.id, 'base64url').toString('hex'),
+	}
+	if (signer?.type !== 'secp256k1' || !isDeepStrictEqual(grant, expectedGrant))
 		throw new Error('Unexpected subscription grant')
+	// Only transfer and transferWithMemo can be granted, once each, to the billed recipient.
+	const allowed = new Set(['0xa9059cbb', '0x95777d59'])
+	if (!scopes?.length) throw new Error('Missing subscription scopes')
+	for (const scope of scopes) {
+		if (!scope.selector || !allowed.delete(scope.selector) ||
+			!isDeepStrictEqual(scope, { address: currency, selector: scope.selector, recipients: [recipient] }))
+			throw new Error('Unexpected subscription scope')
+	}
 	const pay = () => route(new Request(url, { headers: { Authorization: header } }))
 	const race = await Promise.all([pay(), pay()])
 	const replay = await pay()
