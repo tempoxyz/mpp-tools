@@ -600,6 +600,27 @@ async function fundedSession(rpcUrl: string, key: Hex, checkOpen = false) {
 		receipt.channelId !== open.channelId || receipt.reference !== open.channelId ||
 		receipt.spent !== '10' || receipt.acceptedCumulative !== '10' || receipt.units !== 1)
 		throw new Error('Unexpected paid open response')
+	if (checkOpen) {
+		const resume = server.tempo.session({ amount: '0.000007', unitType: 'item', channelId: open.channelId as Hex })
+		const result = await resume(request())
+		if (result.status !== 402 || result.challenge.headers.has('Payment-Receipt')) throw new Error('Expected recovery challenge')
+		const next = Challenge.fromResponse(result.challenge)
+		const details = next.request.methodDetails as Record<string, unknown>
+		const snapshot = details.sessionSnapshot as Record<string, unknown>
+		const descriptor = snapshot.descriptor as Record<string, unknown>
+		const matches = Object.entries(open.descriptor).every(([key, value]) => {
+			const actual = descriptor[key]
+			return typeof actual === 'string' && actual.toLowerCase() === value.toLowerCase()
+		})
+		if (next.request.amount !== '7' || next.request.currency !== first.request.currency ||
+			next.request.recipient !== recipient.address || details.chainId !== client.chain.id ||
+			details.escrowContract !== Session.Precompile.Constants.tip20ChannelEscrow ||
+			snapshot.chainId !== client.chain.id || snapshot.escrow !== details.escrowContract ||
+			snapshot.channelId !== open.channelId || !matches ||
+			snapshot.spent !== '10' || snapshot.acceptedCumulative !== '10' || snapshot.settled !== '0' ||
+			snapshot.deposit !== '100' || snapshot.requiredCumulative !== '17')
+			throw new Error('Unexpected recovery terms or snapshot')
+	}
 	return { client, account, recipient, buyer, route, request, challenge, first, open: { ...open, descriptor: open.descriptor } }
 }
 
