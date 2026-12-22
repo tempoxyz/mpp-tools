@@ -110,7 +110,7 @@ async def session_sequence(data: dict) -> dict:
             channel_state=_chain.ChannelState(deposit=int(data["deposit"]), settled=0, close_requested_at=close),
             chain_id=42431,
             escrow=protocol.ESCROW_ADDRESS,
-            min_voucher_delta=1,
+            min_voucher_delta=int(data.get("minVoucherDelta", "1")),
         )
 
     def credit(identifier, terms):
@@ -253,6 +253,7 @@ async def session_sequence(data: dict) -> dict:
                 verification.AmountExceedsDepositError,
                 verification.InvalidSignatureError,
                 channel_store.ChannelClosedError,
+                channel_store.DeltaTooSmallError,
             ) as exc:
                 outcome = type(exc).__name__
         state = await store.get_channel(channel_id)
