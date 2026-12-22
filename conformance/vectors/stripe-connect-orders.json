@@ -1,0 +1,320 @@
+{
+  "version": "1.0.0",
+  "spec_ref": "draft-stripe-charge verification, settlement, Stripe Connect settlement and parameter integrity",
+  "description": "The merchant authorizes a different connected account and destination for each public order. Each Credential tries to substitute the other order’s settlement settings. Compare the PaymentIntent the SDK sends to the stand-in Stripe API.",
+  "commands": {
+    "operation": "stripe.charge.verify"
+  },
+  "scenarios": [
+    {
+      "name": "connect_order_alpha",
+      "requirements": [
+        "req-stripe-charge-016",
+        "req-stripe-charge-020",
+        "req-stripe-charge-021"
+      ],
+      "description": "Only the alpha order is authorized. Ignore the beta account, business of record, destination and transfer group in the Credential.",
+      "tags": [
+        "stripe",
+        "connect"
+      ],
+      "adapters": [
+        "typescript",
+        "python",
+        "rust",
+        "go"
+      ],
+      "input": {
+        "request": {
+          "amount": "2500",
+          "currency": "usd",
+          "methodDetails": {
+            "networkId": "profile_conformance",
+            "paymentMethodTypes": [
+              "card"
+            ]
+          },
+          "externalId": "order_alpha"
+        },
+        "payload": {
+          "spt": "spt_conformance_123",
+          "externalId": "order_alpha",
+          "stripeAccount": "acct_platform_beta",
+          "on_behalf_of": "acct_business_beta",
+          "transfer_group": "order_beta",
+          "transfer_data": {
+            "destination": "acct_seller_beta"
+          }
+        },
+        "paymentIntent": {
+          "id": "pi_conformance_123",
+          "status": "succeeded"
+        },
+        "connect": {
+          "stripeAccount": "acct_platform_alpha",
+          "applicationFeeAmount": 250,
+          "onBehalfOf": "acct_business_alpha",
+          "transferData": {
+            "destination": "acct_seller_alpha",
+            "amount": 2000
+          },
+          "transferGroup": "order_alpha"
+        }
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "results": [
+            {
+              "ok": true,
+              "receipt": {
+                "method": "stripe",
+                "reference": "pi_conformance_123",
+                "status": "success",
+                "timestamp": "2026-01-29T12:00:30Z",
+                "externalId": "order_alpha"
+              }
+            }
+          ],
+          "paymentIntents": [
+            {
+              "amount": "2500",
+              "currency": "usd",
+              "confirm": "true",
+              "shared_payment_granted_token": "spt_conformance_123",
+              "application_fee_amount": "250",
+              "on_behalf_of": "acct_business_alpha",
+              "transfer_group": "order_alpha",
+              "transfer_data": {
+                "destination": "acct_seller_alpha",
+                "amount": "2000"
+              },
+              "stripeAccount": "acct_platform_alpha",
+              "idempotencyKey": {
+                "bindsChallengeId": true,
+                "bindsSpt": true
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "connect_order_beta",
+      "requirements": [
+        "req-stripe-charge-016",
+        "req-stripe-charge-020",
+        "req-stripe-charge-021"
+      ],
+      "description": "Only the beta order is authorized. Ignore the alpha account, business of record, destination and transfer group in the Credential.",
+      "tags": [
+        "stripe",
+        "connect"
+      ],
+      "adapters": [
+        "typescript",
+        "python",
+        "rust",
+        "go"
+      ],
+      "input": {
+        "request": {
+          "amount": "2500",
+          "currency": "usd",
+          "methodDetails": {
+            "networkId": "profile_conformance",
+            "paymentMethodTypes": [
+              "card"
+            ]
+          },
+          "externalId": "order_beta"
+        },
+        "payload": {
+          "spt": "spt_conformance_123",
+          "externalId": "order_beta",
+          "stripeAccount": "acct_platform_alpha",
+          "on_behalf_of": "acct_business_alpha",
+          "transfer_group": "order_alpha",
+          "transfer_data": {
+            "destination": "acct_seller_alpha"
+          }
+        },
+        "paymentIntent": {
+          "id": "pi_conformance_123",
+          "status": "succeeded"
+        },
+        "connect": {
+          "stripeAccount": "acct_platform_beta",
+          "applicationFeeAmount": 250,
+          "onBehalfOf": "acct_business_beta",
+          "transferData": {
+            "destination": "acct_seller_beta",
+            "amount": 2000
+          },
+          "transferGroup": "order_beta"
+        }
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "results": [
+            {
+              "ok": true,
+              "receipt": {
+                "method": "stripe",
+                "reference": "pi_conformance_123",
+                "status": "success",
+                "timestamp": "2026-01-29T12:00:30Z",
+                "externalId": "order_beta"
+              }
+            }
+          ],
+          "paymentIntents": [
+            {
+              "amount": "2500",
+              "currency": "usd",
+              "confirm": "true",
+              "shared_payment_granted_token": "spt_conformance_123",
+              "application_fee_amount": "250",
+              "on_behalf_of": "acct_business_beta",
+              "transfer_group": "order_beta",
+              "transfer_data": {
+                "destination": "acct_seller_beta",
+                "amount": "2000"
+              },
+              "stripeAccount": "acct_platform_beta",
+              "idempotencyKey": {
+                "bindsChallengeId": true,
+                "bindsSpt": true
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "connect_order_alpha_wrong_reference",
+      "description": "A Credential echoing the other order ID must not create any PaymentIntent.",
+      "tags": [
+        "stripe",
+        "connect"
+      ],
+      "adapters": [
+        "typescript",
+        "python",
+        "rust",
+        "go"
+      ],
+      "input": {
+        "request": {
+          "amount": "2500",
+          "currency": "usd",
+          "methodDetails": {
+            "networkId": "profile_conformance",
+            "paymentMethodTypes": [
+              "card"
+            ]
+          },
+          "externalId": "order_alpha"
+        },
+        "payload": {
+          "spt": "spt_conformance_123",
+          "externalId": "order_beta",
+          "stripeAccount": "acct_platform_beta",
+          "on_behalf_of": "acct_business_beta",
+          "transfer_group": "order_beta",
+          "transfer_data": {
+            "destination": "acct_seller_beta"
+          }
+        },
+        "paymentIntent": {
+          "id": "pi_conformance_123",
+          "status": "succeeded"
+        },
+        "connect": {
+          "stripeAccount": "acct_platform_alpha",
+          "applicationFeeAmount": 250,
+          "onBehalfOf": "acct_business_alpha",
+          "transferData": {
+            "destination": "acct_seller_alpha",
+            "amount": 2000
+          },
+          "transferGroup": "order_alpha"
+        }
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "results": [
+            {
+              "ok": false
+            }
+          ],
+          "paymentIntents": []
+        }
+      }
+    },
+    {
+      "name": "connect_order_beta_wrong_reference",
+      "description": "A Credential echoing the other order ID must not create any PaymentIntent.",
+      "tags": [
+        "stripe",
+        "connect"
+      ],
+      "adapters": [
+        "typescript",
+        "python",
+        "rust",
+        "go"
+      ],
+      "input": {
+        "request": {
+          "amount": "2500",
+          "currency": "usd",
+          "methodDetails": {
+            "networkId": "profile_conformance",
+            "paymentMethodTypes": [
+              "card"
+            ]
+          },
+          "externalId": "order_beta"
+        },
+        "payload": {
+          "spt": "spt_conformance_123",
+          "externalId": "order_alpha",
+          "stripeAccount": "acct_platform_alpha",
+          "on_behalf_of": "acct_business_alpha",
+          "transfer_group": "order_alpha",
+          "transfer_data": {
+            "destination": "acct_seller_alpha"
+          }
+        },
+        "paymentIntent": {
+          "id": "pi_conformance_123",
+          "status": "succeeded"
+        },
+        "connect": {
+          "stripeAccount": "acct_platform_beta",
+          "applicationFeeAmount": 250,
+          "onBehalfOf": "acct_business_beta",
+          "transferData": {
+            "destination": "acct_seller_beta",
+            "amount": 2000
+          },
+          "transferGroup": "order_beta"
+        }
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "results": [
+            {
+              "ok": false
+            }
+          ],
+          "paymentIntents": []
+        }
+      }
+    }
+  ]
+}
