@@ -48,3 +48,46 @@ class Permit2SessionExamples(unittest.TestCase):
                         self.assertEqual(details["channelId"], opening["channelId"])
                         self.assertEqual(auth["witness"], {"channelId": opening["channelId"]})
                         self.assertEqual(payload["additionalDeposit"], auth["permitted"]["amount"])
+
+    def test_voucher_with_inline_deposit(self) -> None:
+        path = Path(__file__).resolve().parents[1] / "vectors" / "evm-voucher-deposit.json"
+        cases = {case["name"]: case["object"] for case in json.loads(path.read_text())["scenarios"]}
+        for role in ("payer", "delegated"):
+            opening = cases[f"{role}_open"]["payload"]
+            funded = 0
+            for action in ("open", "topUp"):
+                with self.subTest(role=role, action=action):
+                    case = cases[f"{role}_{action}"]
+                    request = case["challenge"]["request"]
+                    payload = case["payload"]
+                    self.assertEqual(set(payload), {"action", "signature", "channelId", "cumulativeAmount", "deposit"})
+                    self.assertEqual(payload["action"], "voucher")
+                    self.assertEqual(payload["channelId"], opening["channelId"])
+                    deposit = payload["deposit"]
+                    self.assertEqual(deposit["action"], action)
+                    self.assertEqual(deposit["type"], "permit2")
+                    self.assertNotEqual(deposit["signature"], payload["signature"])
+                    auth = deposit["authorization"]
+                    self.assertEqual(auth["permitted"]["token"], request["currency"])
+                    self.assertEqual(auth["from"], opening["deposit"]["authorization"]["from"])
+                    amount = int(auth["permitted"]["amount"])
+                    self.assertGreater(amount, 0)
+                    if action == "open":
+                        self.assertEqual("authorizedSigner" in deposit, role == "delegated")
+                        self.assertEqual(
+                            auth["witness"],
+                            {
+                                "payee": request["recipient"],
+                                "salt": deposit["salt"],
+                                "authorizedSigner": deposit.get("authorizedSigner", "0x" + "00" * 20),
+                            },
+                        )
+                    else:
+                        self.assertNotIn("salt", deposit)
+                        self.assertNotIn("authorizedSigner", deposit)
+                        self.assertEqual(auth["witness"], {"channelId": opening["channelId"]})
+                        self.assertEqual(request["methodDetails"]["channelId"], opening["channelId"])
+                        # This voucher needs the new funds, not just the original deposit.
+                        self.assertGreater(int(payload["cumulativeAmount"]), funded)
+                    funded += amount
+                    self.assertLessEqual(int(payload["cumulativeAmount"]), funded)
