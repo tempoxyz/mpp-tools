@@ -634,7 +634,7 @@ def requirements_from_xml(
             line = source.anchor_line(anchor, pi_line)
             warnings.append(f"{relative}:{line}: {anchor} goes on {place}, so it tags nothing")
 
-    def table_context(table: ET.Element) -> str:
+    def block_context(table: ET.Element) -> str:
         """Include headings and introductory prose, even above a nested section."""
         context = [ET.tostring(table).rstrip()]
         child = table
@@ -652,6 +652,33 @@ def requirements_from_xml(
             child = parent
         return hashlib.sha256(b"\0".join(context)).hexdigest()
 
+    prose_contexts: dict[ET.Element, str] = {}
+
+    def prose_context(element: ET.Element) -> str:
+        # The meaning of a paragraph can depend on a following list, a term
+        # or inline markup. Bind untagged prose to its entire enclosing section.
+        block = element
+        while block in parents and block.tag not in ("section", "abstract", "note", "middle", "back"):
+            block = parents[block]
+        if block not in prose_contexts:
+            prose_contexts[block] = block_context(block)
+        return prose_contexts[block]
+
+    def inherited_cells(table: ET.Element) -> dict[ET.Element, list[ET.Element]]:
+        """Track vertical spans within each row group, without expanding column widths."""
+        inherited: dict[ET.Element, list[ET.Element]] = {}
+        for group in table:
+            if group.tag not in ("thead", "tbody", "tfoot"):
+                continue
+            active: list[tuple[ET.Element, int]] = []
+            for row in group.findall("tr"):
+                inherited[row] = [cell for cell, _ in active]
+                active = [(cell, left - 1) for cell, left in active if left > 1]
+                for cell in row:
+                    if is_element(cell) and (span := int(cell.get("rowspan", "1"))) > 1:
+                        active.append((cell, span - 1))
+        return inherited
+
     def count_table(table: ET.Element, section: str) -> int:
         """Keep field names from code spans in the key but ignore keywords inside code."""
         if table.tag == "texttable":
@@ -661,17 +688,22 @@ def requirements_from_xml(
             rows = [headings] + [cells[i : i + width] for i in range(0, len(cells), width)]
             read_cell = inline_text
         else:
-            rows = [[cell for cell in row if is_element(cell)] for row in table.iter("tr")]
+            spans = inherited_cells(table) if include_tables else {}
+            headings = table.findall("./thead/tr/th")
+            rows = [[*spans.get(row, []), *(cell for cell in row if is_element(cell))] for row in table.iter("tr")]
             read_cell = cell_text
 
         # A preamble, divider, or spanning cell can change the meaning of
         # another row. Fingerprint the entire table once; any edit requires
         # reviewing its mappings. Keep the row identity independent of ordinals.
-        context = table_context(table) if include_tables else None
+        context = block_context(table) if include_tables else None
+        heading_prose = " ".join(read_cell(cell)[1] for cell in headings) if include_tables else ""
         count = 0
         for elements in rows:
             row = [read_cell(cell) for cell in elements]
             prose = " ".join(cell[1] for cell in row)
+            if heading_prose and any(cell not in headings for cell in elements):
+                prose = f"{heading_prose} {prose}"
             if not keywords_in(prose):
                 continue
             count += 1
@@ -692,7 +724,7 @@ def requirements_from_xml(
                 )
         return count
 
-    def add_paragraph(text: str, prose: str, section: str, anchor: str | None, linked_block: str | None) -> None:
+    def add_paragraph(text: str, prose: str, section: str, anchor: str | None, scope: str | None) -> None:
         line = source.locate(text, pi_line)
         for ial in LITERAL_IAL_RE.finditer(prose):
             literal = LITERAL_IAL_ID_RE.search(ial.group())
@@ -708,7 +740,7 @@ def requirements_from_xml(
                 warnings.append(f"{relative}:{line}: {req_id} tags text without a BCP 14 keyword")
             return
         normalized = normalize(text)
-        identity = json.dumps([normalized, linked_block]) if linked_block else normalized
+        identity = json.dumps([normalized, scope]) if scope else normalized
         digest = hashlib.sha256(identity.encode("utf-8")).hexdigest()[:8]
         malformed = req_id is not None and not REQ_ID_RE.fullmatch(req_id)
         if malformed:
@@ -740,11 +772,7 @@ def requirements_from_xml(
         item kramdown-rfc wraps in paragraphs (<li><t>...</t></li>) has no text of its
         own, so its anchor goes to the paragraph that starts it.
         """
-        # Flattened labels lose both destinations and the position of a link.
-        # Keep the rendered block only for the mandatory audit's linked prose.
-        linked_block = None
-        if include_tables and any(node.tag in ("xref", "eref") for node in element.iter()):
-            linked_block = ET.tostring(element, encoding="unicode").rstrip()
+        scope = prose_context(element) if include_tables else None
         consumed = owner is None
         for item in inline_items(element):
             if isinstance(item, tuple):
@@ -756,7 +784,7 @@ def requirements_from_xml(
                     handled.add(id(owner))
                     anchor = owner.get("anchor")
                     consumed = True
-                add_paragraph(text, prose, section, anchor, linked_block)
+                add_paragraph(text, prose, section, anchor, scope)
             else:
                 passes = not consumed and element.tag in ("li", "dd") and item.tag == "t"
                 visit(item, section, owner if passes else None)
@@ -790,7 +818,13 @@ def requirements_from_xml(
         elif tag in CODE_TAGS or tag in TABLE_TAGS:
             misplaced(child, ANCHOR_PLACES[tag])
             if tag in TABLE_TAGS:
+                if include_tables and child.tag == "texttable":
+                    for preamble in child.findall("preamble"):
+                        read_rule_block(preamble, section, None)
                 table_rows += count_table(child, section)
+                if include_tables and child.tag == "texttable":
+                    for postamble in child.findall("postamble"):
+                        read_rule_block(postamble, section, None)
         elif tag in RULE_TAGS:
             if child.get("anchor") is not None:
                 if inherited is not None:

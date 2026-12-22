@@ -72,7 +72,10 @@ class MandatoryTests(unittest.TestCase):
                 return requirements_from_xml(xml, "", "draft.md", "example", include_tables=True)[0][0]
 
             before, after = extract("one"), extract("two")
-            self.assertEqual(before.text, after.text)
+            if template.startswith("<table"):
+                self.assertEqual((before.text, after.text), ("one | amount REQUIRED", "two | amount REQUIRED"))
+            else:
+                self.assertEqual(before.text, after.text)
             self.assertNotEqual(before.key, after.key)
             claim = Claim("case", [before.key], flow_mode="raw_http")
             with self.assertRaisesRegex(ValueError, "unknown fixture references"):
@@ -93,7 +96,12 @@ class MandatoryTests(unittest.TestCase):
             (groups.format("amount REQUIRED", "optional"), groups.format("optional", "amount REQUIRED")),
         ):
             original, changed = extract(before), extract(after)
-            self.assertEqual(original.text, changed.text)
+            if before.startswith("<table"):
+                self.assertEqual(
+                    (original.text, changed.text), ("Client | amount REQUIRED", "Server | amount REQUIRED")
+                )
+            else:
+                self.assertEqual(original.text, changed.text)
             self.assertNotEqual(original.key, changed.key)
 
     def test_table_context_invalidates_unchanged_row(self) -> None:
@@ -137,6 +145,44 @@ class MandatoryTests(unittest.TestCase):
             with self.subTest(key=after.key):
                 self.assertEqual(before.text, after.text)
                 self.assertNotEqual(before.key, after.key)
+
+    @staticmethod
+    def extract_body(body: str, *, mandatory: bool = True) -> list[Requirement]:
+        xml = f'<rfc><middle><section anchor="terms">{body}</section></middle></rfc>'
+        return requirements_from_xml(xml, "", "draft.md", "example", include_tables=mandatory)[0]
+
+    def test_prose_depends_on_rendered_semantics(self) -> None:
+        for template, left, right in [
+            ("<t>MUST pay 2{}.</t>", "<sup>3</sup>", "3"),
+            ("<t>MUST use x{}.</t>", "<sub>1</sub>", "1"),
+            ("<dl><dt>{}</dt><dd><t>MUST be positive.</t></dd></dl>", "amount", "period"),
+            ("<t>Servers MUST verify:</t><ul><li>{}</li></ul>", "payer", "recipient"),
+            ("<t>{}:</t><ol><li>MUST sign.</li></ol>", "Clients", "Servers"),
+        ]:
+            with self.subTest(template=template):
+                before = self.extract_body(template.format(left))[0]
+                after = self.extract_body(template.format(right))[0]
+                self.assertEqual(before.text, after.text)
+                self.assertNotEqual(before.key, after.key)
+
+    def test_mandatory_table_prose_and_inherited_keywords(self) -> None:
+        legacy = (
+            "<texttable><preamble>Clients MUST sign.</preamble><ttcol>Field</ttcol>"
+            "<c>amount</c><postamble>Servers MUST verify.</postamble></texttable>"
+        )
+        self.assertEqual([r.text for r in self.extract_body(legacy)], ["Clients MUST sign.", "Servers MUST verify."])
+        self.assertFalse(self.extract_body(legacy, mandatory=False))
+        body = (
+            '<table><tbody><tr><td rowspan="2">REQUIRED</td><td>amount</td></tr>'
+            "<tr><td>currency</td></tr><tr><td>note</td></tr></tbody></table>"
+        )
+        rows = self.extract_body(body)
+        self.assertEqual(len(rows), 2)
+        self.assertIn("currency", rows[1].text)
+        self.assertIn("REQUIRED", rows[1].keywords)
+        self.assertFalse(self.extract_body(body, mandatory=False))
+        header = "<table><thead><tr><th>REQUIRED</th></tr></thead><tbody><tr><td>id</td></tr></tbody></table>"
+        self.assertTrue(any("id" in r.text and "REQUIRED" in r.keywords for r in self.extract_body(header)))
 
     def test_nested_rule_changes_key(self) -> None:
         keys = set()
