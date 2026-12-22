@@ -27,6 +27,7 @@ class SessionFunding(unittest.TestCase):
         funding = objects("funding")
         challenges = objects("challenges")
         self.assertEqual(set(challenges), {"open_client", "resume_client", "open_operator", "resume_operator"})
+        open_only = ("recentBlockhash", "recentSlot", "idleTimeoutOptionsSeconds", "gracePeriodSeconds")
         for role in ("client", "operator"):
             with self.subTest(role=role):
                 opening = challenges["open_" + role]
@@ -46,7 +47,7 @@ class SessionFunding(unittest.TestCase):
                 self.assertEqual(details["voucherSigner"], role)
                 self.assertNotIn("channelId", details)
                 self.assertNotIn("idleTimeoutSeconds", details)
-                self.assertRegex(details["recentSlot"], r"[0-9]+\Z")
+                self.assertRegex(details["recentSlot"], r"^[0-9]+\Z")
                 self.assertLess(int(details["recentSlot"]), 2**64)
                 options = details["idleTimeoutOptionsSeconds"]
                 self.assertTrue(options)
@@ -56,15 +57,17 @@ class SessionFunding(unittest.TestCase):
                     self.assertTrue(1 <= timeout <= 2592000)
                 self.assertIn(payload["idleTimeoutSeconds"], options)
                 expected = details.copy()
-                for field in ("recentBlockhash", "recentSlot", "idleTimeoutOptionsSeconds", "gracePeriodSeconds"):
+                for field in open_only:
                     del expected[field]
                 expected.update(channelId=payload["channelId"], idleTimeoutSeconds=payload["idleTimeoutSeconds"])
                 resumed_request = {**request, "methodDetails": expected}
                 del resumed_request["minimumDeposit"]
                 self.assertEqual(resumed, {**opening, "id": "resume_" + role, "request": resumed_request})
-        topup = funding["topup_client"]["challenge"]["request"]["methodDetails"]
+        topup_request = funding["topup_client"]["challenge"]["request"]
+        self.assertNotIn("minimumDeposit", topup_request)
+        topup = topup_request["methodDetails"]
         self.assertEqual(topup["idleTimeoutSeconds"], funding["open_client"]["payload"]["idleTimeoutSeconds"])
-        for field in ("recentBlockhash", "recentSlot", "idleTimeoutOptionsSeconds"):
+        for field in open_only:
             self.assertNotIn(field, topup)
 
     def test_funding(self) -> None:
