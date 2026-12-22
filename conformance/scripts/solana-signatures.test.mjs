@@ -55,15 +55,30 @@ function checkTransaction(credential, payer, puller) {
 }
 
 const charges = examples('solana-charge-credentials')
+const native = examples('solana-charge-native')
 const ata = examples('solana-charge-ata')
 const usdc = examples('usdc-solana-credentials')
 for (const row of [charges.native_transaction, charges.spl_transaction, charges.sponsored_2022_transaction,
-  ata.spl, ata.sponsored_2022, usdc.usdc_solana, usdc.usdc_solana_sponsored]) {
+  native.direct, native.sponsored, ata.spl, ata.sponsored_2022, usdc.usdc_solana, usdc.usdc_solana_sponsored]) {
   test(`charge: ${row.challenge.id}`, () => {
     assert.equal(row.payload.type, 'transaction')
     checkTransaction(row, row.source)
   })
 }
+
+test('native SOL: completing the sponsor slot preserves the client signature', () => {
+  const row = native.sponsored
+  const raw = Buffer.from(row.payload.transaction, 'base64')
+  const completed = Buffer.from(raw)
+  // Detached sponsor signature over this fixed localnet message, generated with solders.
+  const sponsor = Buffer.from('V4DDRrRA1Ii59A/C2ub36z8b4fPhWnfrrSE01kjJFjSXCtvX+5eHXMspqHN7jNVIUVweuxxleb/9aL5TaBcWBQ==', 'base64')
+  assert.equal(sponsor.length, 64)
+  sponsor.copy(completed, 1)
+  assert.deepEqual(completed.subarray(65), raw.subarray(65))
+  const message = completed.subarray(129)
+  checkSignature(row.challenge.request.methodDetails.feePayerKey, message, completed.subarray(1, 65))
+  checkSignature(row.source, message, completed.subarray(65, 129))
+})
 
 const funding = examples('solana-session-funding')
 for (const name of ['open_client', 'open_operator', 'topup_client']) {
