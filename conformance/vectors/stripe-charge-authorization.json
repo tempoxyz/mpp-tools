@@ -1,7 +1,7 @@
 {
   "version": "1.0.0",
   "spec_ref": "draft-stripe-charge: amount verification before SPT creation",
-  "description": "Exercise the real Stripe client with an exact-amount policy, synthetic token provider and offline HTTP exchange.",
+  "description": "Exercise the Stripe client and server with an exact-amount policy, synthetic token provider and offline PaymentIntent stub.",
   "commands": {
     "operation": "stripe.charge.authorize"
   },
@@ -11,7 +11,7 @@
       "requirements": [
         "req-stripe-charge-014"
       ],
-      "description": "Observe token creation and retry with a matching offer.",
+      "description": "Check the issued offer, token echo, paid retry and receipt on a matching offer.",
       "tags": [
         "stripe"
       ],
@@ -30,7 +30,8 @@
             "challenge",
             "authorize:100",
             "token:100:usd",
-            "retry"
+            "retry",
+            "settle"
           ]
         }
       }

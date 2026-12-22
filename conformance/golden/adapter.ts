@@ -24,6 +24,7 @@
  *   {"success": false, "error": "<message>", "error_type": "<type>"}
  */
 
+import { isDeepStrictEqual } from 'node:util'
 import { createHmac } from 'node:crypto'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
@@ -342,10 +343,25 @@ async function authorizeStripeCharge(input: StripeAuthorizeInput): Promise<Adapt
 			return 'spt_test'
 		},
 	})
-	const offer = Buffer.from(JSON.stringify({
-		amount: input.offered, currency: 'usd',
-		methodDetails: { networkId: 'network_test', paymentMethodTypes: ['card'] },
-	})).toString('base64url')
+	const provider = {
+		paymentIntents: {
+			async create(params: Record<string, unknown>) {
+				if (params.shared_payment_granted_token !== 'spt_test' || String(params.amount) !== input.offered ||
+					params.currency !== 'usd') throw new Error('Unexpected PaymentIntent parameters')
+				events.push('settle')
+				return { id: 'pi_test', status: 'succeeded', lastResponse: { headers: {} } }
+			},
+		},
+	}
+	const server = Mppx.create({
+		methods: [stripe.charge({
+			client: provider as never, currency: 'usd', decimals: 0,
+			networkId: 'profile_test', paymentMethodTypes: ['card', 'link'],
+		})],
+		realm: 'shop.example', secretKey: 'synthetic-conformance-local-test-only',
+	})
+	const route = server.stripe.charge({ amount: input.offered })
+	let issuedId: string | undefined
 	const client = Client.Mppx.create({
 		methods: [method],
 		polyfill: false,
@@ -355,15 +371,32 @@ async function authorizeStripeCharge(input: StripeAuthorizeInput): Promise<Adapt
 		},
 		fetch: async (url, init) => {
 			const request = new Request(url, init)
-			if (request.headers.has('Authorization') || request.headers.has('Payment-Authorization')) {
+			const header = request.headers.get('Authorization') ?? request.headers.get('Payment-Authorization')
+			if (header) {
+				const credential = Credential.deserialize<{ spt: string }>(header)
+				if (!issuedId || credential.challenge.id !== issuedId || credential.payload.spt !== 'spt_test')
+					throw new Error('Expected the issued challenge and provider token')
 				events.push('retry')
-				return new Response(null, { status: 200 })
+				const paid = await route(request)
+				if (paid.status !== 200) throw new Error('Expected paid retry')
+				const response = await paid.withReceipt(new Response('paid'))
+				const receipt = Receipt.deserialize(response.headers.get('Payment-Receipt') ?? '')
+				if (receipt.status !== 'success' || receipt.method !== 'stripe' || receipt.reference !== 'pi_test')
+					throw new Error('Unexpected Stripe receipt')
+				return response
 			}
+			const result = await route(request)
+			if (result.status !== 402) throw new Error('Expected Stripe challenge')
+			const challenge = Challenge.fromResponse(result.challenge)
+			const terms = challenge.request
+			const details = terms.methodDetails as Record<string, unknown>
+			if (challenge.method !== 'stripe' || challenge.intent !== 'charge' ||
+				terms.amount !== input.offered || terms.currency !== 'usd' || details.networkId !== 'profile_test' ||
+				JSON.stringify(details.paymentMethodTypes) !== '["card","link"]')
+				throw new Error('Unexpected Stripe offer')
+			issuedId = challenge.id
 			events.push('challenge')
-			return new Response(null, {
-				status: 402,
-				headers: { 'WWW-Authenticate': 'Payment id="offer", realm="shop.example", method="stripe", intent="charge", request="' + offer + '"' },
-			})
+			return result.challenge
 		},
 	})
 	try {
@@ -2140,15 +2173,27 @@ async function evmVerification(): Promise<AdapterResponse> {
 	const start = await route(request())
 	if (start.status !== 402) throw new Error('Missing initial Challenge')
 	const challenge = Challenge.fromResponse(start.challenge)
+	const terms = challenge.request
+	if (challenge.method !== 'evm' || challenge.intent !== 'charge' ||
+		terms.amount !== '1000000' || terms.currency !== currency || terms.recipient !== recipient ||
+		(terms.methodDetails as Record<string, unknown>).chainId !== 8453)
+		throw new Error('Unexpected EVM terms')
 	const signer = privateKeyToAccount(generatePrivateKey())
 	const client = buyer({ account: signer, authorization, networks: [8453], currencies: [currency] })
 	const encoded = await client.createCredential({ challenge: challenge as Parameters<typeof client.createCredential>[0]['challenge'], context: {} })
 	const credential = Credential.deserialize(encoded)
 	const original = credential.payload as {
-		from: Hex; to: Hex; value: string; validAfter: string; validBefore: string; nonce: Hex; signature: Hex
+		type: string; from: Hex; to: Hex; value: string; validAfter: string; validBefore: string; nonce: Hex; signature: Hex
 	}
 	const events: string[] = []
 	const now = Math.floor(Date.now() / 1000)
+	const timestamp = (value: unknown) => typeof value === 'string' && /^[0-9]+$/.test(value)
+	if (!isDeepStrictEqual(credential.challenge, challenge) || original.type !== 'authorization' ||
+		original.from.toLowerCase() !== signer.address.toLowerCase() || original.to !== recipient ||
+		original.value !== terms.amount || !timestamp(original.validAfter) || !timestamp(original.validBefore) ||
+		BigInt(original.validAfter) >= now || BigInt(original.validBefore) <= now ||
+		typeof original.signature !== 'string' || !/^0x[0-9a-fA-F]{130}$/.test(original.signature))
+		throw new Error('Unexpected EVM authorization')
 	for (const [name, delta] of Object.entries({
 		recipient: { to: currency as Hex }, amount: { value: '1000001' },
 		future: { validAfter: String(now + 60) }, expired: { validBefore: String(now - 1) },
