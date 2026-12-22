@@ -1,6 +1,7 @@
 """Cross-check the linked NEAR Intents examples independently of the SDK codecs."""
 
 import base64
+import hashlib
 import json
 import unittest
 from pathlib import Path
@@ -65,3 +66,56 @@ class NearIntentsExamples(unittest.TestCase):
                     self.assertEqual(details["minOriginRefund"], "1000000")
                 else:
                     self.assertNotIn("minOriginRefund", details)
+
+    def test_nep413_messages(self) -> None:
+        # Independent digest constants from the draft's five NEP-413 test vectors.
+        digests = {
+            "voucher": "c2ce8a32fe61a25c19981b3665b6d0607a7a9b850addd2548ae8129ff1f27d3b",
+            "open": "f15dae1de948f558e6130f88f916fedb67d2636c8e0499254127e44dc95fe628",
+            "open_refund": "3bc4519d2d13ec9b2c61a8bf9bc3f0ea7253362de64ffe4386460ca2b4af01e4",
+            "topup": "66b8a5259cef8fe6d8b7c2dba015a105bfc68d622ab7855a097f7b513ef377fc",
+            "close": "415c95dc779ea24a70ed208bf6060211eb543e539ff3cfac6d68d7d58d9834b1",
+        }
+        cases = {key: fixture("nearintents-session-credentials", key)["object"] for key in digests}
+        opening = cases["open"]["challenge"]
+        funding = opening["request"]["methodDetails"]["funding"]
+        reference = funding["originNetwork"] + ":" + funding["depositAddress"]
+        first = cases["voucher"]["payload"]
+
+        def sized(value: bytes) -> bytes:
+            return len(value).to_bytes(4, "little") + value
+
+        for name, expected in digests.items():
+            with self.subTest(name=name):
+                challenge = cases[name]["challenge"]
+                message = cases[name]["payload"].copy()
+                self.assertTrue(message.pop("signature").startswith("ed25519:"))
+                if name == "topup":
+                    new_funding = challenge["request"]["methodDetails"]["funding"]
+                    self.assertNotEqual(new_funding["depositAddress"], funding["depositAddress"])
+                    self.assertNotEqual(challenge["id"], opening["id"])
+                    self.assertEqual(challenge["request"]["currency"], opening["request"]["currency"])
+                else:
+                    self.assertEqual(challenge, opening)
+                if message["action"] == "open":
+                    self.assertEqual(
+                        message.pop("voucher"), {"cumulative": first["cumulative"], "signature": first["signature"]}
+                    )
+                else:
+                    self.assertEqual(message["reference"], reference)
+                if message["action"] in ("open", "topUp"):
+                    message["challengeId"] = challenge["id"]
+                if message["action"] == "voucher":
+                    message["currency"] = opening["request"]["currency"]
+                message.update(domain="mpp-nearintents-session-v1", realm=challenge["realm"])
+                # These messages contain only ASCII keys and string values.
+                raw = json.dumps(message, sort_keys=True, separators=(",", ":")).encode()
+                recipient = challenge["request"]["recipient"].encode()
+                payload = (
+                    (2147484061).to_bytes(4, "little")
+                    + sized(raw)
+                    + hashlib.sha256(raw).digest()
+                    + sized(recipient)
+                    + b"\x00"
+                )
+                self.assertEqual(hashlib.sha256(payload).hexdigest(), expected)
