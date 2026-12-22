@@ -54,6 +54,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from fractions import Fraction
 from functools import cache
+from itertools import groupby
 from pathlib import Path
 from typing import Literal, NotRequired, TypedDict, cast
 
@@ -769,12 +770,12 @@ def requirements_from_xml(
         # Same visible label, different link targets within this section.
         return prose_contexts[block] + markup(element)
 
-    def column_starts(table: ET.Element) -> dict[ET.Element, int]:
+    def column_starts(physical_rows: list[ET.Element]) -> dict[ET.Element, int]:
         """Locate cells by logical column without expanding large span counts."""
         starts: dict[ET.Element, int] = {}
-        for group in table:
-            if group.tag not in ("thead", "tbody", "tfoot"):
-                continue
+        # Use the same row boundaries as the inheritance pass, including
+        # fragments whose tr children are not wrapped in a tbody.
+        for _, group_rows in groupby(physical_rows, key=parents.__getitem__):
             # Each expired span returns a free interval. Take the leftmost
             # interval instead of walking past every live span on each row.
             # Each cell releases at most one interval, and each heap entry
@@ -782,7 +783,7 @@ def requirements_from_xml(
             releases: dict[int, list[tuple[int, int]]] = {}
             free: list[tuple[int, int]] = []
             frontier = 0
-            for number, row in enumerate(group.findall("tr")):
+            for number, row in enumerate(group_rows):
                 for interval in releases.pop(number, []):
                     heapq.heappush(free, interval)
                 for cell in row:
@@ -832,7 +833,7 @@ def requirements_from_xml(
             # Require the field label too: a first data row such as
             # "amount | REQUIRED" must remain a requirement in its own right.
             if include_tables and not headings:
-                first = next((row for row in rows if row and parents[parents[row[0]]].tag == "tbody"), [])
+                first = next((row for row in rows if row and parents[parents[row[0]]].tag in ("tbody", "table")), [])
                 if (
                     len(first) > 1
                     and normalize(read_cell(first[0])[1]).casefold() == "field"
@@ -853,7 +854,8 @@ def requirements_from_xml(
         if include_tables and len(headings) > 1:
             candidates = [h for h in headings if presence_label(h)]
             if candidates:
-                presence = {"yes", "no", "true", "false", "optional", "required"}
+                positive_tokens = {"yes", "true", "required", "mandatory"}
+                presence = positive_tokens | {"no", "false", "optional"}
 
                 def presence_value(cell: ET.Element) -> str:
                     # Inline code changes presentation, not a yes/no value.
@@ -863,7 +865,7 @@ def requirements_from_xml(
                 starts = (
                     {cell: index for row in rows for index, cell in enumerate(row)}
                     if table.tag == "texttable"
-                    else column_starts(table)
+                    else column_starts(physical_rows)
                 )
 
                 def bounds(cell: ET.Element) -> tuple[int, int]:
@@ -919,7 +921,7 @@ def requirements_from_xml(
                         value = "yes" if exception or later_positive or alternate or positive_paragraph else match[1]
                     if value in presence:
                         values.append(bounds(cell))
-                        if value in ("yes", "true", "required", "mandatory"):
+                        if value in positive_tokens:
                             positives[cell] = bounds(cell)
                     elif (
                         cell.tag != "th"
@@ -980,7 +982,7 @@ def requirements_from_xml(
                 if cell in affirmative:
                     words.add("REQUIRED")
                 keywords.update(words)
-                if group is not None and group.tag in ("thead", "tbody", "tfoot"):
+                if group is not None and group.tag in ("thead", "tbody", "tfoot", "table"):
                     height = int(cell.get("rowspan", "1"))
                     if height > 1:
                         pending.append((cell, words, position + height))

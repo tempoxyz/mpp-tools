@@ -624,6 +624,30 @@ class MandatoryTests(unittest.TestCase):
             self.assertEqual(keys("", qualifier), keys(references, qualifier))
         self.assertNotEqual(keys(references, ""), keys(references, "<t>For clients only.</t>"))
 
+    def test_mandatory_presence_token_in_header_cells(self) -> None:
+        for token in ("mandatory", "mandatory for refunds", "mandatory when signed"):
+            with self.subTest(token=token):
+                body = (
+                    "<table><thead><tr><th>Field</th><th>REQUIRED</th></tr></thead><tbody>"
+                    f"<tr><th>proof</th><th>{token}</th></tr>"
+                    "<tr><th>note</th><th>no</th></tr></tbody></table>"
+                )
+                self.assertEqual([r.text for r in self.extract_body(body)], [f"proof | {token}"])
+
+    def test_direct_rows_use_presence_columns_and_spans(self) -> None:
+        header = "<tr><th>Field</th><th>REQUIRED</th></tr>"
+        for heading in (header, f"<thead>{header}</thead>"):
+            with self.subTest(heading=heading):
+                body = (
+                    f"<table>{heading}"
+                    '<tr><td>first</td><td rowspan="2">yes</td></tr>'
+                    "<tr><td>second</td></tr><tr><td>memo</td><td>no</td></tr></table>"
+                )
+                self.assertEqual(
+                    [sorted(r.text.split(" | ")) for r in self.extract_body(body)],
+                    [["first", "yes"], ["second", "yes"]],
+                )
+
     def test_punctuated_presence_labels(self) -> None:
         for label in ("REQUIRED?", "REQUIRED:", "REQUIRED ?"):
             for body in (
