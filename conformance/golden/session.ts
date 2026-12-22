@@ -231,7 +231,8 @@ export async function sessionSequence(input: { delegated?: boolean; deposit: str
 			} else {
 				if (!header) throw new Error('Missing recovered credential')
 				const payload = Credential.deserialize(header).payload as Record<string, unknown>
-				if (payload.action !== 'voucher' || payload.channelId !== channelId ||
+				checkWirePayload(payload, 'voucher', requiredCumulative)
+				if (payload.channelId !== channelId ||
 					payload.cumulativeAmount !== requiredCumulative || reads !== 1 || signs !== 1 ||
 					typeof payload.signature !== 'string' || !Voucher.verifyVoucher(escrowContract, chainId, {
 						channelId, cumulativeAmount: BigInt(requiredCumulative), signature: payload.signature as Hex,
@@ -523,6 +524,20 @@ export async function sessionOpen(input: { rpcUrl: string; operator?: Hex; feePa
 	}
 }
 
+// Check the actual wire fields before schema parsing can supply defaults.
+function checkWirePayload(payload: Record<string, unknown>, action: 'open' | 'topUp' | 'voucher' | 'close', amount: string) {
+	const bytes = (value: unknown) => typeof value === 'string' && /^0x(?:[0-9a-fA-F]{2})+$/.test(value)
+	if (payload.action !== action || typeof payload.channelId !== 'string' ||
+		!/^0x[0-9a-fA-F]{64}$/.test(payload.channelId) ||
+		!payload.descriptor || typeof payload.descriptor !== 'object' || Array.isArray(payload.descriptor))
+		throw new Error('Invalid v2 session identity')
+	if ((action === 'open' || action === 'topUp') && (payload.type !== 'transaction' || !bytes(payload.transaction)))
+		throw new Error('Invalid session transaction')
+	if (action === 'topUp' ? payload.additionalDeposit !== amount :
+		payload.cumulativeAmount !== amount || !bytes(payload.signature))
+		throw new Error('Unexpected session amount or missing signature')
+}
+
 function alteredChannels(payload: Record<string, unknown>) {
 	const withoutDescriptor = { ...payload }
 	delete withoutDescriptor.descriptor
@@ -565,6 +580,7 @@ async function fundedSession(rpcUrl: string, key: Hex, checkOpen = false) {
 	if (!isDeepStrictEqual(decoded.challenge, first)) throw new Error('Expected the opening Challenge echo')
 	const open = Methods.session.schema.credential.payload.parse(decoded.payload)
 	if (open.action !== 'open' || !open.descriptor) throw new Error('Expected an open descriptor')
+	checkWirePayload(decoded.payload, 'open', '10')
 	if (checkOpen) {
 		for (const payload of alteredChannels(decoded.payload)) {
 			const refused = await route(request(Credential.serialize({ ...decoded, payload })))
@@ -600,7 +616,9 @@ export async function sessionTopUp({ rpcUrl }: { rpcUrl: string }, key: Hex) {
 	if (next.id === first.id || Credential.deserialize(top).challenge.id !== next.id)
 		throw new Error('Expected a fresh top-up challenge')
 	// Change only the echoed Challenge ID, then retry the unmodified Credential.
-	const decoded = Credential.deserialize(top)
+	const decoded = Credential.deserialize<Record<string, unknown>>(top)
+	checkWirePayload(decoded.payload, 'topUp', '17')
+	if (decoded.payload.channelId !== open.channelId) throw new Error('Wrong top-up channel')
 	const unknown = Credential.serialize({ ...decoded, challenge: { ...decoded.challenge, id: 'unknown' } })
 	const refusal = await route(request(unknown))
 	if (refusal.status !== 402 || refusal.challenge.status !== 402 || refusal.challenge.headers.has('Payment-Receipt'))
@@ -842,7 +860,8 @@ async function checkCooperativeClose(rpcUrl: string, key: Hex) {
 		challenge: offer, context: { action: 'close', channelId, descriptor, cumulativeAmountRaw: '30' },
 	})
 	const decoded = Credential.deserialize<Record<string, unknown>>(close)
-	if (decoded.payload.action !== 'close' || !decoded.payload.descriptor) throw new Error('Expected a close descriptor')
+	checkWirePayload(decoded.payload, 'close', '30')
+	if (decoded.payload.channelId !== channelId) throw new Error('Wrong close channel')
 	for (const payload of alteredChannels(decoded.payload)) {
 		const refused = await route(request(Credential.serialize({ ...decoded, payload })))
 		if (refused.status !== 402 || refused.challenge.status !== 402 || refused.challenge.headers.has('Payment-Receipt'))
