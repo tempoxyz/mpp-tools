@@ -103,6 +103,50 @@ class SolanaChargeExamples(unittest.TestCase):
             self.assertEqual(accounts[0], decode58(details["feePayerKey"], 32))
         return stream, accounts, payer, signatures
 
+    def instruction(self, stream: BytesIO, accounts: list[bytes]) -> tuple[bytes, list[bytes], bytes]:
+        target = accounts[self.count(stream)]
+        keys = [accounts[self.count(stream)] for _ in range(self.count(stream))]
+        return target, keys, stream.read(self.count(stream))
+
+    def test_split_ata_setup(self) -> None:
+        associated = decode58("ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL", 32)
+        cases = examples("ata")
+        for name, sponsor, payer_bump in (("spl", False, 253), ("sponsored_2022", True, 255)):
+            with self.subTest(name=name):
+                credential = cases[name]
+                challenge = credential["challenge"]
+                self.assertEqual((challenge["method"], challenge["intent"]), ("solana", "charge"))
+                request = challenge["request"]
+                details = request["methodDetails"]
+                self.assertIs(details["feePayer"], sponsor)
+                (split,) = details["splits"]
+                self.assertIs(split["ataCreationRequired"], True)
+                owner = decode58(split["recipient"], 32)
+                merchant = decode58(request["recipient"], 32)
+                self.assertNotEqual(owner, merchant)
+                mint = decode58(request["currency"], 32)
+                program = decode58(details["tokenProgram"], 32)
+                stream, accounts, payer, _ = self.transaction(credential, details, sponsor)
+                self.assertEqual(stream.read(32), decode58(details["recentBlockhash"], 32))
+                self.assertEqual(self.count(stream), 3)
+
+                # Canonical bumps independently derived with solders for these fixed keys.
+                source = ata(payer, program, mint, payer_bump)
+                destination = ata(owner, program, mint, 254)
+                self.assertEqual(
+                    self.instruction(stream, accounts),
+                    (associated, [accounts[0], destination, owner, mint, bytes(32), program], b"\x01"),
+                )
+                share = int(split["amount"])
+                remainder = int(request["amount"]) - share
+                for account, amount in ((ata(merchant, program, mint, 255), remainder), (destination, share)):
+                    self.assertGreater(amount, 0)
+                    self.assertEqual(
+                        self.instruction(stream, accounts),
+                        (program, [source, mint, account, payer], struct.pack("<BQB", 12, amount, details["decimals"])),
+                    )
+                self.assertEqual(stream.read(), b"\x00")
+
     def test_usdc_solana(self) -> None:
         offer = examples("challenges", "usdc")["usdc_solana"]
         credentials = examples("credentials", "usdc-solana")

@@ -12,6 +12,7 @@ class SolanaSignatures(unittest.TestCase):
     def test_known_examples(self) -> None:
         """Run node --test scripts/solana-signatures.test.mjs before updating these digests."""
         expected = {
+            "solana-charge-ata": "8dfc469b4e9051a4e3b0d097628288cfc7e8787e770539ae227834344dc0b4ba",
             "solana-charge-credentials": "27f5f200686b34ce62f6cef3ff807c82cb18cf8fdd3d073a74980fe2c73c2234",
             "usdc-solana-credentials": "f3321fbdb285240c817b93b0bfdac6eff102492c4f99c3d234c9bc8c34b4be63",
             "solana-session-funding": "7074998b359007bf01dd1059d140e2cb4218b11f947e16f8aa1037a555ed6788",
