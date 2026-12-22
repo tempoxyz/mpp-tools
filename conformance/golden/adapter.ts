@@ -907,7 +907,8 @@ async function subscriptionActivation({ subscriptionId, plan = 'daily' }: Activa
 		resolve: () => ({ key: 'lookup', accessKey }),
 		async activate({ request, source }) {
 			activations++
-			if (!source || !isAddressEqual(source.address, account.address)) throw new Error('Unexpected payer')
+			if (!source || source.chainId !== 42431 || !isAddressEqual(source.address, account.address))
+				throw new Error('Unexpected payer')
 			const now = new Date().toISOString()
 			const subscription = {
 				...request, chainId: 42431, lookupKey: 'lookup', subscriptionId,
@@ -963,7 +964,25 @@ async function subscriptionActivation({ subscriptionId, plan = 'daily' }: Activa
 			!isDeepStrictEqual(scope, { address: currency, selector: scope.selector, recipients: [recipient] }))
 			throw new Error('Unexpected subscription scope')
 	}
-	const pay = () => route(new Request(url, { headers: { Authorization: header } }))
+	// Keep the signed grant fixed. Neither a different payer on the right
+	// chain nor the right payer on a different chain can activate it.
+	const submit = (authorization: string) => route(new Request(url, { headers: { Authorization: authorization } }))
+	for (const source of [
+		`did:pkh:eip155:42431:${recipient}`,
+		`did:pkh:eip155:4217:${account.address}`,
+	]) {
+		const refused = await submit(Credential.serialize({ ...credential, source }))
+		if (refused.status !== 402 || refused.challenge.headers.has('Payment-Receipt') ||
+			activations !== 0 || await Subscription.fromStore(store).getByKey('lookup'))
+			throw new Error('Expected source refusal before activation')
+	}
+	// The server must recover the same payer even when the optional DID is absent.
+	const authorization = Credential.serialize({
+		challenge: credential.challenge,
+		payload: credential.payload,
+		...(plan === 'daily' ? { source: `did:pkh:eip155:42431:${account.address}` } : {}),
+	})
+	const pay = () => submit(authorization)
 	const race = await Promise.all([pay(), pay()])
 	const replay = await pay()
 	const responses = []

@@ -306,8 +306,11 @@ field, and Receipt binding after a retry with reordered request keys.
 that requires a Credential. Use 1 token daily by default or 2.75 tokens every
 two weeks for `fortnightly`, with six decimals. Check the canonical request
 bytes, Credential echo and signed grant against the plan, including its
-expiry, token limit, billing interval and recipient. With that Credential,
-race two identical requests and replay once more. Sort only the concurrent
+expiry, token limit, billing interval and recipient. Reject a mismatched
+payer and a mismatched chain before activation. For the daily plan, supply
+the correct payer DID; for the fortnightly plan omit it. In both cases
+require the recovered payer and chain, race two identical requests and replay
+once more. Sort only the concurrent
 responses by status. Compare caching, Challenge presence, Receipts and the
 stored subscription ID. The settlement hook and account commitment are
 synthetic; this does not check on-chain settlement.
