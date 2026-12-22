@@ -1034,6 +1034,8 @@ type SubscriptionTerms = {
 	periodUnit: string
 	change?: 'amount' | 'currency' | 'recipient' | 'period' | 'expiry' | 'chain' | 'address' | 'keyType' | 'challenge'
 		| 'noScopes' | 'wildcard' | 'approve' | 'otherTarget' | 'anyRecipient' | 'extraRecipient' | 'extraSelector'
+		| 'noLimit' | 'extraLimit' | 'otherToken' | 'higherLimit' | 'lowerLimit' | 'noPeriod'
+		| 'longerPeriod' | 'shorterPeriod' | 'laterExpiry' | 'earlierExpiry'
 }
 
 /** Check period parsing, then compare a locally signed grant against the requested terms. */
@@ -1101,11 +1103,23 @@ async function subscriptionTerms(input: SubscriptionTerms): Promise<AdapterRespo
 	// expected terms fixed so rejecting a stale signature cannot pass.
 	if (!terms.scopes?.[0]?.recipients?.length)
 		throw new Error('Expected a recipient-scoped subscription grant')
+	const limit = terms.limits?.[0]
+	if (!limit?.period || !terms.expiry) throw new Error('Expected a periodic grant with expiry')
 	const scope = terms.scopes[0]
 	const other = '0x3333333333333333333333333333333333333333' as const
 	const approval = { ...scope, selector: '0x095ea7b3' as const }
 	let altered: Parameters<typeof KeyAuthorization.getSignPayload>[0] | undefined
 	switch (input.change) {
+		case 'noLimit': altered = { ...terms, limits: undefined }; break
+		case 'extraLimit': altered = { ...terms, limits: [limit, { ...limit, token: other }] }; break
+		case 'otherToken': altered = { ...terms, limits: [{ ...limit, token: other }] }; break
+		case 'higherLimit': altered = { ...terms, limits: [{ ...limit, limit: limit.limit + 1n }] }; break
+		case 'lowerLimit': altered = { ...terms, limits: [{ ...limit, limit: limit.limit - 1n }] }; break
+		case 'noPeriod': altered = { ...terms, limits: [{ ...limit, period: undefined }] }; break
+		case 'longerPeriod': altered = { ...terms, limits: [{ ...limit, period: limit.period + 1 }] }; break
+		case 'shorterPeriod': altered = { ...terms, limits: [{ ...limit, period: limit.period - 1 }] }; break
+		case 'laterExpiry': altered = { ...terms, expiry: terms.expiry + 1 }; break
+		case 'earlierExpiry': altered = { ...terms, expiry: terms.expiry - 1 }; break
 		case 'noScopes': altered = { ...terms, scopes: undefined }; break
 		case 'wildcard': altered = { ...terms, scopes: [{ address: scope.address }] }; break
 		case 'approve': altered = { ...terms, scopes: [approval] }; break
@@ -1120,7 +1134,7 @@ async function subscriptionTerms(input: SubscriptionTerms): Promise<AdapterRespo
 		const wire = KeyAuthorization.serialize(signed)
 		if (hash === KeyAuthorization.getSignPayload(terms) ||
 			KeyAuthorization.getSignPayload(KeyAuthorization.deserialize(wire)) !== hash)
-			throw new Error('Subscription scope mutation did not survive serialization')
+			throw new Error('Subscription grant mutation did not survive serialization')
 		expected.payload = { ...payload, signature: wire }
 	}
 	switch (input.change) {
@@ -1139,7 +1153,16 @@ async function subscriptionTerms(input: SubscriptionTerms): Promise<AdapterRespo
 		return adapterSuccess({ status: 'verified', periodSeconds })
 	} catch (error) {
 		if (!(error instanceof Errors.VerificationFailedError)) throw error
-		if (altered && !/^keyAuthorization (must contain a recipient-scoped|call target|selector|recipient)/.test(error.reason ?? '')) throw error
+		const reason = {
+			noLimit: 'must contain exactly one token limit', extraLimit: 'must contain exactly one token limit',
+			otherToken: 'currency mismatch', higherLimit: 'amount mismatch', lowerLimit: 'amount mismatch',
+			noPeriod: 'period mismatch', longerPeriod: 'period mismatch', shorterPeriod: 'period mismatch',
+			laterExpiry: 'expiry mismatch', earlierExpiry: 'expiry mismatch',
+		} as Partial<Record<NonNullable<SubscriptionTerms['change']>, string>>
+		const expectedReason = input.change && reason[input.change]
+		if (expectedReason) {
+			if (!altered || error.reason !== 'keyAuthorization ' + expectedReason) throw error
+		} else if (altered && !/^keyAuthorization (must contain a recipient-scoped|call target|selector|recipient)/.test(error.reason ?? '')) throw error
 		return adapterSuccess({ status: 'rejected', periodSeconds })
 	}
 }

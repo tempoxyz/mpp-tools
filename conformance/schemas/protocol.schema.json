@@ -1091,7 +1091,7 @@
         "periodUnit": { "type": "string", "maxLength": 16 },
         "periodCount": { "type": "string", "maxLength": 32 },
         "subscriptionExpires": { "type": "string", "maxLength": 64 },
-        "change": { "enum": ["amount", "currency", "recipient", "period", "expiry", "chain", "address", "keyType", "challenge", "noScopes", "wildcard", "approve", "otherTarget", "anyRecipient", "extraRecipient", "extraSelector"] }
+        "change": { "enum": ["amount", "currency", "recipient", "period", "expiry", "chain", "address", "keyType", "challenge", "noScopes", "wildcard", "approve", "otherTarget", "anyRecipient", "extraRecipient", "extraSelector", "noLimit", "extraLimit", "otherToken", "higherLimit", "lowerLimit", "noPeriod", "longerPeriod", "shorterPeriod", "laterExpiry", "earlierExpiry"] }
       }
     },
     "SubscriptionTermsOutput": {
