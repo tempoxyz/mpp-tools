@@ -882,7 +882,9 @@ async function validateTempoChargeTransaction(input: TempoChargeValidateTransact
 	return result
 }
 
-async function subscriptionActivation({ subscriptionId }: { subscriptionId: string }): Promise<AdapterResponse> {
+type ActivationInput = { subscriptionId: string; plan?: 'daily' | 'fortnightly' }
+
+async function subscriptionActivation({ subscriptionId, plan = 'daily' }: ActivationInput): Promise<AdapterResponse> {
 	const { Subscription } = await import('mppx/tempo')
 	const account = privateKeyToAccount(generatePrivateKey())
 	const accessKey = { accessKeyAddress: '0x1111111111111111111111111111111111111111', keyType: 'secp256k1' } as const
@@ -916,15 +918,51 @@ async function subscriptionActivation({ subscriptionId }: { subscriptionId: stri
 		},
 	})
 	const server = Mppx.create({ methods: [method], realm: 'shop.example', secretKey: 'synthetic-conformance-local-test-only' })
-	const route = server.tempo.subscription({
-		amount: '1', periodUnit: 'day', periodCount: '1', subscriptionExpires: '2030-01-01T00:00:00Z',
-	})
+	const terms = plan === 'daily'
+		? { amount: '1', periodUnit: 'day', periodCount: '1' } as const
+		: { amount: '2.75', periodUnit: 'week', periodCount: '2' } as const
+	const route = server.tempo.subscription({ ...terms, subscriptionExpires: '2030-01-01T00:00:00Z' })
 	const url = 'https://shop.example/api'
 	const first = await route(new Request(url))
 	if (first.status !== 402) throw new Error('Expected subscription Challenge')
 	const challenge = Challenge.fromResponse(first.challenge, { methods: [method[0]] })
+	// Keep these fixed ASCII keys in JCS order, independently of the SDK serializer.
+	const expected = {
+		amount: plan === 'daily' ? '1000000' : '2750000', currency, methodDetails: { accessKey, chainId: 42431 },
+		periodCount: terms.periodCount, periodUnit: terms.periodUnit, recipient, subscriptionExpires: '2030-01-01T00:00:00.000Z',
+	}
+	const encoded = Buffer.from(JSON.stringify(expected)).toString('base64url')
+	const authenticate = first.challenge.headers.get('WWW-Authenticate')
+	if (!authenticate?.includes(`request="${encoded}"`) || !isDeepStrictEqual(challenge.request, expected))
+		throw new Error('Unexpected subscription terms')
+	const original = structuredClone(challenge)
 	const buyer = Client.tempo.subscription({ account, getClient })
 	const header = await buyer.createCredential({ challenge, context: {} })
+	const credential = Credential.deserialize(header)
+	const { type, signature } = credential.payload as { type?: string; signature?: Hex }
+	if (!isDeepStrictEqual(credential.challenge, original) || type !== 'keyAuthorization' ||
+		!signature || !/^0x(?:[a-f0-9]{2})+$/.test(signature))
+		throw new Error('Unexpected subscription credential')
+	const { KeyAuthorization } = await import('ox/tempo')
+	const { signature: signer, scopes, ...grant } = KeyAuthorization.deserialize(signature)
+	const expectedGrant = {
+		address: accessKey.accessKeyAddress,
+		chainId: 42431n,
+		expiry: Date.parse(expected.subscriptionExpires) / 1000,
+		limits: [{ token: currency, limit: BigInt(expected.amount), period: plan === 'daily' ? 86400 : 1209600 }],
+		type: accessKey.keyType,
+		witness: '0x' + Buffer.from(original.id, 'base64url').toString('hex'),
+	}
+	if (signer?.type !== 'secp256k1' || !isDeepStrictEqual(grant, expectedGrant))
+		throw new Error('Unexpected subscription grant')
+	// Only transfer and transferWithMemo can be granted, once each, to the billed recipient.
+	const allowed = new Set(['0xa9059cbb', '0x95777d59'])
+	if (!scopes?.length) throw new Error('Missing subscription scopes')
+	for (const scope of scopes) {
+		if (!scope.selector || !allowed.delete(scope.selector) ||
+			!isDeepStrictEqual(scope, { address: currency, selector: scope.selector, recipients: [recipient] }))
+			throw new Error('Unexpected subscription scope')
+	}
 	const pay = () => route(new Request(url, { headers: { Authorization: header } }))
 	const race = await Promise.all([pay(), pay()])
 	const replay = await pay()
@@ -2435,7 +2473,7 @@ async function runAdapterRequest(request: { op: string; input: unknown }): Promi
 	if (request.op === 'http.server') return startHttpServer(request.input as HttpServerInput)
 	if (request.op === 'tempo.subscription.activation') {
 		try {
-			return await subscriptionActivation(request.input as { subscriptionId: string })
+			return await subscriptionActivation(request.input as ActivationInput)
 		} catch {
 			return adapterError('Unexpected subscription activation outcome', 'verification_error')
 		}

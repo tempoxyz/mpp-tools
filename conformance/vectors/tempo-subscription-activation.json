@@ -146,6 +146,56 @@
           ]
         }
       }
+    },
+    {
+      "name": "fortnightly",
+      "description": "Check a two-week grant for 2750000 base units, including the challenge echo, expiry, recipient and periodic limit, before racing activation.",
+      "tags": [
+        "subscription"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "subscriptionId": "c3Vic2NyaXB0aW9uLTEyMw",
+        "plan": "fortnightly"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "activations": 1,
+          "active": "c3Vic2NyaXB0aW9uLTEyMw",
+          "responses": [
+            {
+              "status": 402,
+              "cache": "no-store",
+              "hasChallenge": true,
+              "receipt": null
+            },
+            {
+              "status": 200,
+              "cache": "private",
+              "hasChallenge": false,
+              "receipt": {
+                "status": "success",
+                "subscriptionId": "c3Vic2NyaXB0aW9uLTEyMw"
+              }
+            },
+            {
+              "status": 402,
+              "cache": "no-store",
+              "hasChallenge": true,
+              "receipt": null
+            },
+            {
+              "status": 402,
+              "cache": "no-store",
+              "hasChallenge": true,
+              "receipt": null
+            }
+          ]
+        }
+      }
     }
   ]
 }
