@@ -1033,6 +1033,7 @@ type SubscriptionTerms = {
 	subscriptionExpires?: string
 	periodUnit: string
 	change?: 'amount' | 'currency' | 'recipient' | 'period' | 'expiry' | 'chain' | 'address' | 'keyType' | 'challenge'
+		| 'noScopes' | 'wildcard' | 'approve' | 'otherTarget' | 'anyRecipient' | 'extraRecipient' | 'extraSelector'
 }
 
 /** Check period parsing, then compare a locally signed grant against the requested terms. */
@@ -1096,6 +1097,32 @@ async function subscriptionTerms(input: SubscriptionTerms): Promise<AdapterRespo
 	if (!isAddressEqual(baseline.source.address, account.address))
 		return adapterError('Unexpected subscription signer', 'verification_error')
 	const expected: Parameters<typeof Subscription.verifySubscriptionKeyAuthorization>[0] = { ...params, payload, request: { ...request } }
+	// Re-sign altered permissions with the same payer. Keep the server's
+	// expected terms fixed so rejecting a stale signature cannot pass.
+	if (!terms.scopes?.[0]?.recipients?.length)
+		throw new Error('Expected a recipient-scoped subscription grant')
+	const scope = terms.scopes[0]
+	const other = '0x3333333333333333333333333333333333333333' as const
+	const approval = { ...scope, selector: '0x095ea7b3' as const }
+	let altered: Parameters<typeof KeyAuthorization.getSignPayload>[0] | undefined
+	switch (input.change) {
+		case 'noScopes': altered = { ...terms, scopes: undefined }; break
+		case 'wildcard': altered = { ...terms, scopes: [{ address: scope.address }] }; break
+		case 'approve': altered = { ...terms, scopes: [approval] }; break
+		case 'otherTarget': altered = { ...terms, scopes: [scope, { ...scope, address: other }] }; break
+		case 'anyRecipient': altered = { ...terms, scopes: [{ ...scope, recipients: undefined }] }; break
+		case 'extraRecipient': altered = { ...terms, scopes: [{ ...scope, recipients: [...scope.recipients, other] }] }; break
+		case 'extraSelector': altered = { ...terms, scopes: [scope, approval] }; break
+	}
+	if (altered) {
+		const hash = KeyAuthorization.getSignPayload(altered)
+		const signed = KeyAuthorization.from(altered, { signature: await account.sign({ hash }) })
+		const wire = KeyAuthorization.serialize(signed)
+		if (hash === KeyAuthorization.getSignPayload(terms) ||
+			KeyAuthorization.getSignPayload(KeyAuthorization.deserialize(wire)) !== hash)
+			throw new Error('Subscription scope mutation did not survive serialization')
+		expected.payload = { ...payload, signature: wire }
+	}
 	switch (input.change) {
 		case 'amount': expected.request.amount = '2000000'; break
 		case 'currency': expected.request.currency = '0x20c0000000000000000000000000000000000001'; break
@@ -1112,6 +1139,7 @@ async function subscriptionTerms(input: SubscriptionTerms): Promise<AdapterRespo
 		return adapterSuccess({ status: 'verified', periodSeconds })
 	} catch (error) {
 		if (!(error instanceof Errors.VerificationFailedError)) throw error
+		if (altered && !/^keyAuthorization (must contain a recipient-scoped|call target|selector|recipient)/.test(error.reason ?? '')) throw error
 		return adapterSuccess({ status: 'rejected', periodSeconds })
 	}
 }
