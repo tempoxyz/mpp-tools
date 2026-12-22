@@ -1,0 +1,80 @@
+{
+  "version": "2.0.0",
+  "spec_ref": "draft-lightning-charge-00: Method Details, Credential Schema and Receipt Generation",
+  "description": "Offline codecs only. Expired synthetic regtest invoices; no payment or server verification.",
+  "commands": {
+    "parse": "challenge.parse",
+    "format": "challenge.format"
+  },
+  "scenarios": [
+    {
+      "name": "with_hash",
+      "description": "Preserve the regtest invoice with its payment hash.",
+      "tags": [
+        "happy-path"
+      ],
+      "adapters": [
+        "typescript",
+        "rust",
+        "python",
+        "go"
+      ],
+      "object": {
+        "id": "ln_with_hash",
+        "realm": "api.example.com",
+        "method": "lightning",
+        "intent": "charge",
+        "request": {
+          "amount": "100",
+          "currency": "sat",
+          "methodDetails": {
+            "invoice": "lnbcrt1u1pnhfpvqpp5uw5j7ghllkafx628fkcqzq96gdxvcupzce77g0eh4t9szexqxzvqsp5lsuyjc8rj42v9qpdruazz593phhlagk3aa5mhtkhla936w3fz33sdpyfanxvmrfdejjqcmgv9exwefqve5hsar4wfjsxqrrsscqpjwhd2wwh3tucdr7flc0p5lzkx7ryvwaqjj0pae80s2w57rhfc5e753339agah46xnu8t2qln9hr0lvdqhlhud30qnz9u2lc2sdrclmdsq4wwzr3",
+            "network": "regtest",
+            "paymentHash": "e3a92f22fffdba9369474db00100ba434ccc7022c67de43f37aacb0164c03098"
+          }
+        },
+        "expires": "2025-01-01T00:30:00Z"
+      },
+      "wire": "Payment id=\"ln_with_hash\", realm=\"api.example.com\", method=\"lightning\", intent=\"charge\", request=\"eyJhbW91bnQiOiIxMDAiLCJjdXJyZW5jeSI6InNhdCIsIm1ldGhvZERldGFpbHMiOnsiaW52b2ljZSI6ImxuYmNydDF1MXBuaGZwdnFwcDV1dzVqN2dobGxrYWZ4NjI4ZmtjcXpxOTZnZHh2Y3VwemNlNzdnMGVoNHQ5c3pleHF4enZxc3A1bHN1eWpjOHJqNDJ2OXFwZHJ1YXp6NTkzcGhobGFnazNhYTVtaHRraGxhOTM2dzNmejMzc2RweWZhbnh2bXJmZGVqanFjbWd2OWV4d2VmcXZlNWhzYXI0d2Zqc3hxcnJzc2NxcGp3aGQyd3doM3R1Y2RyN2ZsYzBwNWx6a3g3cnl2d2FxamowcGFlODBzMnc1N3JoZmM1ZTc1MzMzOWFnYWg0NnhudTh0MnFsbjlocjBsdmRxaGxodWQzMHFuejl1MmxjMnNkcmNsbWRzcTR3d3pyMyIsIm5ldHdvcmsiOiJyZWd0ZXN0IiwicGF5bWVudEhhc2giOiJlM2E5MmYyMmZmZmRiYTkzNjk0NzRkYjAwMTAwYmE0MzRjY2M3MDIyYzY3ZGU0M2YzN2FhY2IwMTY0YzAzMDk4In19\", expires=\"2025-01-01T00:30:00Z\"",
+      "tests": {
+        "parse": true,
+        "format": "exact",
+        "roundtrip": true
+      }
+    },
+    {
+      "name": "invoice_only_hash",
+      "description": "Preserve the regtest invoice without a redundant payment hash.",
+      "tags": [
+        "happy-path"
+      ],
+      "adapters": [
+        "typescript",
+        "rust",
+        "python",
+        "go"
+      ],
+      "object": {
+        "id": "ln_invoice_only_hash",
+        "realm": "api.example.com",
+        "method": "lightning",
+        "intent": "charge",
+        "request": {
+          "amount": "200",
+          "currency": "sat",
+          "methodDetails": {
+            "invoice": "lnbcrt2u1pnhfpvqpp5h4p3v0jkmjahjycc9uvxua9x8zcpyzu20q53gjfzg2gk3r4vas5qsp5qzlc94avh3d2rt08hq5m6cal8ayadjdpp7phue8007uqf48u6rqqdpyfanxvmrfdejjqcmgv9exwefqve5hsar4wfjsxqrrsscqpjdfs4q247t23unzz9kmc3pw73vpe0qfq7u2cl3sec4x6yygvwxqwz3hkdrncyt88c0ulf3qdsfu9xzdvphx0ut0yda94d3rhm3a047zgpt8qnsl",
+            "network": "regtest"
+          }
+        },
+        "expires": "2025-01-01T00:30:00Z"
+      },
+      "wire": "Payment id=\"ln_invoice_only_hash\", realm=\"api.example.com\", method=\"lightning\", intent=\"charge\", request=\"eyJhbW91bnQiOiIyMDAiLCJjdXJyZW5jeSI6InNhdCIsIm1ldGhvZERldGFpbHMiOnsiaW52b2ljZSI6ImxuYmNydDJ1MXBuaGZwdnFwcDVoNHAzdjBqa21qYWhqeWNjOXV2eHVhOXg4emNweXp1MjBxNTNnamZ6ZzJnazNyNHZhczVxc3A1cXpsYzk0YXZoM2QycnQwOGhxNW02Y2FsOGF5YWRqZHBwN3BodWU4MDA3dXFmNDh1NnJxcWRweWZhbnh2bXJmZGVqanFjbWd2OWV4d2VmcXZlNWhzYXI0d2Zqc3hxcnJzc2NxcGpkZnM0cTI0N3QyM3Vueno5a21jM3B3NzN2cGUwcWZxN3UyY2wzc2VjNHg2eXlndnd4cXd6M2hrZHJuY3l0ODhjMHVsZjNxZHNmdTl4emR2cGh4MHV0MHlkYTk0ZDNyaG0zYTA0N3pncHQ4cW5zbCIsIm5ldHdvcmsiOiJyZWd0ZXN0In19\", expires=\"2025-01-01T00:30:00Z\"",
+      "tests": {
+        "parse": true,
+        "format": "exact",
+        "roundtrip": true
+      }
+    }
+  ]
+}
