@@ -251,7 +251,7 @@ Required for vector conformance:
 | `challenge.id` | challenge id params | `{ "id": string }` |
 | `tempo.fee_payer.cosign` | fee-payer transaction params plus sponsor config | cosigned transaction summary |
 | `tempo.charge.validate_transaction` | fee-payer transaction params, sponsor config, challenge and request | `{ "mode": "pull", "payer": string }` |
-| `tempo.subscription.activation` | synthetic settlement `subscriptionId`, optional `plan` and `challengeExpires` | activation count, stored ID and responses to the initial request, concurrent attempts and replay |
+| `tempo.subscription.activation` | synthetic settlement `subscriptionId`, optional `plan` and either `challengeExpires` or `settlement` | activation count, stored ID and responses to the initial request, concurrent attempts and replay |
 | `tempo.subscription.terms` | billing period and optional changed verification field | period rejection (including inexact SDK conversion) or mapped seconds and verification outcome for an SDK-issued grant |
 | `tempo.receipt.verify` | Tempo credential plus receipt fixture | `{ "status": "success", "reference": string }` |
 | `tempo.session.sequence` | deposit and ordered voucher or charge steps | outcome, highest voucher, spend and units after each step |
@@ -308,8 +308,15 @@ two weeks for `fortnightly`, with six decimals. Set the subscription deadline
 to 2030-01-01T00:00:00Z. When `challengeExpires` is supplied, check that the
 server emits that instant as the Challenge expiry. If it is at or after the subscription
 deadline, the Credential must be refused before calling the activation hook.
-Check the canonical request
-bytes, Credential echo and signed grant against the plan, including its
+Use `settlement` instead to exercise the activation hook. Check that no active
+record is visible inside it. Return a billing anchor and timestamp one second
+before expiry (`before`), at expiry (`equal`) or one second after (`after`).
+Only the first may activate, and its stored timestamps must match the hook.
+For `declined`, fail the hook. For `wrongReference`, `wrongId` and
+`wrongTimestamp`, begin with the valid settlement and change only that
+Receipt field. Require no access, Receipt or active record on each failure.
+
+Check the canonical request bytes, Credential echo and signed grant against the plan, including its
 expiry, token limit, billing interval and recipient. Reject a mismatched
 payer and a mismatched chain before activation. For the daily plan, supply
 the correct payer DID; for the fortnightly plan omit it. In both cases

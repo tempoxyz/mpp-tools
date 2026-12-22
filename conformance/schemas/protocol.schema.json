@@ -1042,10 +1042,12 @@
       }
     },
     "SubscriptionActivationInput": {
+      "not": { "required": ["settlement", "challengeExpires"] },
       "type": "object", "required": ["subscriptionId"], "additionalProperties": false,
       "properties": {
         "subscriptionId": { "type": "string", "maxLength": 128 },
         "plan": { "enum": ["daily", "fortnightly"] },
+        "settlement": { "enum": ["before", "equal", "after", "declined", "wrongReference", "wrongId", "wrongTimestamp"] },
         "challengeExpires": { "type": "string", "format": "date-time" }
       }
     },
