@@ -58,7 +58,16 @@ async def session_sequence(data: dict) -> dict:
         fail_write = False
         lose_ack = False
 
+        interleave = None
+
         async def compare_and_set(self, key, expected, value):
+            # Force a stale compare-and-set after the competing operation commits.
+            if self.interleave is not None and key == channel_id.lower():
+                run, self.interleave = self.interleave, None
+                await run()
+                if await super().compare_and_set(key, expected, value):
+                    raise RuntimeError("Stale session write succeeded")
+                return False
             if self.fail_write and value is not None:
                 raise WriteFailure
             committed = await super().compare_and_set(key, expected, value)
@@ -117,6 +126,23 @@ async def session_sequence(data: dict) -> dict:
         return channel_store.credit_channel(
             store, identifier, int(terms["amount"]), idempotency_key=terms["key"], units=1
         )
+
+    async def interleaved_update(step):
+        committed = {}
+
+        async def voucher():
+            receipt = await submit(int(step["cumulativeAmount"]), signer, 0, False)
+            committed["accepted"] = receipt.accepted_cumulative
+
+        async def debit():
+            result = await channel_store.deduct_from_channel(store, channel_id, int(step["amount"]))
+            committed["charged"] = result.ok and not result.replayed
+
+        memory.interleave, outer = (voucher, debit) if step["action"] == "voucherDuringCharge" else (debit, voucher)
+        await outer()
+        if memory.interleave is not None or not committed["charged"]:
+            raise RuntimeError("Incomplete session interleaving")
+        return f"accepted:{committed['accepted']};charged:1"
 
     results = []
     for step in data["steps"]:
@@ -207,6 +233,8 @@ async def session_sequence(data: dict) -> dict:
                 outcome = "loaded"
             except verification.VerificationFailedError as exc:
                 outcome = type(exc).__name__
+        elif action in ("voucherDuringCharge", "chargeDuringVoucher"):
+            outcome = await interleaved_update(step)
         elif action in ("credit", "raceCredit"):
             try:
                 upper = "0x" + channel_id[2:].upper()

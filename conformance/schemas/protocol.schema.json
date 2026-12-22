@@ -1187,6 +1187,14 @@
           "items": {
             "oneOf": [
               {
+                "type": "object", "required": ["action", "amount", "cumulativeAmount"], "additionalProperties": false,
+                "properties": {
+                  "action": { "enum": ["voucherDuringCharge", "chargeDuringVoucher"] },
+                  "amount": { "type": "string", "pattern": "^[1-9][0-9]{0,27}$" },
+                  "cumulativeAmount": { "type": "string", "pattern": "^[1-9][0-9]{0,27}$" }
+                }
+              },
+              {
                 "type": "object", "required": ["action"], "additionalProperties": false,
                 "properties": {
                   "action": { "const": "recover" },
