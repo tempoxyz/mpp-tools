@@ -1,7 +1,6 @@
 """Check the v0 transfer instructions in our fixed Solana charge examples."""
 
 import base64
-import hashlib
 import json
 import struct
 import unittest
@@ -10,17 +9,12 @@ from io import BytesIO
 from pathlib import Path
 from typing import Any
 
-from solana_fixtures import decode58
+from solana_fixtures import ata, decode58
 
 
 def examples(group: str, prefix: str = "solana-charge") -> dict[str, Any]:
     path = Path(__file__).resolve().parents[1] / "vectors" / f"{prefix}-{group}.json"
     return {c["name"]: c["object"] for c in json.loads(path.read_text())["scenarios"]}
-
-
-def ata(owner: bytes, program: bytes, mint: bytes, bump: int) -> bytes:
-    associated = decode58("ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL", 32)
-    return hashlib.sha256(owner + program + mint + bytes([bump]) + associated + b"ProgramDerivedAddress").digest()
 
 
 class SolanaChargeExamples(unittest.TestCase):

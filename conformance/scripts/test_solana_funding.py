@@ -8,7 +8,7 @@ import unittest
 from io import BytesIO
 from pathlib import Path
 
-from solana_fixtures import decode58
+from solana_fixtures import ata, decode58
 
 
 class SessionFunding(unittest.TestCase):
@@ -45,10 +45,22 @@ class SessionFunding(unittest.TestCase):
                 self.assertEqual(stream.read(), b"\x00")
                 channel = decode58(payload["channelId"], 32)
                 self.assertLess(indices[5 if opening else 1], len(accounts) - readonly)
+                # The escrow belongs to the channel, not the payer. Fixed
+                # associated-account bumps independently checked with solders.
+                token = decode58(details["tokenProgram"], 32)
+                funding = payload if opening else first
+                payer = decode58(funding["payer"], 32)
+                mint = decode58(funding["mint"], 32)
+                escrow_bump = 254 if name == "open_operator" else 255
+                transfers = [ata(payer, token, mint, 255), ata(channel, token, mint, escrow_bump), token]
+                start = 6 if opening else 3
+                self.assertEqual(keys[start : start + 3], transfers)
+                for index in indices[start : start + 2]:
+                    self.assertLess(index, len(accounts) - readonly)
                 if not opening:
                     self.assertEqual(payload["channelId"], first["channelId"])
                     self.assertEqual(details["channelId"], first["channelId"])
-                    self.assertEqual(keys[:2], [decode58(first["payer"], 32), channel])
+                    self.assertEqual(keys, [payer, channel, mint, *transfers])
                     self.assertEqual(accounts[0], keys[0])
                     self.assertGreater(int(payload["additionalAmount"]), 0)
                     self.assertEqual(
@@ -61,10 +73,18 @@ class SessionFunding(unittest.TestCase):
                 self.assertNotIn("voucher", payload)
                 self.assertEqual(blockhash, decode58(details["recentBlockhash"], 32))
                 self.assertIs(details["feePayer"], True)
+                self.assertNotIn("rentPayer", payload)
+                self.assertNotIn("rentPayer", details)
                 self.assertEqual(list(indices[:2]), [1, 0])
-                payer = decode58(payload["payer"], 32)
+                self.assertEqual(
+                    keys[9:],
+                    [
+                        bytes(32),
+                        decode58("SysvarRent111111111111111111111111111111111", 32),
+                        decode58("ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL", 32),
+                    ],
+                )
                 payee = decode58(request["recipient"], 32)
-                mint = decode58(request["currency"], 32)
                 signer = decode58(payload["authorizedSigner"], 32)
                 self.assertEqual(payload["mint"], request["currency"])
                 self.assertEqual(payload["payee"], request["recipient"])
