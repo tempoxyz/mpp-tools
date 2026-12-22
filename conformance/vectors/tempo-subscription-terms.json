@@ -1074,6 +1074,81 @@
           "periodSeconds": 86400
         }
       }
+    },
+    {
+      "name": "amount_smallest",
+      "description": "Sign 0.000001 tokens at six decimals as exactly 1 base units in the request and periodic limit.",
+      "tags": [
+        "subscription",
+        "tempo"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "periodUnit": "day",
+        "periodCount": "1",
+        "amount": "0.000001"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "status": "verified",
+          "periodSeconds": 86400,
+          "amount": "1",
+          "limit": "1"
+        }
+      }
+    },
+    {
+      "name": "amount_fractional",
+      "description": "Sign 2.750000 tokens at six decimals as exactly 2750000 base units in the request and periodic limit.",
+      "tags": [
+        "subscription",
+        "tempo"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "periodUnit": "day",
+        "periodCount": "1",
+        "amount": "2.750000"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "status": "verified",
+          "periodSeconds": 86400,
+          "amount": "2750000",
+          "limit": "2750000"
+        }
+      }
+    },
+    {
+      "name": "amount_large",
+      "description": "Sign 9007199254.740993 tokens at six decimals as exactly 9007199254740993 base units in the request and periodic limit.",
+      "tags": [
+        "subscription",
+        "tempo"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "periodUnit": "day",
+        "periodCount": "1",
+        "amount": "9007199254.740993"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "status": "verified",
+          "periodSeconds": 86400,
+          "amount": "9007199254740993",
+          "limit": "9007199254740993"
+        }
+      }
     }
   ]
 }

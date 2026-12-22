@@ -1050,6 +1050,7 @@ async function subscriptionActivation(input: ActivationInput): Promise<AdapterRe
 }
 
 type SubscriptionTerms = {
+	amount?: string
 	periodCount: string
 	subscriptionExpires?: string
 	periodUnit: string
@@ -1068,7 +1069,7 @@ async function subscriptionTerms(input: SubscriptionTerms): Promise<AdapterRespo
 	const accessKey = { accessKeyAddress: '0x1111111111111111111111111111111111111111', keyType: 'secp256k1' } as const
 	const parsed = Methods.subscription.schema.request.safeParse({
 		accessKey,
-		amount: '1',
+		amount: input.amount ?? '1',
 		chainId,
 		currency: '0x20c0000000000000000000000000000000000000',
 		decimals: 6,
@@ -1171,7 +1172,10 @@ async function subscriptionTerms(input: SubscriptionTerms): Promise<AdapterRespo
 	}
 	try {
 		Subscription.verifySubscriptionKeyAuthorization(expected)
-		return adapterSuccess({ status: 'verified', periodSeconds })
+		return adapterSuccess({
+			status: 'verified', periodSeconds,
+			...(input.amount !== undefined ? { amount: request.amount, limit: limit.limit.toString() } : {}),
+		})
 	} catch (error) {
 		if (!(error instanceof Errors.VerificationFailedError)) throw error
 		const reason = {
