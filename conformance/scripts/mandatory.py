@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import shlex
 from collections import Counter, defaultdict
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -32,9 +33,20 @@ def audit(
 ) -> list[dict[str, object]]:
     """Require a runnable source or an explicit reason; missing support stays open."""
     mandatory = [rule for rule in rules if MANDATORY.intersection(rule.keywords)]
-    keys = {rule.key for rule in mandatory}
-    if len(keys) != len(mandatory) or any(rule.id_problem for rule in mandatory):
-        raise ValueError("Invalid or duplicate mandatory rule keys")
+    counts = Counter(rule.key for rule in mandatory)
+    keys = set(counts)
+    invalid = [
+        f"{r.file}:{r.line}: {r.key} ({r.id_problem or 'duplicate key'})"
+        for r in mandatory
+        if counts[r.key] > 1 or r.id_problem
+    ]
+    if invalid:
+        raise ValueError("Invalid mandatory rules: " + "; ".join(invalid))
+    known = {rule.key for rule in rules}
+    for claim in claims:
+        missing = set(claim.requirements) - known
+        if missing:
+            raise ValueError(f"{claim.source}: unknown fixture references: {sorted(missing)}")
     for name, ids in ledger.vectors.items():
         if not ids or len(set(ids)) != len(ids):
             raise ValueError(f"{name}: expected a nonempty list of unique requirements")
@@ -89,9 +101,17 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--specs", type=Path, required=True)
     parser.add_argument("--json", type=Path, required=True)
+    parser.add_argument("--kramdown-rfc", type=shlex.split, help="renderer command, as in gap_report.py")
     args = parser.parse_args()
+    try:
+        return run(args)
+    except (OSError, ValueError) as error:
+        parser.error(str(error))
+
+
+def run(args: argparse.Namespace) -> int:
     ledger = Ledger.model_validate_json(LEDGER.read_bytes())
-    renderer = gap.checked_renderer(args.specs, None)
+    renderer = gap.checked_renderer(args.specs, args.kramdown_rfc)
     rules, warnings, _, _ = gap.extract_all(args.specs, renderer, include_tables=True)
     claims = gap.load_claims(
         pair_scenarios_path=gap.PAIR_SCENARIOS_PATH,

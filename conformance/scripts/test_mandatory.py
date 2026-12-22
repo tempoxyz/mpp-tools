@@ -19,6 +19,24 @@ class MandatoryTests(unittest.TestCase):
             self.assertTrue(rules[0].key.startswith("example#terms:table:"))
             self.assertFalse(requirements_from_xml(xml, "", "draft.md", "example")[0])
 
+    def test_nested_rule_changes_key(self) -> None:
+        keys = set()
+        for verb in ("accept", "reject"):
+            xml = f"<rfc><middle><section><table><tbody><tr><td>id</td><td><t>MUST {verb} <tt>empty</tt></t></td></tr></tbody></table></section></middle></rfc>"
+            rules, _, _ = requirements_from_xml(xml, "", "draft.md", "example", include_tables=True)
+            self.assertEqual([r.text for r in rules], [f"id | MUST {verb} `empty`"])
+            keys.add(rules[0].key)
+        self.assertEqual(len(keys), 2)
+
+    def test_fixture_references_validate_before_filtering(self) -> None:
+        claim = Claim("case", ["optional"], flow_mode="raw_http")
+        rule = Requirement(
+            "example", "draft.md", 1, "terms", "SHOULD respond", fallback_key="optional", keywords=["SHOULD"]
+        )
+        self.assertEqual(audit([rule], [claim], Ledger(vectors={}), {}), [])
+        with self.assertRaisesRegex(ValueError, "case: unknown fixture references.*optional"):
+            audit([], [claim], Ledger(vectors={}), {})
+
     def test_claim_requires_runnable_adapter(self) -> None:
         rule = Requirement("example", "draft.md", 1, "terms", "MUST respond", fallback_key="k", keywords=["MUST"])
         ledger = Ledger(vectors={"case": ["k"]})

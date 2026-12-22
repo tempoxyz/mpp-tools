@@ -642,10 +642,7 @@ def requirements_from_xml(
             width = max(1, len(headings))
             rows = [headings] + [cells[i : i + width] for i in range(0, len(cells), width)]
         else:
-            rows = [
-                [(inline_text(cell)[0], " ".join(inline_prose(cell))) for cell in row if is_element(cell)]
-                for row in table.iter("tr")
-            ]
+            rows = [[cell_text(cell) for cell in row if is_element(cell)] for row in table.iter("tr")]
         count = 0
         for row in rows:
             prose = " ".join(cell[1] for cell in row)
@@ -845,13 +842,15 @@ def part_label(part: ET.Element) -> str:
     return part.get("anchor") or slugify(part.get("title") or section_title(part))
 
 
-def inline_prose(cell: ET.Element) -> list[str]:
-    """Return a v3 table cell's prose, its inline text and that of the blocks in it."""
-    parts = [inline_text(cell)[1]]
-    for block in cell.iter():
-        if block is not cell and is_element(block) and block.tag in RULE_TAGS:
-            parts.append(inline_text(block)[1])
-    return parts
+def cell_text(cell: ET.Element) -> tuple[str, str]:
+    """Keep nested v3 paragraphs and list items in both the row key and keyword scan."""
+    parts = []
+    for item in inline_items(cell):
+        if isinstance(item, tuple):
+            parts.append(item)
+        elif item.tag not in CODE_TAGS and item.tag not in TABLE_TAGS:
+            parts.append(cell_text(item))
+    return " ".join(text for text, _ in parts), " ".join(prose for _, prose in parts)
 
 
 def section_title(element: ET.Element) -> str:
