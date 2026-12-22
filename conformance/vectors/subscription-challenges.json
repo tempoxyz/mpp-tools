@@ -41,7 +41,7 @@
       "wire": "Payment id=\"stripe_subscription_day\", realm=\"billing.example\", method=\"stripe\", intent=\"subscription\", request=\"eyJhbW91bnQiOiI1MDAwIiwiY3VycmVuY3kiOiJ1c2QiLCJtZXRob2REZXRhaWxzIjp7Im5ldHdvcmtJZCI6InByb2ZpbGVfdGVzdCIsInBheW1lbnRNZXRob2RUeXBlcyI6WyJjYXJkIiwibGluayJdfSwicGVyaW9kQ291bnQiOiIyIiwicGVyaW9kVW5pdCI6ImRheSJ9\"",
       "tests": {
         "parse": true,
-        "format": true,
+        "format": "exact",
         "roundtrip": true
       }
     },
@@ -79,7 +79,7 @@
       "wire": "Payment id=\"stripe_subscription_week\", realm=\"billing.example\", method=\"stripe\", intent=\"subscription\", request=\"eyJhbW91bnQiOiI1MDAwIiwiY3VycmVuY3kiOiJ1c2QiLCJtZXRob2REZXRhaWxzIjp7Im5ldHdvcmtJZCI6InByb2ZpbGVfdGVzdCIsInBheW1lbnRNZXRob2RUeXBlcyI6WyJjYXJkIiwibGluayJdfSwicGVyaW9kQ291bnQiOiIyIiwicGVyaW9kVW5pdCI6IndlZWsifQ\"",
       "tests": {
         "parse": true,
-        "format": true,
+        "format": "exact",
         "roundtrip": true
       }
     },
@@ -117,7 +117,7 @@
       "wire": "Payment id=\"stripe_subscription_month\", realm=\"billing.example\", method=\"stripe\", intent=\"subscription\", request=\"eyJhbW91bnQiOiI1MDAwIiwiY3VycmVuY3kiOiJ1c2QiLCJtZXRob2REZXRhaWxzIjp7Im5ldHdvcmtJZCI6InByb2ZpbGVfdGVzdCIsInBheW1lbnRNZXRob2RUeXBlcyI6WyJjYXJkIiwibGluayJdfSwicGVyaW9kQ291bnQiOiIyIiwicGVyaW9kVW5pdCI6Im1vbnRoIn0\"",
       "tests": {
         "parse": true,
-        "format": true,
+        "format": "exact",
         "roundtrip": true
       }
     },
@@ -163,7 +163,7 @@
       "wire": "Payment id=\"solana_subscription_day\", realm=\"billing.example\", method=\"solana\", intent=\"subscription\", request=\"eyJhbW91bnQiOiIxMDAwMDAwMCIsImN1cnJlbmN5IjoiRVBqRldkZDVBdWZxU1NxZU0ycU4xeHp5YmFwQzhHNHdFR0drWnd5VER0MXYiLCJkZXNjcmlwdGlvbiI6IlBybyBwbGFuIiwiZXh0ZXJuYWxJZCI6Im1lcmNoYW50LXN1YnNjcmlwdGlvbi0yNzAiLCJtZXRob2REZXRhaWxzIjp7ImRlY2ltYWxzIjo2LCJmZWVQYXllciI6dHJ1ZSwiZmVlUGF5ZXJLZXkiOiI1ZktiNWNGMjJjRnliWkIxSDRoTER5ZEZod29ReTlKekt6UldhU2JNa0I2aCIsIm1pbnQiOiJFUGpGV2RkNUF1ZnFTU3FlTTJxTjF4enliYXBDOEc0d0VHR2tad3lURHQxdiIsIm5ldHdvcmsiOiJtYWlubmV0IiwicGxhbkFkZHJlc3MiOiI4dFdicUxrVUpvWXk3elhjNWgyRXZDUm9hUUV2MnhuUWpVdVloYzNyekNnVCIsInB1bGxlciI6IjVmS2I1Y0YyMmNGeWJaQjFINGhMRHlkRmh3b1F5OUp6S3pSV2FTYk1rQjZoIiwic3Vic2NyaXB0aW9uUHJvZ3JhbSI6IkRlMWVnQUZNa01XWlNONXJZWFJqOUNBZGhlQmFtb2JWTnViVHNpOWF2UjQ0IiwidG9rZW5Qcm9ncmFtIjoiVG9rZW5rZWdRZmVaeWlOd0FKYk5iR0tQRlhDV3VCdmY5U3M2MjNWUTVEQSJ9LCJwZXJpb2RDb3VudCI6IjIiLCJwZXJpb2RVbml0IjoiZGF5IiwicmVjaXBpZW50IjoiOXhRZVd2RzgxNmJVeDlFUGpIbWFUMjN5dlZNMlpXYnJycFpiOVB1c1ZGaW4iLCJzdWJzY3JpcHRpb25FeHBpcmVzIjoiMjAzMi0wNy0xNFQxMjowMDowMFoifQ\"",
       "tests": {
         "parse": true,
-        "format": true,
+        "format": "exact",
         "roundtrip": true
       }
     },
@@ -208,7 +208,7 @@
       "wire": "Payment id=\"solana_subscription_week\", realm=\"billing.example\", method=\"solana\", intent=\"subscription\", request=\"eyJhbW91bnQiOiIxMDAwMDAwMCIsImN1cnJlbmN5IjoiRVBqRldkZDVBdWZxU1NxZU0ycU4xeHp5YmFwQzhHNHdFR0drWnd5VER0MXYiLCJkZXNjcmlwdGlvbiI6IlBybyBwbGFuIiwiZXh0ZXJuYWxJZCI6Im1lcmNoYW50LXN1YnNjcmlwdGlvbi0yNzAiLCJtZXRob2REZXRhaWxzIjp7ImRlY2ltYWxzIjo2LCJmZWVQYXllciI6ZmFsc2UsIm1pbnQiOiJFUGpGV2RkNUF1ZnFTU3FlTTJxTjF4enliYXBDOEc0d0VHR2tad3lURHQxdiIsIm5ldHdvcmsiOiJtYWlubmV0IiwicGxhbkFkZHJlc3MiOiI4dFdicUxrVUpvWXk3elhjNWgyRXZDUm9hUUV2MnhuUWpVdVloYzNyekNnVCIsInB1bGxlciI6IjVmS2I1Y0YyMmNGeWJaQjFINGhMRHlkRmh3b1F5OUp6S3pSV2FTYk1rQjZoIiwic3Vic2NyaXB0aW9uUHJvZ3JhbSI6IkRlMWVnQUZNa01XWlNONXJZWFJqOUNBZGhlQmFtb2JWTnViVHNpOWF2UjQ0IiwidG9rZW5Qcm9ncmFtIjoiVG9rZW56UWRCTmJMcVA1VkVoZGtBUzZFUEZMQzFQSG5CcUNYRXBQeHVFYiJ9LCJwZXJpb2RDb3VudCI6IjIiLCJwZXJpb2RVbml0Ijoid2VlayIsInJlY2lwaWVudCI6Ijl4UWVXdkc4MTZiVXg5RVBqSG1hVDIzeXZWTTJaV2JycnBaYjlQdXNWRmluIiwic3Vic2NyaXB0aW9uRXhwaXJlcyI6IjIwMzItMDctMTRUMTI6MDA6MDBaIn0\"",
       "tests": {
         "parse": true,
-        "format": true,
+        "format": "exact",
         "roundtrip": true
       }
     }
