@@ -1,0 +1,254 @@
+{
+  "vectors": {
+    "vectors/tempo-session-settle.json#settle_signature_controls": [
+      "tempo-session#signature-verification:d6980f58",
+      "tempo-session#signature-verification:c8a10c67",
+      "tempo-session#signature-verification:0d3deec9",
+      "tempo-session#signature-verification:a262e53a",
+      "tempo-session#signature-verification:b267865f",
+      "tempo-session#signature-verification:a828bd35"
+    ],
+    "vectors/tempo-session-settle.json#close_signature_controls": [
+      "tempo-session#signature-verification:d6980f58",
+      "tempo-session#signature-verification:c8a10c67",
+      "tempo-session#signature-verification:0d3deec9",
+      "tempo-session#signature-verification:a262e53a",
+      "tempo-session#signature-verification:b267865f",
+      "tempo-session#signature-verification:a828bd35"
+    ],
+    "vectors/mcp-payment-sequence.json#tools_call": [
+      "transport-mcp#signaling-payment-required:c5b47554",
+      "transport-mcp#challenge-structure:246709b9",
+      "transport-mcp#challenge-structure:2df84653",
+      "transport-mcp#challenge-structure:78bddde3",
+      "transport-mcp#challenge-structure:7a236951",
+      "transport-mcp#successful-payment-response:c6d49e3a",
+      "transport-mcp#successful-payment-response:3ace4130",
+      "transport-mcp#receipt-structure:ce94503c",
+      "transport-mcp#receipt-structure:cd0fa79c",
+      "transport-mcp#receipt-structure:f2419a50",
+      "transport-mcp#receipt-structure:93268225",
+      "transport-mcp#receipt-structure:34c9c2ac"
+    ],
+    "vectors/mcp-payment-race.json#tools_call": [
+      "transport-mcp#replay-protection:085a5cc4"
+    ],
+    "vectors/mcp-payment-sequence.json#resources_read": [
+      "transport-mcp#signaling-payment-required:c5b47554",
+      "transport-mcp#challenge-structure:246709b9",
+      "transport-mcp#challenge-structure:2df84653",
+      "transport-mcp#challenge-structure:78bddde3",
+      "transport-mcp#challenge-structure:7a236951",
+      "transport-mcp#successful-payment-response:c6d49e3a",
+      "transport-mcp#successful-payment-response:3ace4130",
+      "transport-mcp#receipt-structure:ce94503c",
+      "transport-mcp#receipt-structure:cd0fa79c",
+      "transport-mcp#receipt-structure:f2419a50",
+      "transport-mcp#receipt-structure:93268225",
+      "transport-mcp#receipt-structure:34c9c2ac"
+    ],
+    "vectors/mcp-payment-race.json#resources_read": [
+      "transport-mcp#replay-protection:085a5cc4"
+    ],
+    "vectors/mcp-payment-sequence.json#prompts_get": [
+      "transport-mcp#signaling-payment-required:c5b47554",
+      "transport-mcp#challenge-structure:246709b9",
+      "transport-mcp#challenge-structure:2df84653",
+      "transport-mcp#challenge-structure:78bddde3",
+      "transport-mcp#challenge-structure:7a236951",
+      "transport-mcp#successful-payment-response:c6d49e3a",
+      "transport-mcp#successful-payment-response:3ace4130",
+      "transport-mcp#receipt-structure:ce94503c",
+      "transport-mcp#receipt-structure:cd0fa79c",
+      "transport-mcp#receipt-structure:f2419a50",
+      "transport-mcp#receipt-structure:93268225",
+      "transport-mcp#receipt-structure:34c9c2ac"
+    ],
+    "vectors/mcp-payment-race.json#prompts_get": [
+      "transport-mcp#replay-protection:085a5cc4"
+    ],
+    "vectors/mcp-payment-choice.json#tempo_only": [
+      "transport-mcp#multiple-payment-options:9d30a75a",
+      "transport-mcp#multiple-payment-options:41a43e53"
+    ],
+    "vectors/mcp-payment-choice.json#stripe_only": [
+      "transport-mcp#multiple-payment-options:9d30a75a",
+      "transport-mcp#multiple-payment-options:41a43e53"
+    ],
+    "vectors/tempo-session-channel-id.json#base_descriptor": [
+      "tempo-session#channel-descriptor:fe302836"
+    ],
+    "vectors/tempo-session-channel-id.json#bind_payer": [
+      "tempo-session#channel-descriptor:fe302836"
+    ],
+    "vectors/tempo-session-channel-id.json#bind_payee": [
+      "tempo-session#channel-descriptor:fe302836"
+    ],
+    "vectors/tempo-session-channel-id.json#bind_operator": [
+      "tempo-session#channel-descriptor:fe302836"
+    ],
+    "vectors/tempo-session-channel-id.json#bind_token": [
+      "tempo-session#channel-descriptor:fe302836"
+    ],
+    "vectors/tempo-session-channel-id.json#bind_salt": [
+      "tempo-session#channel-descriptor:fe302836"
+    ],
+    "vectors/tempo-session-channel-id.json#bind_authorizedsigner": [
+      "tempo-session#channel-descriptor:fe302836"
+    ],
+    "vectors/tempo-session-channel-id.json#bind_expiringnoncehash": [
+      "tempo-session#channel-descriptor:fe302836"
+    ],
+    "vectors/tempo-session-channel-id.json#bind_escrow": [
+      "tempo-session#channel-descriptor:fe302836"
+    ],
+    "vectors/tempo-session-channel-id.json#bind_chainid": [
+      "tempo-session#channel-descriptor:fe302836"
+    ],
+    "vectors/tempo-session-top-up.json#top_up_once": [
+      "tempo-session#topup:dfe8eb5b"
+    ],
+    "vectors/tempo-session.json#select_supported_session_protocol": [
+      "tempo-session#protocol-versions:e1043599"
+    ],
+    "vectors/tempo-session.json#payer_high_s_recovery": [
+      "tempo-session#signature-malleability:db747e86",
+      "tempo-session#signature-malleability:fdd7534c",
+      "tempo-session#signature-malleability:a83704b8"
+    ],
+    "vectors/tempo-session.json#delegate_high_s_recovery": [
+      "tempo-session#signature-malleability:db747e86",
+      "tempo-session#signature-malleability:fdd7534c",
+      "tempo-session#signature-malleability:a83704b8"
+    ],
+    "vectors/tempo-session.json#recover_against_chain_balance": [
+      "tempo-session#method-details:ee55d206"
+    ],
+    "vectors/tempo-session.json#protected_resource_invalid_payloads": [
+      "tempo-session#error-responses:2331e259",
+      "tempo-session#error-responses:e27707f9"
+    ],
+    "vectors/tempo-session.json#cooperative_close_capture": [
+      "tempo-session#cooperative-close:ab02ac57",
+      "tempo-session#cooperative-close:e0a430a4"
+    ],
+    "vectors/tempo-session.json#custom_session_domain": [
+      "tempo-session#method-details:0dc1eec0"
+    ],
+    "vectors/tempo-session-open.json#default_operator": [
+      "tempo-session#method-details:0dc1eec0"
+    ],
+    "vectors/tempo-session-open.json#default_operator_explicit_client_fees": [
+      "tempo-session#method-details:0dc1eec0"
+    ],
+    "vectors/tempo-session-open.json#sponsored_default_operator": [
+      "tempo-session#method-details:0dc1eec0"
+    ],
+    "vectors/tempo-subscription-terms.json#day": [
+      "tempo-subscription#request-fields:2de4c551",
+      "intent-subscription#required-fields:2de4c551"
+    ],
+    "vectors/tempo-subscription-terms.json#week": [
+      "tempo-subscription#request-fields:2de4c551",
+      "intent-subscription#required-fields:2de4c551"
+    ],
+    "vectors/tempo-subscription-terms.json#zero": [
+      "tempo-subscription#request-fields:2de4c551",
+      "intent-subscription#required-fields:2de4c551"
+    ],
+    "vectors/tempo-subscription-terms.json#negative": [
+      "tempo-subscription#request-fields:2de4c551",
+      "intent-subscription#required-fields:2de4c551"
+    ],
+    "vectors/tempo-subscription-terms.json#plus": [
+      "tempo-subscription#request-fields:2de4c551",
+      "intent-subscription#required-fields:2de4c551"
+    ],
+    "vectors/tempo-subscription-terms.json#decimal": [
+      "tempo-subscription#request-fields:2de4c551",
+      "intent-subscription#required-fields:2de4c551"
+    ],
+    "vectors/tempo-subscription-terms.json#exponent": [
+      "tempo-subscription#request-fields:2de4c551",
+      "intent-subscription#required-fields:2de4c551"
+    ],
+    "vectors/tempo-subscription-terms.json#leading_zero": [
+      "tempo-subscription#request-fields:2de4c551",
+      "intent-subscription#required-fields:2de4c551"
+    ],
+    "vectors/tempo-subscription-terms.json#leading_space": [
+      "tempo-subscription#request-fields:2de4c551",
+      "intent-subscription#required-fields:2de4c551"
+    ],
+    "vectors/tempo-subscription-terms.json#trailing_space": [
+      "tempo-subscription#request-fields:2de4c551",
+      "intent-subscription#required-fields:2de4c551"
+    ],
+    "vectors/tempo-subscription-terms.json#empty": [
+      "tempo-subscription#request-fields:2de4c551",
+      "intent-subscription#required-fields:2de4c551"
+    ],
+    "vectors/tempo-subscription-renewal.json#due": [
+      "intent-subscription#renewal:cd43f10b",
+      "intent-subscription#renewal:5237a8bb",
+      "tempo-subscription#renewal:d56f0128"
+    ],
+    "vectors/tempo-subscription-renewal.json#canceled": [
+      "intent-subscription#cancellation:f80ab94f"
+    ],
+    "vectors/tempo-subscription-activation.json#valid": [
+      "intent-subscription#single-use:b4644fa9",
+      "intent-subscription#caching:5345e16f",
+      "intent-subscription#caching:146027ac",
+      "tempo-subscription#caching:5345e16f",
+      "tempo-subscription#caching:146027ac"
+    ],
+    "vectors/discovery-operations.json#shorthand": [
+      "discovery#x-payment-info:a59138f9"
+    ],
+    "vectors/discovery-operations.json#single_offer": [
+      "discovery#x-payment-info:a59138f9"
+    ],
+    "vectors/discovery-operations.json#alternatives": [
+      "discovery#x-payment-info:a59138f9"
+    ],
+    "vectors/discovery-operations.json#missing_402": [
+      "discovery#payable-402-response:af0de271"
+    ],
+    "vectors/discovery-operations.json#non_string_category": [
+      "discovery#categories:8e2123ae"
+    ],
+    "vectors/discovery-operations.json#docs_array": [
+      "discovery#docs-schema:02023cc3"
+    ],
+    "vectors/discovery-operations.json#missing_info": [
+      "discovery#required-top-level-fields:a53a3249"
+    ],
+    "vectors/discovery-operations.json#missing_version": [
+      "discovery#required-top-level-fields:a53a3249"
+    ],
+    "vectors/discovery-operations.json#missing_openapi": [
+      "discovery#required-top-level-fields:a53a3249"
+    ],
+    "vectors/discovery-pricing.json#price_increase": [
+      "discovery#required-top-level-fields:a53a3249",
+      "discovery#x-payment-info:a2178862",
+      "discovery#payment-offer-object:table:94e0558d4178",
+      "discovery#payment-offer-object:table:b5a3dd17c41a",
+      "discovery#payable-402-response:af0de271",
+      "discovery#relationship-to-the-402-challenge:7a4db39c"
+    ],
+    "vectors/discovery-pricing.json#price_decrease": [
+      "discovery#required-top-level-fields:a53a3249",
+      "discovery#x-payment-info:a2178862",
+      "discovery#payment-offer-object:table:94e0558d4178",
+      "discovery#payment-offer-object:table:b5a3dd17c41a",
+      "discovery#payable-402-response:af0de271",
+      "discovery#relationship-to-the-402-challenge:7a4db39c"
+    ]
+  },
+  "exemptions": {
+    "req-core-071": "The comparison to password or session-token care specifies no measurable baseline. Concrete credential handling requirements are audited separately.",
+    "req-intent-charge-002": "Classifying a failure as an implementation defect is a maintainer decision with no protocol-visible outcome. The separate prohibition on delivery before verification is testable."
+  }
+}

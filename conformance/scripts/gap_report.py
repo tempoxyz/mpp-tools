@@ -600,7 +600,7 @@ class SourceLines:
 
 
 def requirements_from_xml(
-    document: str, markdown: str, relative: str, draft: str
+    document: str, markdown: str, relative: str, draft: str, *, include_tables: bool = False
 ) -> tuple[list[Requirement], list[str], int]:
     """Extract every rule from one draft's kramdown-rfc XML.
 
@@ -609,8 +609,8 @@ def requirements_from_xml(
     figures. A rule is a paragraph of a <t>, list item or definition list entry with a
     keyword in its prose. Its ID is the element's anchor; a list item whose text
     kramdown-rfc wrapped in a paragraph passes its anchor to that paragraph. Table rows
-    cannot carry an ID each, so they are counted rather than extracted; schemas cover
-    them. A requirement anchor anywhere else (a heading, a list, a table, a span of
+    cannot carry an ID each, so the default report only counts them. The mandatory
+    audit includes them with content-derived keys. A requirement anchor anywhere else (a heading, a list, a table, a span of
     text) tags nothing, and the report says so.
     """
     source = SourceLines(markdown)
@@ -634,18 +634,39 @@ def requirements_from_xml(
             line = source.anchor_line(anchor, pi_line)
             warnings.append(f"{relative}:{line}: {anchor} goes on {place}, so it tags nothing")
 
-    def count_table(table: ET.Element) -> int:
-        """Count a table's rows with a keyword in a cell's prose, header rows included."""
+    def count_table(table: ET.Element, section: str) -> int:
+        """Keep field names from code spans in the key but ignore keywords inside code."""
         if table.tag == "texttable":
-            # kramdown-rfc's default vocabulary: <ttcol> headings, then the cells (<c>)
-            # of every row in order, as many per row as there are columns.
-            headings = [inline_text(cell)[1] for cell in table.iter("ttcol")]
-            cells = [inline_text(cell)[1] for cell in table.iter("c")]
+            headings = [inline_text(cell) for cell in table.iter("ttcol")]
+            cells = [inline_text(cell) for cell in table.iter("c")]
             width = max(1, len(headings))
             rows = [headings] + [cells[i : i + width] for i in range(0, len(cells), width)]
         else:
-            rows = [[" ".join(inline_prose(cell)) for cell in row if is_element(cell)] for row in table.iter("tr")]
-        return sum(1 for row in rows if keywords_in(" ".join(row)))
+            rows = [
+                [(inline_text(cell)[0], " ".join(inline_prose(cell))) for cell in row if is_element(cell)]
+                for row in table.iter("tr")
+            ]
+        count = 0
+        for row in rows:
+            prose = " ".join(cell[1] for cell in row)
+            if not keywords_in(prose):
+                continue
+            count += 1
+            if include_tables:
+                text = normalize(" | ".join(cell[0] for cell in row))
+                digest = hashlib.sha256(text.encode()).hexdigest()[:12]
+                requirements.append(
+                    Requirement(
+                        draft=draft,
+                        file=relative,
+                        line=pi_line,
+                        section=section,
+                        text=text,
+                        keywords=keywords_in(prose),
+                        fallback_key=f"{draft}#{section}:table:{digest}",
+                    )
+                )
+        return count
 
     def add_paragraph(text: str, prose: str, section: str, anchor: str | None) -> None:
         line = source.locate(text, pi_line)
@@ -739,7 +760,7 @@ def requirements_from_xml(
         elif tag in CODE_TAGS or tag in TABLE_TAGS:
             misplaced(child, ANCHOR_PLACES[tag])
             if tag in TABLE_TAGS:
-                table_rows += count_table(child)
+                table_rows += count_table(child, section)
         elif tag in RULE_TAGS:
             if child.get("anchor") is not None:
                 if inherited is not None:
@@ -839,12 +860,16 @@ def section_title(element: ET.Element) -> str:
     return "".join(name.itertext()) if name is not None else ""
 
 
-def extract_requirements(path: Path, relative: str, render: Renderer) -> tuple[list[Requirement], list[str], int]:
+def extract_requirements(
+    path: Path, relative: str, render: Renderer, *, include_tables: bool = False
+) -> tuple[list[Requirement], list[str], int]:
     """Render one draft with kramdown-rfc and extract its rules (requirements_from_xml)."""
     data = path.read_bytes()
     document = render(data)
     markdown = data.decode("utf-8", "replace")
-    return requirements_from_xml(document, markdown, relative, draft_short_name(path.name))
+    return requirements_from_xml(
+        document, markdown, relative, draft_short_name(path.name), include_tables=include_tables
+    )
 
 
 def draft_paths(specs_dir: Path, drafts: frozenset[str] | None = None) -> list[Path]:
@@ -886,7 +911,7 @@ def draft_paths(specs_dir: Path, drafts: frozenset[str] | None = None) -> list[P
 
 
 def extract_all(
-    specs_dir: Path, render: Renderer, drafts: frozenset[str] | None = None
+    specs_dir: Path, render: Renderer, drafts: frozenset[str] | None = None, *, include_tables: bool = False
 ) -> tuple[list[Requirement], list[str], dict[str, int], dict[str, str]]:
     """Extract requirements from every draft under specs/, flagging duplicate IDs.
 
@@ -924,7 +949,7 @@ def extract_all(
     def extract(item: tuple[Path, str]) -> tuple[list[Requirement], list[str], int]:
         path, relative = item
         try:
-            return extract_requirements(path, relative, render)
+            return extract_requirements(path, relative, render, include_tables=include_tables)
         except (OSError, UnicodeDecodeError, ValueError) as error:
             raise ValueError(f"{relative}: {error}") from None
 
@@ -1176,6 +1201,7 @@ def load_claims(
     flow_cases_path: Path = FLOW_CASES_PATH,
     pair_scenarios_path: Path | None = None,
     server_verification_path: Path | None = None,
+    vector_rules: Mapping[str, list[str]] | None = None,
 ) -> list[Claim]:
     """Read the requirement IDs each vector scenario and flow case claims.
 
@@ -1256,9 +1282,10 @@ def load_claims(
                     if not selected or adapter in selected:
                         file_constraints[adapter] = (*file_constraints.get(adapter, ()), expression)
         for scenario in vector.scenarios:
-            if not scenario.requirements:
-                continue
             source = f"vectors/{path.name}#{scenario.name}"
+            ids = [*(scenario.requirements or []), *(vector_rules or {}).get(source, [])]
+            if not ids:
+                continue
             operations = scenario_operations(vector, scenario)
             unmapped = [
                 command
@@ -1277,7 +1304,7 @@ def load_claims(
             claims.append(
                 Claim(
                     source=source,
-                    requirements=scenario.requirements,
+                    requirements=ids,
                     operation=operations[0] if operations else None,
                     operations=operations[1:],
                     adapters=scenario.adapters,
