@@ -723,6 +723,12 @@ def requirements_from_xml(
 
     ancestors: dict[ET.Element, bytes] = {}
 
+    @cache
+    def has_document_prose(container: ET.Element) -> bool:
+        return container.tag in ("middle", "back") and any(
+            is_element(item) and item.tag != "section" for item in container
+        )
+
     def block_context(block: ET.Element) -> str:
         """Share each enclosing path across its descendants, excluding the block itself."""
         path = []
@@ -733,6 +739,7 @@ def requirements_from_xml(
             if parent is None or (
                 parent.tag in ("middle", "front", "back", "rfc")
                 and node.tag in ("section", "abstract", "note", "middle", "front", "back")
+                and not has_document_prose(parent)
             ):
                 ancestors[node] = b""
                 break
@@ -866,11 +873,24 @@ def requirements_from_xml(
                 values: list[tuple[int, int]] = []
                 positives: dict[ET.Element, tuple[int, int]] = {}
                 other: dict[ET.Element, tuple[int, int]] = {}
-                data_rows = {parents[cell] for cell in starts if cell.tag == "td"}
+                # A row of subheadings can start with a td (e.g. Role | Clients).
+                # Identify the stub once per row rather than re-scanning for each cell.
+                subheadings = {
+                    parents[row[0]]
+                    for row in rows
+                    if row
+                    and row[0].tag == "td"
+                    and presence_value(row[0]) in {"role", "field", "parameter", "name"}
+                    and any(cell.tag == "th" for cell in row[1:])
+                }
+                data_rows = {parents[cell] for cell in starts if cell.tag == "td"} - subheadings
+                absent = {"", "-", "—", "\u2013", "n/a", "none", "never", "not applicable", "not required"}
                 for cell in starts:
                     if cell in heading_cells or cell.tag not in ("td", "th", "c"):
                         continue
                     value = presence_value(cell)
+                    if value in absent:
+                        value = "no"
                     # Keep the qualifier in the text. A negative with an exception
                     # ("no unless signed") still imposes a conditional obligation.
                     if match := re.match(
@@ -883,12 +903,13 @@ def requirements_from_xml(
                             r"(?:[;(,.:/\u2013\u2014-]|\b(?:but|or|and|otherwise)\b)\s*(?:yes|true|required)(?:$|\s|[;),.:/\u2013\u2014-])",
                             value,
                         )
+                        alternate = re.search(r"(?<!\bnot)\s(?:yes|true|required) (?:for|when|if) ", value)
                         exception = re.search(r"\b(?:unless|except)\b", value)
                         # Distinct paragraphs can supply opposite branches without punctuation.
                         positive_paragraph = any(
                             re.match(r"^(yes|true|required)\b", presence_value(part)) for part in cell.findall("t")[1:]
                         )
-                        value = "yes" if exception or later_positive or positive_paragraph else match[1]
+                        value = "yes" if exception or later_positive or alternate or positive_paragraph else match[1]
                     if value in presence:
                         values.append(bounds(cell))
                         if value in ("yes", "true", "required"):
@@ -896,7 +917,7 @@ def requirements_from_xml(
                     elif (
                         cell.tag != "th"
                         or parents[cell] in data_rows
-                        or re.match(r"^(?:only )?(?:if|when|for|unless|except) ", value)
+                        or re.search(r"\b(?:if|when|for|unless|except|conditional|conditions)\b", value)
                     ):
                         other[cell] = bounds(cell)
 

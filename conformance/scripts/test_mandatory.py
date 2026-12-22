@@ -610,6 +610,44 @@ class MandatoryTests(unittest.TestCase):
         )
         self.assertEqual([r.text for r in self.extract_body(table)], ["id | yes"])
 
+    def test_document_prose_qualifies_sections(self) -> None:
+        def keys(actor: str) -> list[str]:
+            xml = (
+                f'<rfc><middle><t>For {actor} only.</t><section anchor="terms">'
+                "<t>MUST sign</t><table><tbody><tr><td>id REQUIRED</td></tr></tbody></table>"
+                "</section></middle></rfc>"
+            )
+            return [r.key for r in requirements_from_xml(xml, "", "draft.md", "example", include_tables=True)[0]]
+
+        before, after = keys("clients"), keys("servers")
+        self.assertEqual(len(before), 2)
+        self.assertTrue(set(before).isdisjoint(after))
+
+    def test_non_obligations_under_presence_labels(self) -> None:
+        for value in ("", "not required", "N/A", "-", "—", "none", "never", "not applicable"):
+            with self.subTest(value=value):
+                body = (
+                    "<table><thead><tr><th>Field</th><th>REQUIRED</th></tr></thead><tbody>"
+                    "<tr><td>Role</td><th>Clients</th></tr>"
+                    "<tr><td>id</td><td>yes</td></tr>"
+                    f"<tr><td>memo</td><td>{value}</td></tr></tbody></table>"
+                )
+                self.assertEqual([r.text for r in self.extract_body(body)], ["id | yes"])
+
+    def test_unseparated_presence_branches(self) -> None:
+        for value in (
+            "no for guests yes for members",
+            "optional for guests required for admins",
+            "false if public true if private",
+        ):
+            with self.subTest(value=value):
+                body = (
+                    "<table><thead><tr><th>Field</th><th>REQUIRED</th></tr></thead><tbody>"
+                    f"<tr><th>proof</th><th>{value}</th></tr>"
+                    "<tr><td>hint</td><td>no</td></tr></tbody></table>"
+                )
+                self.assertEqual([r.text for r in self.extract_body(body)], [f"proof | {value}"])
+
     def test_nested_table_does_not_consume_outer_rowspan(self) -> None:
         body = (
             '<table><tbody><tr><td rowspan="2">MUST</td><td>one'
