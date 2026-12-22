@@ -12,6 +12,64 @@ from solana_fixtures import ata, decode58
 
 
 class SessionFunding(unittest.TestCase):
+    """Check funding transactions and the Challenges that describe their channels."""
+
+    def test_session_challenges(self) -> None:
+        """Bind resumed Challenges to the selected timeout and original channel."""
+        vectors = Path(__file__).resolve().parents[1] / "vectors"
+
+        def objects(kind: str) -> dict[str, dict]:
+            rows = json.loads((vectors / f"solana-session-{kind}.json").read_text())["scenarios"]
+            result = {row["name"]: row["object"] for row in rows}
+            self.assertEqual(len(result), len(rows))
+            return result
+
+        funding = objects("funding")
+        challenges = objects("challenges")
+        self.assertEqual(set(challenges), {"open_client", "resume_client", "open_operator", "resume_operator"})
+        open_only = ("recentBlockhash", "recentSlot", "idleTimeoutOptionsSeconds", "gracePeriodSeconds")
+        for role in ("client", "operator"):
+            with self.subTest(role=role):
+                opening = challenges["open_" + role]
+                resumed = challenges["resume_" + role]
+                credential = funding["open_" + role]
+                self.assertEqual(opening, credential["challenge"])
+                self.assertNotEqual(opening["id"], resumed["id"])
+                payload = credential["payload"]
+                request = opening["request"]
+                details = request["methodDetails"]
+                self.assertEqual(request["amount"], "100")
+                self.assertEqual(request["recipient"], payload["payee"])
+                self.assertEqual(request["currency"], payload["mint"])
+                self.assertEqual(details["network"], "localnet")
+                self.assertEqual(details["tokenProgram"], "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA")
+                self.assertEqual(details["decimals"], 6)
+                self.assertEqual(details["voucherSigner"], role)
+                self.assertNotIn("channelId", details)
+                self.assertNotIn("idleTimeoutSeconds", details)
+                self.assertRegex(details["recentSlot"], r"^[0-9]+\Z")
+                self.assertLess(int(details["recentSlot"]), 2**64)
+                options = details["idleTimeoutOptionsSeconds"]
+                self.assertTrue(options)
+                self.assertEqual(options, sorted(set(options)))
+                for timeout in options:
+                    self.assertIs(type(timeout), int)
+                    self.assertTrue(1 <= timeout <= 2592000)
+                self.assertIn(payload["idleTimeoutSeconds"], options)
+                expected = details.copy()
+                for field in open_only:
+                    del expected[field]
+                expected.update(channelId=payload["channelId"], idleTimeoutSeconds=payload["idleTimeoutSeconds"])
+                resumed_request = {**request, "methodDetails": expected}
+                del resumed_request["minimumDeposit"]
+                self.assertEqual(resumed, {**opening, "id": "resume_" + role, "request": resumed_request})
+        topup_request = funding["topup_client"]["challenge"]["request"]
+        self.assertNotIn("minimumDeposit", topup_request)
+        topup = topup_request["methodDetails"]
+        self.assertEqual(topup["idleTimeoutSeconds"], funding["open_client"]["payload"]["idleTimeoutSeconds"])
+        for field in open_only:
+            self.assertNotIn(field, topup)
+
     def test_funding(self) -> None:
         path = Path(__file__).resolve().parents[1] / "vectors/solana-session-funding.json"
         cases = {c["name"]: c["object"] for c in json.loads(path.read_text())["scenarios"]}
