@@ -868,7 +868,12 @@ def requirements_from_xml(
                     # Keep the qualifier in the text. A negative with an exception
                     # ("no unless signed") still imposes a conditional obligation.
                     if match := re.match(r"^(yes|true|required|no|false|optional) (if|when|for|unless) ", value):
-                        value = "yes" if match[2] == "unless" else match[1]
+                        # A later affirmative branch can qualify an initial negative:
+                        # "no for guests; yes for members".
+                        later_positive = re.search(
+                            r"(?:[;,.:/]|\b(?:but|or|and|otherwise)\b)\s*(?:yes|true|required)(?:$|\s|[;,.:/])", value
+                        )
+                        value = "yes" if match[2] == "unless" or later_positive else match[1]
                     if value in presence:
                         values.append(bounds(cell))
                         if value in ("yes", "true", "required"):

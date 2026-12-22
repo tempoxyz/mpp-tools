@@ -301,6 +301,25 @@ class MandatoryTests(unittest.TestCase):
                     self.assertEqual([r.text for r in rules], [f"proof | `{negative}` unless signed"])
                     self.assertEqual(rules[0].keywords, ["REQUIRED"])
 
+    def test_later_affirmative_branch_is_a_conditional_requirement(self) -> None:
+        for clause in (
+            "no for guests; yes for members",
+            "optional when public, required when private",
+            "false if anonymous but true if signed",
+        ):
+            value = clause
+            for body in (
+                "<table><thead><tr><th>Field</th><th>REQUIRED</th></tr></thead>"
+                f"<tbody><tr><td>proof</td><td>{value}</td></tr>"
+                "<tr><td>memo</td><td>no</td></tr></tbody></table>",
+                "<texttable><ttcol>Field</ttcol><ttcol>REQUIRED</ttcol>"
+                f"<c>proof</c><c>{value}</c><c>memo</c><c>no</c></texttable>",
+            ):
+                with self.subTest(body=body):
+                    rules = self.extract_body(body)
+                    self.assertEqual([r.text for r in rules], [f"proof | {clause}"])
+                    self.assertEqual(rules[0].keywords, ["REQUIRED"])
+
     def test_formatted_qualified_presence(self) -> None:
         for tag in ("td", "th"):
             for word in ("yes", "true", "required"):
