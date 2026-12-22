@@ -340,6 +340,23 @@ class MandatoryTests(unittest.TestCase):
                     self.assertEqual([r.text for r in rules], [f"proof | {clause}"])
                     self.assertEqual(rules[0].keywords, ["REQUIRED"])
 
+    def test_punctuated_presence_in_body_headers(self) -> None:
+        for positive, negative in (
+            ("yes, if signed", "no, if signed"),
+            ("true: for members", "false: for members"),
+            ("required — when signed", "optional — when signed"),
+            ("no; yes for members", "no."),
+            ("no, unless signed", "no (optional)"),
+        ):
+            with self.subTest(positive=positive):
+                body = (
+                    "<table><thead><tr><th>Field</th><th>REQUIRED</th></tr></thead>"
+                    f"<tbody><tr><td>proof</td><th>{positive}</th></tr>"
+                    f"<tr><td>note</td><td>{negative}</td></tr>"
+                    "<tr><td>memo</td><td>no</td></tr></tbody></table>"
+                )
+                self.assertEqual([r.text for r in self.extract_body(body)], [f"proof | {positive}"])
+
     def test_formatted_qualified_presence(self) -> None:
         for tag in ("td", "th"):
             for word in ("yes", "true", "required"):
