@@ -272,6 +272,40 @@ class MandatoryTests(unittest.TestCase):
         rows = audit([first, second], [Claim("case", [first.key], flow_mode="raw_http")], Ledger(vectors={}), {})
         self.assertEqual([row["status"] for row in rows], ["claimed", "open"])
 
+    def test_trailing_parent_qualifier_invalidates_nested_prose(self) -> None:
+        body = "<section><t>Clients MUST sign.</t></section><t>Only for {}.</t>"
+        original = self.extract_body(body.format("charges"))[0]
+        revised = self.extract_body(body.format("subscriptions"))
+        with self.assertRaisesRegex(ValueError, "unknown fixture references"):
+            audit(revised, [Claim("case", [original.key], flow_mode="raw_http")], Ledger(vectors={}), {})
+
+    def test_presence_value_crossing_either_heading_edge(self) -> None:
+        for headers in ("<th>REQUIRED</th><th>Notes</th>", "<th>Notes</th><th>REQUIRED</th>"):
+            body = (
+                f"<table><thead><tr><th>Field</th>{headers}</tr></thead><tbody>"
+                '<tr><td>amount</td><td colspan="2">yes</td></tr>'
+                '<tr><td>note</td><td colspan="2">no</td></tr>'
+                "<tr><td>extra</td><td>no</td><td>no</td></tr></tbody></table>"
+            )
+            self.assertEqual([r.text for r in self.extract_body(body)], ["amount | yes"])
+
+    def test_presence_cells_are_not_reparsed_per_heading(self) -> None:
+        from unittest.mock import patch
+
+        from gap_report import cell_text
+
+        width = 48
+        body = (
+            "<table><thead><tr>"
+            + "<th>REQUIRED</th>" * width
+            + "</tr></thead><tbody><tr>"
+            + "<th>yes</th>" * width
+            + "</tr></tbody></table>"
+        )
+        with patch("gap_report.cell_text", wraps=cell_text) as reader:
+            self.assertEqual(len(self.extract_body(body)), 1)
+            self.assertLessEqual(reader.call_count, 5 * width)
+
     def test_required_column_survives_unrelated_spans(self) -> None:
         body = (
             "<table><thead><tr><th>Field</th><th>Type</th><th>REQUIRED</th></tr></thead>"

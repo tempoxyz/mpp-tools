@@ -47,7 +47,7 @@ import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 import xml.parsers.expat
-from bisect import bisect_left
+from bisect import bisect_left, bisect_right
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -601,6 +601,19 @@ class SourceLines:
         return fallback
 
 
+def interval_lookup(spans: Iterable[tuple[int, int]]) -> Callable[[int, int], bool]:
+    """Index half-open column intervals without expanding their widths."""
+    pairs = list(spans)
+    starts = sorted(left for left, _ in pairs)
+    ends = sorted(right for _, right in pairs)
+
+    def overlaps(left: int, right: int) -> bool:
+        # More spans started before right than finished by left.
+        return bisect_left(starts, right) > bisect_right(ends, left)
+
+    return overlaps
+
+
 def requirements_from_xml(
     document: str, markdown: str, relative: str, draft: str, *, include_tables: bool = False
 ) -> tuple[list[Requirement], list[str], int]:
@@ -697,8 +710,7 @@ def requirements_from_xml(
         child = table
         while child in parents and parents[child].tag not in ("middle", "front", "back", "rfc"):
             context.append(prefix(child))
-            if table.tag in TABLE_TAGS:
-                context.append(sibling_prose[parents[child]])
+            context.append(sibling_prose[parents[child]])
             child = parents[child]
         return hashlib.sha256(b"\0".join(context)).hexdigest()
 
@@ -773,12 +785,12 @@ def requirements_from_xml(
         context = block_context(table) if include_tables else None
         # A REQUIRED column with explicit yes/no values describes presence
         # per row. A normative heading without such values still applies to all.
+        heading_cells = set(headings)
         labels: set[ET.Element] = set()
         affirmative: set[ET.Element] = set()
         if include_tables and len(headings) > 1:
             candidates = [h for h in headings if normalize(read_cell(h)[1]) == "REQUIRED"]
             if candidates:
-                heading_cells = set(headings)
                 presence = {"yes", "no", "true", "false", "optional", "required"}
 
                 def presence_value(cell: ET.Element) -> str:
@@ -794,27 +806,42 @@ def requirements_from_xml(
                     if table.tag == "texttable"
                     else column_starts(table)
                 )
-                for heading in candidates:
-                    left = starts[heading]
-                    right = left + max(1, int(heading.get("colspan", "1")))
-                    # A merged value can cover several presence columns.
-                    # Ignore dividers extending outside the heading's range.
-                    values = {
-                        cell: presence_value(cell)
-                        for row in rows
-                        for cell in row
-                        if cell.tag in ("td", "th", "c")
-                        and cell not in heading_cells
-                        # Body th cells may carry presence values or subheadings.
-                        and (cell.tag != "th" or presence_value(cell) in presence)
-                        and left <= starts.get(cell, -1)
-                        and starts[cell] + max(1, int(cell.get("colspan", "1"))) <= right
-                    }
-                    if values and set(values.values()) <= presence:
+
+                def bounds(cell: ET.Element) -> tuple[int, int]:
+                    left = starts[cell]
+                    return left, left + max(1, int(cell.get("colspan", "1")))
+
+                # Index each physical cell once. A yes/no value applies to
+                # every heading it overlaps, including across column spans.
+                values: list[tuple[int, int]] = []
+                positives: dict[ET.Element, tuple[int, int]] = {}
+                other: list[tuple[int, int]] = []
+                for cell in starts:
+                    if cell in heading_cells or cell.tag not in ("td", "th", "c"):
+                        continue
+                    value = presence_value(cell)
+                    if value in presence:
+                        values.append(bounds(cell))
+                        if value in ("yes", "true", "required"):
+                            positives[cell] = bounds(cell)
+                    elif cell.tag != "th":
+                        other.append(bounds(cell))
+
+                # Non-presence text only disqualifies a label when fully
+                # contained: dividers can span unrelated columns. Sweep from
+                # right to left, tracking the earliest end among eligible cells.
+                other.sort()
+                earliest_end: int | None = None
+                overlaps_value = interval_lookup(values)
+                for heading in sorted(candidates, key=starts.__getitem__, reverse=True):
+                    left, right = bounds(heading)
+                    while other and other[-1][0] >= left:
+                        _, end = other.pop()
+                        earliest_end = end if earliest_end is None else min(end, earliest_end)
+                    if (earliest_end is None or earliest_end > right) and overlaps_value(left, right):
                         labels.add(heading)
-                        affirmative.update(
-                            cell for cell, value in values.items() if value in ("yes", "true", "required")
-                        )
+                overlaps_label = interval_lookup(bounds(h) for h in labels)
+                affirmative.update(cell for cell, span in positives.items() if overlaps_label(*span))
         heading_prose = (
             " ".join(read_cell(cell)[1] for cell in headings if cell not in labels) if include_tables else ""
         )
@@ -822,7 +849,7 @@ def requirements_from_xml(
         for position, elements in enumerate(rows):
             row = [read_cell(cell) for cell in elements]
             prose = " ".join(pair[1] for cell, pair in zip(elements, row, strict=True) if cell not in labels)
-            if any(cell not in headings for cell in elements):
+            if any(cell not in heading_cells for cell in elements):
                 if heading_prose:
                     prose = f"{heading_prose} {prose}"
                 if affirmative.intersection(elements):
