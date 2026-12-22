@@ -780,6 +780,15 @@ def requirements_from_xml(
             if candidates:
                 heading_cells = set(headings)
                 presence = {"yes", "no", "true", "false", "optional", "required"}
+
+                def presence_value(cell: ET.Element) -> str:
+                    # Inline code changes presentation, not a yes/no value.
+                    # Keep the original markup in the row text and identity.
+                    value = normalize(read_cell(cell)[0]).lower()
+                    if value.startswith("`") and value.endswith("`"):
+                        return value[1:-1].strip()
+                    return value
+
                 starts = (
                     {cell: index for row in rows for index, cell in enumerate(row)}
                     if table.tag == "texttable"
@@ -791,13 +800,13 @@ def requirements_from_xml(
                     # A merged value can cover several presence columns.
                     # Ignore dividers extending outside the heading's range.
                     values = {
-                        cell: normalize(read_cell(cell)[0]).lower()
+                        cell: presence_value(cell)
                         for row in rows
                         for cell in row
                         if cell.tag in ("td", "th", "c")
                         and cell not in heading_cells
                         # Body th cells may carry presence values or subheadings.
-                        and (cell.tag != "th" or normalize(read_cell(cell)[0]).lower() in presence)
+                        and (cell.tag != "th" or presence_value(cell) in presence)
                         and left <= starts.get(cell, -1)
                         and starts[cell] + max(1, int(cell.get("colspan", "1"))) <= right
                     }

@@ -242,6 +242,18 @@ class MandatoryTests(unittest.TestCase):
             rules = self.extract_body(body)
             self.assertEqual([r.text for r in rules if "REQUIRED" in r.keywords], ["id | yes"])
 
+    def test_inline_presence_tokens_do_not_promote_optional_rows(self) -> None:
+        for body in (
+            "<texttable><ttcol>Field</ttcol><ttcol>REQUIRED</ttcol>"
+            "<c>id</c><c><tt>yes</tt></c><c>note</c><c>no</c></texttable>",
+            "<table><thead><tr><th>Field</th><th>REQUIRED</th></tr></thead><tbody>"
+            "<tr><td>id</td><th><tt>yes</tt></th></tr>"
+            "<tr><td>note</td><td><t><tt>false</tt></t></td></tr></tbody></table>",
+        ):
+            rules = self.extract_body(body)
+            self.assertEqual([r.text for r in rules], ["id | `yes`"])
+            self.assertEqual(rules[0].keywords, ["REQUIRED"])
+
     def test_required_column_uses_row_group_not_cell_tag(self) -> None:
         for heading in ("td", "th"):
             body = (
