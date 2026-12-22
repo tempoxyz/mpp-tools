@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util'
 import { Mppx, tempo as serverTempo } from 'mppx/server'
 import { Challenge, Credential, Store } from 'mppx'
 import { Mppx as Client, tempo } from 'mppx/client'
@@ -522,7 +523,23 @@ export async function sessionOpen(input: { rpcUrl: string; operator?: Hex; feePa
 	}
 }
 
-async function fundedSession(rpcUrl: string, key: Hex) {
+function alteredChannels(payload: Record<string, unknown>) {
+	const withoutDescriptor = { ...payload }
+	delete withoutDescriptor.descriptor
+	const wrongAddress = privateKeyToAccount(generatePrivateKey()).address
+	const wrongHash = '0x' + 'ab'.repeat(32)
+	return [
+		withoutDescriptor,
+		{ ...payload, channelId: wrongHash },
+		...(payload.action === 'open' ? [{ ...payload, authorizedSigner: wrongAddress }] : []),
+		...['payer', 'payee', 'token', 'operator', 'authorizedSigner', 'salt', 'expiringNonceHash'].map(field => ({
+			...payload,
+			descriptor: { ...(payload.descriptor as Record<string, unknown>), [field]: field === 'salt' || field === 'expiringNonceHash' ? wrongHash : wrongAddress },
+		})),
+	]
+}
+
+async function fundedSession(rpcUrl: string, key: Hex, checkOpen = false) {
 	const client = await devClient(rpcUrl)
 	const account = privateKeyToAccount(key)
 	const recipient = privateKeyToAccount(generatePrivateKey())
@@ -544,9 +561,21 @@ async function fundedSession(rpcUrl: string, key: Hex) {
 	}
 	const first = await challenge()
 	const header = await buyer.createCredential({ challenge: first, context: {} })
-	const open = Methods.session.schema.credential.payload.parse(Credential.deserialize(header).payload)
+	const decoded = Credential.deserialize<Record<string, unknown>>(header)
+	if (!isDeepStrictEqual(decoded.challenge, first)) throw new Error('Expected the opening Challenge echo')
+	const open = Methods.session.schema.credential.payload.parse(decoded.payload)
+	if (open.action !== 'open' || !open.descriptor) throw new Error('Expected an open descriptor')
+	if (checkOpen) {
+		for (const payload of alteredChannels(decoded.payload)) {
+			const refused = await route(request(Credential.serialize({ ...decoded, payload })))
+			if (refused.status !== 402 || refused.challenge.status !== 402 || refused.challenge.headers.has('Payment-Receipt'))
+				throw new Error('Expected open refusal without a Receipt')
+			const state = await Session.Precompile.Chain.getChannelState(client, open.channelId as Hex)
+			if (state.deposit !== 0n) throw new Error('Refused open funded the channel')
+		}
+	}
 	const result = await route(request(header))
-	if (open.action !== 'open' || !open.descriptor || result.status !== 200)
+	if (result.status !== 200)
 		throw new Error('Expected a successful open')
 	const response = await result.withReceipt(new Response('paid content'))
 	const receipt = Session.Precompile.Protocol.deserializeSessionReceipt(response.headers.get('Payment-Receipt') ?? '')
@@ -704,7 +733,7 @@ export async function sessionSettle({ rpcUrl, action }: { rpcUrl: string; action
 
 /** Keep the calldata fixed while changing the caller on a channel without an operator. */
 export async function sessionAccess({ rpcUrl }: { rpcUrl: string }, key: Hex) {
-	const { client, account, recipient, open } = await fundedSession(rpcUrl, key)
+	const { client, account, recipient, open } = await fundedSession(rpcUrl, key, true)
 	const { Chain, Constants, Protocol, Voucher } = Session.Precompile
 	const address = Constants.tip20ChannelEscrow
 	const descriptor = open.descriptor
@@ -721,13 +750,16 @@ export async function sessionAccess({ rpcUrl }: { rpcUrl: string }, key: Hex) {
 		'function withdraw(Channel descriptor)',
 		'function CLOSE_GRACE_PERIOD() view returns (uint64)',
 		'error CloseNotReady()',
+		'error AmountExceedsDeposit()',
+		'error AmountNotIncreasing()',
+		'error CaptureAmountInvalid()',
 		'error NotPayer()',
 		'error NotPayeeOrOperator()',
 	])
 	const callers = [account.address, recipient.address, privateKeyToAccount(generatePrivateKey()).address]
-	async function check(call: (caller: Hex) => Promise<unknown>) {
+	async function check(call: (caller: Hex) => Promise<unknown>, accounts = callers) {
 		const results = []
-		for (const caller of callers) {
+		for (const caller of accounts) {
 			try {
 				await call(caller)
 				results.push('accepted')
@@ -738,17 +770,35 @@ export async function sessionAccess({ rpcUrl }: { rpcUrl: string }, key: Hex) {
 				if (name === 'CloseNotReady') results.push('closeNotReady')
 				else if (name === 'NotPayer') results.push('notPayer')
 				else if (name === 'NotPayeeOrOperator') results.push('notPayeeOrOperator')
+				else if (name === 'CaptureAmountInvalid' || name === 'AmountExceedsDeposit' || name === 'AmountNotIncreasing') results.push(name)
 				else throw new Error('Unexpected channel refusal')
 			}
 		}
 		return results
 	}
 	const before = await Chain.getChannelState(client, channelId)
+	if (before.deposit !== 100n || before.settled !== 0n) throw new Error('Expected a funded channel after retry')
 	const results = {
 		settle: await check(account => simulateContract(client, { account, address, abi, functionName: 'settle', args: [descriptor, amount, signature] })),
 		close: await check(account => simulateContract(client, { account, address, abi, functionName: 'close', args: [descriptor, amount, amount, signature] })),
 		topUp: await check(account => simulateContract(client, { account, address, abi, functionName: 'topUp', args: [descriptor, 19n] })),
 		requestClose: await check(account => simulateContract(client, { account, address, abi, functionName: 'requestClose', args: [descriptor] })),
+	}
+	const captureBounds = []
+	for (const [limit, capture] of [[12n, 13n], [100n, 100n], [101n, 100n], [101n, 101n]] as const) {
+		const proof = await Voucher.signVoucher(client, account,
+			{ channelId, cumulativeAmount: Protocol.uint96(limit) }, address, client.chain.id)
+		captureBounds.push(...await check(account => simulateContract(client, {
+			account, address, abi, functionName: 'close', args: [descriptor, limit, capture, proof],
+		}), [recipient.address]))
+	}
+	const settleBounds = []
+	for (const limit of [0n, 1n, 100n, 101n, (1n << 96n) - 1n]) {
+		const proof = await Voucher.signVoucher(client, account,
+			{ channelId, cumulativeAmount: Protocol.uint96(limit) }, address, client.chain.id)
+		settleBounds.push(...await check(account => simulateContract(client, {
+			account, address, abi, functionName: 'settle', args: [descriptor, limit, proof],
+		}), [recipient.address]))
 	}
 	const after = await Chain.getChannelState(client, channelId)
 	if (after.settled !== before.settled || after.deposit !== before.deposit || after.closeRequestedAt !== before.closeRequestedAt)
@@ -769,5 +819,44 @@ export async function sessionAccess({ rpcUrl }: { rpcUrl: string }, key: Hex) {
 	const final = await Chain.getChannelState(client, channelId)
 	if (final.deposit !== pending.deposit || final.settled !== pending.settled || final.closeRequestedAt !== pending.closeRequestedAt)
 		throw new Error('Withdrawal simulation changed channel')
-	return { ...results, withdrawBefore, withdrawAt, withdrawAfter }
+	await checkCooperativeClose(rpcUrl, key)
+	return { ...results, captureBounds, settleBounds, withdrawBefore, withdrawAt, withdrawAfter }
+}
+
+// The channel used for withdrawal checks already has a pending unilateral close.
+async function checkCooperativeClose(rpcUrl: string, key: Hex) {
+	const { client, account, recipient, open, buyer, route, request, challenge } = await fundedSession(rpcUrl, key)
+	const { Chain, Protocol } = Session.Precompile
+	const channelId = open.channelId as Hex
+	const descriptor = open.descriptor
+	const active = await Chain.getChannelState(client, channelId)
+	if (active.deposit !== 100n || active.closeRequestedAt !== 0) throw new Error('Expected an active channel')
+	// The local payee submits the close and pays the transaction fee.
+	await Actions.token.transferSync(client, {
+		account, token: descriptor.token, to: recipient.address, amount: 10_000_000n, feeToken: descriptor.token,
+	})
+	const offer = await challenge()
+	const balance = async () => (await Actions.token.getBalance(client, { account: account.address, token: descriptor.token })).amount
+	const before = await balance()
+	const close = await buyer.createCredential({
+		challenge: offer, context: { action: 'close', channelId, descriptor, cumulativeAmountRaw: '30' },
+	})
+	const decoded = Credential.deserialize<Record<string, unknown>>(close)
+	if (decoded.payload.action !== 'close' || !decoded.payload.descriptor) throw new Error('Expected a close descriptor')
+	for (const payload of alteredChannels(decoded.payload)) {
+		const refused = await route(request(Credential.serialize({ ...decoded, payload })))
+		if (refused.status !== 402 || refused.challenge.status !== 402 || refused.challenge.headers.has('Payment-Receipt'))
+			throw new Error('Expected close refusal without a Receipt')
+		if (!isDeepStrictEqual(await Chain.getChannelState(client, channelId), active))
+			throw new Error('Refused close changed the channel')
+	}
+	const accepted = await route(request(close))
+	if (accepted.status !== 200 || (await Chain.getChannelState(client, channelId)).deposit !== 0n)
+		throw new Error('Expected the original close to release the deposit')
+	const response = await accepted.withReceipt(new Response('protected content'))
+	const receipt = Protocol.deserializeSessionReceipt(response.headers.get('Payment-Receipt') ?? '')
+	if (response.status !== 204 || await response.text() !== '' || receipt.status !== 'success' ||
+		receipt.channelId !== channelId || receipt.challengeId !== offer.id || receipt.units !== 1 ||
+		receipt.spent !== '10' || receipt.acceptedCumulative !== '30' || await balance() - before !== 90n)
+		throw new Error('Expected capture of spent units only and return of unused funds')
 }

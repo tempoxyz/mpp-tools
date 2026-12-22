@@ -570,8 +570,23 @@ async def session_open(data: dict, key: str) -> dict:
     }
 
 
+def _altered_channels(payload: dict) -> list[dict]:
+    wrong_address = Account.create().address
+    wrong_hash = "0x" + "ab" * 32
+    changed = [
+        {k: v for k, v in payload.items() if k != "descriptor"},
+        {**payload, "channelId": wrong_hash},
+    ]
+    if payload["action"] == "open":
+        changed.append({**payload, "authorizedSigner": wrong_address})
+    for field in ("payer", "payee", "token", "operator", "authorizedSigner", "salt", "expiringNonceHash"):
+        wrong = wrong_hash if field in ("salt", "expiringNonceHash") else wrong_address
+        changed.append({**payload, "descriptor": {**payload["descriptor"], field: wrong}})
+    return changed
+
+
 @asynccontextmanager
-async def _funded_session(data: dict, key: str):
+async def _funded_session(data: dict, key: str, *, check_open: bool = False):
     async with _dev_session(data, key) as (buyer, client, url):
         recipient = TempoAccount(Account.create())
         method = server_session(
@@ -597,7 +612,22 @@ async def _funded_session(data: dict, key: str):
 
         first = await challenge()
         header = await buyer.create_credential(CredentialParams(challenge=first))
-        payload = Credential.from_authorization(header).payload
+        decoded = Credential.from_authorization(header)
+        if decoded.challenge != first.to_echo():
+            raise ValueError("Expected the opening Challenge echo")
+        payload = decoded.payload
+        if check_open:
+            for mutation in _altered_channels(payload):
+                refused = await route(request(replace(decoded, payload=mutation).to_authorization()))
+                if (
+                    refused.status != 402
+                    or refused.challenge.status != 402
+                    or "Payment-Receipt" in refused.challenge.headers
+                ):
+                    raise ValueError("Expected open refusal without a Receipt")
+                state = await _chain.get_channel_state(url, payload["channelId"], client=client)
+                if state.deposit != 0:
+                    raise ValueError("Refused open funded the channel")
         result = await route(request(header))
         if payload["action"] != "open" or result.status != 200:
             raise ValueError("Expected a successful open")
@@ -831,7 +861,7 @@ async def session_access(data: dict, key: str) -> dict:
     """Keep calldata fixed while varying the caller on a channel without an operator."""
     from mpp.methods.tempo.session import _abi
 
-    async with _funded_session(data, key) as (_, client, url, payload, *_rest):
+    async with _funded_session(data, key, check_open=True) as (_, client, url, payload, *_rest):
         cid = payload["channelId"]
         descriptor = protocol.ChannelDescriptor.from_wire(payload["descriptor"])
         if descriptor.operator != "0x" + "00" * 20:
@@ -846,9 +876,12 @@ async def session_access(data: dict, key: str) -> dict:
         callers = [descriptor.payer, descriptor.payee, Account.create().address]
         before = await _chain.get_channel_state(url, cid, client=client)
 
-        async def check(calldata, timestamp=None):
+        if before.deposit != 100 or before.settled != 0:
+            raise ValueError("Expected a funded channel after retry")
+
+        async def check(calldata, timestamp=None, accounts=callers):
             row = []
-            for caller in callers:
+            for caller in accounts:
                 call = {"to": protocol.ESCROW_ADDRESS, "from": caller, "data": calldata}
                 params = [call, "latest"]
                 if timestamp is not None:
@@ -862,15 +895,30 @@ async def session_access(data: dict, key: str) -> dict:
                     row.append("accepted")
                 elif "result" not in body and body["error"]["code"] == 3:
                     row.append(
-                        {"0x02b81e29": "closeNotReady", "0x1435e357": "notPayer", "0x626a2a3d": "notPayeeOrOperator"}[
-                            body["error"]["data"]
-                        ]
+                        {
+                            "0x32d2c1a3": "AmountNotIncreasing",
+                            "0xc91833a1": "CaptureAmountInvalid",
+                            "0xbd0d7138": "AmountExceedsDeposit",
+                            "0x02b81e29": "closeNotReady",
+                            "0x1435e357": "notPayer",
+                            "0x626a2a3d": "notPayeeOrOperator",
+                        }[body["error"]["data"]]
                     )
                 else:
                     raise ValueError("Unexpected channel refusal")
             return row
 
         results = {name: await check(calldata) for name, calldata in calls.items()}
+        results["captureBounds"] = []
+        for limit, capture in [(12, 13), (100, 100), (101, 100), (101, 101)]:
+            proof = _voucher.sign_voucher(Account.from_key(key), channel_id=cid, cumulative_amount=limit, chain_id=1337)
+            calldata = _abi.encode_close(descriptor, limit, capture, proof)
+            results["captureBounds"].extend(await check(calldata, accounts=[descriptor.payee]))
+        results["settleBounds"] = []
+        for limit in [0, 1, 100, 101, (1 << 96) - 1]:
+            proof = _voucher.sign_voucher(Account.from_key(key), channel_id=cid, cumulative_amount=limit, chain_id=1337)
+            calldata = _abi.encode_settle(descriptor, limit, proof)
+            results["settleBounds"].extend(await check(calldata, accounts=[descriptor.payee]))
         if await _chain.get_channel_state(url, cid, client=client) != before:
             raise ValueError("Simulation changed channel")
         grace_call = {"to": protocol.ESCROW_ADDRESS, "data": "0x" + _abi.SELECTORS["CLOSE_GRACE_PERIOD"].hex()}
@@ -889,4 +937,67 @@ async def session_access(data: dict, key: str) -> dict:
             results[name] = await check(withdraw, deadline + offset)
         if await _chain.get_channel_state(url, cid, client=client) != pending:
             raise ValueError("Withdrawal simulation changed channel")
+
+    # Use a fresh active channel, not the one awaiting unilateral withdrawal.
+    async with _funded_session(data, key) as (buyer, client, url, payload, route, request, challenge, _):
+        cid = payload["channelId"]
+        descriptor = protocol.ChannelDescriptor.from_wire(payload["descriptor"])
+        active = await _chain.get_channel_state(url, cid, client=client)
+        if active.deposit != 100 or active.close_requested_at != 0:
+            raise ValueError("Expected an active channel")
+        # The local payee submits the close and pays the transaction fee.
+        call = "0xa9059cbb" + descriptor.payee[2:].zfill(64) + format(10_000_000, "064x")
+        signed, _ = await _chain._build_signed_transaction(
+            TempoAccount.from_key(key),
+            [(descriptor.token, call)],
+            rpc_url=url,
+            chain_id=1337,
+            fee_token=descriptor.token,
+            awaiting_fee_payer=False,
+            root_account=None,
+            valid_before=None,
+            valid_after=None,
+            client=client,
+        )
+        tx = await _chain.send_raw_transaction(url, _chain._serialize_client_transaction(signed, False), client=client)
+        await _chain.wait_for_successful_receipt(url, tx, client=client)
+
+        async def balance():
+            call = {"to": descriptor.token, "data": "0x70a08231" + descriptor.payer[2:].zfill(64)}
+            return int(await _chain._rpc(url, "eth_call", [call, "latest"], client), 16)
+
+        offer = await challenge()
+        start = await balance()
+        context = SessionContext(action="close", channel_id=cid, descriptor=descriptor, cumulative_amount_raw="30")
+        close = await buyer.create_credential(CredentialParams(challenge=offer, context=context))
+        decoded = Credential.from_authorization(close)
+        if decoded.payload["action"] != "close" or not decoded.payload.get("descriptor"):
+            raise ValueError("Expected a close descriptor")
+        for mutation in _altered_channels(decoded.payload):
+            refused = await route(request(replace(decoded, payload=mutation).to_authorization()))
+            if (
+                refused.status != 402
+                or refused.challenge.status != 402
+                or "Payment-Receipt" in refused.challenge.headers
+            ):
+                raise ValueError("Expected close refusal without a Receipt")
+            if await _chain.get_channel_state(url, cid, client=client) != active:
+                raise ValueError("Refused close changed the channel")
+        accepted = await route(request(close))
+        if accepted.status != 200 or (await _chain.get_channel_state(url, cid, client=client)).deposit != 0:
+            raise ValueError("Expected the original close to release the deposit")
+        response = accepted.with_receipt(Response(body="protected content"))
+        receipt = protocol.deserialize_session_receipt(response.headers["Payment-Receipt"])
+        if (
+            response.status != 204
+            or response.body
+            or receipt.status != "success"
+            or receipt.channel_id != cid
+            or receipt.challenge_id != offer.id
+            or receipt.units != 1
+            or receipt.spent != "10"
+            or receipt.accepted_cumulative != "30"
+            or await balance() - start != 90
+        ):
+            raise ValueError("Expected capture of spent units only and return of unused funds")
         return results

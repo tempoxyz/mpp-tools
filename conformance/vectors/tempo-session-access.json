@@ -1,7 +1,7 @@
 {
   "version": "1.0.0",
   "spec_ref": "draft-tempo-session-00: Access Control",
-  "description": "Simulate calls on a funded channel with no operator. Only the caller changes within each row.",
+  "description": "Simulate calls on a funded channel with no operator. For captureBounds, the payee requests 13 against 12 authorized, 100 against 100, then 100 and 101 against 101 on a deposit of 100. For settleBounds, present 0, 1, 100, 101 and the uint96 maximum with zero settled. Other rows vary only the caller.",
   "commands": {
     "operation": "tempo.session.access_node"
   },
@@ -21,6 +21,19 @@
       "expected": {
         "ok": true,
         "value": {
+          "captureBounds": [
+            "CaptureAmountInvalid",
+            "accepted",
+            "accepted",
+            "AmountExceedsDeposit"
+          ],
+          "settleBounds": [
+            "AmountNotIncreasing",
+            "accepted",
+            "accepted",
+            "AmountExceedsDeposit",
+            "AmountExceedsDeposit"
+          ],
           "settle": [
             "notPayeeOrOperator",
             "accepted",
