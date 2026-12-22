@@ -8,7 +8,7 @@
   "scenarios": [
     {
       "name": "valid",
-      "description": "Activate once, issue a private Receipt and reject duplicates.",
+      "description": "Ignore conflicting display text when signing daily terms. Activate once, issue a private Receipt and reject duplicates.",
       "tags": [
         "subscription"
       ],
@@ -149,7 +149,7 @@
     },
     {
       "name": "fortnightly",
-      "description": "Check a two-week grant for 2750000 base units, including the challenge echo, expiry, recipient and periodic limit, before racing activation.",
+      "description": "Check a two-week grant for 2750000 base units despite conflicting display text, including the challenge echo, expiry, recipient and periodic limit, before racing activation.",
       "tags": [
         "subscription"
       ],

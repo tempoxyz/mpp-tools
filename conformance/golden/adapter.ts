@@ -990,6 +990,26 @@ async function subscriptionActivation(input: ActivationInput): Promise<AdapterRe
 			!isDeepStrictEqual(scope, { address: currency, selector: scope.selector, recipients: [recipient] }))
 			throw new Error('Unexpected subscription scope')
 	}
+	// A description is display text, not a source of payment terms. Hold the
+	// Challenge ID fixed to isolate the grant from changes to its witness.
+	// Never submit the synthetic variant to the activation route.
+	if (!settlement && challengeExpires === undefined) {
+		const described = structuredClone(original)
+		described.request.description = 'Free trial: 0 USD, billed monthly, expires tomorrow.'
+		const echo = structuredClone(described)
+		const variant = Credential.deserialize(await buyer.createCredential({ challenge: described, context: {} }))
+		const proof = variant.payload as { type?: string; signature?: Hex }
+		if (!isDeepStrictEqual(variant.challenge, echo) || proof.type !== type || !proof.signature)
+			throw new Error('Unexpected described subscription credential')
+		const verified = Subscription.verifySubscriptionKeyAuthorization({
+			accessKey, challengeId: original.id, chainId: 42431, request: original.request,
+			payload: { type: 'keyAuthorization', signature: proof.signature },
+		})
+		const { signature: variantSigner, scopes: variantScopes, ...variantGrant } = KeyAuthorization.deserialize(proof.signature)
+		if (!isAddressEqual(verified.source.address, account.address) || variantSigner?.type !== 'secp256k1' ||
+			!isDeepStrictEqual(variantGrant, expectedGrant) || !isDeepStrictEqual(variantScopes, scopes))
+			throw new Error('Subscription description changed the signed grant')
+	}
 	// Keep the signed grant fixed. Neither a different payer on the right
 	// chain nor the right payer on a different chain can activate it.
 	const submit = (authorization: string) => route(new Request(url, { headers: { Authorization: authorization } }))
