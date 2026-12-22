@@ -1892,10 +1892,15 @@ async function subscriptionReuse(end: SubscriptionEnd): Promise<AdapterResponse>
 	const events: string[] = []
 	const settlements = new Map<number, { reference: Hex; timestamp: string }>()
 	let identity = 'owner'
+	let selectedBy: string | undefined
 	const method = tempo.subscription({
 		store, recipient, currency, chainId: 42431, decimals: 6,
 		// Stand in for the application's authenticated session, not a client-supplied ID.
-		resolve: () => ({ key: identity }),
+		resolve: ({ input }) => {
+			if (new URL(input.url).searchParams.get('subscriptionId') === subscriptionId)
+				selectedBy = identity
+			return { key: identity }
+		},
 		async renew({ subscription, periodIndex, inFlightReference }) {
 			const pending = await records.get(subscriptionId)
 			if (!inFlightReference || pending?.inFlightReference !== inFlightReference ||
@@ -1913,11 +1918,18 @@ async function subscriptionReuse(end: SubscriptionEnd): Promise<AdapterResponse>
 	})
 	const server = Mppx.create({ methods: [method], realm: 'shop.example', secretKey: 'synthetic-conformance-local-test-only' })
 	const responses: { label: string; status: number; period: number; receipt: string | null | undefined }[] = []
-	const visit = async (label: string, amount = '1') => {
+	const visit = async (label: string, amount = '1', select = false) => {
 		const route = server.tempo.subscription({ amount, periodUnit: 'day', periodCount: '1', subscriptionExpires })
-		const result = await route(new Request('https://shop.example/api'))
+		const url = new URL('https://shop.example/api')
+		if (select) url.searchParams.set('subscriptionId', subscriptionId)
+		const before = select ? structuredClone(await records.get(subscriptionId)) : undefined
+		selectedBy = undefined
+		const result = await route(new Request(url))
+		if (select && selectedBy !== identity) throw new Error('Missing subscription selector')
 		const stored = await records.get(subscriptionId)
 		if (!stored) throw new Error('Missing subscription')
+		if (select && identity !== 'owner' && !isDeepStrictEqual(before, stored))
+			throw new Error('Unrelated caller changed subscription state')
 		const response = result.status === 200 ? await result.withReceipt(new Response('ok')) : result.challenge
 		const receipt = response.headers.has('Payment-Receipt') ? Receipt.fromResponse(response) : null
 		if (result.status === 200) {
@@ -1937,10 +1949,16 @@ async function subscriptionReuse(end: SubscriptionEnd): Promise<AdapterResponse>
 	}
 	identity = 'other'
 	await visit('unrelated')
+	// The other account's lookup key deliberately equals the owner's receipt ID.
+	identity = subscriptionId
+	await visit('idBeforeRenewal', '1', true)
 	identity = 'owner'
 	await visit('differentPrice', '2')
-	await visit('due')
-	await visit('retry')
+	await visit('due', '1', true)
+	identity = subscriptionId
+	await visit('idAfterRenewal', '1', true)
+	identity = 'owner'
+	await visit('retry', '1', true)
 	const active = await records.get(subscriptionId)
 	if (!active) throw new Error('Missing renewal')
 	if (end === 'expired' || end === 'rollover') {
@@ -1953,6 +1971,11 @@ async function subscriptionReuse(end: SubscriptionEnd): Promise<AdapterResponse>
 			Date.now = () => boundary
 			await visit(end)
 			if (end === 'rollover') await visit('repeat')
+			else {
+				// The first boundary tested access to a paid period. Now a new charge would be due.
+				Date.now = () => Date.parse(at(0.5))
+				await visit('expiredAtRenewal', '1', true)
+			}
 		} finally {
 			Date.now = realNow
 		}
