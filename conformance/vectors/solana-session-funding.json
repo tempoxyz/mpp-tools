@@ -11,7 +11,8 @@
       "name": "open_client",
       "description": "Preserve the open instruction and its signature slots.",
       "tags": [
-        "happy-path"
+        "happy-path",
+        "session"
       ],
       "adapters": [
         "typescript",
@@ -74,7 +75,8 @@
       "name": "topup_client",
       "description": "Preserve the topUp instruction and its signature slots.",
       "tags": [
-        "happy-path"
+        "happy-path",
+        "session"
       ],
       "adapters": [
         "typescript",
@@ -120,7 +122,8 @@
       "name": "open_operator",
       "description": "Preserve the open instruction and its signature slots.",
       "tags": [
-        "happy-path"
+        "happy-path",
+        "session"
       ],
       "adapters": [
         "typescript",
