@@ -5,6 +5,7 @@ import hashlib
 import json
 import struct
 import unittest
+from copy import deepcopy
 from io import BytesIO
 from pathlib import Path
 from typing import Any
@@ -12,8 +13,8 @@ from typing import Any
 from solana_fixtures import decode58
 
 
-def examples(group: str) -> dict[str, Any]:
-    path = Path(__file__).resolve().parents[1] / "vectors" / f"solana-charge-{group}.json"
+def examples(group: str, prefix: str = "solana-charge") -> dict[str, Any]:
+    path = Path(__file__).resolve().parents[1] / "vectors" / f"{prefix}-{group}.json"
     return {c["name"]: c["object"] for c in json.loads(path.read_text())["scenarios"]}
 
 
@@ -37,27 +38,8 @@ class SolanaChargeExamples(unittest.TestCase):
         details = request["methodDetails"]
         sponsor = case == "sponsored_2022"
         self.assertIs(details["feePayer"], sponsor)
-        payer = decode58(pull["source"], 32)
-        raw = base64.b64decode(pull["payload"]["transaction"], validate=True)
-        self.assertLessEqual(len(raw), 1232)
-        stream = BytesIO(raw)
-
-        def count() -> int:
-            # Every compact length in these fixtures fits in a single byte.
-            value = stream.read(1)[0]
-            self.assertLess(value, 128)
-            return value
-
-        signatures = [stream.read(64) for _ in range(count())]
-        self.assertEqual(len(signatures), 2 if sponsor else 1)
-        self.assertNotEqual(signatures[-1], bytes(64))
-        self.assertEqual(stream.read(2), bytes([0x80, len(signatures)]))
-        stream.read(2)  # Read-only account counts
-        accounts = [stream.read(32) for _ in range(count())]
-        self.assertEqual(accounts[len(signatures) - 1], payer)
+        stream, accounts, payer, signatures = self.transaction(pull, details, sponsor)
         if sponsor:
-            self.assertEqual(signatures[0], bytes(64))
-            self.assertEqual(accounts[0], decode58(details["feePayerKey"], 32))
             self.assertNotIn(case + "_signature", credentials)
         else:
             self.assertNotIn("feePayerKey", details)
@@ -74,12 +56,12 @@ class SolanaChargeExamples(unittest.TestCase):
         amounts = [int(item["amount"]) for item in splits]
         remainder = int(request["amount"]) - sum(amounts)
         self.assertGreater(remainder, 0)
-        self.assertEqual(count(), 3)
+        self.assertEqual(stream.read(1), b"\x03")
         owners = [request["recipient"], *(item["recipient"] for item in splits)]
         for i, (owner, amount) in enumerate(zip(owners, [remainder, *amounts], strict=True)):
-            program = accounts[count()]
-            keys = [accounts[count()] for _ in range(count())]
-            data = stream.read(count())
+            program = accounts[self.count(stream)]
+            keys = [accounts[self.count(stream)] for _ in range(self.count(stream))]
+            data = stream.read(self.count(stream))
             recipient = decode58(owner, 32)
             if case == "native":
                 self.assertEqual(request["currency"], "sol")
@@ -98,3 +80,61 @@ class SolanaChargeExamples(unittest.TestCase):
                 self.assertEqual(keys, [source, mint, destination, payer])
                 self.assertEqual(data, struct.pack("<BQB", 12, amount, details["decimals"]))
         self.assertEqual(stream.read(), b"\x00")  # No address lookup tables
+
+    def count(self, stream: BytesIO) -> int:
+        """Read a compact index or length known to fit in one byte in these examples."""
+        value = stream.read(1)[0]
+        self.assertLess(value, 128)
+        return value
+
+    def transaction(
+        self, pull: dict[str, Any], details: dict[str, Any], sponsor: bool
+    ) -> tuple[BytesIO, list[bytes], bytes, list[bytes]]:
+        """Read the signature slots and static accounts of a fixed v0 example."""
+        self.assertEqual(pull["payload"]["type"], "transaction")
+        payer = decode58(pull["source"], 32)
+        raw = base64.b64decode(pull["payload"]["transaction"], validate=True)
+        self.assertLessEqual(len(raw), 1232)
+        stream = BytesIO(raw)
+
+        signatures = [stream.read(64) for _ in range(self.count(stream))]
+        self.assertEqual(len(signatures), 2 if sponsor else 1)
+        self.assertNotEqual(signatures[-1], bytes(64))
+        self.assertEqual(stream.read(2), bytes([0x80, len(signatures)]))
+        stream.read(2)  # Read-only account counts
+        accounts = [stream.read(32) for _ in range(self.count(stream))]
+        self.assertEqual(accounts[len(signatures) - 1], payer)
+        if sponsor:
+            self.assertEqual(signatures[0], bytes(64))
+            self.assertEqual(accounts[0], decode58(details["feePayerKey"], 32))
+        return stream, accounts, payer, signatures
+
+    def test_usdc_solana(self) -> None:
+        offer = examples("challenges", "usdc")["usdc_solana"]
+        credentials = examples("credentials", "usdc-solana")
+        for sponsor in (False, True):
+            name = "usdc_solana_sponsored" if sponsor else "usdc_solana"
+            pull = credentials[name]
+            challenge = pull["challenge"]
+            details = challenge["request"]["methodDetails"]["solana"]
+            if sponsor:
+                self.assertIs(details["feePayer"], True)
+                expected = deepcopy(offer)
+                expected["id"] = name
+                expected["request"]["methodDetails"]["solana"].update(feePayer=True, feePayerKey=details["feePayerKey"])
+                self.assertEqual(challenge, expected)
+            else:
+                self.assertEqual(challenge, offer)
+            stream, accounts, payer, _ = self.transaction(pull, details, sponsor)
+            self.assertEqual(len(stream.read(32)), 32)  # synthetic blockhash
+            self.assertEqual(stream.read(1), b"\x01")
+            program = decode58("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA", 32)
+            self.assertEqual(accounts[self.count(stream)], program)
+            self.assertEqual(stream.read(1), b"\x04")
+            keys = [accounts[i] for i in stream.read(4)]
+            request = offer["request"]
+            mint = decode58(request["currency"], 32)
+            recipient = decode58(request["recipient"], 32)
+            # Fixed bumps from solders for the payer and recipient.
+            self.assertEqual(keys, [ata(payer, program, mint, 254), mint, ata(recipient, program, mint, 255), payer])
+            self.assertEqual(stream.read(), struct.pack("<BBQBB", 10, 12, int(request["amount"]), 6, 0))
