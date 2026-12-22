@@ -2606,6 +2606,11 @@ async function runAdapterRequest(request: { op: string; input: unknown }): Promi
 		}
 	}
 	if (request.op === 'http.server') return startHttpServer(request.input as HttpServerInput)
+	if (request.op === 'tempo.session.need_voucher') {
+		const { Sse } = await import('mppx/tempo/server')
+		const event = Sse.parseEvent((request.input as { block: string }).block)
+		return adapterSuccess({ event: event?.type === 'payment-need-voucher' ? event.data : null })
+	}
 	if (request.op === 'tempo.subscription.activation') {
 		try {
 			return await subscriptionActivation(request.input as ActivationInput)

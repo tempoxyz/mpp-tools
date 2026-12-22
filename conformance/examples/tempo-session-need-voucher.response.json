@@ -1,0 +1,11 @@
+{
+  "ok": true,
+  "value": {
+    "event": {
+      "channelId": "0xb42db763ae02f1701b18e1b5ce28213e905f107ee2f6d875b293281c00238346",
+      "acceptedCumulative": "9007199254740992",
+      "requiredCumulative": "9007199254740993",
+      "deposit": "9007199254740993"
+    }
+  }
+}
