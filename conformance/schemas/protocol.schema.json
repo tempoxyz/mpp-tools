@@ -616,6 +616,7 @@
       "type": "object", "required": ["start"], "additionalProperties": false,
       "properties": {
         "start": { "enum": ["http", "https"] },
+        "relay": { "enum": ["first", "last", "stripped"] },
         "redirect": { "enum": ["http", "https"] },
         "status": { "enum": [301, 302, 303, 307, 308] }
       },
@@ -624,7 +625,7 @@
     "PaymentRedirectOutput": {
       "type": "object", "required": ["outcome", "credentialCalls", "requests"], "additionalProperties": false,
       "properties": {
-        "outcome": { "enum": ["paid", "refused", "downgrade"] },
+        "outcome": { "enum": ["paid", "refused", "downgrade", "unpaid"] },
         "credentialCalls": { "type": "integer", "minimum": 0 },
         "requests": { "type": "array", "items": { "type": "string" } }
       }
