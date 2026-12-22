@@ -2,6 +2,7 @@
 
 
 def decode58(value: str, size: int) -> bytes:
+    """Decode base58, raising ValueError for invalid characters or a length other than size bytes."""
     alphabet = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
     number = 0
     for char in value:
