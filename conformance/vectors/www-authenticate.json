@@ -1261,6 +1261,36 @@
       "tests": { "parse": true }
     },
     {
+      "name": "opaque_utf16_key_order",
+      "requirements": [
+        "req-core-026",
+        "req-core-027"
+      ],
+      "description": "Preserve the encoded opaque value when key order differs between UTF-16 and Unicode code points.",
+      "tags": [
+        "happy-path",
+        "optional-fields",
+        "header-binding"
+      ],
+      "sdkVersions": {
+        "java": ">0.1.7",
+        "ruby": ">0.1.12"
+      },
+      "object": {
+        "id": "ch_header_opaque",
+        "realm": "api.example.com",
+        "method": "tempo",
+        "intent": "charge",
+        "request": {},
+        "header": "Payment-Authorization",
+        "opaque": "eyLwkICAIjoiIiwi7oCAIjoiIn0"
+      },
+      "wire": "Payment id=\"ch_header_opaque\", realm=\"api.example.com\", method=\"tempo\", intent=\"charge\", request=\"e30\", header=\"Payment-Authorization\", opaque=\"eyLwkICAIjoiIiwi7oCAIjoiIn0\"",
+      "tests": {
+        "parse": true
+      }
+    },
+    {
       "name": "payment_authorization_header_with_opaque",
       "requirements": ["req-core-026", "req-core-027"],
       "description": "Carries header=\"Payment-Authorization\" and a base64url JSON opaque value unchanged through parse and format",
