@@ -192,7 +192,7 @@
       "successRef": "protocol.schema.json#/$defs/SessionChannelId",
       "errorTypes": ["format_error"],
       "comparison": "exact",
-      "description": "Derive the v2 channel ID from the descriptor, escrow and chain ID using the SDK."
+      "description": "Derive the v2 or explicit legacy v1 channel ID from the descriptor, escrow and chain ID using the SDK."
     },
     "tempo.charge.credential": {
       "category": "vector",

@@ -2722,7 +2722,13 @@ async function runAdapterRequest(request: { op: string; input: unknown }): Promi
 	}
 	if (request.op === 'tempo.session.channel_id') {
 		try {
-			const { Session } = await import('mppx/tempo')
+			const { Session, SessionLegacy } = await import('mppx/tempo')
+			if ((request.input as { sessionProtocol?: string }).sessionProtocol === 'v1') {
+				const legacy = SessionLegacy.Session.Channel.computeId
+				const { payer, payee, token, salt, authorizedSigner, escrow, chainId } = request.input as
+					Omit<Parameters<typeof legacy>[0], 'escrowContract'> & { escrow: Hex }
+				return adapterSuccess(legacy({ payer, payee, token, salt, authorizedSigner, escrowContract: escrow, chainId }))
+			}
 			const compute = Session.Precompile.Channel.computeId
 			return adapterSuccess(compute(request.input as Parameters<typeof compute>[0]))
 		} catch {

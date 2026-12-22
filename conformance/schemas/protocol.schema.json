@@ -883,16 +883,18 @@
       "required": [
         "payer",
         "payee",
-        "operator",
         "token",
         "salt",
         "authorizedSigner",
-        "expiringNonceHash",
         "escrow",
         "chainId"
       ],
+      "if": { "required": ["sessionProtocol"] },
+      "then": { "not": { "anyOf": [{ "required": ["operator"] }, { "required": ["expiringNonceHash"] }] } },
+      "else": { "required": ["operator", "expiringNonceHash"] },
       "additionalProperties": false,
       "properties": {
+        "sessionProtocol": { "const": "v1" },
         "payer": {
           "$ref": "#/$defs/Address"
         },
