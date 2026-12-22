@@ -36,7 +36,7 @@ type Step =
 	| { action: 'charge' | 'failCharge' | 'loseChargeAck' | 'race'; amount: string; key?: string }
 
 /** Run signed voucher updates and deductions against one in-memory SDK channel. */
-export async function sessionSequence(input: { delegated?: boolean; deposit: string; steps: Step[] }) {
+export async function sessionSequence(input: { delegated?: boolean; deposit: string; minVoucherDelta?: string; steps: Step[] }) {
 	const { Channel, Constants, Voucher } = Session.Precompile
 	const payer = privateKeyToAccount(generatePrivateKey())
 	const signer = input.delegated ? privateKeyToAccount(generatePrivateKey()) : payer
@@ -94,7 +94,7 @@ export async function sessionSequence(input: { delegated?: boolean; deposit: str
 		if (!channel) throw new Error('Missing session channel')
 		return ChannelStore.verifyAndAcceptVoucher({
 			store, challenge: { id: 'test', method: 'tempo', intent: 'session', realm: 'example.com', request: {} },
-			channel, voucher: { ...message, signature }, minVoucherDelta: 1n,
+			channel, voucher: { ...message, signature }, minVoucherDelta: BigInt(input.minVoucherDelta ?? '1'),
 			channelState: { deposit, settled: 0n, closeRequestedAt: action === 'closing' ? 1 : 0 },
 			methodDetails: { chainId, escrowContract },
 		})
