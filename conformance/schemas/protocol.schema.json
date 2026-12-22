@@ -263,7 +263,7 @@
     },
     "SubscriptionReuseInput": {
       "type": "object", "required": ["end"], "additionalProperties": false,
-      "properties": { "end": { "enum": ["canceled", "revoked", "expired"] } }
+      "properties": { "end": { "enum": ["canceled", "revoked", "expired", "rollover"] } }
     },
     "SubscriptionReuseOutput": {
       "type": "object", "required": ["events", "responses"], "additionalProperties": false,
