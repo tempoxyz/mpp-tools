@@ -1070,16 +1070,17 @@
       "properties": {
         "periodUnit": { "type": "string", "maxLength": 16 },
         "periodCount": { "type": "string", "maxLength": 32 },
+        "subscriptionExpires": { "type": "string", "maxLength": 64 },
         "change": { "enum": ["amount", "currency", "recipient", "period", "expiry", "chain", "address", "keyType", "challenge"] }
       }
     },
     "SubscriptionTermsOutput": {
       "type": "object", "required": ["status"], "additionalProperties": false,
       "properties": {
-        "status": { "enum": ["verified", "rejected", "invalidPeriod"] },
+        "status": { "enum": ["verified", "rejected", "invalidPeriod", "invalidExpiry"] },
         "periodSeconds": { "type": "integer", "minimum": 1 }
       },
-      "if": { "properties": { "status": { "const": "invalidPeriod" } } },
+      "if": { "properties": { "status": { "enum": ["invalidPeriod", "invalidExpiry"] } } },
       "then": { "not": { "required": ["periodSeconds"] } },
       "else": { "required": ["periodSeconds"] }
     },

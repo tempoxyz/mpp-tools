@@ -1030,6 +1030,7 @@ async function subscriptionActivation(input: ActivationInput): Promise<AdapterRe
 
 type SubscriptionTerms = {
 	periodCount: string
+	subscriptionExpires?: string
 	periodUnit: string
 	change?: 'amount' | 'currency' | 'recipient' | 'period' | 'expiry' | 'chain' | 'address' | 'keyType' | 'challenge'
 }
@@ -1050,9 +1051,14 @@ async function subscriptionTerms(input: SubscriptionTerms): Promise<AdapterRespo
 		periodCount: input.periodCount,
 		periodUnit: input.periodUnit,
 		recipient: '0x2222222222222222222222222222222222222222',
-		subscriptionExpires: '2099-01-01T00:00:00Z',
+		subscriptionExpires: input.subscriptionExpires ?? '2099-01-01T00:00:00Z',
 	})
-	if (!parsed.success) return adapterSuccess({ status: 'invalidPeriod' })
+	if (!parsed.success) {
+		const expiryOnly = parsed.error.issues.length > 0 && parsed.error.issues.every(
+			(issue) => issue.path?.[0] === 'subscriptionExpires',
+		)
+		return adapterSuccess({ status: expiryOnly ? 'invalidExpiry' : 'invalidPeriod' })
+	}
 	const request = parsed.data
 	// The wire period can fit uint64 but exceed this SDK's safe integer range.
 	let periodSeconds: number
@@ -1061,6 +1067,12 @@ async function subscriptionTerms(input: SubscriptionTerms): Promise<AdapterRespo
 	} catch (error) {
 		if (!(error instanceof Errors.VerificationFailedError)) throw error
 		return adapterSuccess({ status: 'invalidPeriod' })
+	}
+	try {
+		Subscription.toSubscriptionExpirySeconds(Subscription.toSubscriptionExpiryDate(request.subscriptionExpires))
+	} catch (error) {
+		if (!(error instanceof Errors.VerificationFailedError)) throw error
+		return adapterSuccess({ status: 'invalidExpiry' })
 	}
 	const account = privateKeyToAccount(generatePrivateKey())
 	const params = { accessKey, chainId, challengeId: Buffer.alloc(32, 5).toString('base64url'), request }
