@@ -108,6 +108,36 @@ class SolanaChargeExamples(unittest.TestCase):
         keys = [accounts[self.count(stream)] for _ in range(self.count(stream))]
         return target, keys, stream.read(self.count(stream))
 
+    def test_native_memo(self) -> None:
+        cases = examples("native")
+        for name, sponsor in (("direct", False), ("sponsored", True)):
+            with self.subTest(name=name):
+                row = cases[name]
+                request = row["challenge"]["request"]
+                details = request["methodDetails"]
+                self.assertEqual(request["currency"], "sol")
+                self.assertNotIn("tokenProgram", details)
+                self.assertNotIn("splits", details)
+                self.assertIs(details["feePayer"], sponsor)
+                self.assertEqual(len(request["description"]), 256)
+                memo = request["externalId"].encode()
+                self.assertEqual(len(memo), 566)
+                stream, accounts, payer, _ = self.transaction(row, details, sponsor)
+                self.assertEqual(stream.read(32), decode58(details["recentBlockhash"], 32))
+                self.assertEqual(self.count(stream), 2)
+                recipient = decode58(request["recipient"], 32)
+                self.assertEqual(
+                    self.instruction(stream, accounts),
+                    (bytes(32), [payer, recipient], struct.pack("<IQ", 2, int(request["amount"]))),
+                )
+                # Memo length 566 uses two compact-u16 bytes, not a single short count.
+                self.assertEqual(
+                    accounts[self.count(stream)], decode58("MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr", 32)
+                )
+                self.assertEqual(self.count(stream), 0)
+                self.assertEqual(stream.read(2), b"\xb6\x04")
+                self.assertEqual(stream.read(), memo + b"\x00")
+
     def test_split_ata_setup(self) -> None:
         associated = decode58("ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL", 32)
         cases = examples("ata")
