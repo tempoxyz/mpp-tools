@@ -222,6 +222,22 @@ class MandatoryTests(unittest.TestCase):
             rules = self.extract_body(body)
             self.assertEqual([r.text for r in rules if "REQUIRED" in r.keywords], ["id | yes"])
 
+    def test_required_column_survives_unrelated_spans(self) -> None:
+        body = (
+            "<table><thead><tr><th>Field</th><th>Type</th><th>REQUIRED</th></tr></thead>"
+            '<tbody><tr><td colspan="3">Parameters</td></tr>'
+            '<tr><td>hint</td><td rowspan="2">string</td><td>no</td></tr>'
+            "<tr><td>amount</td><td>yes</td></tr>"
+            '<tr><td colspan="2">note</td><td>false</td></tr>'
+            '<tr><td colspan="2">nonce</td><td>true</td></tr>'
+            '<tr><td>label</td><td>string</td><td rowspan="2">no</td></tr>'
+            "<tr><td>extra</td><td>string</td></tr></tbody></table>"
+        )
+        rows = [r.text for r in self.extract_body(body) if "REQUIRED" in r.keywords]
+        self.assertEqual(len(rows), 2)
+        self.assertIn("amount", rows[0])
+        self.assertIn("nonce", rows[1])
+
     def test_anonymous_table_position_distinguishes_roles(self) -> None:
         row = "<table><tbody><tr><td>amount REQUIRED</td></tr></tbody></table>"
         other = row.replace("REQUIRED", "optional")

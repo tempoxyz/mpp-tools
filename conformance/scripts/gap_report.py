@@ -705,6 +705,28 @@ def requirements_from_xml(
                         active.append((cell, span - 1))
         return inherited
 
+    def column_starts(table: ET.Element) -> dict[ET.Element, int]:
+        """Locate cells by logical column without expanding large span counts."""
+        starts: dict[ET.Element, int] = {}
+        for group in table:
+            if group.tag not in ("thead", "tbody", "tfoot"):
+                continue
+            active: dict[int, tuple[int, int]] = {}
+            for number, row in enumerate(group.findall("tr")):
+                column = 0
+                for cell in row:
+                    if not is_element(cell):
+                        continue
+                    while column in active and active[column][1] > number:
+                        column = active[column][0]
+                    starts[cell] = column
+                    end = column + max(1, int(cell.get("colspan", "1")))
+                    height = int(cell.get("rowspan", "1"))
+                    if height > 1:
+                        active[column] = end, number + height
+                    column = end
+        return starts
+
     def count_table(table: ET.Element, section: str) -> int:
         """Keep field names from code spans in the key but ignore keywords inside code."""
         if table.tag == "texttable":
@@ -726,25 +748,31 @@ def requirements_from_xml(
         context = block_context(table) if include_tables else None
         # A REQUIRED column with explicit yes/no values describes presence
         # per row. A normative heading without such values still applies to all.
-        presence: set[int] = set()
-        if (
-            include_tables
-            and len(headings) > 1
-            and all(
-                len(cells) == len(headings)
-                and all(cell.get("rowspan", "1") == cell.get("colspan", "1") == "1" for cell in cells)
-                for cells in rows
-            )
-        ):
-            for index, heading in enumerate(headings):
-                if normalize(read_cell(heading)[1]) != "REQUIRED":
-                    continue
-                values = {
-                    normalize(read_cell(cells[index])[0]).lower() for cells in rows if cells[index] not in headings
-                }
-                if values and values <= {"yes", "no", "true", "false", "optional", "required"}:
-                    presence.add(index)
-        labels = {headings[index] for index in presence}
+        labels: set[ET.Element] = set()
+        affirmative: set[ET.Element] = set()
+        if include_tables and len(headings) > 1:
+            candidates = [h for h in headings if normalize(read_cell(h)[1]) == "REQUIRED"]
+            if candidates:
+                starts = (
+                    {cell: index for row in rows for index, cell in enumerate(row)}
+                    if table.tag == "texttable"
+                    else column_starts(table)
+                )
+                for heading in candidates:
+                    # A divider spanning the table isn't a presence value.
+                    values = {
+                        cell: normalize(read_cell(cell)[0]).lower()
+                        for row in rows
+                        for cell in row
+                        if cell not in headings
+                        and cell.get("colspan", "1") == "1"
+                        and starts.get(cell) == starts[heading]
+                    }
+                    if values and set(values.values()) <= {"yes", "no", "true", "false", "optional", "required"}:
+                        labels.add(heading)
+                        affirmative.update(
+                            cell for cell, value in values.items() if value in ("yes", "true", "required")
+                        )
         heading_prose = (
             " ".join(read_cell(cell)[1] for cell in headings if cell not in labels) if include_tables else ""
         )
@@ -755,7 +783,7 @@ def requirements_from_xml(
             if any(cell not in headings for cell in elements):
                 if heading_prose:
                     prose = f"{heading_prose} {prose}"
-                if any(i < len(row) and normalize(row[i][0]).lower() in ("yes", "true", "required") for i in presence):
+                if affirmative.intersection(elements):
                     prose = f"REQUIRED {prose}"
             if not keywords_in(prose):
                 continue
