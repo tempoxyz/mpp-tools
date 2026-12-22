@@ -165,6 +165,40 @@ class MandatoryTests(unittest.TestCase):
                 self.assertEqual(before.text, after.text)
                 self.assertNotEqual(before.key, after.key)
 
+    def test_inherited_cells_in_distinct_columns_do_not_share_a_claim(self) -> None:
+        body = (
+            '<table><tbody><tr><td rowspan="2">REQUIRED</td><td>first</td></tr>'
+            '<tr><td>amount</td></tr><tr><td>second</td><td rowspan="2">REQUIRED</td></tr>'
+            "<tr><td>amount</td></tr></tbody></table>"
+        )
+        rows = [r for r in self.extract_body(body) if "amount" in r.text]
+        self.assertEqual(len(rows), 2)
+        claim = Claim("case", [rows[0].key], flow_mode="raw_http")
+        mapped = audit(rows, [claim], Ledger(vectors={"case": [rows[0].key]}), {})
+        self.assertEqual([row["status"] for row in mapped], ["claimed", "open"])
+
+    def test_figure_prose_not_artwork(self) -> None:
+        body = (
+            "<figure><preamble>Clients MUST sign.</preamble><artwork>MUST ignore</artwork>"
+            "<postamble>Servers SHALL verify.</postamble></figure>"
+        )
+        self.assertEqual([r.text for r in self.extract_body(body)], ["Clients MUST sign.", "Servers SHALL verify."])
+        self.assertFalse(self.extract_body(body, mandatory=False))
+
+    def test_source_positions_do_not_change_claims(self) -> None:
+        body = (
+            '<t>Introduction</t><section anchor="nested"><?line {0}?><t>MUST sign.</t>'
+            "<table><tbody><tr><td><?line {0}?>amount REQUIRED</td></tr></tbody></table></section>"
+        )
+        before, after = ([r.key for r in self.extract_body(body.format(n))] for n in (6, 90))
+        self.assertEqual(len(before), 2)
+        self.assertEqual(before, after)
+
+    def test_anonymous_table_position_distinguishes_roles(self) -> None:
+        row = "<table><tbody><tr><td>amount REQUIRED</td></tr></tbody></table>"
+        other = row.replace("REQUIRED", "optional")
+        self.assertNotEqual(self.extract_body(row + other)[0].key, self.extract_body(other + row)[0].key)
+
     def test_mandatory_table_prose_and_inherited_keywords(self) -> None:
         legacy = (
             "<texttable><preamble>Clients MUST sign.</preamble><ttcol>Field</ttcol>"

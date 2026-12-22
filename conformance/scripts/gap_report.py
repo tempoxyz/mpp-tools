@@ -606,7 +606,7 @@ def requirements_from_xml(
 
     Returns the rules, warnings and the number of table rows holding a keyword. Read:
     the abstract, notes, the middle and appendices; never references, headings, code or
-    figures. A rule is a paragraph of a <t>, list item or definition list entry with a
+    figure artwork. Mandatory mode includes figure introductions and conclusions. A rule is a paragraph of a <t>, list item or definition list entry with a
     keyword in its prose. Its ID is the element's anchor; a list item whose text
     kramdown-rfc wrapped in a paragraph passes its anchor to that paragraph. Table rows
     cannot carry an ID each, so the default report only counts them. The mandatory
@@ -634,21 +634,36 @@ def requirements_from_xml(
             line = source.anchor_line(anchor, pi_line)
             warnings.append(f"{relative}:{line}: {anchor} goes on {place}, so it tags nothing")
 
+    def markup(node: ET.Element) -> str:
+        """Hash rendered structure, not source-location instructions. Keep their tails."""
+        parts = [node.text or ""]
+        for item in node:
+            if is_element(item):
+                parts.extend((markup(item), ""))
+            parts[-1] += item.tail or ""
+        return hashlib.sha256(json.dumps([node.tag, node.attrib, parts], sort_keys=True).encode()).hexdigest()
+
     def block_context(table: ET.Element) -> str:
         """Include headings and introductory prose, even above a nested section."""
-        context = [ET.tostring(table).rstrip()]
+        context = [markup(table).encode()]
         child = table
         while child in parents:
             parent = parents[child]
             if parent.tag in ("middle", "front", "back", "rfc"):
                 break
             context.append(json.dumps([parent.tag, parent.attrib, parent.text], sort_keys=True).encode())
+            # Anonymous tables have no durable name. Include earlier tables
+            # so swapping two tables cannot silently transfer a row claim.
             for sibling in parent:
                 if sibling is child:
                     break
                 # Independent tables and sections are not introductions.
-                if is_element(sibling) and sibling.tag != "section" and sibling.tag not in TABLE_TAGS:
-                    context.append(ET.tostring(sibling).rstrip())
+                if (
+                    is_element(sibling)
+                    and sibling.tag != "section"
+                    and (sibling.tag not in TABLE_TAGS or (child.tag in TABLE_TAGS and not child.get("anchor")))
+                ):
+                    context.append(markup(sibling).encode())
             child = parent
         return hashlib.sha256(b"\0".join(context)).hexdigest()
 
@@ -695,11 +710,12 @@ def requirements_from_xml(
 
         # A preamble, divider, or spanning cell can change the meaning of
         # another row. Fingerprint the entire table once; any edit requires
-        # reviewing its mappings. Keep the row identity independent of ordinals.
+        # reviewing its mappings. Within that fixed table, distinguish rows
+        # whose inherited cells have identical text but occupy different columns.
         context = block_context(table) if include_tables else None
         heading_prose = " ".join(read_cell(cell)[1] for cell in headings) if include_tables else ""
         count = 0
-        for elements in rows:
+        for position, elements in enumerate(rows):
             row = [read_cell(cell) for cell in elements]
             prose = " ".join(cell[1] for cell in row)
             if heading_prose and any(cell not in headings for cell in elements):
@@ -709,7 +725,7 @@ def requirements_from_xml(
             count += 1
             if include_tables:
                 text = normalize(" | ".join(cell[0] for cell in row))
-                identity = json.dumps([context, [ET.tostring(cell, encoding="unicode").rstrip() for cell in elements]])
+                identity = json.dumps([context, position, [markup(cell) for cell in elements]])
                 digest = hashlib.sha256(identity.encode()).hexdigest()[:12]
                 requirements.append(
                     Requirement(
@@ -817,14 +833,15 @@ def requirements_from_xml(
             walk(child, child.get("anchor") or slugify(section_title(child)))
         elif tag in CODE_TAGS or tag in TABLE_TAGS:
             misplaced(child, ANCHOR_PLACES[tag])
+            has_prose = include_tables and tag in ("figure", "texttable")
+            if has_prose:
+                for preamble in child.findall("preamble"):
+                    read_rule_block(preamble, section, None)
             if tag in TABLE_TAGS:
-                if include_tables and child.tag == "texttable":
-                    for preamble in child.findall("preamble"):
-                        read_rule_block(preamble, section, None)
                 table_rows += count_table(child, section)
-                if include_tables and child.tag == "texttable":
-                    for postamble in child.findall("postamble"):
-                        read_rule_block(postamble, section, None)
+            if has_prose:
+                for postamble in child.findall("postamble"):
+                    read_rule_block(postamble, section, None)
         elif tag in RULE_TAGS:
             if child.get("anchor") is not None:
                 if inherited is not None:
