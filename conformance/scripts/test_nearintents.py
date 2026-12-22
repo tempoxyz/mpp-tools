@@ -7,6 +7,8 @@ import unittest
 from pathlib import Path
 from typing import Any
 
+from solana_fixtures import decode58
+
 
 def fixture(file: str, name: str) -> dict[str, Any]:
     path = Path(__file__).resolve().parents[1] / "vectors" / f"{file}.json"
@@ -35,20 +37,36 @@ class NearIntentsExamples(unittest.TestCase):
                 self.assertLess(int(details["minAmountIn"]), int(request["amount"]))
 
     def test_deposit_and_receipt(self) -> None:
-        offer = fixture("nearintents-challenges", "arbitrum")
-        credential = fixture("nearintents-credentials", "deposit_hash")
-        receipt = fixture("method-receipts", "nearintents_charge")["object"]
-        self.assertEqual(credential["object"]["challenge"], offer["object"])
-        encoded = credential["wire"].removeprefix("Payment ")
-        echoed = json.loads(base64.urlsafe_b64decode(encoded + "=" * (-len(encoded) % 4)))["challenge"]
-        self.assertIn(f'request="{echoed["request"]}"', offer["wire"])
-        self.assertEqual(receipt["challengeId"], offer["object"]["id"])
-        self.assertEqual(
-            receipt["destinationNetwork"], offer["object"]["request"]["methodDetails"]["destinationNetwork"]
-        )
-        self.assertEqual(credential["object"]["payload"], {"type": "hash", "hash": receipt["originTxHash"]})
-        self.assertRegex(receipt["originTxHash"], r"^0x[0-9a-f]{64}$")
-        self.assertNotEqual(receipt["originTxHash"], receipt["reference"])
+        for origin, proof, name in (
+            ("arbitrum", "deposit_hash", "nearintents_charge"),
+            ("bitcoin", "bitcoin_deposit", "nearintents_bitcoin"),
+        ):
+            with self.subTest(origin=origin):
+                offer = fixture("nearintents-challenges", origin)
+                credential = fixture("nearintents-credentials", proof)
+                receipt = fixture("method-receipts", name)["object"]
+                self.assertEqual(credential["object"]["challenge"], offer["object"])
+                encoded = credential["wire"].removeprefix("Payment ")
+                echoed = json.loads(base64.urlsafe_b64decode(encoded + "=" * (-len(encoded) % 4)))["challenge"]
+                request = offer["object"]["request"]
+                # These examples have ASCII keys and only safe integer numbers.
+                canonical = json.dumps(request, sort_keys=True, separators=(",", ":")).encode()
+                expected = base64.urlsafe_b64encode(canonical).decode().rstrip("=")
+                self.assertEqual(echoed["request"], expected)
+                self.assertIn(f'request="{expected}"', offer["wire"])
+                self.assertEqual(receipt["challengeId"], offer["object"]["id"])
+                self.assertEqual(receipt["destinationNetwork"], request["methodDetails"]["destinationNetwork"])
+                self.assertEqual(credential["object"]["payload"], {"type": "hash", "hash": receipt["originTxHash"]})
+                if origin == "bitcoin":
+                    self.assertNotIn("source", credential["object"])
+                    self.assertRegex(receipt["originTxHash"], r"^[0-9a-f]{64}\Z")
+                    self.assertEqual(receipt["originTxHash"], "45" * 32)
+                    expected_reference = bytes(range(32, 64))
+                else:
+                    self.assertRegex(receipt["originTxHash"], r"^0x[0-9a-f]{64}\Z")
+                    expected_reference = bytes(range(1, 33))
+                self.assertEqual(decode58(receipt["reference"], 32), expected_reference)
+                self.assertNotEqual(receipt["originTxHash"], receipt["reference"])
 
     def test_funding_and_refund_terms(self) -> None:
         for name, origin in (("origin_refund", True), ("intents_only", False)):

@@ -498,6 +498,35 @@
         "format": true,
         "roundtrip": true
       }
+    },
+    {
+      "name": "nearintents_bitcoin",
+      "description": "Distinguish the Bitcoin deposit txid from the NEAR delivery hash.",
+      "tags": [
+        "happy-path",
+        "extension-fields"
+      ],
+      "adapters": [
+        "typescript",
+        "rust",
+        "python",
+        "go"
+      ],
+      "object": {
+        "method": "nearintents",
+        "reference": "3ARMH9zfVCnU2TKiphU4xcEyWdA45fc1sjKEtYMdf3gr",
+        "status": "success",
+        "timestamp": "2026-03-10T21:55:00Z",
+        "challengeId": "ch_bitcoin",
+        "originTxHash": "4545454545454545454545454545454545454545454545454545454545454545",
+        "destinationNetwork": "near:mainnet"
+      },
+      "wire": "eyJjaGFsbGVuZ2VJZCI6ImNoX2JpdGNvaW4iLCJkZXN0aW5hdGlvbk5ldHdvcmsiOiJuZWFyOm1haW5uZXQiLCJtZXRob2QiOiJuZWFyaW50ZW50cyIsIm9yaWdpblR4SGFzaCI6IjQ1NDU0NTQ1NDU0NTQ1NDU0NTQ1NDU0NTQ1NDU0NTQ1NDU0NTQ1NDU0NTQ1NDU0NTQ1NDU0NTQ1NDU0NTQ1NDUiLCJyZWZlcmVuY2UiOiIzQVJNSDl6ZlZDblUyVEtpcGhVNHhjRXlXZEE0NWZjMXNqS0V0WU1kZjNnciIsInN0YXR1cyI6InN1Y2Nlc3MiLCJ0aW1lc3RhbXAiOiIyMDI2LTAzLTEwVDIxOjU1OjAwWiJ9",
+      "tests": {
+        "parse": true,
+        "format": true,
+        "roundtrip": true
+      }
     }
   ]
 }
