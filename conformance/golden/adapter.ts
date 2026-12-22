@@ -50,6 +50,7 @@ import {
 	parseAbi,
 	parseAbiParameters,
 	parseEventLogs,
+	recoverAddress,
 	recoverTypedDataAddress,
 	size,
 	zeroAddress,
@@ -2655,18 +2656,44 @@ async function runAdapterRequest(request: { op: string; input: unknown }): Promi
 		return validateTempoChargeTransaction(request.input as TempoChargeValidateTransactionInput)
 	if (request.op === 'tempo.proof.verify') return verifyTempoProof(request.input as TempoProofVerifyInput)
 	if (request.op === 'tempo.session.voucher_digest') {
+		const { Session } = await import('mppx/tempo')
+		const { Protocol, Voucher } = Session.Precompile
+		const { channelId, cumulativeAmount, escrow, chainId } = request.input as {
+			channelId: Hex; cumulativeAmount: string; chainId: number; escrow: Hex
+		}
+		let message
 		try {
-			const { Session } = await import('mppx/tempo')
-			const { Protocol, Voucher } = Session.Precompile
-			const input = request.input as { channelId: Hex; cumulativeAmount: string; chainId: number; escrow: Hex }
-			return adapterSuccess(hashTypedData({
-				domain: Voucher.getVoucherDomain(input.escrow, input.chainId),
-				types: Voucher.voucherTypes,
-				primaryType: 'Voucher',
-				message: { channelId: input.channelId, cumulativeAmount: Protocol.uint96(BigInt(input.cumulativeAmount)) },
-			}))
+			message = { channelId, cumulativeAmount: Protocol.uint96(BigInt(cumulativeAmount)) }
 		} catch {
 			return adapterError('Invalid voucher input', 'format_error')
+		}
+		try {
+			const domain = Voucher.getVoucherDomain(escrow, chainId)
+			const types = Voucher.voucherTypes
+			if (!isDeepStrictEqual(domain, { name: 'TIP20 Channel Reserve', version: '1', chainId, verifyingContract: escrow }) ||
+				!isDeepStrictEqual(types, { Voucher: [
+					{ name: 'channelId', type: 'bytes32' },
+					{ name: 'cumulativeAmount', type: 'uint96' },
+				] })) throw new Error('Unexpected v2 voucher typed data')
+			const digest = hashTypedData({ domain, types, primaryType: 'Voucher', message })
+			// Exercise the actual signer against the pinned digest, not just a local hash.
+			const signer = privateKeyToAccount(generatePrivateKey())
+			const client = createClient({ transport: custom({ async request() { throw new Error('Unexpected RPC') } }) })
+			const signature = await Voucher.signVoucher(client, signer, message, escrow, chainId)
+			const signed = { ...message, signature }
+			const otherAmount = Protocol.uint96(message.cumulativeAmount === 0n ? 1n : 0n)
+			const otherChannel = ('0x' + (BigInt(channelId) ^ 1n).toString(16).padStart(64, '0')) as Hex
+			if (!/^0x[0-9a-f]{128}1[bc]$/.test(signature) ||
+				!isAddressEqual(await recoverAddress({ hash: digest, signature }), signer.address) ||
+				!Voucher.verifyVoucher(escrow, chainId, signed, signer.address) ||
+				Voucher.verifyVoucher(escrow, chainId, { ...signed, cumulativeAmount: otherAmount }, signer.address) ||
+				Voucher.verifyVoucher(escrow, chainId, { ...signed, channelId: otherChannel }, signer.address) ||
+				Voucher.verifyVoucher(escrow, chainId + 1, signed, signer.address) ||
+				Voucher.verifyVoucher(escrow === zeroAddress ? signer.address : zeroAddress, chainId, signed, signer.address))
+				throw new Error('Unexpected v2 voucher verification')
+			return adapterSuccess(digest)
+		} catch {
+			return adapterError('Voucher signing or verification failed', 'verification_error')
 		}
 	}
 	if (request.op === 'tempo.session.channel_id') {
