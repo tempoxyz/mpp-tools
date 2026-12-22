@@ -49,8 +49,8 @@ The output records the spec commit and the tests and adapters behind each claim.
 
 Prefer requirement IDs in fixtures. For untagged rules, map the exact vector
 file and scenario to the generated keys in `mandatory.json`. Check the actual
-assertions before adding a mapping. Editing a table invalidates all its row
-keys because a heading or group can change what other rows mean. Recheck
+assertions before adding a mapping. Editing a table, an enclosing heading or
+its introductory prose invalidates the row keys. Recheck
 the affected assertions before updating those keys. The audit does not import the gap report's
 exclusion list. It rejects stale keys and overlapping claims and exemptions,
 and exits nonzero for open rules or warnings. It does not change CI.

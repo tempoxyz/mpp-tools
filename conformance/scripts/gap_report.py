@@ -634,6 +634,24 @@ def requirements_from_xml(
             line = source.anchor_line(anchor, pi_line)
             warnings.append(f"{relative}:{line}: {anchor} goes on {place}, so it tags nothing")
 
+    def table_context(table: ET.Element) -> str:
+        """Include headings and introductory prose, even above a nested section."""
+        context = [ET.tostring(table).rstrip()]
+        child = table
+        while child in parents:
+            parent = parents[child]
+            if parent.tag in ("middle", "front", "back", "rfc"):
+                break
+            context.append(json.dumps([parent.tag, parent.attrib, parent.text], sort_keys=True).encode())
+            for sibling in parent:
+                if sibling is child:
+                    break
+                # Independent tables and sections are not introductions.
+                if is_element(sibling) and sibling.tag != "section" and sibling.tag not in TABLE_TAGS:
+                    context.append(ET.tostring(sibling).rstrip())
+            child = parent
+        return hashlib.sha256(b"\0".join(context)).hexdigest()
+
     def count_table(table: ET.Element, section: str) -> int:
         """Keep field names from code spans in the key but ignore keywords inside code."""
         if table.tag == "texttable":
@@ -649,7 +667,7 @@ def requirements_from_xml(
         # A preamble, divider, or spanning cell can change the meaning of
         # another row. Fingerprint the entire table once; any edit requires
         # reviewing its mappings. Keep the row identity independent of ordinals.
-        context = hashlib.sha256(ET.tostring(table).rstrip()).hexdigest() if include_tables else None
+        context = table_context(table) if include_tables else None
         count = 0
         for elements in rows:
             row = [read_cell(cell) for cell in elements]
@@ -802,6 +820,7 @@ def requirements_from_xml(
 
     comments: list[str] = []
     root = parse_xml(document, comments)
+    parents = {child: parent for parent in root.iter() for child in parent} if include_tables else {}
     walk(root, "abstract")
     # Requirement anchors the walk never reached as a rule or a block: on a span of text
     # ('*MUST*{: #req-...}' anchors the <em>), a table cell, a reference and the like.

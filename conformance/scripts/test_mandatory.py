@@ -118,6 +118,26 @@ class MandatoryTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "unknown fixture references"):
                     audit([after], [claim], Ledger(vectors={"case": [before.key]}), {})
 
+    def test_table_keys_bind_enclosing_scope(self) -> None:
+        def extract(heading: str, introduction: str, group: str) -> Requirement:
+            xml = (
+                f'<rfc><middle><section anchor="actors"><name>{group}</name>'
+                f'<section anchor="terms" title="{heading}"><t>{introduction}</t>'
+                "<table><tbody><tr><td>amount REQUIRED</td></tr></tbody></table>"
+                "</section></section></middle></rfc>"
+            )
+            return requirements_from_xml(xml, "", "draft.md", "example", include_tables=True)[0][0]
+
+        before = extract("Request", "For clients", "Charge")
+        for after in (
+            extract("Response", "For clients", "Charge"),
+            extract("Request", "For servers", "Charge"),
+            extract("Request", "For clients", "Session"),
+        ):
+            with self.subTest(key=after.key):
+                self.assertEqual(before.text, after.text)
+                self.assertNotEqual(before.key, after.key)
+
     def test_nested_rule_changes_key(self) -> None:
         keys = set()
         for verb in ("accept", "reject"):
