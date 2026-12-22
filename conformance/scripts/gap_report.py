@@ -647,6 +647,7 @@ def requirements_from_xml(
         return hashlib.sha256(json.dumps([node.tag, node.attrib, parts], sort_keys=True).encode()).hexdigest()
 
     prefixes: dict[ET.Element, bytes] = {}
+    sibling_prose: dict[ET.Element, bytes] = {}
 
     def prefix(child: ET.Element) -> bytes:
         """Index each sibling list once, preserving mixed text around inline elements."""
@@ -685,14 +686,19 @@ def requirements_from_xml(
                     tail = b"\0tail:" + text.encode()
                     prose.update(tail)
                     with_tables.update(tail)
+            # Qualifiers may follow a table or its enclosing block. Keep
+            # the final prose digest as well as the positional prefix.
+            sibling_prose[parent] = prose.digest()
         return prefixes[child]
 
     def block_context(table: ET.Element) -> str:
-        """Include headings and introductory prose, even above a nested section."""
+        """Include headings and surrounding prose, even above a nested section."""
         context = [markup(table).encode()]
         child = table
         while child in parents and parents[child].tag not in ("middle", "front", "back", "rfc"):
             context.append(prefix(child))
+            if table.tag in TABLE_TAGS:
+                context.append(sibling_prose[parents[child]])
             child = parents[child]
         return hashlib.sha256(b"\0".join(context)).hexdigest()
 

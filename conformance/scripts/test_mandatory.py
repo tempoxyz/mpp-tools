@@ -126,6 +126,19 @@ class MandatoryTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "unknown fixture references"):
                     audit([after], [claim], Ledger(vectors={"case": [before.key]}), {})
 
+    def test_trailing_qualifier_invalidates_row_claim(self) -> None:
+        table = "<table><tbody><tr><td>id REQUIRED</td></tr></tbody></table>"
+        for template in (
+            table + "<t>For {} only.</t>",
+            "<t>" + table + "For {} only.</t>",
+            "<section>" + table + "</section><t>For {} only.</t>",
+        ):
+            original = self.extract_body(template.format("clients"))[0]
+            revised = self.extract_body(template.format("servers"))
+            self.assertEqual(original.text, revised[0].text)
+            with self.assertRaisesRegex(ValueError, "unknown fixture references"):
+                audit(revised, [Claim("case", [original.key], flow_mode="raw_http")], Ledger(vectors={}), {})
+
     def test_table_keys_bind_enclosing_scope(self) -> None:
         def extract(heading: str, introduction: str, group: str) -> Requirement:
             xml = (
