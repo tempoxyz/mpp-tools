@@ -234,6 +234,33 @@ class MandatoryTests(unittest.TestCase):
             second = self.extract_body(f"<t>{prefix} servers:{table}</t>")[0]
             self.assertNotEqual(first.key, second.key)
 
+    def test_fragmented_runs_preserve_keys_and_link_targets(self) -> None:
+        def key(marker: str, target: str) -> str:
+            text = marker.join(["fragment"] * 2000)
+            body = f'<t>Clients MUST {text}<xref target="{target}">follow</xref>{text}</t>'
+            return self.extract_body(body)[0].key
+
+        original = key("", "first")
+        self.assertEqual(original, key("<?line 3?>", "first"))
+        self.assertNotEqual(original, key("<?line 3?>", "second"))
+
+    def test_nested_cell_lists_in_both_reports(self) -> None:
+        nested = "<ul><li>" * 1100 + "<t>MUST sign</t>" + "</li></ul>" * 1100
+        xml = f"<rfc><middle><table><tbody><tr><td>{nested}</td></tr></tbody></table></middle></rfc>"
+        for mandatory in (False, True):
+            rules, _, count = requirements_from_xml(xml, "", "draft.md", "example", include_tables=mandatory)
+            self.assertEqual(count, 1)
+            self.assertEqual([r.text for r in rules], ["MUST sign"] if mandatory else [])
+
+    def test_qualified_affirmative_in_presence_column(self) -> None:
+        for tag in ("th", "td"):
+            body = (
+                "<table><thead><tr><th>Field</th><th>REQUIRED</th></tr></thead>"
+                f"<tbody><tr><td>id</td><{tag}>yes if signed</{tag}></tr>"
+                "<tr><td>memo</td><td>no</td></tr></tbody></table>"
+            )
+            self.assertEqual([r.text for r in self.extract_body(body)], ["id | yes if signed"])
+
     def test_table_prefix_hash_work_scales_linearly(self) -> None:
         import hashlib
         from unittest.mock import patch

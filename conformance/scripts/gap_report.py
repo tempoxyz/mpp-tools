@@ -650,15 +650,31 @@ def requirements_from_xml(
             line = source.anchor_line(anchor, pi_line)
             warnings.append(f"{relative}:{line}: {anchor} goes on {place}, so it tags nothing")
 
-    @cache
+    fingerprints: dict[ET.Element, str] = {}
+
     def markup(node: ET.Element) -> str:
-        """Hash rendered structure, not source-location instructions. Keep their tails."""
-        parts = [node.text or ""]
-        for item in node:
-            if is_element(item):
-                parts.extend((markup(item), ""))
-            parts[-1] += item.tail or ""
-        return hashlib.sha256(json.dumps([node.tag, node.attrib, parts], sort_keys=True).encode()).hexdigest()
+        """Hash children before their parent, coalescing text across source markers."""
+        stack = [(node, False)]
+        while stack:
+            current, ready = stack.pop()
+            if current in fingerprints:
+                continue
+            if not ready:
+                stack.append((current, True))
+                stack.extend((item, False) for item in current if is_element(item))
+                continue
+            parts: list[str] = []
+            run = [current.text or ""]
+            for item in current:
+                if is_element(item):
+                    parts.extend(("".join(run), fingerprints[item]))
+                    run.clear()
+                if item.tail:
+                    run.append(item.tail)
+            parts.append("".join(run))
+            encoded = json.dumps([current.tag, current.attrib, parts], sort_keys=True).encode()
+            fingerprints[current] = hashlib.sha256(encoded).hexdigest()
+        return fingerprints[node]
 
     prefixes: dict[ET.Element, bytes] = {}
     sibling_prose: dict[ET.Element, bytes] = {}
@@ -844,6 +860,10 @@ def requirements_from_xml(
                     if cell in heading_cells or cell.tag not in ("td", "th", "c"):
                         continue
                     value = presence_value(cell)
+                    # Preserve the qualification in the row text. Only the
+                    # leading presence token determines column membership.
+                    if re.match(r"^(yes|true|required) (if|when|for|unless) ", value):
+                        value = "yes"
                     if value in presence:
                         values.append(bounds(cell))
                         if value in ("yes", "true", "required"):
@@ -1122,11 +1142,13 @@ def part_label(part: ET.Element) -> str:
 def cell_text(cell: ET.Element) -> tuple[str, str]:
     """Keep nested v3 paragraphs and list items in both the row key and keyword scan."""
     parts = []
-    for item in inline_items(cell):
+    pending = list(reversed(inline_items(cell)))
+    while pending:
+        item = pending.pop()
         if isinstance(item, tuple):
             parts.append(item)
         elif item.tag not in CODE_TAGS and item.tag not in TABLE_TAGS:
-            parts.append(cell_text(item))
+            pending.extend(reversed(inline_items(item)))
     return " ".join(text for text, _ in parts), " ".join(prose for _, prose in parts)
 
 
