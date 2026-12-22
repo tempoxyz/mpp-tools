@@ -78,6 +78,24 @@ class MandatoryTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "unknown fixture references"):
                 audit([after], [claim], Ledger(vectors={"case": [before.key]}), {})
 
+    def test_moving_link_or_row_between_groups_invalidates_mapping(self) -> None:
+        def extract(body: str) -> Requirement:
+            xml = f'<rfc><middle><section anchor="terms">{body}</section></middle></rfc>'
+            return requirements_from_xml(xml, "", "draft.md", "example", include_tables=True)[0][0]
+
+        linked = '<xref target="spec">terms</xref>'
+        groups = (
+            '<table><tbody><tr><th rowspan="2">Client</th><td>id</td></tr><tr><td>{}</td></tr>'
+            '<tr><th rowspan="2">Server</th><td>id</td></tr><tr><td>{}</td></tr></tbody></table>'
+        )
+        for before, after in (
+            (f"<t>MUST use {linked} not terms.</t>", f"<t>MUST use terms not {linked}.</t>"),
+            (groups.format("amount REQUIRED", "optional"), groups.format("optional", "amount REQUIRED")),
+        ):
+            original, changed = extract(before), extract(after)
+            self.assertEqual(original.text, changed.text)
+            self.assertNotEqual(original.key, changed.key)
+
     def test_nested_rule_changes_key(self) -> None:
         keys = set()
         for verb in ("accept", "reject"):

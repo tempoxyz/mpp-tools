@@ -656,7 +656,7 @@ def requirements_from_xml(
         context = [table.get("anchor"), table.get("title"), rendered(table.findall("name")), rendered(headings)]
         # Spanning cells may give a later row its subject without appearing
         # in that row. Require a fresh mapping after any edit to such a table.
-        if include_tables and any(cell.get("rowspan", "1") != "1" for cell in table.iter("td")):
+        if include_tables and any(cell.get("rowspan", "1") != "1" for cell in table.iter()):
             context.append(rendered([table]))
         count = 0
         for elements in rows:
@@ -682,9 +682,7 @@ def requirements_from_xml(
                 )
         return count
 
-    def add_paragraph(
-        text: str, prose: str, section: str, anchor: str | None, links: list[tuple[str, str, dict[str, str]]]
-    ) -> None:
+    def add_paragraph(text: str, prose: str, section: str, anchor: str | None, linked_block: str | None) -> None:
         line = source.locate(text, pi_line)
         for ial in LITERAL_IAL_RE.finditer(prose):
             literal = LITERAL_IAL_ID_RE.search(ial.group())
@@ -700,7 +698,7 @@ def requirements_from_xml(
                 warnings.append(f"{relative}:{line}: {req_id} tags text without a BCP 14 keyword")
             return
         normalized = normalize(text)
-        identity = json.dumps([normalized, links]) if links else normalized
+        identity = json.dumps([normalized, linked_block]) if linked_block else normalized
         digest = hashlib.sha256(identity.encode("utf-8")).hexdigest()[:8]
         malformed = req_id is not None and not REQ_ID_RE.fullmatch(req_id)
         if malformed:
@@ -732,18 +730,11 @@ def requirements_from_xml(
         item kramdown-rfc wraps in paragraphs (<li><t>...</t></li>) has no text of its
         own, so its anchor goes to the paragraph that starts it.
         """
-        # Display text can hide a destination or a section within it. Bind
-        # mandatory fallback keys to the ordered links in the enclosing block
-        # without changing the legacy gap report or scanning URLs for keywords.
-        links = (
-            [
-                (node.tag, "".join(node.itertext()), dict(sorted(node.attrib.items())))
-                for node in element.iter()
-                if node.tag in ("xref", "eref")
-            ]
-            if include_tables
-            else []
-        )
+        # Flattened labels lose both destinations and the position of a link.
+        # Keep the rendered block only for the mandatory audit's linked prose.
+        linked_block = None
+        if include_tables and any(node.tag in ("xref", "eref") for node in element.iter()):
+            linked_block = ET.tostring(element, encoding="unicode").rstrip()
         consumed = owner is None
         for item in inline_items(element):
             if isinstance(item, tuple):
@@ -755,7 +746,7 @@ def requirements_from_xml(
                     handled.add(id(owner))
                     anchor = owner.get("anchor")
                     consumed = True
-                add_paragraph(text, prose, section, anchor, links)
+                add_paragraph(text, prose, section, anchor, linked_block)
             else:
                 passes = not consumed and element.tag in ("li", "dd") and item.tag == "t"
                 visit(item, section, owner if passes else None)
