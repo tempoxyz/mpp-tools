@@ -48,6 +48,7 @@ import urllib.request
 import xml.etree.ElementTree as ET
 import xml.parsers.expat
 from bisect import bisect_left
+from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from fractions import Fraction
@@ -652,12 +653,17 @@ def requirements_from_xml(
         if child not in prefixes:
             parent = parents[child]
             seed = json.dumps([parent.tag, parent.attrib, parent.text], sort_keys=True).encode()
+            # A prefix alone cannot distinguish the first of two identical
+            # anonymous tables from the survivor after one is removed.
+            twins = Counter(markup(item) for item in parent if item.tag in TABLE_TAGS and not item.get("anchor"))
             prose = hashlib.sha256(seed)
             with_tables = prose.copy()
             for item in parent:
                 # Only anonymous tables depend on earlier tables for their identity.
                 anonymous = item.tag in TABLE_TAGS and not item.get("anchor")
                 prefixes[item] = (with_tables if anonymous else prose).digest()
+                if anonymous and (copies := twins[markup(item)]) > 1:
+                    prefixes[item] += f":copies={copies}".encode()
                 if is_element(item) and item.tag != "section":
                     token = b"\0element:" + markup(item).encode()
                     with_tables.update(token)
@@ -759,6 +765,8 @@ def requirements_from_xml(
                     else column_starts(table)
                 )
                 for heading in candidates:
+                    left = starts[heading]
+                    right = left + max(1, int(heading.get("colspan", "1")))
                     # A divider spanning the table isn't a presence value.
                     values = {
                         cell: normalize(read_cell(cell)[0]).lower()
@@ -766,7 +774,7 @@ def requirements_from_xml(
                         for cell in row
                         if cell not in headings
                         and cell.get("colspan", "1") == "1"
-                        and starts.get(cell) == starts[heading]
+                        and left <= starts.get(cell, -1) < right
                     }
                     if values and set(values.values()) <= {"yes", "no", "true", "false", "optional", "required"}:
                         labels.add(heading)

@@ -238,6 +238,33 @@ class MandatoryTests(unittest.TestCase):
         self.assertIn("amount", rows[0])
         self.assertIn("nonce", rows[1])
 
+    def test_removed_anonymous_twin_cannot_transfer_its_claim(self) -> None:
+        table = "<table><tbody><tr><td>account REQUIRED</td></tr></tbody></table>"
+        both = self.extract_body(table + table)
+        survivor = self.extract_body(table)
+        for rule in both:
+            self.assertNotEqual(rule.key, survivor[0].key)
+            claim = Claim("case", [rule.key], flow_mode="raw_http")
+            with self.assertRaisesRegex(ValueError, "unknown fixture references"):
+                audit(survivor, [claim], Ledger(vectors={"case": [rule.key]}), {})
+
+    def test_required_header_covers_every_column_in_its_span(self) -> None:
+        table = (
+            '<table><thead><tr><th>Field</th><th colspan="2">REQUIRED</th></tr></thead>'
+            "<tbody><tr><td>client</td><td>yes</td><td>no</td></tr>"
+            "<tr><td>server</td><td>no</td><td>yes</td></tr>"
+            "<tr><td>hint</td><td>no</td><td>no</td></tr></tbody></table>"
+        )
+        self.assertEqual([r.text for r in self.extract_body(table)], ["client | yes | no", "server | no | yes"])
+
+    def test_labeled_target_change_invalidates_exemption(self) -> None:
+        body = '<t>Clients MUST follow <xref target="{}">the verification procedure</xref>.</t>'
+        original = self.extract_body(body.format("first"))[0]
+        revised = self.extract_body(body.format("second"))
+        self.assertEqual(original.text, revised[0].text)
+        with self.assertRaisesRegex(ValueError, "Unknown mandatory rules"):
+            audit(revised, [], Ledger(vectors={}, exemptions={original.key: "No external signal"}), {})
+
     def test_anonymous_table_position_distinguishes_roles(self) -> None:
         row = "<table><tbody><tr><td>amount REQUIRED</td></tr></tbody></table>"
         other = row.replace("REQUIRED", "optional")
