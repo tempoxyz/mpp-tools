@@ -323,12 +323,15 @@ def rule_context(
 
     prose_contexts: dict[ET.Element, str] = {}
 
+    def prose_scope(block: ET.Element) -> ET.Element:
+        while block in parents and block.tag not in ("section", "abstract", "note", "middle", "back"):
+            block = parents[block]
+        return block
+
     def prose_context(element: ET.Element) -> str:
         # The meaning of a paragraph can depend on a following list, a term
         # or inline markup. Bind untagged prose to its entire enclosing section.
-        block = element
-        while block in parents and block.tag not in ("section", "abstract", "note", "middle", "back"):
-            block = parents[block]
+        block = prose_scope(element)
         if block not in prose_contexts:
             prose_contexts[block] = block_context(block)
         # Same visible label, different link targets within this section.
@@ -384,7 +387,16 @@ def rule_context(
         return gap.normalize(cell_text(cell)[1]).rstrip("?: ").strip() == "REQUIRED"
 
     def field_label(cell: ET.Element) -> bool:
-        return gap.normalize(cell_text(cell)[1]).casefold() in {"field", "parameter", "name", "property"}
+        return gap.normalize(cell_text(cell)[1]).casefold() in {
+            "field",
+            "parameter",
+            "name",
+            "property",
+            "header",
+            "member",
+            "key",
+            "claim",
+        }
 
     def count_table(table: ET.Element, section: str, pi_line: int) -> int:
         """Classify each caption's answers separately, but walk rowspans across the whole table."""
@@ -517,6 +529,10 @@ def rule_context(
                             r"(?:[;(,.:/\u2013\u2014-]|\b(?:but|or|and|otherwise|once)\b)\s*(?:yes|true|required|mandatory)(?:$|\s+(?:for|when|if|unless|except)\b|[;),.:/\u2013\u2014-])",
                             value,
                         )
+                        condition_first = re.search(
+                            r"(?:[;,.]|\bbut\b)\s*(?:for|if|when)\b[^;.]*?\b(?:is|are) (?:required|mandatory)\b",
+                            value,
+                        )
                         alternate = re.search(r"(?<!\bnot)\s(?:yes|true|required|mandatory) (?:for|when|if) ", value)
                         # Restore a quoted answer only at a branch boundary, not
                         # in an explanation such as "no (e.g., `yes`)".
@@ -533,7 +549,12 @@ def rule_context(
                         )
                         value = (
                             "yes"
-                            if exception or later_positive or alternate or coded_branch or positive_paragraph
+                            if exception
+                            or later_positive
+                            or condition_first
+                            or alternate
+                            or coded_branch
+                            or positive_paragraph
                             else match[1]
                         )
                     if value in presence:
@@ -659,6 +680,12 @@ def rule_context(
     # A citation depends on its own entry, not neighboring bibliography
     # entries. Local rules also depend on their enclosing qualifiers.
     set_of_targets = set(links.values())
+    # An anchored paragraph can delegate its content to the following
+    # table. Include the same enclosing scope as a direct prose rule.
+    for name in set_of_targets:
+        item = anchors[name]
+        if item.tag == "t":
+            anchors[name] = prose_scope(item)
     content = {
         name: markup(item) if item.tag in ("reference", "referencegroup") else block_context(item)
         for name, item in anchors.items()

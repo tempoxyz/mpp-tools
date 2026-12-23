@@ -370,6 +370,8 @@ class MandatoryTests(unittest.TestCase):
     def test_later_affirmative_branch_is_a_conditional_requirement(self) -> None:
         for clause in (
             "no for guests; yes for members",
+            "no for guests; for members it is required",
+            "optional when signed; if unsigned it is mandatory",
             "N/A for guests; yes for members",
             "not applicable unless signed",
             "optional when public, required when private",
@@ -464,6 +466,7 @@ class MandatoryTests(unittest.TestCase):
 
     def test_body_caption_uses_logical_columns(self) -> None:
         for caption, field, expected in (
+            ("<th>Header</th><th>REQUIRED</th>", "<td>proof</td>", "proof | yes"),
             ('<td colspan="2">Field</td><td>REQUIRED</td>', "<td>proof</td><td>string</td>", "proof | string | yes"),
             ('<td>Field</td><td colspan="2">REQUIRED</td>', '<td colspan="2">proof</td>', "proof | yes"),
         ):
@@ -765,6 +768,16 @@ class MandatoryTests(unittest.TestCase):
                 (before,) = self.extract_body(body.format("clients"))
                 (after,) = self.extract_body(body.format("servers"))
                 self.assertNotEqual(before.key, after.key)
+
+    def test_xref_to_prose_delegating_to_a_table(self) -> None:
+        body = (
+            '<section anchor="use"><t>Clients MUST apply <xref target="limit"/>.</t></section>'
+            '<section anchor="limits"><t anchor="limit">Use the following limits.</t>'
+            "<table><tbody><tr><td>retry</td><td>{}</td></tr></tbody></table></section>"
+        )
+        (before,) = self.extract_body(body.format("one"))
+        (after,) = self.extract_body(body.format("two"))
+        self.assertNotEqual(before.key, after.key)
 
     def test_local_xref_binds_target_content(self) -> None:
         for rule in (
