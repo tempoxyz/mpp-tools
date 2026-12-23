@@ -192,7 +192,7 @@
       "successRef": "protocol.schema.json#/$defs/SessionChannelId",
       "errorTypes": ["format_error"],
       "comparison": "exact",
-      "description": "Derive the v2 channel ID from the descriptor, escrow and chain ID using the SDK."
+      "description": "Derive the v2 or explicit legacy v1 channel ID from the descriptor, escrow and chain ID using the SDK."
     },
     "tempo.charge.credential": {
       "category": "vector",
@@ -217,6 +217,14 @@
       "errorTypes": ["generation_error", "unsupported_operation"],
       "comparison": "exact",
       "description": "Build the credential the SDK's client Tempo charge sends for a positive-amount challenge, as a fixed payer, against a local Tempo dev node the runner starts and names in rpcUrl. The runner compares its decoded view (type, source, chain ID, fee token, fee payer marker, TIP-20 calls, and whether it settled), not the raw bytes. An optional staged capability; it needs docker or TEMPO_RPC_URL."
+    },
+    "tempo.charge.http_node": {
+      "category": "flow",
+      "inputRef": "protocol.schema.json#/$defs/TempoChargeHttpNodeInput",
+      "successRef": "protocol.schema.json#/$defs/HttpResponse",
+      "errorTypes": ["http_error", "unsupported_operation"],
+      "comparison": "http",
+      "description": "Send one request through the SDK's payment-aware HTTP client with its real client Tempo charge, as the fixed payer, against the local Tempo dev node behind the runner's counting proxy, and report the credentials the client created in effects. scripts/charge_effects.py counts broadcasts at the proxy. An optional staged capability; it needs docker or TEMPO_RPC_URL."
     },
     "tempo.proof.typed_data": {
       "category": "vector",
@@ -281,6 +289,14 @@
       "errorTypes": ["verification_error"],
       "comparison": "exact",
       "description": "Race a signed subscription activation, replay it and inspect HTTP cache policy and stored state."
+    },
+    "tempo.session.need_voucher": {
+      "category": "vector",
+      "inputRef": "protocol.schema.json#/$defs/NeedVoucherInput",
+      "successRef": "protocol.schema.json#/$defs/NeedVoucherOutput",
+      "errorTypes": ["verification_error"],
+      "comparison": "exact",
+      "description": "Parse one SSE block with the Tempo SDK and return the payment-need-voucher data or null."
     },
     "tempo.subscription.terms": {
       "category": "vector",

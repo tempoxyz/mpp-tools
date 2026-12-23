@@ -52,6 +52,7 @@ Operation = Literal[
     "tempo.fee_payer.cosign",
     "tempo.charge.validate_transaction",
     "tempo.subscription.activation",
+    "tempo.session.need_voucher",
     "tempo.subscription.terms",
     "tempo.receipt.verify",
     "tempo.session.access_node",
@@ -75,6 +76,7 @@ Operation = Literal[
     "tempo.charge.credential",
     "tempo.charge.sponsored_node",
     "tempo.charge.credential_node",
+    "tempo.charge.http_node",
 ]
 """protocol.schema.json#/$defs/Operation: an operation adapters implement."""
 
@@ -582,12 +584,19 @@ class AdapterError(TypedDict):
     message: str
 
 
+class Effects(TypedDict):
+    """Side effects an adapter observed in its SDK (adapter-response.schema.json)."""
+
+    credentials: NotRequired[int]
+
+
 class AdapterSuccess(TypedDict):
     """A successful adapter response; value matches the operation's successRef, always an object."""
 
     ok: Literal[True]
     value: JsonObject
     credentialCalls: NotRequired[int]
+    effects: NotRequired[Effects]
 
 
 class AdapterFailure(TypedDict):
@@ -596,6 +605,7 @@ class AdapterFailure(TypedDict):
     ok: Literal[False]
     error: AdapterError
     credentialCalls: NotRequired[int]
+    effects: NotRequired[Effects]
 
 
 type AdapterResponse = AdapterSuccess | AdapterFailure

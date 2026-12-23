@@ -147,10 +147,8 @@ def challenge_to_dict(challenge: Challenge) -> dict:
         result["digest"] = challenge.digest
     opaque = getattr(challenge, "opaque", None)
     if isinstance(opaque, dict):
-        # pympp decodes opaque; canonical values carry its wire form (JCS base64url).
-        opaque = base64url_encode(
-            json.dumps(opaque, separators=(",", ":"), sort_keys=True, ensure_ascii=False)
-        )
+        # Keep the issuer's wire value instead of sorting the decoded map again.
+        opaque = challenge.to_echo().opaque
     if opaque is not None:
         result["opaque"] = opaque
     header = getattr(challenge, "header", None)
@@ -1487,6 +1485,8 @@ async def create_tempo_charge_credential(input_value: dict):
             return adapter_error(str(exc), "generation_error")
 
     credential = Credential.from_authorization(serialized)
+    if credential.challenge != challenge.to_echo():
+        return adapter_error("Incorrect Tempo challenge echo", "generation_error")
     payload = dict(credential.payload)
     signature = payload.get("signature")
     if isinstance(signature, str) and len(signature) == 132:
@@ -1542,6 +1542,8 @@ async def create_tempo_charge_credential_node(input_value: dict):
     except Exception as exc:
         return adapter_error(str(exc), "generation_error")
     credential = Credential.from_authorization(serialized)
+    if credential.challenge != challenge.to_echo():
+        return adapter_error("Incorrect Tempo challenge echo", "generation_error")
     value = {"payload": dict(credential.payload)}
     source = credential.source
     if isinstance(source, str):
@@ -1550,6 +1552,46 @@ async def create_tempo_charge_credential_node(input_value: dict):
             source = f"{prefix}:{address.lower()}"
         value["source"] = source
     return adapter_success(value)
+
+
+async def tempo_charge_http_node(input_value: dict, calls: list[None]) -> dict:
+    """Send one request through pympp's payment-aware client with its real client Tempo
+    charge, against the local Tempo node behind the runner's counting proxy at ``rpcUrl``.
+    *calls* gets one entry per credential the charge creates."""
+    import dataclasses
+
+    from mpp.client import Mpp
+    from mpp.methods.tempo import TempoAccount
+    from mpp.methods.tempo import client as tempo
+
+    policy = input_value.get("policy") or {}
+    options: dict = {}
+    if "currencies" in policy:
+        options["currencies"] = tuple(policy["currencies"])
+    if "maxAtomicAmount" in policy:
+        options["max_atomic_amount"] = policy["maxAtomicAmount"]
+    if "recipients" in policy:
+        options["expected_recipients"] = tuple(policy["recipients"])
+    if "mode" in input_value:
+        options["mode"] = input_value["mode"]
+    method = tempo.charge(
+        account=TempoAccount.from_key(TEMPO_CHARGE_PAYER_KEY),
+        rpc_url=input_value["rpcUrl"],
+        **options,
+    )
+    create = method.create_credential
+
+    async def counted(params):
+        credential = await create(params)
+        calls.append(None)
+        return credential
+
+    engine = Mpp(methods=[dataclasses.replace(method, create_credential=counted)])
+    async with engine, engine.client() as client:
+        response = await client.request(
+            input_value["method"], input_value["url"], content=input_value.get("body"), follow_redirects=True
+        )
+    return {"status": response.status_code, "headers": dict(response.headers), "body": response.text}
 
 
 def run_adapter_request(request: dict, legacy=run_legacy_subprocess):
@@ -1608,6 +1650,16 @@ def run_adapter_request(request: dict, legacy=run_legacy_subprocess):
         return asyncio.run(create_tempo_charge_credential(input_value))
     if op == "tempo.charge.credential_node":
         return asyncio.run(create_tempo_charge_credential_node(input_value))
+    if op == "tempo.charge.http_node":
+        if not ENGINE_API:
+            return adapter_error("tempo.charge.http_node needs the pympp engine client", "unsupported_operation")
+        created: list[None] = []
+        try:
+            response = adapter_success(asyncio.run(tempo_charge_http_node(input_value, created)))
+        except Exception as exc:
+            response = adapter_error(str(exc), "http_error")
+        response["effects"] = {"credentials": len(created)}
+        return response
     if op == "http.payment_request":
         calls: list[None] = []
         try:
