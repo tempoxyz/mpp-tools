@@ -438,11 +438,15 @@ Optional local node vectors:
 
 | Operation | Input | Output |
 |---|---|---|
-| `tempo.session.access_node` | loopback `rpcUrl` on chain 1337 | simulated settle, close, top-up and close-request outcomes for payer, payee and unrelated caller, with no operator; withdrawals before, at and after the close deadline using per-call time overrides |
+| `tempo.session.access_node` | loopback `rpcUrl` on chain 1337 | simulated settle, close, top-up and close-request outcomes for payer, payee and unrelated caller, with no operator; read the dev escrow’s `CLOSE_GRACE_PERIOD` (900 seconds) and simulate withdrawals before, at and after `closeRequestedAt + CLOSE_GRACE_PERIOD` using per-call time overrides |
 | `tempo.session.settle_node` | loopback `rpcUrl` on chain 1337, optional `action` (`settle` by default, `close`, `settleDeltas`, or `voucherSigners`) | for `voucherSigners` (TypeScript), HTTP statuses for a forged signer claim, wrong signature and valid retry with the signer unset and then delegated; for `settleDeltas`, mined payouts and settled totals for 12 then 37, and the simulated payer refund at the withdrawal deadline; otherwise simulated outcomes for the valid voucher, high-s twin, other signer, other chain and other contract; then payer and delegate with a zero signer and with the delegate authorized |
 | `tempo.session.top_up_node` | loopback `rpcUrl` on chain 1337 | deposits after opening, refusal and top-up; management status, replacement Challenge freshness and sponsored top-up sender matches (canonical, wrong domain, absent placeholder, nonempty fee token); deposit after cancelling a pending close with a separate top-up. With `stream: true` (TypeScript), return the ordered session actions, SSE items and final receipt totals instead. With `feePayer: true` (TypeScript, non-streaming), check server and payer balances and return only the three deposits. |
 | `tempo.session.open_node` | loopback `rpcUrl` on chain 1337, optional operator and feePayer | descriptor and signed open call operators, channel ID binding and fee token, without broadcast by default. With `verify: true` (TypeScript, self-paid), return the rejected descriptor fields in `refusedFields` and verify the original open succeeds. |
 | `tempo.charge.sponsored_node` | runner-supplied loopback `rpcUrl` on chain 1337 | `refused` and `rounds` with sponsor match, transfer count and amounts in recipient order |
+
+For a forced close on the reference dev chain, the payer must wait 15 minutes (900 seconds)
+from the close request’s block timestamp before withdrawing. Clients should read
+`CLOSE_GRACE_PERIOD()` from the escrow they use: other deployments can differ.
 
 These operations reject non-loopback URLs, including Compose service names.
 Use the runner’s default local node or an HTTP `TEMPO_RPC_URL` on localhost,
