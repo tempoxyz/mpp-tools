@@ -13,6 +13,7 @@ shows as unsupported, which never passes.
 
 import argparse
 import secrets
+import subprocess
 import sys
 import time
 from contextlib import ExitStack
@@ -106,7 +107,7 @@ def main() -> None:
     failed = False
     try:
         node = TempoNode()
-    except (OSError, NodeError) as exc:
+    except (OSError, NodeError, subprocess.SubprocessError) as exc:
         sys.exit(f"Tempo node unavailable: {exc}")
     try:
         with ExitStack() as stack:
@@ -118,12 +119,17 @@ def main() -> None:
                     print(f"{name}: unsupported (no {OPERATION})")
                     failed = True
                     continue
-                client = stack.enter_context(AdapterSession(config))
-                for mode, order in cases:
-                    outcome = run(client, node, mode, order)
-                    result = verdict(outcome)
-                    failed = failed or result != "pass"
-                    print(f"{name} {mode} {order}: {result} {describe(outcome)}", flush=True)
+                try:
+                    client = stack.enter_context(AdapterSession(config))
+                    for mode, order in cases:
+                        outcome = run(client, node, mode, order)
+                        result = verdict(outcome)
+                        failed = failed or result != "pass"
+                        print(f"{name} {mode} {order}: {result} {describe(outcome)}", flush=True)
+                except Exception as exc:  # report each adapter, then fail
+                    # Adapter errors, including startup stderr, may contain raw request data.
+                    print(f"{name}: {type(exc).__name__}", flush=True)
+                    failed = True
     finally:
         node.stop()
     if failed:
