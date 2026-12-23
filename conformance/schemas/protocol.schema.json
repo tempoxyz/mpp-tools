@@ -1170,12 +1170,24 @@
       "type": "object", "required": ["rpcUrl"], "additionalProperties": false,
       "properties": {
         "rpcUrl": { "type": "string" },
-        "action": { "enum": ["settle", "close"] }
+        "action": { "enum": ["settle", "close", "settleDeltas"] }
       }
     },
     "SessionSettleNodeOutput": {
-      "type": "array", "minItems": 9, "maxItems": 9,
-      "items": { "enum": ["accepted", "invalidSignature"] }
+      "oneOf": [
+        {
+          "type": "array", "minItems": 9, "maxItems": 9,
+          "items": { "enum": ["accepted", "invalidSignature"] }
+        },
+        {
+          "type": "object", "required": ["transfers", "settled", "refund"], "additionalProperties": false,
+          "properties": {
+            "refund": { "type": "string" },
+            "transfers": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "string" } },
+            "settled": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "string" } }
+          }
+        }
+      ]
     },
     "SessionTopUpNodeInput": {
       "type": "object", "required": ["rpcUrl"], "additionalProperties": false,
