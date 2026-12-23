@@ -146,16 +146,25 @@ class MandatoryTests(unittest.TestCase):
     def test_changed_presence_column_is_not_a_reference_table(self) -> None:
         with self.assertRaisesRegex(ValueError, "unsupported mandatory table"):
             self.extract_body("<texttable><ttcol>Flag</ttcol><c>Mandatory</c></texttable>")
+        for heading, answer in (("Presence", "Y"), ("Mandatory?", "True")):
+            with self.subTest(heading=heading), self.assertRaisesRegex(ValueError, "unsupported mandatory table"):
+                self.extract_body(
+                    f"<texttable><ttcol>Field</ttcol><ttcol>{heading}</ttcol><c>id</c><c>{answer}</c></texttable>"
+                )
         for heading, answer in (("Presence", "Y"), ("Mandatory", "Mandatory"), ("Flag", "Required for v2")):
             with self.subTest(heading=heading), self.assertRaisesRegex(ValueError, "unsupported mandatory table"):
                 self.extract_body(self.TABLE.replace("Required", heading).replace("Yes", answer))
 
-    def test_link_to_list_depends_on_its_field_table(self) -> None:
-        body = (
-            '<t>Clients MUST use <xref target="fields"/>.</t></section><section anchor="details">'
-            '<t><list anchor="fields"><t>Use the fields below.</t></list></t>' + self.TABLE
-        )
-        self.assertNotEqual(self.extract_body(body)[0].key, self.extract_body(body.replace("proof", "id"))[0].key)
+    def test_link_to_prose_depends_on_its_field_table(self) -> None:
+        for target in (
+            '<list anchor="fields"><t>Use the fields below.</t></list>',
+            '<spanx anchor="fields">Below</spanx>',
+        ):
+            body = (
+                '<t>Clients MUST use <xref target="fields"/>.</t></section><section anchor="details">'
+                f"<t>{target}</t>" + self.TABLE
+            )
+            self.assertNotEqual(self.extract_body(body)[0].key, self.extract_body(body.replace("proof", "id"))[0].key)
 
     def test_field_key_depends_on_following_reference_table(self) -> None:
         body = self.TABLE + "<texttable><ttcol>Encoding</ttcol><c>base64</c></texttable>"

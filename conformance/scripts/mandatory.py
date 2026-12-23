@@ -23,7 +23,7 @@ DRAFTS = frozenset({"core", "intent-charge", "tempo-charge", "tempo-session", "s
 MANDATORY = {"MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT"}
 RULE_COLUMNS = ["Field", "Type", "Required", "Description"]
 PRESENCE = {"Yes": True, "REQUIRED": True, "REQUIRED for v2": True, "No": False, "OPTIONAL": False}
-PRESENCE_MARKERS = {answer.casefold() for answer in PRESENCE} | {"mandatory", "m"}
+PRESENCE_MARKERS = {answer.casefold() for answer in PRESENCE} | {"mandatory", "m", "y", "true"}
 LEDGER = Path(__file__).resolve().parents[1] / "mandatory.json"
 
 
@@ -409,7 +409,7 @@ def rule_context(
     # table. Include the same enclosing scope as a direct prose rule.
     for name in set_of_targets:
         item = anchors[name]
-        if item.tag in gap.BLOCK_TAGS:
+        if item.tag in gap.BLOCK_TAGS or item.tag in gap.SPAN_TAGS:
             anchors[name] = prose_scope(item)
     content = {
         name: markup(item) if item.tag in ("reference", "referencegroup") else block_context(item)
