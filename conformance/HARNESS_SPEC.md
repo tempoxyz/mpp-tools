@@ -469,7 +469,9 @@ as `0x`, not the envelope hint. Do not submit or return signed bytes.
 For sponsored splits, reject the first payment with a zero-balance sponsor and
 check that the recipient balance is unchanged. Fund the sponsor with dev
 tokens. Use fresh Challenges to settle payments with 0, 3, 6 and
-10 splits, reusing earlier recipients. Compare successful on-chain transfers
+10 splits, reusing earlier recipients. Check that the sponsor has enough
+pathUSD before each broadcast and that its debit matches the mined gas
+used times the effective gas price, rounded up to atomic units. Compare successful on-chain transfers
 from the payer, not fee transfers. This checks a growing recipient set, not
 the gas required to initialize ten new recipients in one payment.
 

@@ -633,9 +633,14 @@ async function sponsoredSplits({ rpcUrl }: { rpcUrl: string }): Promise<AdapterR
 			})
 			continue
 		}
+		const funds = await balance(feePayer.address)
 		const receipt = await method.broadcast({ credential, request })
 		const tx = await client.request({ method: 'eth_getTransactionReceipt', params: [receipt.reference as Hex] })
 		if (!tx || tx.status !== '0x1' || receipt.status !== 'success') throw new Error('Settlement failed')
+		// Dev pathUSD uses six decimals; gas prices use eighteen. Round up to the next token unit.
+		const fee = (BigInt(tx.gasUsed) * BigInt(tx.effectiveGasPrice) + 10n ** 12n - 1n) / 10n ** 12n
+		if (fee <= 0n || funds < fee || await balance(feePayer.address) !== funds - fee)
+			throw new Error('Expected the sponsor to cover the mined fee')
 		const transfers = parseEventLogs({ abi: erc20Abi, eventName: 'Transfer', logs: tx.logs })
 			.filter((log) => isAddressEqual(log.address, currency) && isAddressEqual(log.args.from, account.address))
 		const amounts = [recipient, ...splits.map((split) => split.recipient)].map((to) => {

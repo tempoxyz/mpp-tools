@@ -1,6 +1,6 @@
 {
   "version": "1.0.0",
-  "spec_ref": "draft-tempo-charge: Gas Overhead",
+  "spec_ref": "draft-tempo-charge: Server Requirements and Gas Overhead",
   "description": "Check refusal with an empty sponsor, then fund it and settle new payments with a growing recipient set.",
   "commands": {
     "operation": "tempo.charge.sponsored_node"
@@ -8,7 +8,8 @@
   "scenarios": [
     {
       "name": "growing_recipient_set",
-      "description": "Check the sponsor and each recipient amount after 0, 3, 6 and 10 splits.",
+      "requirements": ["req-tempo-charge-026"],
+      "description": "Check the exact sponsor fee debit and each recipient amount after 0, 3, 6 and 10 splits.",
       "tags": [
         "tempo",
         "fee-payer"
