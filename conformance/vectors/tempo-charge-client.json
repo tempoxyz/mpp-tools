@@ -1330,6 +1330,50 @@
       }
     },
     {
+      "name": "non_tip20_currency_refused",
+      "description": "A non-zero charge in a currency that is not a TIP-20 token address: the client refuses it and builds no credential.",
+      "tags": [
+        "tempo",
+        "client",
+        "negative"
+      ],
+      "adapters": [
+        "typescript",
+        "python",
+        "go",
+        "rust"
+      ],
+      "sdkVersions": {
+        "typescript": ">0.23.9",
+        "python": ">0.33.2",
+        "go": ">0.13.10",
+        "rust": ">0.29.0"
+      },
+      "input": {
+        "challenge": {
+          "id": "kM9xPqWvT2nJrHsY4aDfEb",
+          "realm": "api.example.com",
+          "method": "tempo",
+          "intent": "charge",
+          "expires": "2030-01-01T00:00:00Z",
+          "request": {
+            "amount": "1000000",
+            "currency": "0x1111111111111111111111111111111111111111",
+            "recipient": "0x742d35cc6634c0532925a3b844bc9e7595f8fe00",
+            "methodDetails": {
+              "chainId": 1337
+            }
+          }
+        }
+      },
+      "expected": {
+        "ok": false,
+        "error": {
+          "type": "generation_error"
+        }
+      }
+    },
+    {
       "name": "policy_currency_not_accepted_refused",
       "requirements": [
         "req-intent-charge-016",
