@@ -22,6 +22,17 @@ from pydantic import BaseModel, ConfigDict, Field
 DRAFTS = frozenset({"core", "intent-charge", "tempo-charge", "tempo-session", "stripe-charge", "transport-mcp"})
 MANDATORY = {"MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT"}
 RULE_COLUMNS = ["Field", "Type", "Required", "Description"]
+# Only labels from the six drafts' non-rule tables may be skipped. Never
+# infer that an unknown column is informational from its current values.
+# fmt: off
+REFERENCE_COLUMNS = {
+    "Action", "Applicable Methods", "Bytes 25-31", "Caller", "Chain ID", "Channel backend", "Code",
+    "Condition", "Contract Address", "Description", "Encoding", "Example", "Example Methods", "Field", "Field Name",
+    "Format", "Function", "HTTP", "Intent", "Length", "Method Identifier", "Name", "Network", "Offset",
+    "Parameter", "Proof Type", "Proof fields", "Property", "Reference", "Response", "Slot", "Status",
+    "Stripe parameter", "Title", "Type", "Type URI", "Value", "Version", "When",
+}
+# fmt: on
 PRESENCE = {"Yes": True, "REQUIRED": True, "REQUIRED for v2": True, "No": False, "OPTIONAL": False}
 PRESENCE_MARKERS = {answer.casefold() for answer in PRESENCE} | {"mandatory", "m", "y", "true"}
 LEDGER = Path(__file__).resolve().parents[1] / "mandatory.json"
@@ -343,7 +354,7 @@ def rule_context(
             # A field table with room for a presence column must match the complete schema.
             if len(names) >= len(RULE_COLUMNS) and "Field" in names:
                 raise error
-            if any(re.search(r"\brequired\b", name, re.I) for name in names):
+            if not REFERENCE_COLUMNS.issuperset(names):
                 raise error
             for cell in table:
                 text, prose = gap.inline_text(cell)
@@ -352,7 +363,7 @@ def rule_context(
                 if presence or MANDATORY.intersection(gap.keywords_in(prose)):
                     raise error
             return 0
-        if table.get("title"):
+        if table.get("title") or parents.get(table) is not prose_scope(table):
             raise error
         context = block_context(table) + table_group(parents[table])
         count = 0

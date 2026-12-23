@@ -154,10 +154,22 @@ class MandatoryTests(unittest.TestCase):
             with self.subTest(new=new), self.assertRaisesRegex(ValueError, "line 42: unsupported mandatory table"):
                 self.extract_body("<?line 42?>" + self.TABLE.replace(old, new))
 
+    def test_reject_wrapped_field_table(self) -> None:
+        with self.assertRaisesRegex(ValueError, "unsupported mandatory table"):
+            self.extract_body(
+                "<ul><li>" + self.TABLE + "</li></ul>" + '<section title="Encoding"><t>Use hex.</t></section>'
+            )
+
     def test_changed_presence_column_is_not_a_reference_table(self) -> None:
         with self.assertRaisesRegex(ValueError, "unsupported mandatory table"):
             self.extract_body("<texttable><ttcol>Flag</ttcol><c>Mandatory</c></texttable>")
-        for heading, answer in (("Presence", "Y"), ("Mandatory?", "True"), ("Mandatory", "Mandatory")):
+        for heading, answer in (
+            ("Presence", "x"),
+            ("Presence", "Y (v2)"),
+            ("Presence", "Y"),
+            ("Mandatory?", "True"),
+            ("Mandatory", "Mandatory"),
+        ):
             with self.subTest(heading=heading), self.assertRaisesRegex(ValueError, "unsupported mandatory table"):
                 self.extract_body(
                     f"<texttable><ttcol>Field</ttcol><ttcol>{heading}</ttcol><c>id</c><c>{answer}</c></texttable>"
