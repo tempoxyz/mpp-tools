@@ -328,7 +328,7 @@
       "successRef": "protocol.schema.json#/$defs/SessionSettleNodeOutput",
       "errorTypes": ["verification_error"],
       "comparison": "exact",
-      "description": "Simulate settlement or closure signature checks, or measure mined payouts and simulate withdrawal at the grace deadline on a funded local channel."
+      "description": "Check server voucher signer roles, simulate settlement or closure signature checks, or measure mined payouts and simulate withdrawal at the grace deadline on a funded local channel."
     },
     "tempo.session.top_up_node": {
       "category": "vector",

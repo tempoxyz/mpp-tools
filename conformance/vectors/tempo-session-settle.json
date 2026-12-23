@@ -69,6 +69,14 @@
       "adapters": ["typescript"],
       "input": { "action": "settleDeltas" },
       "expected": { "ok": true, "value": { "transfers": ["12", "25"], "settled": ["12", "37"], "refund": "63" } }
+    },
+    {
+      "name": "voucher_signer_roles",
+      "description": "Open channels with the zero signer and a distinct delegate. Reject a forged signer claim and then a wrong signature before accepting the payer on the first and the delegate on the second. Check each receipt charged only once on retry.",
+      "tags": ["tempo", "session", "signer"],
+      "adapters": ["typescript"],
+      "input": { "action": "voucherSigners" },
+      "expected": { "ok": true, "value": [402, 402, 200, 402, 402, 200] }
     }
   ]
 }
