@@ -500,6 +500,13 @@ class ReportTests(unittest.TestCase):
                 start = {"name": "start", "path": "/start", "redirect_to": f"/a{character}b"}
                 self.assertEqual(mode_of(start, {"/start": start, path: landing}), "ordinary")
 
+    def test_relative_redirect_from_empty_segment_is_uncertain(self) -> None:
+        start = flow_case({"name": "r", "path": "/a//via", "redirect_to": "landing"})
+        landing = flow_case({"name": "f", "path": "/a//landing"})
+        uncertain: list[str] = []
+        first_challenge_case(start, {"/a//via": start, "/a//landing": landing}, uncertain=uncertain)
+        self.assertTrue(uncertain)
+
     def test_unmodeled_redirect_is_not_reference_server_evidence(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             flows = Path(directory) / "flows.json"

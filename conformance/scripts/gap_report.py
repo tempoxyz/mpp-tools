@@ -877,6 +877,9 @@ def requirements_from_xml(
         def presence_label(cell: ET.Element) -> bool:
             return normalize(read_cell(cell)[1]).rstrip("?: ").strip() == "REQUIRED"
 
+        answer = re.compile(
+            r"^(yes|true|required|mandatory|no|false|optional)(?:$| (?:if|when|for|unless|except) | ?[;,(.:/\u2013\u2014-])",
+        )
         starts: dict[ET.Element, int] = {}
 
         def bounds(cell: ET.Element) -> tuple[int, int]:
@@ -917,9 +920,11 @@ def requirements_from_xml(
                     starts = column_starts(physical_rows)
                     overlaps = interval_lookup(bounds(cell) for cell in captions)
                     boolean_answers = any(
-                        overlaps(*bounds(cell)) and presence_value(cell) in {"yes", "no", "true", "false"}
+                        overlaps(*bounds(cell))
+                        and (token := answer.match(presence_value(cell))) is not None
+                        and token[1] in {"yes", "no", "true", "false"}
                         for row in rows
-                        if row is not first
+                        if row and row is not first and parents[parents[row[0]]].tag != "tfoot"
                         for cell in row
                     )
                 if (caption == "Field" and boolean_answers) or (
@@ -938,7 +943,7 @@ def requirements_from_xml(
         labels: set[ET.Element] = set()
         affirmative: set[ET.Element] = set()
         negative: set[ET.Element] = set()
-        if include_tables and len(headings) > 1:
+        if include_tables and headings:
             candidates = [h for h in headings if presence_label(h)]
             if candidates:
                 positive_tokens = {"yes", "true", "required", "mandatory"}
@@ -979,10 +984,7 @@ def requirements_from_xml(
                         value = "no"
                     # Keep the qualifier in the text. A negative with an exception
                     # ("no unless signed") still imposes a conditional obligation.
-                    if match := re.match(
-                        r"^(yes|true|required|mandatory|no|false|optional)(?: (?:if|when|for|unless|except) | ?[;,(.:/\u2013\u2014-])",
-                        value,
-                    ):
+                    if match := answer.match(value):
                         # A later affirmative branch can qualify an initial negative:
                         # "no for guests; yes for members".
                         later_positive = re.search(
@@ -2435,6 +2437,7 @@ def answering_case(
         if (
             raw_target.startswith("//")
             or "//" in split.path
+            or ("//" in path and not split.path.startswith("/"))
             or any(not ("!" <= char <= "~") or char in "\\%" for char in raw_target)
         ):
             # Unknown is not evidence of a server-only flow.

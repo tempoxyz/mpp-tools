@@ -438,6 +438,32 @@ class MandatoryTests(unittest.TestCase):
             rules = self.extract_body(body)
             self.assertEqual([r.text for r in rules if "REQUIRED" in r.keywords], ["id | yes"])
 
+    def test_single_presence_heading(self) -> None:
+        for body in (
+            "<table><thead><tr><th>REQUIRED</th></tr></thead>"
+            "<tbody><tr><td>yes</td></tr><tr><td>no</td></tr></tbody></table>",
+            "<texttable><ttcol>REQUIRED</ttcol><c>yes</c><c>no</c></texttable>",
+        ):
+            with self.subTest(body=body):
+                self.assertEqual([r.text for r in self.extract_body(body)], ["yes"])
+
+    def test_footer_boolean_cannot_turn_a_field_into_a_caption(self) -> None:
+        body = (
+            "<table><tbody><tr><td>Field</td><td>REQUIRED</td></tr><tr><td>memo</td><td>optional</td></tr></tbody>"
+            "<tfoot><tr><td>Complete</td><td>yes</td></tr></tfoot></table>"
+        )
+        self.assertEqual([r.text for r in self.extract_body(body)], ["Field | REQUIRED"])
+
+    def test_unmarked_caption_with_qualified_booleans(self) -> None:
+        for yes, no in (("yes.", "no."), ("true if signed", "false for guests"), ("Yes, if signed", "No (optional)")):
+            body = (
+                "<table><tbody><tr><td>Field</td><td>REQUIRED</td></tr>"
+                f"<tr><td>proof</td><td>{yes}</td></tr>"
+                f"<tr><td>memo</td><td>{no}</td></tr></tbody></table>"
+            )
+            with self.subTest(yes=yes):
+                self.assertEqual([r.text for r in self.extract_body(body)], [f"proof | {yes}"])
+
     def test_unmarked_caption_with_code_booleans(self) -> None:
         body = (
             "<table><tbody><tr><td>Field</td><td>REQUIRED</td></tr>"
