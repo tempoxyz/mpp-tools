@@ -206,7 +206,7 @@ async function verifyStripeExternalIdBinding(input: {
 		realm,
 		secretKey,
 		methods: [
-			stripe.charge({
+			stripe.spt({
 				amount: String(input.request.amount ?? '0'),
 				client: {
 					paymentIntents: {
@@ -249,7 +249,7 @@ async function verifyStripeExternalIdBinding(input: {
 	const credential = Credential.from({ challenge, payload: input.payload })
 
 	try {
-		const receipt = await mppx.verifyCredential(credential)
+		const receipt = await mppx.broadcastCredential(credential)
 		return {
 			ok: true,
 			receipt: {
@@ -354,7 +354,7 @@ async function authorizeStripeCharge(input: StripeAuthorizeInput): Promise<Adapt
 		},
 	}
 	const server = Mppx.create({
-		methods: [stripe.charge({
+		methods: [stripe.spt({
 			client: provider as never, currency: 'usd', decimals: 0,
 			networkId: 'profile_test', paymentMethodTypes: ['card', 'link'],
 		})],
@@ -442,19 +442,16 @@ async function verifyStripeCharge(input: StripeChargeVerifyInput): Promise<Adapt
 			},
 		},
 	}
-	const connect = input.connect
-		? {
-				...input.connect,
-				...(input.connect.transferData
-					? { transferData: { ...input.connect.transferData, destination: input.connect.transferData.destination as string } }
-					: {}),
-			}
-		: undefined
+	const { transferData, ...settings } = input.connect ?? {}
+	const connect = input.connect && {
+		...settings,
+		...(transferData ? { transferData: { ...transferData, destination: transferData.destination as string } } : {}),
+	}
 	const mppx = Mppx.create({
 		realm,
 		secretKey,
 		methods: [
-			stripe.charge({
+			stripe.spt({
 				amount: request.amount,
 				client: client as never,
 				...(connect ? { connect } : {}),
@@ -717,7 +714,7 @@ async function chargeRaceNode(input: TempoChargeRaceNodeInput): Promise<AdapterR
 	const store = Store.memory()
 	const instance = () => {
 		const charge = tempo.charge({
-			getClient, store, chainId: 1337, currency: '0x20c0000000000000000000000000000000000000',
+			getClient, store, chainId: 1337, currencies: ['0x20c0000000000000000000000000000000000000'],
 			recipient: input.recipient, decimals: 6, supportedModes: [input.mode],
 		})
 		const server = Mppx.create({ methods: [charge], realm: 'shop.example', secretKey: 'synthetic-conformance-local-test-only' })
@@ -886,13 +883,13 @@ async function verifyWithFakeTempoRpc(
 			store,
 		})
 		// Newer mppx returns the configured method group (one method per currency).
-		const method = Array.isArray(charge) ? charge[0] : charge
+		const [method] = charge
 		const { challenge: challengeData, payload, source } = credentialInput
 		const challenge = Challenge.from(challengeData)
 		const credential = Credential.from({ challenge, payload, ...(source === undefined ? {} : { source }) })
 		let result: AdapterResponse
 		try {
-			const receipt = await method.verify({ credential, request: challengeData.request } as never)
+			const receipt = await method.broadcast({ credential, request: challengeData.request } as never)
 			result = adapterSuccess({ status: receipt.status, reference: receipt.reference })
 		} catch (err) {
 			result = adapterError(err instanceof Error ? err.message : String(err), 'verification_error')
@@ -1012,7 +1009,7 @@ async function subscriptionActivation({ subscriptionId }: { subscriptionId: stri
 	let activations = 0
 	const store = Store.memory()
 	const method = tempo.subscription({
-		getClient, store, recipient, currency, decimals: 6, chainId: 42431, requireCredential: true,
+		getClient, store, recipient, currencies: [currency], decimals: 6, chainId: 42431, requireCredential: true,
 		resolve: () => ({ key: 'lookup', accessKey }),
 		async activate({ request, source }) {
 			activations++
@@ -1496,7 +1493,7 @@ async function mcpChoice({ supported }: McpChoice): Promise<AdapterResponse> {
 		},
 	})
 	const seller = <name extends string>(name: name) => Method.toServer(base(name), {
-		async verify() {
+		async broadcast() {
 			events.push('verify:' + name)
 			return Receipt.from({ method: name, status: 'success', reference: 'sample', timestamp: '2026-01-01T00:00:00Z' })
 		},
@@ -1958,7 +1955,7 @@ async function subscriptionReuse(end: SubscriptionEnd): Promise<AdapterResponse>
 	const events: string[] = []
 	let identity = 'owner'
 	const method = tempo.subscription({
-		store, recipient, currency, chainId: 42431, decimals: 6,
+		store, recipient, currencies: [currency], chainId: 42431, decimals: 6,
 		// Stand in for the application's authenticated session, not a client-supplied ID.
 		resolve: () => ({ key: identity }),
 		async renew({ subscription, periodIndex }) {
@@ -2104,7 +2101,7 @@ async function mcpSequence({ method }: { method: string }): Promise<AdapterRespo
 			},
 		}),
 		{
-			async verify({ credential }) {
+			async broadcast({ credential }) {
 				verified.push(credential.payload.approved)
 				if (!credential.payload.approved) throw new Errors.VerificationFailedError({ reason: 'declined' })
 				return Receipt.from({
@@ -2272,7 +2269,7 @@ async function discoveryPricing(input: DiscoveryPricing): Promise<AdapterRespons
 		},
 	})
 	const seller = Method.toServer(base, {
-		async verify({ credential }) {
+		async broadcast({ credential }) {
 			events.push('verify:' + credential.challenge.request.amount)
 			return Receipt.from({ method: 'tempo', status: 'success', reference: 'sample', timestamp: '2026-01-01T00:00:00Z' })
 		},
@@ -2422,7 +2419,7 @@ async function mcpRace({ method }: { method: string }): Promise<AdapterResponse>
 	}
 	const secretKey = 'synthetic-conformance-local-test-only'
 	const server = Mppx.create({
-		methods: [stripe.charge({
+		methods: [stripe.spt({
 			client: client as never, currency: 'usd', networkId: 'conformance', decimals: 0, paymentMethodTypes: ['card'],
 		})],
 		realm: 'shop.example', secretKey, transport: Transport.mcp(),
@@ -2651,13 +2648,9 @@ async function runAdapterRequest(request: { op: string; input: unknown }): Promi
 	}
 	if (request.op === 'tempo.session.channel_id') {
 		try {
-			const { Session, SessionLegacy } = await import('mppx/tempo')
-			if ((request.input as { sessionProtocol?: string }).sessionProtocol === 'v1') {
-				const legacy = SessionLegacy.Session.Channel.computeId
-				const { payer, payee, token, salt, authorizedSigner, escrow, chainId } = request.input as
-					Omit<Parameters<typeof legacy>[0], 'escrowContract'> & { escrow: Hex }
-				return adapterSuccess(legacy({ payer, payee, token, salt, authorizedSigner, escrowContract: escrow, chainId }))
-			}
+			const { Session } = await import('mppx/tempo')
+			if ((request.input as { sessionProtocol?: string }).sessionProtocol === 'v1')
+				return adapterError('Legacy channel IDs are not supported by mppx', 'format_error')
 			const compute = Session.Precompile.Channel.computeId
 			return adapterSuccess(compute(request.input as Parameters<typeof compute>[0]))
 		} catch {

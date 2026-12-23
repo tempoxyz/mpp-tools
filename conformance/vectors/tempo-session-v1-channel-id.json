@@ -14,7 +14,7 @@
         "tempo"
       ],
       "adapters": [
-        "typescript"
+        "rust"
       ],
       "input": {
         "sessionProtocol": "v1",
@@ -39,7 +39,7 @@
         "tempo"
       ],
       "adapters": [
-        "typescript"
+        "rust"
       ],
       "input": {
         "sessionProtocol": "v1",
@@ -64,7 +64,7 @@
         "tempo"
       ],
       "adapters": [
-        "typescript"
+        "rust"
       ],
       "input": {
         "sessionProtocol": "v1",
@@ -89,7 +89,7 @@
         "tempo"
       ],
       "adapters": [
-        "typescript"
+        "rust"
       ],
       "input": {
         "sessionProtocol": "v1",
@@ -114,7 +114,7 @@
         "tempo"
       ],
       "adapters": [
-        "typescript"
+        "rust"
       ],
       "input": {
         "sessionProtocol": "v1",
@@ -139,7 +139,7 @@
         "tempo"
       ],
       "adapters": [
-        "typescript"
+        "rust"
       ],
       "input": {
         "sessionProtocol": "v1",
@@ -164,7 +164,7 @@
         "tempo"
       ],
       "adapters": [
-        "typescript"
+        "rust"
       ],
       "input": {
         "sessionProtocol": "v1",
@@ -189,7 +189,7 @@
         "tempo"
       ],
       "adapters": [
-        "typescript"
+        "rust"
       ],
       "input": {
         "sessionProtocol": "v1",

@@ -147,6 +147,7 @@
       "tempo-session#channel-state:f2faf254"
     ],
     "vectors/tempo-session-top-up.json#top_up_once": [
+      "tempo-session#channel-descriptor:8ac63671",
       "tempo-session#topup:0dc6b5d4",
       "tempo-session#client-requirements:63fd8bff",
       "tempo-session#topup-payload:table:a07c265fa3f6",
@@ -159,6 +160,9 @@
       "tempo-session#client-requirements:4116fb5e",
       "tempo-session#example:45c190e2",
       "tempo-session#contract-functions:237cb5f2"
+    ],
+    "vectors/tempo-session.json#uint96_session_amounts": [
+      "tempo-session#channel-descriptor:8ac63671"
     ],
     "vectors/tempo-session.json#select_supported_session_protocol": [
       "tempo-session#protocol-versions:2d0d1e90"
@@ -218,6 +222,7 @@
       "tempo-session#client-requirements:63fd8bff"
     ],
     "vectors/tempo-session-access.json#channel_caller_roles": [
+      "tempo-session#channel-descriptor:8ac63671",
       "tempo-session#grace-period-rationale:6e00234a",
       "tempo-session#open-payload:4fe97580",
       "tempo-session#open-payload:cb5c939a",
@@ -435,6 +440,7 @@
       "tempo-session#contract-functions:237cb5f2"
     ],
     "vectors/tempo-session-top-up.json#server_funded_fees": [
+      "tempo-session#server-requirements:183826de",
       "tempo-session#server-requirements:f0611db0"
     ],
     "vectors/tempo-session-open.json#verify_default_operator": [
