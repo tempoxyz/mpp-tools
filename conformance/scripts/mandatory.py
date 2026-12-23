@@ -478,7 +478,9 @@ def rule_context(
                     continue
                 # Under an existing heading a lowercase wire name such as
                 # "name" can itself be styled as a row header.
-                if has_layout and (not fields or all(read_cell(c)[1].islower() for c in fields)):
+                if has_layout and not any(
+                    c.tag == "th" and not presence_label(c) and read_cell(c)[1].istitle() for c in cells
+                ):
                     continue
                 if not marked_caption(cells) and (has_layout or not any(caption_field(c) for c in fields)):
                     continue
@@ -591,8 +593,11 @@ def rule_context(
                         # A later advisory cancels an exception in the same clause.
                         # Scan each word once, even when "unless" repeats.
                         exception = False
-                        for token in re.finditer(r"[,;.]|\b(?:unless|except|may|should|optional|recommended)\b", value):
-                            if token[0] in ",;.":
+                        # A relative clause describes the excepted group, not permission to omit the field.
+                        for token in re.finditer(
+                            r"[,;.]|\b(?:unless|except|that|who|which|may|should|optional|recommended)\b", value
+                        ):
+                            if token[0] in {",", ";", ".", "that", "who", "which"}:
                                 if exception:
                                     break
                             else:
@@ -625,6 +630,8 @@ def rule_context(
 
                 overlaps_value = interval_lookup(values)
                 labels.update(h for h in candidates if overlaps_value(*bounds(h)))
+                # Explicit questions also govern columns with only conditional answers.
+                labels.update(h for h in candidates if read_cell(h)[1].rstrip().endswith("?"))
                 overlaps_label = interval_lookup(bounds(h) for h in labels)
                 affirmative.update(cell for cell, span in positives.items() if overlaps_label(*span))
                 negative.update(cell for cell, span in negatives.items() if overlaps_label(*span))
@@ -638,8 +645,6 @@ def rule_context(
                     for cell, (left, right) in other.items()
                     if (left > 0 or overlaps_label(0, 1) or trailing_field >= right) and overlaps_label(left, right)
                 )
-                # A question is not an obligation, even without a single Boolean answer.
-                labels.update(h for h in candidates if read_cell(h)[1].rstrip().endswith("?"))
             all_labels.update(labels)
             title = gap.normalize(" | ".join(read_cell(c)[0] for c in headings))
             prose = " ".join(heading_prose(cell, cell in labels) for cell in headings)

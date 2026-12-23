@@ -435,6 +435,8 @@ def parse_xml(document: str, comments: list[str] | None = None, *, keep_referenc
         parser.CommentHandler = comments.append
     parser.SetParamEntityParsing(xml.parsers.expat.XML_PARAM_ENTITY_PARSING_NEVER)
 
+    synthetic: set[ET.Element] = set()
+
     def external(context: str | None, base: str | None, system: str | None, public: str | None) -> int:
         # Preserve citation identity for the audit without loading external data.
         if keep_references and context:
@@ -442,7 +444,7 @@ def parse_xml(document: str, comments: list[str] | None = None, *, keep_referenc
             # Any of them can be cited; their order is unspecified.
             for anchor in sorted(context.split("\f")):
                 builder.start("reference", {"anchor": anchor, "target": system or "", "public": public or ""})
-                builder.end("reference")
+                synthetic.add(builder.end("reference"))
         return 1
 
     parser.ExternalEntityRefHandler = external
@@ -454,7 +456,14 @@ def parse_xml(document: str, comments: list[str] | None = None, *, keep_referenc
         parser.Parse(document.encode("utf-8"), True)
     except xml.parsers.expat.ExpatError as error:
         raise ValueError(f"cannot parse kramdown-rfc output: {error}") from None
-    return builder.close()
+    root = builder.close()
+    if synthetic:
+        # Entity names are fallback citation targets, not explicit XML anchors.
+        explicit = {node.get("anchor") for node in root.iter() if node not in synthetic}
+        for node in synthetic:
+            if node.get("anchor") in explicit:
+                del node.attrib["anchor"]
+    return root
 
 
 def is_element(node: ET.Element) -> bool:
@@ -1897,6 +1906,13 @@ def answering_case(
             return flow_case if charge_request_fits(request) else None
         try:
             split = urllib.parse.urlsplit(target)
+            # WHATWG treats percent-encoded dots as dots only in complete dot segments.
+            segments = split.path.split("/")
+            for index, segment in enumerate(segments):
+                dots = segment.lower().replace("%2e", ".")
+                if dots in {".", ".."}:
+                    segments[index] = dots
+            split = split._replace(path="/".join(segments))
         except ValueError:
             split = None
         # Only the two server listeners are predictable. An invalid port
@@ -1911,7 +1927,7 @@ def answering_case(
             or "//" in split.path
             or ("//" in path and not split.path.startswith("/"))
             or "%" in split.path
-            or any(not ("!" <= char <= "~") or char == "\\" for char in target)
+            or any(not ("!" <= char <= "~") or char == "\\" for char in re.split(r"[?#]", target, maxsplit=1)[0])
         ):
             if uncertain is not None:
                 uncertain.append("cannot determine adapter participation for this redirect")

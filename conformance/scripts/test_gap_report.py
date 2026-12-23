@@ -515,8 +515,16 @@ class ReportTests(unittest.TestCase):
                 self.assertEqual(mode_of(start, {"/;landing": {"name": "paid", "path": "/;landing"}}), "ordinary")
 
     def test_escaped_query_does_not_change_redirect_path(self) -> None:
-        start = {"name": "start", "path": "/start", "redirect_to": "/paid?tag=a%20b"}
-        self.assertEqual(mode_of(start, {"/paid": {"name": "paid", "path": "/paid"}}), "ordinary")
+        for suffix in ("?tag=a%20b", "?note=hello world", "#two words", "?note=café", r"?tag=a\b"):
+            start = {"name": "start", "path": "/start", "redirect_to": "/paid" + suffix}
+            with self.subTest(suffix=suffix):
+                self.assertEqual(mode_of(start, {"/paid": {"name": "paid", "path": "/paid"}}), "ordinary")
+
+    def test_redirect_resolves_encoded_dot_segments(self) -> None:
+        for target in ("%2e/paid", "/a/%2E%2e/paid", "/a/.%2e/paid", "/a/%2E./paid"):
+            start = {"name": "start", "path": "/start", "redirect_to": target}
+            with self.subTest(target=target):
+                self.assertEqual(mode_of(start, {"/paid": {"name": "paid", "path": "/paid"}}), "ordinary")
 
     def test_redirect_empty_parameter_can_expose_a_dot_segment(self) -> None:
         for target, landing in (("..;", "/"), (".;", "/a/"), ("../..;?x=1", "/")):
@@ -732,7 +740,7 @@ class ReportTests(unittest.TestCase):
 
     def test_redirect_targets_whatwg_resolves_differently_are_not_followed(self) -> None:
         landing = {"name": "l", "path": "/charge/landing"}
-        for target in ("///charge/landing", "landing//x", "\\charge\\landing", "%2e/landing", " /charge/landing"):
+        for target in ("///charge/landing", "landing//x", "\\charge\\landing", " /charge/landing"):
             case = {"name": "r", "path": "/charge/r", "redirect_to": target}
             cases = {"/charge/r": case, "/charge/landing": landing, "/charge/landing/x": landing}
             with self.subTest(target=target):

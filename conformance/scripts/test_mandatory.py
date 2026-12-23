@@ -428,6 +428,7 @@ class MandatoryTests(unittest.TestCase):
             "optional when public, required when private",
             "false if anonymous but true if signed",
             "No, except for signed requests",
+            "No, except for proxies that MAY cache responses",
             "optional (except when renewed)",
             "false for guests except administrators",
         ):
@@ -442,7 +443,7 @@ class MandatoryTests(unittest.TestCase):
                 with self.subTest(body=body):
                     rules = self.extract_body(body)
                     self.assertEqual([r.text for r in rules], [f"proof | {clause}"])
-                    self.assertEqual(rules[0].keywords, ["REQUIRED"])
+                    self.assertEqual(rules[0].keywords, ["MAY", "REQUIRED"] if "MAY" in clause else ["REQUIRED"])
 
     def test_punctuated_presence_in_body_headers(self) -> None:
         for positive, negative in (
@@ -783,6 +784,34 @@ class MandatoryTests(unittest.TestCase):
             "<tr><td>memo</td><td>no</td></tr></tbody></table>"
         )
         self.assertEqual([r.text for r in self.extract_body(body)], ["name | REQUIRED"])
+
+    def test_replacement_heading_can_use_a_draft_specific_name(self) -> None:
+        body = (
+            "<table><thead><tr><th>Field</th><th>REQUIRED</th></tr></thead>"
+            "<tbody><tr><td>id</td><td>yes</td></tr>"
+            "<tr><th>REQUIRED</th><th>Extension</th></tr>"
+            "<tr><td>yes</td><td>proof</td></tr><tr><td>no</td><td>memo</td></tr></tbody></table>"
+        )
+        self.assertEqual([r.text for r in self.extract_body(body)], ["id | yes", "yes | proof"])
+
+    def test_question_with_only_conditional_answers(self) -> None:
+        body = (
+            "<table><thead><tr><th>Field</th><th>REQUIRED?</th></tr></thead>"
+            "<tbody><tr><td>proof</td><td>only when signed</td></tr></tbody></table>"
+        )
+        self.assertEqual([r.text for r in self.extract_body(body)], ["proof | only when signed"])
+
+    def test_local_anchor_takes_precedence_over_an_entity_alias(self) -> None:
+        xml = (
+            '<?xml version="1.0"?><!DOCTYPE rfc [<!ENTITY policy SYSTEM "external"><!ENTITY link "&policy;">]>'
+            '<rfc><middle><section anchor="use"><t>Clients MUST use <xref target="link"/>.</t></section>'
+            '<section anchor="link"><t>{}</t></section></middle><back><references>&link;</references></back></rfc>'
+        )
+        keys = {
+            requirements_from_xml(xml.format(text), "", "draft.md", "example", context_factory=rule_context)[0][0].key
+            for text in ("one", "two")
+        }
+        self.assertEqual(len(keys), 2)
 
     def test_caption_changes_apply_only_to_following_rows(self) -> None:
         body = (
