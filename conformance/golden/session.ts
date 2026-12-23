@@ -621,6 +621,11 @@ async function devClient(rpcUrl: string, reads?: Set<string>) {
 			retryCount: 0, fetchOptions: { redirect: 'error' },
 			onFetchRequest: reads && (async request => {
 				const { method, params } = await request.clone().json()
+				if (method === 'eth_sendRawTransaction' || method === 'eth_sendRawTransactionSync') {
+					// Do not count preflight reads as post-broadcast verification.
+					reads.clear()
+					reads.add('broadcast')
+				}
 				if (method === 'eth_call' && params[0].to?.toLowerCase() === Session.Precompile.Constants.tip20ChannelEscrow.toLowerCase())
 					reads.add(params[0].data.toLowerCase())
 			}),
@@ -743,10 +748,11 @@ async function fundedSession(rpcUrl: string, key: Hex, mode: 'standard' | 'check
 		},
 	}
 	const getClient = () => client
+	const memory = Store.memory()
 	const serverClient = reads ? await devClient(rpcUrl, reads) : client
 	const method = serverTempo.session({
 		account: recipient, recipient: recipient.address, chainId: client.chain.id,
-		...(sponsor ? { feePayer: feeSigner } : {}), ...(operator ? { operator } : {}), currencies: [token], getClient: () => serverClient, store: Store.memory(),
+		...(sponsor ? { feePayer: feeSigner } : {}), ...(operator ? { operator } : {}), currencies: [token], getClient: () => serverClient, store: memory,
 	})
 	const server = Mppx.create({ methods: [method], realm: 'example.com', secretKey: crypto.randomUUID() })
 	const route = server.tempo.session({ amount: '0.00001', unitType: 'item', suggestedDeposit: '0.0001' })
@@ -890,7 +896,7 @@ async function fundedSession(rpcUrl: string, key: Hex, mode: 'standard' | 'check
 		if (stale.status !== 402) throw new Error('Expected stale voucher rejection')
 		await checkSessionProblem(stale.challenge)
 	}
-	return { signatureCount: () => signatures, decoded, refusedFields, balance, budget, client, account, recipient, buyer, route, request, challenge, first, open: { ...open, descriptor: open.descriptor } }
+	return { channels: ChannelStore.fromStore(memory), signatureCount: () => signatures, decoded, refusedFields, balance, budget, client, account, recipient, buyer, route, request, challenge, first, open: { ...open, descriptor: open.descriptor } }
 }
 
 // Exercise the real session manager and server in process. Only the loopback node sees transactions.
@@ -953,8 +959,15 @@ async function streamTopUp(rpcUrl: string, key: Hex) {
 export async function sessionTopUp({ rpcUrl, stream, feePayer }: { rpcUrl: string; stream?: boolean; feePayer?: boolean }, key: Hex) {
 	if (stream && feePayer) throw new Error('Use one top-up mode')
 	if (stream) return streamTopUp(rpcUrl, key)
-	const { signatureCount, client, account, recipient, balance, budget, buyer, route, request, challenge, first, open } =
-		await fundedSession(rpcUrl, key, feePayer ? 'sponsor' : 'standard')
+	const reads = new Set<string>()
+	const { channels, signatureCount, client, account, recipient, balance, budget, buyer, route, request, challenge, first, open } =
+		await fundedSession(rpcUrl, key, feePayer ? 'sponsor' : 'standard', undefined, reads)
+	const checkBalance = async (deposit: bigint) => {
+		const channel = await channels.getChannel(open.channelId as Hex)
+		if (!channel || channel.finalized || channel.deposit !== deposit || channel.settledOnChain !== 0n || channel.spent !== 10n)
+			throw new Error('Unexpected server balance for top-up')
+	}
+	await checkBalance(100n)
 	const openingSignatures = signatureCount()
 	const remaining = feePayer ? await balance(recipient.address) : 0n
 	if (feePayer && (remaining <= 0n || remaining >= budget || budget - await balance(account.address) !== 100n ||
@@ -1002,6 +1015,8 @@ export async function sessionTopUp({ rpcUrl, stream, feePayer }: { rpcUrl: strin
 	if (feePayer && await balance(recipient.address) !== remaining)
 		throw new Error('Refused top-up spent sponsor funds')
 	if (feePayer && signatureCount() !== openingSignatures) throw new Error('Refused top-up reached the fee signer')
+	await checkBalance(100n)
+	reads.clear()
 	const result = await route(request(top))
 	if (feePayer && signatureCount() === openingSignatures) throw new Error('Expected a sponsored top-up signature')
 	if (result.status !== 200) throw new Error('Expected top-up acceptance')
@@ -1010,6 +1025,10 @@ export async function sessionTopUp({ rpcUrl, stream, feePayer }: { rpcUrl: strin
 	const receipt = Session.Precompile.Protocol.deserializeSessionReceipt(response.headers.get('Payment-Receipt') ?? '')
 	if (receipt.status !== 'success' || receipt.channelId !== open.channelId || receipt.challengeId !== next.id)
 		throw new Error('Unexpected top-up receipt')
+	const stateCall = toFunctionSelector('getChannelState(bytes32)') + open.channelId.slice(2).toLowerCase()
+	if (!reads.has('broadcast') || !reads.has(stateCall))
+		throw new Error('Expected server escrow readback after top-up')
+	await checkBalance(117n)
 	deposits.push(await read())
 	if (feePayer) {
 		const after = await balance(recipient.address)
