@@ -280,7 +280,9 @@ codes, absence of Receipts on errors, verification calls, and the result
 metadata. Replace the returned Receipt’s Challenge ID with a boolean
 comparison to the fulfilled Challenge.
 
-`mcp.payment.race` is an optional server vector. Race two copies of one
+`mcp.payment.race` is an optional server vector. Before racing, try an unknown
+ID and a correctly signed but expired Challenge. Return the problem type
+URIs as `unknown` and `expired`; neither may settle. Race two copies of one
 Stripe Credential on one route, then replay it after both calls finish.
 Simulate Stripe idempotency by marking repeated keys as replayed. Sort
 the two race outcomes lexicographically (`paid` before `refused`) before

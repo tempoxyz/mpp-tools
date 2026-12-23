@@ -150,8 +150,10 @@
       }
     },
     "McpRaceOutput": {
-      "type": "object", "required": ["race", "replay", "handled", "settlements"], "additionalProperties": false,
+      "type": "object", "required": ["race", "unknown", "expired", "replay", "handled", "settlements"], "additionalProperties": false,
       "properties": {
+        "unknown": { "type": "string", "minLength": 1 },
+        "expired": { "type": "string", "minLength": 1 },
         "race": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "enum": ["paid", "refused"] } },
         "replay": { "enum": ["paid", "refused"] },
         "handled": { "type": "integer", "minimum": 0 },
