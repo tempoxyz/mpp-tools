@@ -1117,12 +1117,14 @@ async def session_access(data: dict, key: str) -> dict:
             raise ValueError("Simulation changed channel")
         grace_call = {"to": protocol.ESCROW_ADDRESS, "data": "0x" + _abi.SELECTORS["CLOSE_GRACE_PERIOD"].hex()}
         grace = int(await _chain._rpc(url, "eth_call", [grace_call, "latest"], client), 16)
+        if grace != 900:
+            raise ValueError("Expected the documented 900-second dev escrow grace period")
         tx = await _chain.request_close_on_chain(
             url, TempoAccount.from_key(key), descriptor, fee_token=descriptor.token, client=client
         )
         await _chain.wait_for_successful_receipt(url, tx, client=client)
         pending = await _chain.get_channel_state(url, cid, client=client)
-        if pending.close_requested_at <= 0 or grace <= 0:
+        if pending.close_requested_at <= 0:
             raise ValueError("Expected a pending close")
         deadline = pending.close_requested_at + grace
         # Both functions take just the descriptor. Replace the selector, not the arguments.

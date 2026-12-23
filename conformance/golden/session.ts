@@ -1275,10 +1275,11 @@ export async function sessionAccess({ rpcUrl }: { rpcUrl: string }, key: Hex) {
 	if (after.settled !== before.settled || after.deposit !== before.deposit || after.closeRequestedAt !== before.closeRequestedAt)
 		throw new Error('Simulation changed channel')
 	const grace = await readContract(client, { address, abi, functionName: 'CLOSE_GRACE_PERIOD' })
+	if (grace !== 900n) throw new Error('Expected the documented 900-second dev escrow grace period')
 	const tx = await Chain.requestCloseOnChain(client, descriptor, address, { account, feeToken: descriptor.token })
 	await Chain.waitForSuccessfulReceipt(client, tx)
 	const pending = await Chain.getChannelState(client, channelId)
-	if (pending.closeRequestedAt <= 0 || grace <= 0n) throw new Error('Expected a pending close')
+	if (pending.closeRequestedAt <= 0) throw new Error('Expected a pending close')
 	const deadline = BigInt(pending.closeRequestedAt) + grace
 	// Override time only for each eth_call; never advance the shared dev chain.
 	const withdraw = (time: bigint) => check(caller => simulateContract(client, {

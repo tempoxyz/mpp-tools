@@ -216,6 +216,7 @@
       "tempo-session#client-requirements:63fd8bff"
     ],
     "vectors/tempo-session-access.json#channel_caller_roles": [
+      "tempo-session#grace-period-rationale:6e00234a",
       "tempo-session#open-payload:4fe97580",
       "tempo-session#open-payload:cb5c939a",
       "tempo-session#close-payload:5046fc3f",
