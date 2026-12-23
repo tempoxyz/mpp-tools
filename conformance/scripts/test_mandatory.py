@@ -123,7 +123,8 @@ class MandatoryTests(unittest.TestCase):
                 rules = self.extract_body(self.TABLE.replace("Yes", answer))
                 rows = audit(rules, [], Ledger(vectors={}), {})
                 self.assertEqual(len(rows), int(answer not in {"No", "OPTIONAL"}))
-        self.assertEqual(self.extract_body("<texttable><ttcol>Code</ttcol><c>402</c></texttable>"), [])
+        link = '<eref target="https://example.com/status">402</eref>'
+        self.assertEqual(self.extract_body(f"<texttable><ttcol>Code</ttcol><c>{link}</c></texttable>"), [])
 
     def test_unsupported_tables_stop_at_the_source(self) -> None:
         for old, new in (
@@ -143,6 +144,8 @@ class MandatoryTests(unittest.TestCase):
                 self.extract_body("<?line 42?>" + self.TABLE.replace(old, new))
 
     def test_changed_presence_column_is_not_a_reference_table(self) -> None:
+        with self.assertRaisesRegex(ValueError, "unsupported mandatory table"):
+            self.extract_body("<texttable><ttcol>Flag</ttcol><c>Mandatory</c></texttable>")
         for heading, answer in (("Presence", "Y"), ("Mandatory", "Mandatory"), ("Flag", "Required for v2")):
             with self.subTest(heading=heading), self.assertRaisesRegex(ValueError, "unsupported mandatory table"):
                 self.extract_body(self.TABLE.replace("Required", heading).replace("Yes", answer))

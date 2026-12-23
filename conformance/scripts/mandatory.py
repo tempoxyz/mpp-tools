@@ -23,7 +23,7 @@ DRAFTS = frozenset({"core", "intent-charge", "tempo-charge", "tempo-session", "s
 MANDATORY = {"MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT"}
 RULE_COLUMNS = ["Field", "Type", "Required", "Description"]
 PRESENCE = {"Yes": True, "REQUIRED": True, "REQUIRED for v2": True, "No": False, "OPTIONAL": False}
-PRESENCE_MARKERS = {answer.casefold() for answer in PRESENCE} | {"m"}
+PRESENCE_MARKERS = {answer.casefold() for answer in PRESENCE} | {"mandatory", "m"}
 LEDGER = Path(__file__).resolve().parents[1] / "mandatory.json"
 
 
@@ -336,7 +336,7 @@ def rule_context(
             or list(table) != headers + cells
             or (table.text or "").strip()
             or any((child.tail or "").strip() for child in table)
-            or any(n is not c and n.tag not in {"spanx", "strong", "bcp14", "xref"} for c in table for n in c.iter())
+            or any(n is not c and n.tag not in gap.SPAN_TAGS for c in table for n in c.iter())
         ):
             raise error
         if names != RULE_COLUMNS:
