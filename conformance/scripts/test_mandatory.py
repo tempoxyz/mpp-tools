@@ -460,6 +460,45 @@ class MandatoryTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unknown fixture references"):
             audit(revised, [Claim("case", [original.key], flow_mode="raw_http")], Ledger(vectors={}), {})
 
+    def test_fragment_link_tracks_local_content(self) -> None:
+        for target in ("#validation", "#valid%61tion", "#validation%20rules"):
+            anchor = "validation rules" if "%20" in target else "validation"
+            body = (
+                f'<section anchor="use"><t>Clients MUST follow <eref target="{target}">rules</eref>.</t></section>'
+                f'<section anchor="{anchor}"><t>{{}}</t></section>'
+            )
+            with self.subTest(target=target):
+                self.assertNotEqual(
+                    self.extract_body(body.format("one"))[0].key, self.extract_body(body.format("two"))[0].key
+                )
+
+    def test_nested_legacy_prose_visits_inner_table_once(self) -> None:
+        for tag in ("preamble", "postamble"):
+            body = (
+                f"<table><tbody><tr><td><texttable><{tag}>"
+                "<table><tbody><tr><td>proof REQUIRED</td></tr></tbody></table>"
+                f"</{tag}><ttcol>Field</ttcol><c>memo</c></texttable></td></tr></tbody></table>"
+            )
+            self.assertEqual([r.text for r in self.extract_body(body)], ["proof REQUIRED"])
+
+    def test_divider_before_presence_heading(self) -> None:
+        body = (
+            '<table><tbody><tr><td colspan="2">Parameters</td></tr>'
+            "<tr><th>Field</th><th>REQUIRED</th></tr>"
+            "<tr><td>proof</td><td>yes</td></tr><tr><td>memo</td><td>no</td></tr></tbody></table>"
+        )
+        self.assertEqual([r.text for r in self.extract_body(body)], ["proof | yes"])
+
+    def test_footer_does_not_inherit_normative_heading(self) -> None:
+        body = (
+            "<table><thead><tr><th>Clients MUST send</th></tr></thead>"
+            "<tbody><tr><td>proof</td></tr></tbody>"
+            "<tfoot><tr><td>Total: one</td></tr><tr><td>Servers MUST check.</td></tr></tfoot></table>"
+        )
+        self.assertEqual(
+            [r.text for r in self.extract_body(body)], ["Clients MUST send", "proof", "Servers MUST check."]
+        )
+
     def test_local_xref_binds_target_content(self) -> None:
         for rule in (
             '<t>Clients MUST use <xref target="limit">the limit</xref>.</t>',

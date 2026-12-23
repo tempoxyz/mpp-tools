@@ -652,7 +652,7 @@ def requirements_from_xml(
             warnings.append(f"{relative}:{line}: {anchor} goes on {place}, so it tags nothing")
 
     fingerprints: dict[ET.Element, str] = {}
-    local_targets: dict[str, str] = {}
+    local_targets: dict[ET.Element, str] = {}
 
     def markup(node: ET.Element) -> str:
         """Hash children before their parent, coalescing text across source markers."""
@@ -674,7 +674,7 @@ def requirements_from_xml(
                 if item.tail:
                     run.append(item.tail)
             parts.append("".join(run))
-            if current.tag == "xref" and (digest := local_targets.get(current.get("target", ""))):
+            if digest := local_targets.get(current):
                 parts.append(digest)
             encoded = json.dumps([current.tag, current.attrib, parts], sort_keys=True).encode()
             fingerprints[current] = hashlib.sha256(encoded).hexdigest()
@@ -842,7 +842,10 @@ def requirements_from_xml(
             # Require the field label too: a first data row such as
             # "amount | REQUIRED" must remain a requirement in its own right.
             if include_tables and not headings:
-                first = next((row for row in rows if row and parents[parents[row[0]]].tag in ("tbody", "table")), [])
+                # A single spanning title can precede the column captions.
+                first = next(
+                    (row for row in rows if len(row) > 1 and parents[parents[row[0]]].tag in ("tbody", "table")), []
+                )
                 # A plain data cell called "name" is not evidence of a heading.
                 # Only infer an unmarked header for the conventional Field caption.
                 caption = normalize(read_cell(first[0])[1]) if first else ""
@@ -1016,9 +1019,10 @@ def requirements_from_xml(
                     height = int(cell.get("rowspan", "1"))
                     if height > 1:
                         pending.append((cell, words, position + height))
-            if (active and group is not None and group.tag != "thead") or any(
+            body_row = (bool(active) and group is not None and group.tag != "thead") or any(
                 cell not in heading_cells for cell in elements
-            ):
+            )
+            if body_row and (group is None or group.tag != "tfoot"):
                 keywords.update(heading_keywords)
             if keywords:
                 elements = [*active, *elements]
@@ -1148,11 +1152,16 @@ def requirements_from_xml(
                     # or paragraphs, without rewalking descendants for each depth.
                     for group in child:
                         if group.tag in ("thead", "tbody", "tfoot", "tr", "c"):
-                            for nested in group.iter():
+                            pending = [group]
+                            while pending:
+                                nested = pending.pop()
                                 if nested.tag in TABLE_TAGS:
                                     table_rows += count_table(nested, section)
                                 elif nested.tag in ("preamble", "postamble") and parents[nested].tag == "texttable":
+                                    # read_rule_block owns the complete subtree.
                                     read_rule_block(nested, section, None)
+                                    continue
+                                pending.extend(reversed(nested))
             if has_prose:
                 for postamble in child.findall("postamble"):
                     read_rule_block(postamble, section, None)
@@ -1189,10 +1198,17 @@ def requirements_from_xml(
     if include_tables:
         # Freeze direct target content before resolving links. Even mutual references
         # cost at most two tree passes and never recurse through the link graph.
-        targets = {ref.get("target") for ref in root.iter("xref")}
-        local_targets = {
-            anchor: markup(item) for item in root.iter() if (anchor := item.get("anchor")) and anchor in targets
-        }
+        anchors = {anchor: item for item in root.iter() if (anchor := item.get("anchor"))}
+        links: dict[ET.Element, str] = {}
+        for ref in root.iter():
+            target = ref.get("target", "")
+            if ref.tag == "eref" and target.startswith("#"):
+                target = urllib.parse.unquote(target[1:])
+            elif ref.tag != "xref":
+                continue
+            if target in anchors:
+                links[ref] = markup(anchors[target])
+        local_targets = links
         fingerprints.clear()
     walk(root, "abstract")
     # Requirement anchors the walk never reached as a rule or a block: on a span of text
