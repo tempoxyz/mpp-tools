@@ -174,7 +174,9 @@ async def session_sequence(data: dict) -> dict:
             committed["accepted"] = receipt.accepted_cumulative
 
         async def debit():
-            result = await channel_store.deduct_from_channel(store, channel_id, int(step["amount"]))
+            # Both operations must hit the same lowercase key in SessionMemory.
+            upper = "0x" + channel_id[2:].upper()
+            result = await channel_store.deduct_from_channel(store, upper, int(step["amount"]))
             committed["charged"] = result.ok and not result.replayed
 
         memory.interleave, outer = (voucher, debit) if step["action"] == "voucherDuringCharge" else (debit, voucher)
@@ -631,22 +633,28 @@ async def session_open(data: dict, key: str) -> dict:
 def _check_wire_payload(payload: dict, action: str, amount: str) -> None:
     """Require v2 wire fields before a successful route can mask missing values."""
 
-    def encoded(value):
-        return isinstance(value, str) and re.fullmatch(r"0x(?:[a-fA-F0-9]{2})+", value)
+    def encoded(value, *sizes: int) -> bool:
+        return (
+            isinstance(value, str)
+            and re.fullmatch(r"0x(?:[a-fA-F0-9]{2})+", value) is not None
+            and (not sizes or (len(value) - 2) // 2 in sizes)
+        )
 
-    if (
-        payload["action"] != action
-        or not re.fullmatch(r"0x[a-fA-F0-9]{64}", payload["channelId"])
-        or not isinstance(payload["descriptor"], dict)
-    ):
+    descriptor = payload["descriptor"]
+    if payload["action"] != action or not encoded(payload["channelId"], 32) or not isinstance(descriptor, dict):
         raise ValueError("Invalid v2 session identity")
+    for field in ("payer", "payee", "token", "operator", "authorizedSigner"):
+        if not encoded(descriptor.get(field), 20):
+            raise ValueError("Invalid descriptor address")
+    if not encoded(descriptor.get("salt"), 32) or not encoded(descriptor.get("expiringNonceHash"), 32):
+        raise ValueError("Invalid descriptor hash")
     if action in ("open", "topUp") and (payload["type"] != "transaction" or not encoded(payload["transaction"])):
         raise ValueError("Invalid session transaction")
     if action == "topUp":
         if payload["additionalDeposit"] != amount:
             raise ValueError("Unexpected top-up amount")
-    elif payload["cumulativeAmount"] != amount or not encoded(payload["signature"]):
-        raise ValueError("Unexpected voucher amount or missing signature")
+    elif payload["cumulativeAmount"] != amount or not encoded(payload["signature"], 64, 65):
+        raise ValueError("Unexpected voucher amount or invalid signature")
 
 
 def _altered_channels(payload: dict) -> list[dict]:
@@ -667,7 +675,8 @@ def _altered_channels(payload: dict) -> list[dict]:
 @asynccontextmanager
 async def _funded_session(data: dict, key: str, *, check_open: bool = False):
     async with _dev_session(data, key) as (buyer, client, url):
-        recipient = TempoAccount(Account.create())
+        payee = Account.create()
+        recipient = TempoAccount(payee)
         method = server_session(
             account=recipient,
             recipient=recipient.address,
@@ -747,11 +756,66 @@ async def _funded_session(data: dict, key: str, *, check_open: bool = False):
                 or snapshot["requiredCumulative"] != "17"
             ):
                 raise ValueError("Unexpected recovery terms or snapshot")
+
+            opened = protocol.ChannelDescriptor.from_wire(payload["descriptor"])
+            chain = await _chain.get_channel(url, opened, client=client)
+            signer = chain.descriptor.authorized_signer
+            if signer == "0x" + "00" * 20:
+                signer = chain.descriptor.payer
+            if chain.state.deposit != 100 or signer.lower() != Account.from_key(key).address.lower():
+                raise ValueError("Unexpected on-chain voucher signer")
+
+            async def voucher(amount: str, offer: Challenge):
+                context = SessionContext(
+                    action="voucher",
+                    channel_id=payload["channelId"],
+                    descriptor=opened,
+                    cumulative_amount_raw=amount,
+                )
+                signed = await buyer.create_credential(CredentialParams(challenge=offer, context=context))
+                _check_wire_payload(Credential.from_authorization(signed).payload, "voucher", amount)
+                return signed
+
+            offer = await challenge()
+            signed = await voucher("50", offer)
+            good = Credential.from_authorization(signed)
+            # Keep the descriptor and amount fixed. The payee cannot sign for the payer.
+            signature = _voucher.sign_voucher(
+                payee, channel_id=payload["channelId"], cumulative_amount=50, chain_id=1337
+            )
+            wrong = replace(good, payload={**good.payload, "signature": signature})
+            refused = await route(request(wrong.to_authorization()))
+            if refused.status != 402:
+                raise ValueError("Expected wrong signer rejection")
+            _session_problem(refused.challenge)
+            paid = await route(request(signed))
+            if paid.status != 200:
+                raise ValueError("Expected voucher acceptance")
+            reply = paid.with_receipt(Response(body=b"paid content"))
+            current = protocol.deserialize_session_receipt(reply.headers["Payment-Receipt"])
+            if (
+                reply.status != 200
+                or current.status != "success"
+                or current.channel_id != payload["channelId"]
+                or current.challenge_id != offer.id
+                or current.accepted_cumulative != "50"
+                or current.spent != "20"
+                or current.units != 2
+            ):
+                raise ValueError("Unexpected voucher receipt")
+            # 49 still covers another item. Reject it because it is below 50.
+            stale = await route(request(await voucher("49", await challenge())))
+            if stale.status != 402:
+                raise ValueError("Expected stale voucher rejection")
+            _session_problem(stale.challenge)
         yield buyer, client, url, payload, route, request, challenge, first
 
 
 async def session_top_up(data: dict, key: str) -> dict:
     """Check the top-up management response and read back each deposit on the dev chain."""
+    import rlp
+    from eth_utils import keccak
+
     async with _funded_session(data, key) as (buyer, client, url, payload, route, request, challenge, first):
         cid = payload["channelId"]
 
@@ -798,6 +862,22 @@ async def session_top_up(data: dict, key: str) -> dict:
         if receipt.status != "success" or receipt.channel_id != cid or receipt.challenge_id != fresh.id:
             raise ValueError("Unexpected top-up receipt")
         deposits.append(await deposit())
+        # Look up the exact bytes from each Credential, not a server-provided transaction ID.
+        for wire in (payload, decoded.payload):
+            raw = bytes.fromhex(wire["transaction"].removeprefix("0x"))
+            fields = rlp.decode(raw[1:])
+            tx_hash = "0x" + keccak(raw).hex()
+            mined = await _chain._rpc(url, "eth_getTransactionReceipt", [tx_hash], client)
+            if (
+                raw[0] != 0x76
+                or "0x" + fields[10].hex() != first.request["currency"]
+                or fields[11] != b""
+                or mined["status"] != "0x1"
+                or mined["transactionHash"] != tx_hash
+                or mined["from"].lower() != Account.from_key(key).address.lower()
+                or int(mined["gasUsed"], 16) * int(mined["effectiveGasPrice"], 16) <= 0
+            ):
+                raise ValueError("Expected the client-paid transaction to execute unchanged")
         # Inspect a new sponsored offer locally. Never submit its signed envelope.
         offer = await challenge()
         offer.request["methodDetails"]["feePayer"] = True

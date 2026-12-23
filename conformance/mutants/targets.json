@@ -1,0 +1,55 @@
+{
+  "description": "Payment-decision code in each SDK that the weekly mutation run mutates: the client payment path, credential verification, spending policy and stores. Paths are relative to the SDK checkout at the adapter's pinned version.",
+  "sdks": {
+    "typescript": {
+      "repository": "wevm/mppx",
+      "files": [
+        "src/client/internal/Fetch.ts",
+        "src/client/internal/SpendGate.ts",
+        "src/tempo/client/Charge.ts",
+        "src/tempo/server/Charge.ts",
+        "src/server/Mppx.ts",
+        "src/Store.ts"
+      ]
+    },
+    "python": {
+      "repository": "tempoxyz/pympp",
+      "files": [
+        "src/mpp/client/transport.py",
+        "src/mpp/client/spend.py",
+        "src/mpp/methods/tempo/client.py",
+        "src/mpp/methods/tempo/intents.py",
+        "src/mpp/server/_payment_replay.py",
+        "src/mpp/_replay_store.py",
+        "src/mpp/store.py"
+      ]
+    },
+    "go": {
+      "repository": "tempoxyz/mpp-go",
+      "files": [
+        "pkg/client/transport.go",
+        "pkg/client/spending.go",
+        "pkg/tempo/client/method.go",
+        "pkg/tempo/client/policy.go",
+        "pkg/tempo/server/charge.go",
+        "pkg/tempo/store.go",
+        "pkg/server/flow.go"
+      ]
+    },
+    "rust": {
+      "repository": "tempoxyz/mpp-rs",
+      "files": [
+        "src/client/flow.rs",
+        "src/client/spend.rs",
+        "src/client/tempo/charge/mod.rs",
+        "src/client/tempo/provider.rs",
+        "src/protocol/methods/tempo/method/mod.rs",
+        "src/protocol/methods/tempo/method/hash_credential.rs",
+        "src/protocol/methods/tempo/method/transaction_credential.rs",
+        "src/protocol/methods/tempo/method/matching.rs",
+        "src/server/mpp.rs",
+        "src/store.rs"
+      ]
+    }
+  }
+}

@@ -585,6 +585,13 @@ fn handle_adapter_request() {
         }
         return;
     }
+    if op == "tempo.charge.race_node" {
+        match run_tempo_charge_race_node(&input_value) {
+            Ok(value) => print_adapter_success(value),
+            Err((error_type, message)) => print_adapter_error(&message, error_type),
+        }
+        return;
+    }
 
     if op == "tempo.charge.validate_transaction" {
         match run_tempo_charge_validate_transaction(&input_value) {
@@ -1265,6 +1272,112 @@ fn run_tempo_charge_credential_node(input: &Value) -> Result<Value, (&'static st
         value["source"] = json!(lowercase_trailing_address(&source));
     }
     Ok(value)
+}
+
+/// Two mpp-rs servers behind a load balancer sharing one `MemoryStore`: each
+/// has its own Tempo charge method and `Mpp` handler (`Mpp::create`) with the
+/// same secret key and realm. Each route issues challenges with
+/// `charge_with_options` and accepts credentials with
+/// `verify_charge_with_options` and the same options, as mpp-rs documents for a
+/// route with options: `PaymentLayer::charge` and the axum `ChargeChallenger`
+/// cannot advertise `supported_modes`. A rejection is answered with the status
+/// of its problem details, as `PaymentLayer` does. Instance A issues the
+/// challenge, the SDK's client Tempo charge pays it as the fixed payer on the
+/// local node at `rpcUrl` (in push mode it broadcasts the payment), and both
+/// routes get the same credential.
+fn run_tempo_charge_race_node(input: &Value) -> Result<Value, (&'static str, String)> {
+    let failed = |message: String| ("verification_error", message);
+    let field = |name: &str| {
+        input
+            .get(name)
+            .and_then(Value::as_str)
+            .ok_or_else(|| failed(format!("{name} is required")))
+    };
+    let (rpc_url, mode, order, recipient) = (
+        field("rpcUrl")?,
+        field("mode")?,
+        field("order")?,
+        field("recipient")?,
+    );
+    let modes = [mode];
+    let options = || mpp::server::ChargeOptions {
+        supported_modes: Some(&modes),
+        ..Default::default()
+    };
+    let store: Arc<dyn mpp::store::Store> = new_tempo_store();
+    let instance = || {
+        mpp::server::Mpp::create(
+            mpp::server::tempo(mpp::server::TempoConfig { recipient })
+                .currency("0x20c0000000000000000000000000000000000000")
+                .rpc_url(rpc_url)
+                .chain_id(1337)
+                .decimals(6)
+                .realm("shop.example")
+                .secret_key("synthetic-conformance-local-test-only")
+                .store(store.clone()),
+        )
+        .map_err(|e| failed(e.to_string()))
+    };
+    let (a, b) = (instance()?, instance()?);
+    let issued = a
+        .charge_with_options("0.001", options())
+        .map_err(|e| failed(e.to_string()))?;
+    let header = format_www_authenticate(&issued[0]).map_err(|e| failed(e.to_string()))?;
+    let challenge = parse_www_authenticate(&header).map_err(|e| failed(e.to_string()))?;
+    let signer: mpp::PrivateKeySigner = TEMPO_CLIENT_PRIVATE_KEY
+        .parse()
+        .map_err(|e: <mpp::PrivateKeySigner as std::str::FromStr>::Err| failed(e.to_string()))?;
+    let provider =
+        mpp::client::TempoProvider::new(signer, rpc_url).map_err(|e| failed(e.to_string()))?;
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| failed(e.to_string()))?;
+    let credential = runtime
+        .block_on(provider.pay(&challenge))
+        .map_err(|e| failed(e.to_string()))?;
+    let authorization = format_authorization(&credential).map_err(|e| failed(e.to_string()))?;
+    let mut results = if order == "concurrent" {
+        let (first, second) = runtime.block_on(async {
+            tokio::join!(
+                race_present(&a, &authorization, &modes),
+                race_present(&b, &authorization, &modes)
+            )
+        });
+        vec![first, second]
+    } else {
+        vec![
+            runtime.block_on(race_present(&a, &authorization, &modes)),
+            runtime.block_on(race_present(&b, &authorization, &modes)),
+        ]
+    };
+    results.sort_by_key(|result| result["status"].as_u64());
+    Ok(json!({ "results": results }))
+}
+
+/// One race route's answer to a credential: 200 with whether its receipt
+/// formats, or the status of the rejection's problem details.
+async fn race_present(
+    server: &mpp::server::Mpp<mpp::server::TempoChargeMethod<mpp::server::TempoProvider>>,
+    authorization: &str,
+    modes: &[&str],
+) -> Value {
+    use mpp::PaymentError as _;
+    let options = mpp::server::ChargeOptions {
+        supported_modes: Some(modes),
+        ..Default::default()
+    };
+    let answer = match parse_authorization(authorization) {
+        Ok(credential) => server
+            .verify_charge_with_options(&credential, "0.001", options)
+            .await
+            .map_err(MppError::from),
+        Err(error) => Err(error),
+    };
+    match answer {
+        Ok(receipt) => json!({ "status": 200, "receipt": format_receipt(&receipt).is_ok() }),
+        Err(error) => json!({ "status": error.to_problem_details(None).status, "receipt": false }),
+    }
 }
 
 /// A 65-byte hex signature with its recovery byte 0/1 written as 27/28.
