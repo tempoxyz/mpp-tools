@@ -608,16 +608,22 @@ export async function sessionOpen(input: { rpcUrl: string; operator?: Hex; feePa
 
 // Check the actual wire fields before schema parsing can supply defaults.
 function checkWirePayload(payload: Record<string, unknown>, action: 'open' | 'topUp' | 'voucher' | 'close', amount: string) {
-	const bytes = (value: unknown) => typeof value === 'string' && /^0x(?:[0-9a-fA-F]{2})+$/.test(value)
-	if (payload.action !== action || typeof payload.channelId !== 'string' ||
-		!/^0x[0-9a-fA-F]{64}$/.test(payload.channelId) ||
+	const bytes = (value: unknown, ...sizes: number[]) =>
+		typeof value === 'string' && /^0x(?:[0-9a-fA-F]{2})+$/.test(value) &&
+		(!sizes.length || sizes.includes((value.length - 2) / 2))
+	if (payload.action !== action || !bytes(payload.channelId, 32) ||
 		!payload.descriptor || typeof payload.descriptor !== 'object' || Array.isArray(payload.descriptor))
 		throw new Error('Invalid v2 session identity')
+	const descriptor = payload.descriptor as Record<string, unknown>
+	for (const field of ['payer', 'payee', 'token', 'operator', 'authorizedSigner'])
+		if (!bytes(descriptor[field], 20)) throw new Error('Invalid descriptor address')
+	if (!bytes(descriptor.salt, 32) || !bytes(descriptor.expiringNonceHash, 32))
+		throw new Error('Invalid descriptor hash')
 	if ((action === 'open' || action === 'topUp') && (payload.type !== 'transaction' || !bytes(payload.transaction)))
 		throw new Error('Invalid session transaction')
 	if (action === 'topUp' ? payload.additionalDeposit !== amount :
-		payload.cumulativeAmount !== amount || !bytes(payload.signature))
-		throw new Error('Unexpected session amount or missing signature')
+		payload.cumulativeAmount !== amount || !bytes(payload.signature, 64, 65))
+		throw new Error('Unexpected session amount or invalid signature')
 }
 
 function alteredChannels(payload: Record<string, unknown>) {

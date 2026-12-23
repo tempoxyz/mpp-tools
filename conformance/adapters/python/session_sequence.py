@@ -633,22 +633,28 @@ async def session_open(data: dict, key: str) -> dict:
 def _check_wire_payload(payload: dict, action: str, amount: str) -> None:
     """Require v2 wire fields before a successful route can mask missing values."""
 
-    def encoded(value):
-        return isinstance(value, str) and re.fullmatch(r"0x(?:[a-fA-F0-9]{2})+", value)
+    def encoded(value, *sizes: int) -> bool:
+        return (
+            isinstance(value, str)
+            and re.fullmatch(r"0x(?:[a-fA-F0-9]{2})+", value) is not None
+            and (not sizes or (len(value) - 2) // 2 in sizes)
+        )
 
-    if (
-        payload["action"] != action
-        or not re.fullmatch(r"0x[a-fA-F0-9]{64}", payload["channelId"])
-        or not isinstance(payload["descriptor"], dict)
-    ):
+    descriptor = payload["descriptor"]
+    if payload["action"] != action or not encoded(payload["channelId"], 32) or not isinstance(descriptor, dict):
         raise ValueError("Invalid v2 session identity")
+    for field in ("payer", "payee", "token", "operator", "authorizedSigner"):
+        if not encoded(descriptor.get(field), 20):
+            raise ValueError("Invalid descriptor address")
+    if not encoded(descriptor.get("salt"), 32) or not encoded(descriptor.get("expiringNonceHash"), 32):
+        raise ValueError("Invalid descriptor hash")
     if action in ("open", "topUp") and (payload["type"] != "transaction" or not encoded(payload["transaction"])):
         raise ValueError("Invalid session transaction")
     if action == "topUp":
         if payload["additionalDeposit"] != amount:
             raise ValueError("Unexpected top-up amount")
-    elif payload["cumulativeAmount"] != amount or not encoded(payload["signature"]):
-        raise ValueError("Unexpected voucher amount or missing signature")
+    elif payload["cumulativeAmount"] != amount or not encoded(payload["signature"], 64, 65):
+        raise ValueError("Unexpected voucher amount or invalid signature")
 
 
 def _altered_channels(payload: dict) -> list[dict]:
