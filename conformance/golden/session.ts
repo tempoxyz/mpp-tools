@@ -712,8 +712,65 @@ async function fundedSession(rpcUrl: string, key: Hex, checkOpen = false) {
 	return { client, account, recipient, buyer, route, request, challenge, first, open: { ...open, descriptor: open.descriptor } }
 }
 
+// Exercise the real session manager and server in process. Only the loopback node sees transactions.
+async function streamTopUp(rpcUrl: string, key: Hex) {
+	const client = await devClient(rpcUrl)
+	const account = privateKeyToAccount(key)
+	const payee = privateKeyToAccount(generatePrivateKey())
+	const method = serverTempo.session({
+		account: payee, recipient: payee.address, chainId: client.chain.id,
+		currency: '0x20c0000000000000000000000000000000000000', getClient: () => client, store: Store.memory(), sse: true,
+	})
+	const server = Mppx.create({ methods: [method], realm: 'example.com', secretKey: crypto.randomUUID() })
+	const route = server.tempo.session({ amount: '0.00001', unitType: 'item', suggestedDeposit: '0.00002' })
+	const events: string[] = []
+	const buyer = Session.Client.sessionManager({
+		account, client, autoSwap: false, allowedChainIds: [client.chain.id], maxDeposit: '0.00003',
+		async fetch(input, init) {
+			const request = new Request(input, init)
+			const header = request.headers.get('Authorization')
+			if (!header) {
+				const probe = await route(request)
+				if (probe.status !== 402) throw new Error('Expected a session challenge')
+				return probe.challenge
+			}
+			const payload = Methods.session.schema.credential.payload.parse(Credential.deserialize(header).payload)
+			const amount = payload.action === 'topUp' ? payload.additionalDeposit : payload.cumulativeAmount
+			if (payload.action === 'voucher') {
+				// Confirm the deposit before the server sees the voucher.
+				const state = await Session.Precompile.Chain.getChannelState(client, payload.channelId as Hex)
+				events.push('deposit:' + state.deposit)
+			}
+			events.push(payload.action + ':' + amount)
+			const result = await route(request)
+			if (result.status !== 200) throw new Error('Unexpected stream refusal')
+			if (payload.action !== 'open') {
+				if (request.method !== 'POST') throw new Error('Expected a management POST')
+				return result.withReceipt(new Response())
+			}
+			return result.withReceipt(async function* (stream) {
+				for (const item of ['first', 'second', 'third']) {
+					await stream.charge()
+					yield item
+				}
+			})
+		},
+	})
+	const items = await buyer.sse('https://example.com/paid', {
+		signal: AbortSignal.timeout(20_000),
+		onReceipt(receipt) {
+			if (receipt.channelId !== buyer.channelId || receipt.status !== 'success')
+				throw new Error('Unexpected final stream Receipt')
+			events.push('receipt:' + receipt.acceptedCumulative + ':' + receipt.spent + ':' + receipt.units)
+		},
+	})
+	for await (const item of items) events.push(item)
+	return events
+}
+
 /** Exercise the management response and check the actual deposit after refusal and acceptance. */
-export async function sessionTopUp({ rpcUrl }: { rpcUrl: string }, key: Hex) {
+export async function sessionTopUp({ rpcUrl, stream }: { rpcUrl: string; stream?: boolean }, key: Hex) {
+	if (stream) return streamTopUp(rpcUrl, key)
 	const { client, account, buyer, route, request, challenge, first, open } = await fundedSession(rpcUrl, key)
 	const read = async () => String((await Session.Precompile.Chain.getChannelState(client, open.channelId as Hex)).deposit)
 	const deposits = [await read()]
