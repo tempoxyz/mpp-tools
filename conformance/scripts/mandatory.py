@@ -13,7 +13,7 @@ import xml.etree.ElementTree as ET
 from collections import Counter, defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
-from functools import cache
+from functools import cache, partial
 from pathlib import Path
 
 import gap_report as gap
@@ -173,6 +173,8 @@ def rule_context(
     relative: str,
     draft: str,
     requirements: list[gap.Requirement],
+    *,
+    specs: Path | None = None,
 ) -> gap.RuleContext:
     """Bind untagged claims to their XML context during the gap report's normal walk."""
     fingerprints: dict[ET.Element, str] = {}
@@ -307,10 +309,16 @@ def rule_context(
         # Same visible label, different link targets within this section.
         return prose_contexts[block] + markup(element)
 
+    # Renderer line markers locate sections, not individual tables.
+    source = gap.SourceLines((specs / relative).read_text(encoding="utf-8")) if specs else None
+
     def count_table(table: ET.Element, section: str, pi_line: int) -> int:
         """Only field tables carry mandatory rows in the six drafts."""
-        error = ValueError(f"line {pi_line}: unsupported mandatory table; expected {' | '.join(RULE_COLUMNS)}")
         headers = table.findall("ttcol")
+        names = [gap.normalize(gap.inline_text(h)[0]) for h in headers]
+        if source:
+            pi_line = source.locate(" ".join(names), pi_line)
+        error = ValueError(f"line {pi_line}: unsupported mandatory table; expected {' | '.join(RULE_COLUMNS)}")
         cells = table.findall("c")
         if (
             table.tag != "texttable"
@@ -321,7 +329,7 @@ def rule_context(
             or any(n is not c and n.tag not in {"spanx", "strong", "bcp14", "xref"} for c in table for n in c.iter())
         ):
             raise error
-        if [gap.normalize(gap.inline_text(h)[0]) for h in headers] != RULE_COLUMNS:
+        if names != RULE_COLUMNS:
             # Ignore reference tables only when there is no mandatory language or presence marker.
             for cell in table:
                 text, prose = gap.inline_text(cell)
@@ -481,7 +489,9 @@ def main() -> int:
 def run(args: argparse.Namespace) -> int:
     ledger = Ledger.model_validate_json(LEDGER.read_bytes())
     renderer = gap.checked_renderer(args.specs, args.kramdown_rfc, DRAFTS)
-    rules, warnings, _, paths = gap.extract_all(args.specs, renderer, drafts=DRAFTS, context_factory=rule_context)
+    rules, warnings, _, paths = gap.extract_all(
+        args.specs, renderer, drafts=DRAFTS, context_factory=partial(rule_context, specs=args.specs)
+    )
     if missing := DRAFTS - paths.keys():
         raise ValueError(f"Missing mandatory drafts: {sorted(missing)}")
     claims = gap.load_claims(
