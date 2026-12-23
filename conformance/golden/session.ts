@@ -811,12 +811,39 @@ export async function sessionTopUp({ rpcUrl }: { rpcUrl: string }, key: Hex) {
 	return { deposits, senderMatches, reopenedDeposit: String(after.deposit), status: response.status, freshChallenge: replacement.id !== next.id }
 }
 
-/** Simulate settlement or closure with a funded channel; only the contract's signature error counts as rejection. */
-export async function sessionSettle({ rpcUrl, action }: { rpcUrl: string; action?: 'settle' | 'close' }, key: Hex) {
+/** Measure mined settlement deltas or simulate signature checks on a funded channel. */
+export async function sessionSettle({ rpcUrl, action }: { rpcUrl: string; action?: 'settle' | 'close' | 'settleDeltas' }, key: Hex) {
 	const { client, account, recipient, open } = await fundedSession(rpcUrl, key)
 	const { Chain, Constants, Protocol, Voucher } = Session.Precompile
 	const escrow = Constants.tip20ChannelEscrow
 	const channelId = open.channelId as Hex
+	if (action === 'settleDeltas') {
+		const token = open.descriptor.token
+		// Fund the payee's transaction fees separately from the escrowed deposit.
+		await Actions.token.transferSync(client, {
+			account, token, to: recipient.address, amount: 10_000_000n, feeToken: token,
+		})
+		const transfers = []
+		const settled = []
+		const topic = toEventSelector('Transfer(address,address,uint256)')
+		const indexed = (address: Hex) => '0x' + address.slice(2).toLowerCase().padStart(64, '0')
+		for (const cumulativeAmount of [12n, 37n]) {
+			const signature = await Voucher.signVoucher(client, account, {
+				channelId, cumulativeAmount: Protocol.uint96(cumulativeAmount),
+			}, escrow, client.chain.id)
+			const tx = await Chain.settleOnChain(client, open.descriptor, cumulativeAmount, signature, escrow,
+				{ account: recipient, feeToken: token })
+			const receipt = await Chain.waitForSuccessfulReceipt(client, tx)
+			const payouts = receipt.logs.filter(log => log.address.toLowerCase() === token.toLowerCase() &&
+				log.topics[0] === topic && log.topics[1] === indexed(escrow) && log.topics[2] === indexed(recipient.address))
+			if (payouts.length !== 1) throw new Error('Expected one escrow payout to the payee')
+			const state = await Chain.getChannelState(client, channelId)
+			if (state.deposit !== 100n || state.closeRequestedAt !== 0) throw new Error('Expected channel to stay open')
+			transfers.push(String(BigInt(payouts[0]!.data)))
+			settled.push(String(state.settled))
+		}
+		return { transfers, settled }
+	}
 	const message = { channelId, cumulativeAmount: Protocol.uint96(12n) }
 	const sign = (who = account, chainId: number = client.chain.id, domain: Hex = escrow) =>
 		Voucher.signVoucher(client, who, message, domain, chainId)

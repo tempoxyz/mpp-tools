@@ -320,7 +320,7 @@
       "successRef": "protocol.schema.json#/$defs/SessionSettleNodeOutput",
       "errorTypes": ["verification_error"],
       "comparison": "exact",
-      "description": "Simulate voucher settlement or closure on a funded local channel and distinguish signature refusals from other failures."
+      "description": "Simulate settlement or closure signature checks, or measure successive settlement payouts on a funded local channel."
     },
     "tempo.session.top_up_node": {
       "category": "vector",

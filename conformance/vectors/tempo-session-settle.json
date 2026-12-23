@@ -1,7 +1,7 @@
 {
   "version": "1.0.0",
-  "spec_ref": "draft-tempo-session-00: Signature Verification",
-  "description": "Simulate settlement and closure on funded local channels without changing the balance.",
+  "spec_ref": "draft-tempo-session-00: Signature Verification and Contract Functions",
+  "description": "Simulate signature checks and measure successive payouts on a separate funded local channel.",
   "commands": {
     "operation": "tempo.session.settle_node"
   },
@@ -61,6 +61,14 @@
           "accepted"
         ]
       }
+    },
+    {
+      "name": "settle_cumulative_deltas",
+      "description": "On a 100-unit channel, settle 12 then 37. Check the two escrow transfers and cumulative settled amounts without closing the channel.",
+      "tags": ["tempo", "session", "settlement"],
+      "adapters": ["typescript"],
+      "input": { "action": "settleDeltas" },
+      "expected": { "ok": true, "value": { "transfers": ["12", "25"], "settled": ["12", "37"] } }
     }
   ]
 }
