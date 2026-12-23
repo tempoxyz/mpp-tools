@@ -141,6 +141,8 @@ class MandatoryTests(unittest.TestCase):
             "<table><tbody><tr><td>Clients MUST sign</td></tr></tbody></table>",
             "<texttable><ttcol>Field</ttcol><ttcol>Required</ttcol><c>id</c></texttable>",
             "<texttable><ttcol>Required.</ttcol><c>Yes</c></texttable>",
+            "<texttable><ttcol>Required</ttcol><c>No<t>Clients MUST sign</t></c></texttable>",
+            "<texttable><ttcol>Field<t>Clients MUST sign</t></ttcol><c>id</c></texttable>",
         ):
             with self.assertRaises(ValueError):
                 self.extract_body(table)

@@ -310,7 +310,8 @@ def rule_context(
         headers = table.findall("ttcol")
         cells = table.findall("c")
         width = len(headers)
-        if table.tag != "texttable" or not width or len(cells) % width:
+        nested = any(node is not table and node.tag in gap.BLOCK_TAGS for node in table.iter())
+        if table.tag != "texttable" or not width or len(cells) % width or nested:
             raise ValueError(f"{relative}:{pi_line}: unsupported table layout")
         names = [gap.normalize(gap.inline_text(h)[0]) for h in headers]
         heading_text = " | ".join(names)
