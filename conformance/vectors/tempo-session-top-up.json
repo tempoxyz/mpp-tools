@@ -43,6 +43,14 @@
         "ok": true,
         "value": ["open:10", "first", "deposit:20", "voucher:20", "second", "topUp:10", "deposit:30", "voucher:30", "third", "receipt:30:30:3"]
       }
+    },
+    {
+      "name": "server_funded_fees",
+      "description": "Fund an isolated server and payer. Charge the payer only for deposits and the server for both transaction fees. Check that refused top-ups leave the server balance unchanged.",
+      "tags": ["tempo", "session", "sponsorship"],
+      "adapters": ["typescript"],
+      "input": { "feePayer": true },
+      "expected": { "ok": true, "value": ["100", "100", "117"] }
     }
   ]
 }

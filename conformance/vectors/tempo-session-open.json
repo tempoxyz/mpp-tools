@@ -1,7 +1,7 @@
 {
   "version": "1.0.0",
   "spec_ref": "draft-tempo-session-00: Method Details and Client-Paid Fees",
-  "description": "Inspect self-paid and sponsored opens on a dev node without broadcast.",
+  "description": "Inspect self-paid and sponsored opens, and verify self-paid descriptors on a dev node.",
   "commands": {
     "operation": "tempo.session.open_node"
   },
@@ -147,6 +147,68 @@
           "callOperator": "0x1111111111111111111111111111111111111111",
           "channelBound": true,
           "feeToken": "0x"
+        }
+      }
+    },
+    {
+      "name": "verify_default_operator",
+      "description": "Reject a different payee, token, operator or expiring nonce hash with a fresh channel ID and voucher signature, then accept the original open.",
+      "tags": [
+        "tempo",
+        "session",
+        "descriptor"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "verify": true
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "operator": "0x0000000000000000000000000000000000000000",
+          "callOperator": "0x0000000000000000000000000000000000000000",
+          "channelBound": true,
+          "feeToken": "0x20c0000000000000000000000000000000000000",
+          "refusedFields": [
+            "payee",
+            "token",
+            "operator",
+            "expiringNonceHash"
+          ]
+        }
+      }
+    },
+    {
+      "name": "verify_explicit_operator",
+      "description": "Reject a different payee, token, operator or expiring nonce hash with a fresh channel ID and voucher signature, then accept the original open.",
+      "tags": [
+        "tempo",
+        "session",
+        "descriptor"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "operator": "0x1111111111111111111111111111111111111111",
+        "feePayer": false,
+        "verify": true
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "operator": "0x1111111111111111111111111111111111111111",
+          "callOperator": "0x1111111111111111111111111111111111111111",
+          "channelBound": true,
+          "feeToken": "0x20c0000000000000000000000000000000000000",
+          "refusedFields": [
+            "payee",
+            "token",
+            "operator",
+            "expiringNonceHash"
+          ]
         }
       }
     }

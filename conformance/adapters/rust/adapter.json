@@ -39,6 +39,7 @@
     "tempo.charge.validate_transaction",
     "tempo.charge.credential_node",
     "tempo.charge.race_node",
+    "tempo.charge.http_node",
     "tempo.receipt.verify",
     "tempo.receipt.verify_sequence",
     "tempo.proof.verify",

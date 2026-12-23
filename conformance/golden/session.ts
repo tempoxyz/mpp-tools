@@ -4,9 +4,9 @@ import { Challenge, Credential, Store } from 'mppx'
 import { Mppx as Client, tempo } from 'mppx/client'
 import { Methods, Session } from 'mppx/tempo'
 import { ChannelStore, Sse } from 'mppx/tempo/server'
-import { createClient, custom, encodeAbiParameters, formatUnits, fromRlp, hashTypedData, http, parseAbi, ContractFunctionRevertedError, isHex, keccak256, recoverAddress, toEventSelector, toRlp, type Hex, zeroAddress } from 'viem'
-import { Actions } from 'viem/tempo'
-import { readContract, simulateContract } from 'viem/actions'
+import { createClient, custom, encodeAbiParameters, formatUnits, fromRlp, hashTypedData, http, parseAbi, ContractFunctionRevertedError, isHex, keccak256, recoverAddress, toFunctionSelector, toEventSelector, toRlp, type Hex, zeroAddress } from 'viem'
+import { Actions, Transaction } from 'viem/tempo'
+import { readContract, simulateBlocks, simulateContract } from 'viem/actions'
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
 import { tempo as tempoChain, tempoModerato } from 'viem/chains'
 
@@ -34,6 +34,7 @@ function highSTwin(good: Hex): Hex {
 }
 
 type Step =
+	| { action: 'amountBounds'; amount: string }
 	| { action: 'voucherDuringCharge' | 'chargeDuringVoucher'; amount: string; cumulativeAmount: string }
 	| { action: 'invalidPayloads'; escrow?: Hex }
 	| { action: 'negotiate' }
@@ -155,7 +156,61 @@ async function runSequence(input: SequenceInput, memory: Store.AtomicStore,
 		failWrite = action === 'failVoucher' || action === 'failCharge'
 		loseAck = action === 'loseChargeAck'
 		let outcome: string
-		if (action === 'invalidPayloads') {
+		if (action === 'amountBounds') {
+			const { Chain } = Session.Precompile
+			const amount = BigInt(step.amount)
+			const overflow = amount >= 1n << 96n
+			let calls = 0
+			const client = createClient({ account: payer, chain: tempoModerato, transport: custom({
+				async request() {
+					calls++
+					throw new Error('Boundary probe stopped at RPC')
+				},
+			}, { retryCount: 0 }) })
+			const buyer = tempo.session({ account: payer, getClient: () => client, autoSwap: false, allowedChainIds: [chainId] })
+			const challenge = {
+				id: 'bounds', realm: 'example.com', method: 'tempo', intent: 'session',
+				request: { amount: '1', currency: descriptor.token, recipient: descriptor.payee, unitType: 'item',
+					methodDetails: { chainId, escrowContract, sessionProtocol: 'v2' } },
+			} as const
+			const signature = ('0x' + '11'.repeat(65)) as Hex
+			// Stop submission at the first RPC. Vouchers and close credentials are local.
+			const checks = {
+				open: () => buyer.createCredential({ challenge, context: { depositRaw: step.amount } }),
+				topUp: () => buyer.createCredential({ challenge, context: {
+					action: 'topUp', channelId, descriptor, additionalDepositRaw: step.amount,
+				} }),
+				voucher: () => buyer.createCredential({ challenge, context: {
+					action: 'voucher', channelId, descriptor, cumulativeAmountRaw: step.amount,
+				} }),
+				close: () => buyer.createCredential({ challenge, context: {
+					action: 'close', channelId, descriptor, cumulativeAmountRaw: step.amount,
+				} }),
+				deposit: () => Chain.topUpOnChain(client, descriptor, amount),
+				settle: () => Chain.settleOnChain(client, descriptor, amount, signature),
+				final: () => Chain.closeOnChain(client, descriptor, amount, 1n, signature),
+				capture: () => Chain.closeOnChain(client, descriptor, 1n, amount, signature),
+			}
+			const observations = []
+			for (const [name, run] of Object.entries(checks)) {
+				const local = name === 'voucher' || name === 'close'
+				calls = 0
+				let header
+				try {
+					header = await run()
+				} catch (error) {
+					if (!(error instanceof Error)) throw error
+					if (overflow && !calls && /uint96 (bounds|range)/.test(error.message)) observations.push('rejected')
+					else if (!overflow && !local && calls && error.message.includes('Boundary probe stopped at RPC')) observations.push('rpc')
+					else throw error
+					continue
+				}
+				if (overflow || !local || calls) throw new Error('Unexpected amount acceptance')
+				checkWirePayload(Credential.deserialize<Record<string, unknown>>(header).payload, name, step.amount)
+				observations.push('signed')
+			}
+			outcome = observations.join(',')
+		} else if (action === 'invalidPayloads') {
 			let calls = 0
 			const seller = Mppx.create({
 				methods: [serverTempo.session({
@@ -544,21 +599,28 @@ async function runSequence(input: SequenceInput, memory: Store.AtomicStore,
 	return { results }
 }
 
-async function devClient(rpcUrl: string) {
+async function devClient(rpcUrl: string, reads?: Set<string>) {
 	const url = new URL(rpcUrl)
 	if (url.protocol !== 'http:' || !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname))
 		throw new Error('Expected loopback RPC')
 	const chainId = 1337
 	const client = createClient({
 		chain: { ...tempoChain, id: chainId },
-		transport: http(rpcUrl, { retryCount: 0, fetchOptions: { redirect: 'error' } }),
+		transport: http(rpcUrl, {
+			retryCount: 0, fetchOptions: { redirect: 'error' },
+			onFetchRequest: reads && (async request => {
+				const { method, params } = await request.clone().json()
+				if (method === 'eth_call' && params[0].to?.toLowerCase() === Session.Precompile.Constants.tip20ChannelEscrow.toLowerCase())
+					reads.add(params[0].data.toLowerCase())
+			}),
+		}),
 	})
 	if (await client.request({ method: 'eth_chainId' }) !== '0x539') throw new Error('Expected dev chain')
 	return client
 }
 
-/** Read the signed open call locally; only comparable, non-secret fields leave the adapter. */
-export async function sessionOpen(input: { rpcUrl: string; operator?: Hex; feePayer?: boolean }, key: Hex) {
+/** Inspect a signed open and optionally verify it against a local server. */
+export async function sessionOpen(input: { rpcUrl: string; operator?: Hex; feePayer?: boolean; verify?: boolean }, key: Hex) {
 	const client = await devClient(input.rpcUrl)
 	const chainId = client.chain.id
 	const account = privateKeyToAccount(key)
@@ -574,8 +636,9 @@ export async function sessionOpen(input: { rpcUrl: string; operator?: Hex; feePa
 				...(input.feePayer !== undefined ? { feePayer: input.feePayer } : {}) },
 		},
 	} as const
-	const header = await buyer.createCredential({ challenge, context: {} })
-	const payload = Methods.session.schema.credential.payload.parse(Credential.deserialize(header).payload)
+	if (input.verify && input.feePayer) throw new Error('Expected a self-paid open')
+	const verified = input.verify ? await fundedSession(input.rpcUrl, key, 'binding', input.operator) : undefined
+	const payload = verified?.open ?? Methods.session.schema.credential.payload.parse(Credential.deserialize(await buyer.createCredential({ challenge, context: {} })).payload)
 	if (payload.action !== 'open' || !payload.descriptor || !payload.transaction.startsWith(input.feePayer ? '0x78' : '0x76')) throw new Error('Expected client open')
 	const fields = fromRlp(`0x${payload.transaction.slice(4)}`)
 	if (!Array.isArray(fields)) throw new Error('Expected transaction fields')
@@ -603,6 +666,7 @@ export async function sessionOpen(input: { rpcUrl: string; operator?: Hex; feePa
 	return {
 		operator: payload.descriptor.operator.toLowerCase(), callOperator: '0x' + data.slice(98, 138),
 		feeToken, channelBound: payload.channelId === channelId,
+		...(verified ? { refusedFields: verified.refusedFields } : {}),
 	}
 }
 
@@ -642,14 +706,26 @@ function alteredChannels(payload: Record<string, unknown>) {
 	]
 }
 
-async function fundedSession(rpcUrl: string, key: Hex, checkOpen = false) {
+async function fundedSession(rpcUrl: string, key: Hex, mode: 'standard' | 'checkOpen' | 'sponsor' | 'binding' = 'standard', operator?: Hex, reads?: Set<string>) {
 	const client = await devClient(rpcUrl)
-	const account = privateKeyToAccount(key)
+	const sponsor = mode === 'sponsor'
+	const account = privateKeyToAccount(sponsor ? generatePrivateKey() : key)
 	const recipient = privateKeyToAccount(generatePrivateKey())
+	const token = '0x20c0000000000000000000000000000000000000'
+	const budget = 10_000_000n
+	if (sponsor) {
+		// Use isolated accounts so other node cases cannot affect the measured balances.
+		for (const to of [account.address, recipient.address])
+			await Actions.token.transferSync(client, { account: privateKeyToAccount(key), token, to, amount: budget, feeToken: token })
+	}
+	const balance = async (owner: Hex) => (await Actions.token.getBalance(client, { account: owner, token })).amount
+	if (sponsor && (await balance(account.address) !== budget || await balance(recipient.address) !== budget))
+		throw new Error('Expected isolated funded accounts')
 	const getClient = () => client
+	const serverClient = reads ? await devClient(rpcUrl, reads) : client
 	const method = serverTempo.session({
 		account: recipient, recipient: recipient.address, chainId: client.chain.id,
-		currency: '0x20c0000000000000000000000000000000000000', getClient, store: Store.memory(),
+		...(sponsor ? { feePayer: recipient } : {}), ...(operator ? { operator } : {}), currency: token, getClient: () => serverClient, store: Store.memory(),
 	})
 	const server = Mppx.create({ methods: [method], realm: 'example.com', secretKey: crypto.randomUUID() })
 	const route = server.tempo.session({ amount: '0.00001', unitType: 'item', suggestedDeposit: '0.0001' })
@@ -669,7 +745,37 @@ async function fundedSession(rpcUrl: string, key: Hex, checkOpen = false) {
 	const open = Methods.session.schema.credential.payload.parse(decoded.payload)
 	if (open.action !== 'open' || !open.descriptor) throw new Error('Expected an open descriptor')
 	checkWirePayload(decoded.payload, 'open', '10')
-	if (checkOpen) {
+	const refusedFields: string[] = []
+	if (mode === 'binding') {
+		const { Channel, Chain, Constants, Protocol, Voucher } = Session.Precompile
+		const chainId = client.chain.id
+		const escrow = Constants.tip20ChannelEscrow
+		if ((first.request.methodDetails?.operator ?? zeroAddress) !== (operator ?? zeroAddress) ||
+			open.descriptor.operator !== (operator ?? zeroAddress)) throw new Error('Unexpected operator')
+		// Recompute the identifier and sign each changed descriptor. A stale
+		// identifier or voucher signature must not explain the refusal.
+		const other = privateKeyToAccount(generatePrivateKey()).address
+		for (const change of [
+			{ payee: other }, { token: '0x20c0000000000000000000000000000000000001' as Hex },
+			{ operator: operator ? zeroAddress : other }, { expiringNonceHash: ('0x' + 'ab'.repeat(32)) as Hex },
+		]) {
+			const descriptor = { ...open.descriptor, ...change }
+			const channelId = Channel.computeId({ ...descriptor, chainId, escrow })
+			if (channelId === open.channelId) throw new Error('Expected a distinct channel')
+			const signature = await Voucher.signVoucher(client, account, {
+				channelId, cumulativeAmount: Protocol.uint96(BigInt(open.cumulativeAmount)),
+			}, escrow, chainId)
+			const payload = { ...decoded.payload, descriptor, channelId, signature }
+			const refusal = await route(request(Credential.serialize({ ...decoded, payload })))
+			if (refusal.status !== 402 || await checkSessionProblem(refusal.challenge) !== 'https://paymentauth.org/problems/verification-failed')
+				throw new Error('Expected descriptor verification failure')
+			if ((await Chain.getChannelState(client, channelId)).deposit !== 0n ||
+				(await Chain.getChannelState(client, open.channelId as Hex)).deposit !== 0n)
+				throw new Error('Refused open funded a channel')
+			refusedFields.push(Object.keys(change)[0]!)
+		}
+	}
+	if (mode === 'checkOpen') {
 		for (const payload of alteredChannels(decoded.payload)) {
 			const refused = await route(request(Credential.serialize({ ...decoded, payload })))
 			if (refused.status !== 402) throw new Error('Expected session refusal')
@@ -688,7 +794,7 @@ async function fundedSession(rpcUrl: string, key: Hex, checkOpen = false) {
 		receipt.channelId !== open.channelId || receipt.reference !== open.channelId ||
 		receipt.spent !== '10' || receipt.acceptedCumulative !== '10' || receipt.units !== 1)
 		throw new Error('Unexpected paid open response')
-	if (checkOpen) {
+	if (mode === 'checkOpen') {
 		const resume = server.tempo.session({ amount: '0.000007', unitType: 'item', channelId: open.channelId as Hex })
 		const result = await resume(request())
 		if (result.status !== 402 || result.challenge.headers.has('Payment-Receipt')) throw new Error('Expected recovery challenge')
@@ -744,7 +850,7 @@ async function fundedSession(rpcUrl: string, key: Hex, checkOpen = false) {
 		if (stale.status !== 402) throw new Error('Expected stale voucher rejection')
 		await checkSessionProblem(stale.challenge)
 	}
-	return { client, account, recipient, buyer, route, request, challenge, first, open: { ...open, descriptor: open.descriptor } }
+	return { decoded, refusedFields, balance, budget, client, account, recipient, buyer, route, request, challenge, first, open: { ...open, descriptor: open.descriptor } }
 }
 
 // Exercise the real session manager and server in process. Only the loopback node sees transactions.
@@ -804,9 +910,15 @@ async function streamTopUp(rpcUrl: string, key: Hex) {
 }
 
 /** Exercise the management response and check the actual deposit after refusal and acceptance. */
-export async function sessionTopUp({ rpcUrl, stream }: { rpcUrl: string; stream?: boolean }, key: Hex) {
+export async function sessionTopUp({ rpcUrl, stream, feePayer }: { rpcUrl: string; stream?: boolean; feePayer?: boolean }, key: Hex) {
+	if (stream && feePayer) throw new Error('Use one top-up mode')
 	if (stream) return streamTopUp(rpcUrl, key)
-	const { client, account, buyer, route, request, challenge, first, open } = await fundedSession(rpcUrl, key)
+	const { client, account, recipient, balance, budget, buyer, route, request, challenge, first, open } =
+		await fundedSession(rpcUrl, key, feePayer ? 'sponsor' : 'standard')
+	const remaining = feePayer ? await balance(recipient.address) : 0n
+	if (feePayer && (remaining <= 0n || remaining >= budget || budget - await balance(account.address) !== 100n ||
+		!open.transaction.startsWith('0x78') || first.request.methodDetails?.feePayer !== true))
+		throw new Error('Expected the server to pay the opening fee')
 	const read = async () => String((await Session.Precompile.Chain.getChannelState(client, open.channelId as Hex)).deposit)
 	const deposits = [await read()]
 	const next = await challenge()
@@ -832,6 +944,8 @@ export async function sessionTopUp({ rpcUrl, stream }: { rpcUrl: string; stream?
 	await checkSessionProblem(refusal.challenge)
 	const replacement = Challenge.fromResponse(refusal.challenge)
 	deposits.push(await read())
+	if (feePayer && await balance(recipient.address) !== remaining)
+		throw new Error('Refused top-up spent sponsor funds')
 	const result = await route(request(top))
 	if (result.status !== 200) throw new Error('Expected top-up acceptance')
 	const response = await result.withReceipt(new Response('protected content'))
@@ -840,6 +954,13 @@ export async function sessionTopUp({ rpcUrl, stream }: { rpcUrl: string; stream?
 	if (receipt.status !== 'success' || receipt.channelId !== open.channelId || receipt.challengeId !== next.id)
 		throw new Error('Unexpected top-up receipt')
 	deposits.push(await read())
+	if (feePayer) {
+		const after = await balance(recipient.address)
+		if (after >= remaining || budget - await balance(account.address) !== 117n ||
+			next.request.methodDetails?.feePayer !== true || !isHex(decoded.payload.transaction) ||
+			!decoded.payload.transaction.startsWith('0x78')) throw new Error('Expected the server to pay the top-up fee')
+		return deposits
+	}
 	// Look up the exact bytes from each Credential, not a server-provided transaction ID.
 	for (const raw of [open.transaction, decoded.payload.transaction]) {
 		if (!isHex(raw) || !raw.startsWith('0x76')) throw new Error('Expected a self-paid transaction')
@@ -903,12 +1024,126 @@ export async function sessionTopUp({ rpcUrl, stream }: { rpcUrl: string; stream?
 	return { deposits, senderMatches, reopenedDeposit: String(after.deposit), status: response.status, freshChallenge: replacement.id !== next.id }
 }
 
-/** Simulate settlement or closure with a funded channel; only the contract's signature error counts as rejection. */
-export async function sessionSettle({ rpcUrl, action }: { rpcUrl: string; action?: 'settle' | 'close' }, key: Hex) {
-	const { client, account, recipient, open } = await fundedSession(rpcUrl, key)
+/** Measure settlement and withdrawal, or check settlement and server voucher signatures on funded channels. */
+export async function sessionSettle({ rpcUrl, action }: { rpcUrl: string; action?: 'settle' | 'close' | 'settleDeltas' | 'voucherSigners' }, key: Hex) {
+	const reads = action === 'voucherSigners' ? new Set<string>() : undefined
+	const { client, account, recipient, open, route, request, challenge, decoded } = await fundedSession(rpcUrl, key, 'standard', undefined, reads)
 	const { Chain, Constants, Protocol, Voucher } = Session.Precompile
 	const escrow = Constants.tip20ChannelEscrow
 	const channelId = open.channelId as Hex
+	if (reads) {
+		const delegate = privateKeyToAccount(generatePrivateKey())
+		const chainId = client.chain.id
+		const tx = Transaction.deserialize(open.transaction as `0x76${string}`)
+		if (tx.type !== 'tempo' || tx.calls.length !== 1) throw new Error('Expected a single open call')
+		const { signature: _signature, signatures: _signatures, ...unsigned } = tx
+		const call = tx.calls[0]!
+		if (!call.data || call.data.length !== 394 || !call.data.startsWith('0xedc53b00'))
+			throw new Error('Unexpected open calldata')
+		const outcomes = []
+		for (const authorizedSigner of [zeroAddress, delegate.address]) {
+			// Replace the last ABI word's address, then sign a distinct open as the payer.
+			const data = (call.data.slice(0, -40) + authorizedSigner.slice(2)) as Hex
+			const transaction = await account.signTransaction({ ...unsigned, calls: [{ ...call, data }] }, { serializer: Transaction.serialize })
+			const expiringNonceHash = Session.Precompile.Channel.computeExpiringNonceHash(
+				Session.Precompile.Channel.transactionForExpiringNonceHash({ transaction: Transaction.deserialize(transaction as `0x76${string}`) }),
+				{ sender: account.address },
+			)
+			const descriptor = { ...open.descriptor, authorizedSigner, expiringNonceHash }
+			const channelId = Session.Precompile.Channel.computeId({ ...descriptor, escrow, chainId })
+			const signer = authorizedSigner === zeroAddress ? account : delegate
+			const sign = (who: typeof account, amount: bigint) => Voucher.signVoucher(client, who,
+				{ channelId, cumulativeAmount: Protocol.uint96(amount) }, escrow, chainId)
+			reads.clear()
+			const opening = await route(request(Credential.serialize({
+				...decoded, challenge: await challenge(),
+				payload: { ...open, descriptor, authorizedSigner, channelId, transaction, signature: await sign(signer, 10n) },
+			})))
+			if (opening.status !== 200) throw new Error('Expected a funded signer channel')
+			await opening.withReceipt(new Response('paid'))
+			// Only the server's RPC client contributes to this trace, not the control read below.
+			const selector = toFunctionSelector('getChannel((address,address,address,address,bytes32,address,bytes32))')
+			if (![...reads].some(data => data.startsWith(selector) && data.endsWith(expiringNonceHash.slice(2))))
+				throw new Error('Expected the server to read the opened descriptor')
+			const current = await Chain.getChannel(client, descriptor)
+			if (current.state.deposit !== 100n || current.descriptor.authorizedSigner.toLowerCase() !== authorizedSigner.toLowerCase() ||
+				current.descriptor.payer.toLowerCase() !== account.address.toLowerCase()) throw new Error('Unexpected channel roles')
+			const offer = await challenge()
+			const voucher = async (who: typeof account, claimed = descriptor) => route(request(Credential.serialize({
+				...decoded, challenge: offer,
+				payload: { action: 'voucher', descriptor: claimed, channelId, cumulativeAmount: '50', signature: await sign(who, 50n) },
+			})))
+			const wrong = signer === account ? delegate : account
+			const forged = await voucher(wrong, { ...descriptor, authorizedSigner: wrong.address })
+			if (forged.status !== 402) throw new Error('Expected descriptor refusal')
+			await checkSessionProblem(forged.challenge)
+			const refused = await voucher(wrong)
+			if (refused.status !== 402 || await checkSessionProblem(refused.challenge) !== 'https://paymentauth.org/problems/session/invalid-signature')
+				throw new Error('Expected signer refusal')
+			const paid = await voucher(signer)
+			if (paid.status !== 200) throw new Error('Expected authorized voucher')
+			const response = await paid.withReceipt(new Response('paid'))
+			const receipt = Protocol.deserializeSessionReceipt(response.headers.get('Payment-Receipt') ?? '')
+			if (receipt.status !== 'success' || receipt.channelId !== channelId || receipt.challengeId !== offer.id ||
+				receipt.acceptedCumulative !== '50' || receipt.spent !== '20' || receipt.units !== 2)
+				throw new Error('Expected exactly one paid retry')
+			outcomes.push(forged.status, refused.status, paid.status)
+		}
+		return outcomes
+	}
+	if (action === 'settleDeltas') {
+		const token = open.descriptor.token
+		// Fund the payee's transaction fees separately from the escrowed deposit.
+		await Actions.token.transferSync(client, {
+			account, token, to: recipient.address, amount: 10_000_000n, feeToken: token,
+		})
+		const transfers = []
+		const settled = []
+		const topic = toEventSelector('Transfer(address,address,uint256)')
+		const indexed = (address: Hex) => '0x' + address.slice(2).toLowerCase().padStart(64, '0')
+		for (const cumulativeAmount of [12n, 37n]) {
+			const signature = await Voucher.signVoucher(client, account, {
+				channelId, cumulativeAmount: Protocol.uint96(cumulativeAmount),
+			}, escrow, client.chain.id)
+			const tx = await Chain.settleOnChain(client, open.descriptor, cumulativeAmount, signature, escrow,
+				{ account: recipient, feeToken: token })
+			const receipt = await Chain.waitForSuccessfulReceipt(client, tx)
+			const payouts = receipt.logs.filter(log => log.address.toLowerCase() === token.toLowerCase() &&
+				log.topics[0] === topic && log.topics[1] === indexed(escrow) && log.topics[2] === indexed(recipient.address))
+			if (payouts.length !== 1) throw new Error('Expected one escrow payout to the payee')
+			const state = await Chain.getChannelState(client, channelId)
+			if (state.deposit !== 100n || state.closeRequestedAt !== 0) throw new Error('Expected channel to stay open')
+			transfers.push(String(BigInt(payouts[0]!.data)))
+			settled.push(String(state.settled))
+		}
+		// Mine the close request, then simulate the entire withdrawal block at
+		// the deadline without fast-forwarding the shared development chain.
+		const abi = parseAbi([
+			'struct Channel { address payer; address payee; address operator; address token; bytes32 salt; address authorizedSigner; bytes32 expiringNonceHash; }',
+			'function CLOSE_GRACE_PERIOD() view returns (uint64)',
+			'function withdraw(Channel descriptor)',
+			'function getChannelState(bytes32 channelId) view returns ((uint96 settled, uint96 deposit, uint32 closeRequestedAt))',
+			'function balanceOf(address owner) view returns (uint256)',
+		])
+		const grace = await readContract(client, { address: escrow, abi, functionName: 'CLOSE_GRACE_PERIOD' })
+		const tx = await Chain.requestCloseOnChain(client, open.descriptor, escrow, { account, feeToken: token })
+		await Chain.waitForSuccessfulReceipt(client, tx)
+		const pending = await Chain.getChannelState(client, channelId)
+		if (!pending.closeRequestedAt || grace < 900n) throw new Error('Expected a pending close with a grace period')
+		const balance = { to: token, abi, functionName: 'balanceOf', args: [account.address] } as const
+		const withdraw = { to: escrow, abi, functionName: 'withdraw', args: [open.descriptor], account: account.address } as const
+		const [block] = await simulateBlocks(client, {
+			blocks: [{
+				blockOverrides: { time: BigInt(pending.closeRequestedAt) + grace },
+				calls: [balance, withdraw, balance, { to: escrow, abi, functionName: 'getChannelState', args: [channelId] }, withdraw],
+			}],
+		})
+		const [before, paid, after, final, replay] = block!.calls
+		if (before.status !== 'success' || paid.status !== 'success' || after.status !== 'success' ||
+			final.status !== 'success' || final.result.deposit !== 0n || replay.status !== 'failure')
+			throw new Error('Expected exactly one withdrawal and a finalized channel')
+		return { transfers, settled, refund: String(after.result - before.result) }
+	}
 	const message = { channelId, cumulativeAmount: Protocol.uint96(12n) }
 	const sign = (who = account, chainId: number = client.chain.id, domain: Hex = escrow) =>
 		Voucher.signVoucher(client, who, message, domain, chainId)
@@ -969,7 +1204,7 @@ export async function sessionSettle({ rpcUrl, action }: { rpcUrl: string; action
 
 /** Keep the calldata fixed while changing the caller on a channel without an operator. */
 export async function sessionAccess({ rpcUrl }: { rpcUrl: string }, key: Hex) {
-	const { client, account, recipient, open } = await fundedSession(rpcUrl, key, true)
+	const { client, account, recipient, open } = await fundedSession(rpcUrl, key, 'checkOpen')
 	const { Chain, Constants, Protocol, Voucher } = Session.Precompile
 	const address = Constants.tip20ChannelEscrow
 	const descriptor = open.descriptor

@@ -416,12 +416,14 @@ class VectorRunnerTempoNodeTest(unittest.TestCase):
             ],
         )
 
-    def test_session_open_compares_observations_without_broadcast(self) -> None:
+    def test_session_open_compares_observations_for_supported_cases(self) -> None:
         runner = VectorRunner(output_format="json", tempo_node=True, jobs=1)
         operation = "tempo.session.open_node"
         adapter = AdapterConfig(name="python", command=["python"], capabilities=[operation])
         vector_path = Path(__file__).resolve().parents[1] / "vectors" / "tempo-session-open.json"
         scenarios = json.loads(vector_path.read_text(encoding="utf-8"))["scenarios"]
+        scenarios = [case for case in scenarios if adapter.name in case.get("adapters", [adapter.name])]
+        self.assertTrue(all(not case["input"].get("verify") for case in scenarios))
         responses = [(case["expected"], 1.0) for case in scenarios]
         with (
             mock.patch.object(runner._shared_node, "get", return_value=mock.Mock(url="http://127.0.0.1:1")),

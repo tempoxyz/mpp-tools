@@ -52,7 +52,8 @@
         "tempo.charge.credential",
         "tempo.charge.sponsored_node",
         "tempo.charge.credential_node",
-        "tempo.charge.race_node"
+        "tempo.charge.race_node",
+        "tempo.charge.http_node"
       ]
     },
     "AdapterName": {
@@ -151,8 +152,10 @@
       }
     },
     "McpRaceOutput": {
-      "type": "object", "required": ["race", "replay", "handled", "settlements"], "additionalProperties": false,
+      "type": "object", "required": ["race", "unknown", "expired", "replay", "handled", "settlements"], "additionalProperties": false,
       "properties": {
+        "unknown": { "type": "string", "minLength": 1 },
+        "expired": { "type": "string", "minLength": 1 },
         "race": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "enum": ["paid", "refused"] } },
         "replay": { "enum": ["paid", "refused"] },
         "handled": { "type": "integer", "minimum": 0 },
@@ -593,6 +596,20 @@
             "properties": { "status": { "type": "integer" }, "receipt": { "type": "boolean" } }
           }
         }
+      }
+    },
+    "TempoChargeHttpNodeInput": {
+      "type": "object",
+      "description": "One paid HTTP request through the SDK's payment-aware client with its real client Tempo charge, as the fixed payer, against the local Tempo dev node at rpcUrl.",
+      "required": ["url", "method", "body", "rpcUrl"],
+      "additionalProperties": false,
+      "properties": {
+        "url": { "type": "string", "format": "uri" },
+        "method": { "type": "string", "enum": ["GET", "POST"] },
+        "body": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
+        "mode": { "type": "string", "enum": ["push", "pull"], "description": "The client's charge mode option; omitted, the client chooses from the challenge's supportedModes." },
+        "policy": { "$ref": "#/$defs/TempoChargeCredentialNodeInput/properties/policy" },
+        "rpcUrl": { "type": "string", "description": "The runner's counting proxy in front of the local Tempo dev node." }
       }
     },
     "TempoChargeCredentialOutput": {
@@ -1171,16 +1188,30 @@
       "type": "object", "required": ["rpcUrl"], "additionalProperties": false,
       "properties": {
         "rpcUrl": { "type": "string" },
-        "action": { "enum": ["settle", "close"] }
+        "action": { "enum": ["settle", "close", "settleDeltas", "voucherSigners"] }
       }
     },
     "SessionSettleNodeOutput": {
-      "type": "array", "minItems": 9, "maxItems": 9,
-      "items": { "enum": ["accepted", "invalidSignature"] }
+      "oneOf": [
+        { "type": "array", "minItems": 6, "maxItems": 6, "items": { "enum": [200, 402] } },
+        {
+          "type": "array", "minItems": 9, "maxItems": 9,
+          "items": { "enum": ["accepted", "invalidSignature"] }
+        },
+        {
+          "type": "object", "required": ["transfers", "settled", "refund"], "additionalProperties": false,
+          "properties": {
+            "refund": { "type": "string" },
+            "transfers": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "string" } },
+            "settled": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "string" } }
+          }
+        }
+      ]
     },
     "SessionTopUpNodeInput": {
       "type": "object", "required": ["rpcUrl"], "additionalProperties": false,
-      "properties": { "rpcUrl": { "type": "string" }, "stream": { "type": "boolean" } }
+      "properties": { "rpcUrl": { "type": "string" }, "stream": { "type": "boolean" }, "feePayer": { "type": "boolean" } },
+      "not": { "required": ["stream", "feePayer"], "properties": { "stream": { "const": true }, "feePayer": { "const": true } } }
     },
     "SessionTopUpNodeOutput": {
       "oneOf": [
@@ -1222,14 +1253,17 @@
       "properties": {
         "rpcUrl": { "type": "string" },
         "operator": { "type": "string", "pattern": "^0x[0-9a-fA-F]{40}$" },
-        "feePayer": { "type": "boolean" }
-      }
+        "feePayer": { "type": "boolean" },
+        "verify": { "type": "boolean" }
+      },
+      "not": { "required": ["verify", "feePayer"], "properties": { "verify": { "const": true }, "feePayer": { "const": true } } }
     },
     "SessionOpenNodeOutput": {
       "type": "object", "required": ["operator", "callOperator", "feeToken", "channelBound"], "additionalProperties": false,
       "properties": {
         "operator": { "type": "string" }, "callOperator": { "type": "string" },
-        "feeToken": { "type": "string" }, "channelBound": { "type": "boolean" }
+        "feeToken": { "type": "string" }, "channelBound": { "type": "boolean" },
+        "refusedFields": { "type": "array", "items": { "type": "string" } }
       }
     },
     "SessionSequenceInput": {
@@ -1260,6 +1294,13 @@
               {
                 "type": "object", "required": ["action"], "additionalProperties": false,
                 "properties": { "action": { "enum": ["extensions", "negotiate"] } }
+              },
+              {
+                "type": "object", "required": ["action", "amount"], "additionalProperties": false,
+                "properties": {
+                  "action": { "const": "amountBounds" },
+                  "amount": { "enum": ["79228162514264337593543950335", "79228162514264337593543950336"] }
+                }
               },
               {
                 "type": "object", "required": ["action"], "additionalProperties": false,

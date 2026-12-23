@@ -226,6 +226,14 @@
       "comparison": "exact",
       "description": "Present one Tempo charge credential, paid by the fixed payer on the local Tempo dev node at rpcUrl, to two instances of the SDK's server-side Tempo charge that share one in-memory store, at once or one after the other. scripts/charge_race.py requires one 200 with a receipt, one 402 and one payment. An optional capability; it needs docker or TEMPO_RPC_URL."
     },
+    "tempo.charge.http_node": {
+      "category": "flow",
+      "inputRef": "protocol.schema.json#/$defs/TempoChargeHttpNodeInput",
+      "successRef": "protocol.schema.json#/$defs/HttpResponse",
+      "errorTypes": ["http_error", "unsupported_operation"],
+      "comparison": "http",
+      "description": "Send one request through the SDK's payment-aware HTTP client with its real client Tempo charge, as the fixed payer, against the local Tempo dev node behind the runner's counting proxy, and report the credentials the client created in effects. scripts/charge_effects.py counts broadcasts at the proxy. An optional staged capability; it needs docker or TEMPO_RPC_URL."
+    },
     "tempo.proof.typed_data": {
       "category": "vector",
       "inputRef": "protocol.schema.json#/$defs/TempoProofInput",
@@ -328,7 +336,7 @@
       "successRef": "protocol.schema.json#/$defs/SessionSettleNodeOutput",
       "errorTypes": ["verification_error"],
       "comparison": "exact",
-      "description": "Simulate voucher settlement or closure on a funded local channel and distinguish signature refusals from other failures."
+      "description": "Check server voucher signer roles, simulate settlement or closure signature checks, or measure mined payouts and simulate withdrawal at the grace deadline on a funded local channel."
     },
     "tempo.session.top_up_node": {
       "category": "vector",
@@ -336,7 +344,7 @@
       "successRef": "protocol.schema.json#/$defs/SessionTopUpNodeOutput",
       "errorTypes": ["verification_error"],
       "comparison": "exact",
-      "description": "Open a channel on a loopback dev node, reject an unknown Challenge ID, then accept a valid top-up, or observe automatic SSE funding with stream=true."
+      "description": "Verify top-up refusal and acceptance on a loopback node, with optional server-paid fees, or observe automatic SSE funding."
     },
     "tempo.session.lifecycle_node": {
       "category": "vector",
@@ -352,7 +360,7 @@
       "successRef": "protocol.schema.json#/$defs/SessionOpenNodeOutput",
       "errorTypes": ["verification_error"],
       "comparison": "exact",
-      "description": "Inspect a v2 open Credential and its signed call on an isolated Tempo node without submitting it."
+      "description": "Inspect a v2 open Credential and its signed call. Optionally verify self-paid opens on a loopback node."
     },
     "tempo.session.sequence": {
       "category": "vector",

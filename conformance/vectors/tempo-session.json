@@ -7,6 +7,28 @@
   },
   "scenarios": [
     {
+      "name": "uint96_session_amounts",
+      "description": "Exercise the largest uint96 and first overflow in open, top-up, voucher and close credentials, then top-up, settle, close cumulative and close capture transaction preparation. Stop before any network access.",
+      "tags": ["tempo", "session", "bounds"],
+      "adapters": ["typescript"],
+      "input": {
+        "deposit": "100",
+        "steps": [
+          { "action": "amountBounds", "amount": "79228162514264337593543950335" },
+          { "action": "amountBounds", "amount": "79228162514264337593543950336" }
+        ]
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "results": [
+            { "outcome": "rpc,rpc,signed,signed,rpc,rpc,rpc,rpc", "highest": "0", "spent": "0", "units": 0 },
+            { "outcome": "rejected,rejected,rejected,rejected,rejected,rejected,rejected,rejected", "highest": "0", "spent": "0", "units": 0 }
+          ]
+        }
+      }
+    },
+    {
       "name": "race_retry_reject_recover",
       "description": "Only one racing charge fits. A retry is idempotent and rejected vouchers leave the next valid advance usable.",
       "tags": [

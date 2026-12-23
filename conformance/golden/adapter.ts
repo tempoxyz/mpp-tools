@@ -742,6 +742,59 @@ async function chargeRaceNode(input: TempoChargeRaceNodeInput): Promise<AdapterR
 	}
 }
 
+type TempoChargeHttpNodeInput = {
+	url: string
+	method: 'GET' | 'POST'
+	body: string | null
+	mode?: 'push' | 'pull'
+	policy?: TempoChargeCredentialNodeInput['policy']
+	rpcUrl: string
+}
+
+// Sends one request through mppx's payment-aware fetch with its real client
+// Tempo charge, as the payer tempoClientPrivateKey, against the node behind the
+// runner's counting proxy at rpcUrl. effects.credentials counts the
+// credentials the charge created (a refused call creates none); the runner counts broadcasts at the proxy.
+async function tempoChargeHttpNode(input: TempoChargeHttpNodeInput) {
+	const account = privateKeyToAccount(tempoClientPrivateKey)
+	const { policy } = input
+	const charge = Client.tempo.charge({
+		account,
+		...(input.mode ? { mode: input.mode } : {}),
+		...(policy?.currencies ? { currencies: policy.currencies } : {}),
+		...(policy?.maxAtomicAmount ? { maxAtomicAmount: policy.maxAtomicAmount } : {}),
+		...(policy?.recipients ? { expectedRecipients: policy.recipients } : {}),
+		getClient: ({ chainId }: { chainId?: number }) =>
+			createClient({
+				chain: { ...tempoChain, id: chainId ?? tempoChain.id },
+				transport: http(input.rpcUrl, { retryCount: 0 }),
+			}),
+	} as never)
+	const method = (Array.isArray(charge) ? charge[0] : charge) as unknown as {
+		createCredential(parameters: unknown): Promise<string>
+	}
+	let credentials = 0
+	// Count in place: mppx keys what it knows about a method (such as how to read a push
+	// payment's hash) by the method object, so a copy would change what the client does.
+	const create = method.createCredential.bind(method)
+	method.createCredential = async (parameters: unknown) => {
+		const credential = await create(parameters)
+		credentials++
+		return credential
+	}
+	const effects = () => ({ effects: { credentials } })
+	try {
+		const mppx = Client.Mppx.create({ methods: [method as never], polyfill: false })
+		const response = await mppx.fetch(input.url, { method: input.method, body: input.body })
+		return {
+			...adapterSuccess({ status: response.status, headers: headersToObject(response.headers), body: await response.text() }),
+			...effects(),
+		}
+	} catch (err) {
+		return { ...adapterError(err instanceof Error ? err.message : String(err), 'http_error'), ...effects() }
+	}
+}
+
 type TempoCredentialInput = {
 	challenge: {
 		id: string
@@ -2338,19 +2391,39 @@ async function mcpRace({ method }: { method: string }): Promise<AdapterResponse>
 			},
 		},
 	}
+	const secretKey = 'synthetic-conformance-local-test-only'
 	const server = Mppx.create({
 		methods: [stripe.charge({
 			client: client as never, currency: 'usd', networkId: 'conformance', decimals: 0, paymentMethodTypes: ['card'],
 		})],
-		realm: 'shop.example', secretKey: 'synthetic-conformance-local-test-only', transport: Transport.mcp(),
+		realm: 'shop.example', secretKey, transport: Transport.mcp(),
 	})
 	const route = server.stripe.charge({ amount: '100' })
 	const params = method === 'resources/read' ? { uri: 'file:///sample' } : { name: 'lookup' }
 	const input = { jsonrpc: '2.0' as const, method, params }
 	const start = await route({ ...input, id: 1 })
 	if (start.status !== 402 || start.challenge.error?.code !== -32042) throw new Error('Missing initial Challenge')
-	const challenge = start.challenge.error.data?.challenges[0]
+	// Serialize as MCP would, dropping undefined optional fields before signing.
+	const wire = JSON.parse(JSON.stringify(start.challenge)) as typeof start.challenge
+	const challenge = wire.error?.data?.challenges[0]
 	if (!challenge?.id || keys.size) throw new Error('Unexpected initial payment')
+	if (generateConformanceChallengeId({ ...challenge, secretKey }) !== challenge.id)
+		throw new Error('Unexpected challenge binding')
+	const refuse = async (id: number, offered: typeof challenge) => {
+		const credential = { challenge: offered, payload: { spt: 'spt_test' } }
+		const result = await route({
+			...input, id, params: { ...params, _meta: { 'org.paymentauth/credential': credential } },
+		})
+		if (result.status !== 402 || keys.size) throw new Error('Unexpected settlement')
+		const reply = result.challenge
+		const next = reply.error?.data?.challenges[0]?.id
+		if (reply.id !== id || reply.error?.code !== -32043 || !next || next === offered.id ||
+			JSON.stringify(reply).includes('"org.paymentauth/receipt"')) throw new Error('Unexpected challenge refusal')
+		return reply.error.data?.problem?.type
+	}
+	const unknown = await refuse(5, { ...challenge, id: 'unknown' })
+	const expires = '2000-01-01T00:00:00.000Z'
+	const expired = await refuse(6, { ...challenge, expires, id: generateConformanceChallengeId({ ...challenge, expires, secretKey }) })
 	let handled = 0
 	const pay = async (id: number) => {
 		const credential = { challenge, payload: { spt: 'spt_test' } }
@@ -2374,7 +2447,7 @@ async function mcpRace({ method }: { method: string }): Promise<AdapterResponse>
 	}
 	const race = await Promise.all([pay(2), pay(3)])
 	const replay = await pay(4)
-	return adapterSuccess({ race: race.sort(), replay, handled, settlements: keys.size })
+	return adapterSuccess({ race: race.sort(), unknown, expired, replay, handled, settlements: keys.size })
 }
 
 async function runAdapterRequest(request: { op: string; input: unknown }): Promise<AdapterResponse> {
@@ -2571,6 +2644,7 @@ async function runAdapterRequest(request: { op: string; input: unknown }): Promi
 			return adapterError('Sponsored split sequence failed', 'verification_error')
 		}
 	}
+	if (request.op === 'tempo.charge.http_node') return tempoChargeHttpNode(request.input as TempoChargeHttpNodeInput)
 	if (request.op === 'tempo.charge.credential_node')
 		return createTempoChargeCredentialNode(request.input as TempoChargeCredentialNodeInput)
 	if (request.op === 'tempo.charge.race_node') return chargeRaceNode(request.input as TempoChargeRaceNodeInput)

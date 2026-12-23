@@ -8,7 +8,7 @@
   "scenarios": [
     {
       "name": "tools_call",
-      "description": "Race two copies and replay the same payment on tools/call.",
+      "description": "Reject unknown and expired challenges, race two copies and replay the same payment on tools/call.",
       "tags": [
         "mcp"
       ],
@@ -21,6 +21,8 @@
       "expected": {
         "ok": true,
         "value": {
+          "unknown": "https://paymentauth.org/problems/invalid-challenge",
+          "expired": "https://paymentauth.org/problems/payment-expired",
           "race": [
             "paid",
             "refused"
@@ -33,7 +35,7 @@
     },
     {
       "name": "resources_read",
-      "description": "Race two copies and replay the same payment on resources/read.",
+      "description": "Reject unknown and expired challenges, race two copies and replay the same payment on resources/read.",
       "tags": [
         "mcp"
       ],
@@ -46,6 +48,8 @@
       "expected": {
         "ok": true,
         "value": {
+          "unknown": "https://paymentauth.org/problems/invalid-challenge",
+          "expired": "https://paymentauth.org/problems/payment-expired",
           "race": [
             "paid",
             "refused"
@@ -58,7 +62,7 @@
     },
     {
       "name": "prompts_get",
-      "description": "Race two copies and replay the same payment on prompts/get.",
+      "description": "Reject unknown and expired challenges, race two copies and replay the same payment on prompts/get.",
       "tags": [
         "mcp"
       ],
@@ -71,6 +75,8 @@
       "expected": {
         "ok": true,
         "value": {
+          "unknown": "https://paymentauth.org/problems/invalid-challenge",
+          "expired": "https://paymentauth.org/problems/payment-expired",
           "race": [
             "paid",
             "refused"

@@ -280,7 +280,9 @@ codes, absence of Receipts on errors, verification calls, and the result
 metadata. Replace the returned Receipt’s Challenge ID with a boolean
 comparison to the fulfilled Challenge.
 
-`mcp.payment.race` is an optional server vector. Race two copies of one
+`mcp.payment.race` is an optional server vector. Before racing, try an unknown
+ID and a correctly signed but expired Challenge. Return the problem type
+URIs as `unknown` and `expired`; neither may settle. Race two copies of one
 Stripe Credential on one route, then replay it after both calls finish.
 Simulate Stripe idempotency by marking repeated keys as replayed. Sort
 the two race outcomes lexicographically (`paid` before `refused`) before
@@ -335,6 +337,10 @@ signs `wrongSigner` attempts. `closing` supplies a pending close for that read. 
 starts two equal deductions together; compare their success count, not order.
 With a `key`, both attempts use the same idempotency key. Count replays
 separately from new deductions and check persisted spend and units.
+For `amountBounds` (TypeScript), check open, top-up, voucher and close credentials,
+then top-up, settle, close cumulative and capture transaction amounts in that order.
+At the uint96 maximum, report local signatures or the first attempted RPC (stubbed).
+One unit above, require a range error before any RPC. No transaction is submitted.
 For `recover`, give a fresh TypeScript or Python buyer a snapshot from the last payer
 voucher and request one more unit. Supply the channel balance through a local
 RPC stub. Change the salt, replace the ID, or derive the ID with a different
@@ -433,9 +439,9 @@ Optional local node vectors:
 | Operation | Input | Output |
 |---|---|---|
 | `tempo.session.access_node` | loopback `rpcUrl` on chain 1337 | simulated settle, close, top-up and close-request outcomes for payer, payee and unrelated caller, with no operator; withdrawals before, at and after the close deadline using per-call time overrides |
-| `tempo.session.settle_node` | loopback `rpcUrl` on chain 1337, optional `action` (`settle` by default or `close`) | simulated outcomes for the valid voucher, high-s twin, other signer, other chain and other contract; then payer and delegate with a zero signer and with the delegate authorized |
-| `tempo.session.top_up_node` | loopback `rpcUrl` on chain 1337 | deposits after opening, refusal and top-up; management status, replacement Challenge freshness and sponsored top-up sender matches (canonical, wrong domain, absent placeholder, nonempty fee token); deposit after cancelling a pending close with a separate top-up. With `stream: true` (TypeScript), return the ordered session actions, SSE items and final receipt totals instead. |
-| `tempo.session.open_node` | loopback `rpcUrl` on chain 1337, optional operator and feePayer | descriptor and signed open call operators, channel ID binding and fee token, without broadcast |
+| `tempo.session.settle_node` | loopback `rpcUrl` on chain 1337, optional `action` (`settle` by default, `close`, `settleDeltas`, or `voucherSigners`) | for `voucherSigners` (TypeScript), HTTP statuses for a forged signer claim, wrong signature and valid retry with the signer unset and then delegated; for `settleDeltas`, mined payouts and settled totals for 12 then 37, and the simulated payer refund at the withdrawal deadline; otherwise simulated outcomes for the valid voucher, high-s twin, other signer, other chain and other contract; then payer and delegate with a zero signer and with the delegate authorized |
+| `tempo.session.top_up_node` | loopback `rpcUrl` on chain 1337 | deposits after opening, refusal and top-up; management status, replacement Challenge freshness and sponsored top-up sender matches (canonical, wrong domain, absent placeholder, nonempty fee token); deposit after cancelling a pending close with a separate top-up. With `stream: true` (TypeScript), return the ordered session actions, SSE items and final receipt totals instead. With `feePayer: true` (TypeScript, non-streaming), check server and payer balances and return only the three deposits. |
+| `tempo.session.open_node` | loopback `rpcUrl` on chain 1337, optional operator and feePayer | descriptor and signed open call operators, channel ID binding and fee token, without broadcast by default. With `verify: true` (TypeScript, self-paid), return the rejected descriptor fields in `refusedFields` and verify the original open succeeds. |
 | `tempo.charge.sponsored_node` | runner-supplied loopback `rpcUrl` on chain 1337 | `refused` and `rounds` with sponsor match, transfer count and amounts in recipient order |
 
 These operations reject non-loopback URLs, including Compose service names.
@@ -580,6 +586,8 @@ Run `make session-lifecycle` (docker, or a dev node at `TEMPO_RPC_URL`) to check
 Differential Fuzzing reports these checks without blocking the existing job. Pull requests run fixed cases (`--fixed-only` for the lifecycle runner). Scheduled and manual runs generate more cases. Supply the printed seed to replay a run.
 
 For these cases, `http.payment_request` accepts `observeCredentialCalls: true`. Supporting adapters include `credentialCalls` on the response envelope, including errors. Count calls to the synthetic credential provider during this request, not HTTP sends, signatures or settlements. Omit the field when not requested. The lifecycle runner requires an observed count; missing does not mean zero.
+
+Run `make charge-effects` (docker, or `TEMPO_RPC_URL`) to check what a client's real Tempo charge does, not only what it sends. `tempo.charge.http_node` sends one request through the SDK's payment-aware HTTP client with its client Tempo charge, as the fixed payer, its `mode` option and the `policy` of `tempo.charge.credential_node`, against a local dev node whose `rpcUrl` is the runner's proxy. The adapter puts `effects: { "credentials": n }` on the response envelope, including errors: the credentials the charge method created, where a call it refuses creates none. The runner counts broadcasts (`eth_sendRawTransaction` and `eth_sendRawTransactionSync`) at the proxy, and serves a real challenge that answers each credential with `200`, `503` or a fresh `402`. In push mode the client creates and broadcasts one payment and never pays the fresh `402`. In pull mode it broadcasts nothing and may pay each fresh challenge, up to three times, sending every credential it creates. A policy that refuses the offer creates and broadcasts nothing. An adapter without the operation, or without `effects`, shows `unsupported`, which never passes. Differential Fuzzing reports it beside the other charge checks.
 
 Optional for server verification conformance:
 
