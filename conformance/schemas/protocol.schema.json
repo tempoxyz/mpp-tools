@@ -1259,6 +1259,13 @@
                 "properties": { "action": { "enum": ["extensions", "negotiate"] } }
               },
               {
+                "type": "object", "required": ["action", "amount"], "additionalProperties": false,
+                "properties": {
+                  "action": { "const": "amountBounds" },
+                  "amount": { "enum": ["79228162514264337593543950335", "79228162514264337593543950336"] }
+                }
+              },
+              {
                 "type": "object", "required": ["action"], "additionalProperties": false,
                 "properties": {
                   "action": { "const": "invalidPayloads" },
