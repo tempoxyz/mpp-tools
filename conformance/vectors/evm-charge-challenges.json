@@ -1,0 +1,138 @@
+{
+  "version": "2.0.0",
+  "spec_ref": "draft-evm-charge: Request Schema",
+  "description": "Exact challenge headers for the direct and Permit2 credential fixtures. These exercise generic codecs, not settlement.",
+  "commands": {
+    "parse": "challenge.parse",
+    "format": "challenge.format"
+  },
+  "scenarios": [
+    {
+      "name": "direct_erc20",
+      "description": "Preserve the base-unit string above 2^53 and the transaction/hash preference order.",
+      "tags": [
+        "happy-path"
+      ],
+      "adapters": [
+        "typescript",
+        "rust",
+        "python",
+        "go"
+      ],
+      "object": {
+        "id": "direct_erc20",
+        "realm": "pay.example",
+        "method": "evm",
+        "intent": "charge",
+        "request": {
+          "amount": "9007199254740993",
+          "currency": "0x2222222222222222222222222222222222222222",
+          "recipient": "0x3333333333333333333333333333333333333333",
+          "methodDetails": {
+            "chainId": 31337,
+            "permit2Address": "0x000000000022D473030F116dDEE9F6B43aC78BA3",
+            "credentialTypes": [
+              "transaction",
+              "hash"
+            ],
+            "decimals": 6
+          }
+        },
+        "expires": "2030-01-01T00:00:00Z"
+      },
+      "wire": "Payment id=\"direct_erc20\", realm=\"pay.example\", method=\"evm\", intent=\"charge\", request=\"eyJhbW91bnQiOiI5MDA3MTk5MjU0NzQwOTkzIiwiY3VycmVuY3kiOiIweDIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIiLCJtZXRob2REZXRhaWxzIjp7ImNoYWluSWQiOjMxMzM3LCJjcmVkZW50aWFsVHlwZXMiOlsidHJhbnNhY3Rpb24iLCJoYXNoIl0sImRlY2ltYWxzIjo2LCJwZXJtaXQyQWRkcmVzcyI6IjB4MDAwMDAwMDAwMDIyRDQ3MzAzMEYxMTZkREVFOUY2QjQzYUM3OEJBMyJ9LCJyZWNpcGllbnQiOiIweDMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMifQ\", expires=\"2030-01-01T00:00:00Z\"",
+      "tests": {
+        "parse": true,
+        "format": "exact",
+        "roundtrip": true
+      }
+    },
+    {
+      "name": "permit_single",
+      "description": "Canonicalize the single-recipient Permit2 request, including the nested method details.",
+      "tags": [
+        "happy-path"
+      ],
+      "adapters": [
+        "typescript",
+        "rust",
+        "python",
+        "go"
+      ],
+      "object": {
+        "id": "permit_single",
+        "realm": "pay.example",
+        "method": "evm",
+        "intent": "charge",
+        "request": {
+          "recipient": "0x3333333333333333333333333333333333333333",
+          "currency": "0x2222222222222222222222222222222222222222",
+          "amount": "9007199254742000",
+          "methodDetails": {
+            "chainId": 31337,
+            "permit2Address": "0x000000000022D473030F116dDEE9F6B43aC78BA3",
+            "credentialTypes": [
+              "permit2"
+            ]
+          }
+        },
+        "expires": "2030-01-01T00:00:00Z"
+      },
+      "wire": "Payment id=\"permit_single\", realm=\"pay.example\", method=\"evm\", intent=\"charge\", request=\"eyJhbW91bnQiOiI5MDA3MTk5MjU0NzQyMDAwIiwiY3VycmVuY3kiOiIweDIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIiLCJtZXRob2REZXRhaWxzIjp7ImNoYWluSWQiOjMxMzM3LCJjcmVkZW50aWFsVHlwZXMiOlsicGVybWl0MiJdLCJwZXJtaXQyQWRkcmVzcyI6IjB4MDAwMDAwMDAwMDIyRDQ3MzAzMEYxMTZkREVFOUY2QjQzYUM3OEJBMyJ9LCJyZWNpcGllbnQiOiIweDMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMifQ\", expires=\"2030-01-01T00:00:00Z\"",
+      "tests": {
+        "parse": true,
+        "format": "exact",
+        "roundtrip": true
+      }
+    },
+    {
+      "name": "permit_split",
+      "description": "Sort keys inside each split without reordering recipients or changing the external ID.",
+      "tags": [
+        "happy-path"
+      ],
+      "adapters": [
+        "typescript",
+        "rust",
+        "python",
+        "go"
+      ],
+      "object": {
+        "id": "permit_split",
+        "realm": "pay.example",
+        "method": "evm",
+        "intent": "charge",
+        "request": {
+          "recipient": "0x3333333333333333333333333333333333333333",
+          "currency": "0x2222222222222222222222222222222222222222",
+          "amount": "9007199254742000",
+          "methodDetails": {
+            "chainId": 31337,
+            "permit2Address": "0x000000000022D473030F116dDEE9F6B43aC78BA3",
+            "credentialTypes": [
+              "permit2"
+            ],
+            "splits": [
+              {
+                "recipient": "0xABaBaBaBABabABabAbAbABAbABabababaBaBABaB",
+                "amount": "500"
+              },
+              {
+                "recipient": "0xCdCDCdCdcdcdcdCdcDcDCdcDcDCdCdcdCdcDCDcD",
+                "amount": "600"
+              }
+            ]
+          },
+          "externalId": "order-2"
+        },
+        "expires": "2030-01-01T00:00:00Z"
+      },
+      "wire": "Payment id=\"permit_split\", realm=\"pay.example\", method=\"evm\", intent=\"charge\", request=\"eyJhbW91bnQiOiI5MDA3MTk5MjU0NzQyMDAwIiwiY3VycmVuY3kiOiIweDIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIiLCJleHRlcm5hbElkIjoib3JkZXItMiIsIm1ldGhvZERldGFpbHMiOnsiY2hhaW5JZCI6MzEzMzcsImNyZWRlbnRpYWxUeXBlcyI6WyJwZXJtaXQyIl0sInBlcm1pdDJBZGRyZXNzIjoiMHgwMDAwMDAwMDAwMjJENDczMDMwRjExNmRERUU5RjZCNDNhQzc4QkEzIiwic3BsaXRzIjpbeyJhbW91bnQiOiI1MDAiLCJyZWNpcGllbnQiOiIweEFCYUJhQmFCQUJhYkFCYWJBYkFiQUJBYkFCYWJhYmFiYUJhQkFCYUIifSx7ImFtb3VudCI6IjYwMCIsInJlY2lwaWVudCI6IjB4Q2RDRENkQ2RjZGNkY2RDZGNEY0RDZGNEY0RDZENkY2RDZGNEQ0RjRCJ9XX0sInJlY2lwaWVudCI6IjB4MzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMyJ9\", expires=\"2030-01-01T00:00:00Z\"",
+      "tests": {
+        "parse": true,
+        "format": "exact",
+        "roundtrip": true
+      }
+    }
+  ]
+}
