@@ -17,10 +17,12 @@ Survivors go to the job summary and the JSON report. Replay one mutant with
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import random
 import re
+import signal
 import subprocess
 import sys
 import time
@@ -121,7 +123,8 @@ def code_lines(text: str, language: Language) -> list[tuple[int, str]]:
     out: list[tuple[int, str]] = []
     in_block = False
     in_doc: str | None = None
-    for number, line in enumerate(text.splitlines(), 1):
+    # split("\n") numbers lines as apply() does; splitlines() also splits on \r, \f and others.
+    for number, line in enumerate(text.split("\n"), 1):
         stripped = line.strip()
         if language == "rust" and line.startswith("#[cfg(test)]"):
             # A top-level test module sits at the end of the file in mpp-rs.
@@ -147,9 +150,15 @@ def code_lines(text: str, language: Language) -> list[tuple[int, str]]:
         if stripped.startswith("/*"):
             in_block = "*/" not in stripped
             continue
-        if stripped.startswith("//") or stripped.startswith("*"):
+        if stripped.startswith("//"):
             continue
-        out.append((number, line.split(" //")[0]))
+        code = line.split(" //")[0]
+        opened = masked(code, language).find("/*")
+        if opened != -1:
+            # A block comment opened after code: keep the code before it.
+            in_block = "*/" not in code[opened:]
+            code = code[:opened]
+        out.append((number, code))
     return out
 
 
@@ -220,35 +229,46 @@ def suites(adapter: str) -> dict[str, list[str]]:
     return out
 
 
+def run(command: list[str], env: dict[str, str], timeout: float, capture: bool) -> tuple[int, str] | None:
+    """The exit code and stdout of a command, or None on timeout.
+
+    The command runs in its own process group, so a timeout also stops the
+    servers and adapters it started, which would otherwise hold ports and keep
+    answering for the next mutant.
+    """
+    process = subprocess.Popen(
+        command,
+        cwd=CONFORMANCE_DIR,
+        env=env,
+        stdout=subprocess.PIPE if capture else subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        text=True,
+        start_new_session=True,
+    )
+    try:
+        stdout, _ = process.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(process.pid, signal.SIGKILL)
+        process.communicate()
+        return None
+    return process.returncode, stdout or ""
+
+
 def passes(command: list[str], env: dict[str, str], timeout: float) -> bool:
     """Whether a command exits 0 within the timeout. Its output is dropped: it may hold SDK errors."""
-    try:
-        result = subprocess.run(
-            command,
-            cwd=CONFORMANCE_DIR,
-            env=env,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            timeout=timeout,
-        )
-    except subprocess.TimeoutExpired:
-        return False
-    return result.returncode == 0
+    result = run(command, env, timeout, capture=False)
+    return result is not None and result[0] == 0
 
 
 def failed_checks(command: list[str], env: dict[str, str], timeout: float) -> set[str] | None:
     """The ids of the checks a JSON-reporting runner did not pass, or None when it reported nothing."""
+    result = run(command, env, timeout, capture=True)
+    if result is None:
+        return None
     try:
-        result = subprocess.run(
-            command,
-            cwd=CONFORMANCE_DIR,
-            env=env,
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-        )
-        checks = json.loads(result.stdout)["checks"]
-    except (subprocess.TimeoutExpired, ValueError, KeyError, TypeError):
+        checks = json.loads(result[1])["checks"]
+    except (ValueError, KeyError, TypeError):
         return None
     return {check["id"] for check in checks if check.get("status") not in ("SUCCESS", "SKIPPED")}
 
@@ -301,7 +321,7 @@ def main() -> None:
     parser.add_argument("--sdk-path", required=True, type=Path)
     parser.add_argument("--version", default="", help="The SDK version under test, for the report")
     parser.add_argument("--seed", type=int, default=random.randrange(2**32))
-    parser.add_argument("--budget", type=float, default=3600, help="Seconds to spend on mutants")
+    parser.add_argument("--budget", type=float, default=3600, help="Seconds for the baseline and mutants")
     parser.add_argument("--max-mutants", type=int, default=0, help="Stop after this many mutants (0: no limit)")
     parser.add_argument("--suite-timeout", type=float, default=900)
     parser.add_argument("--mutant", action="append", help="Run only this mutant id (repeatable)")
@@ -312,7 +332,12 @@ def main() -> None:
     env = {**os.environ, "CONFORMANCE_PREBUILT": args.adapter}
 
     pool: list[Mutant] = []
+    missing = [path for path in targets["files"] if not (sdk / path).is_file()]
     for path in targets["files"]:
+        if path in missing:
+            # The file moved at this version: report it and mutate the others.
+            print(f"target missing at {args.version}: {path}", flush=True)
+            continue
         language = EXTENSIONS[Path(path).suffix]
         pool += candidates(path, (sdk / path).read_text(encoding="utf-8"), language)
     random.Random(args.seed).shuffle(pool)
@@ -332,8 +357,11 @@ def main() -> None:
         "version": args.version,
         "seed": args.seed,
         "candidates": len(pool),
+        "missing_targets": missing,
     }
     results: list[Result] = []
+    # The budget counts from here, so the baseline's time comes out of it and the job's timeout holds.
+    deadline = time.monotonic() + args.budget
     try:
         if not passes(build_command(args.adapter, sdk), env, args.suite_timeout):
             sys.exit("the unmutated SDK does not build")
@@ -343,7 +371,10 @@ def main() -> None:
         }
         active = [suite for suite in checked if suite.usable]
         print(f"baseline: {report['baseline']}", flush=True)
-        deadline = time.monotonic() + args.budget
+        if not active:
+            # Without a suite every mutant would survive, which says nothing.
+            report["incomplete"] = "no suite passed on the unmutated SDK"
+            sys.exit("incomplete: no suite passed on the unmutated SDK")
         for mutant in pool:
             if time.monotonic() > deadline or (args.max_mutants and len(results) >= args.max_mutants):
                 break
@@ -386,10 +417,14 @@ def main() -> None:
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
         with open(summary, "a", encoding="utf-8") as out:
-            out.write(summarize(args.adapter, targets["repository"], args.version, args.seed, results))
+            out.write(summarize(args.adapter, targets["repository"], args.version, args.seed, results, missing))
+    if missing:
+        sys.exit(f"targets missing at {args.version}: {', '.join(missing)}")
 
 
-def summarize(adapter: str, repository: str, version: str, seed: int, results: list[Result]) -> str:
+def summarize(
+    adapter: str, repository: str, version: str, seed: int, results: list[Result], missing: list[str] | None = None
+) -> str:
     """The run as Markdown: counts, then each surviving mutant with a link to its SDK line."""
     counts = {outcome: sum(1 for r in results if r.outcome == outcome) for outcome in ("killed", "survived", "invalid")}
     tag = f"mppx@{version}" if repository == "wevm/mppx" else f"v{version.removeprefix('v')}"
@@ -400,6 +435,8 @@ def summarize(adapter: str, repository: str, version: str, seed: int, results: l
         f"{counts['invalid']} did not build.",
         "",
     ]
+    for path in missing or []:
+        lines.append(f"- Target missing at this version, update mutants/targets.json: {chr(96)}{path}{chr(96)}")
     for result in results:
         if result.outcome == "survived":
             url = f"https://github.com/{repository}/blob/{tag}/{result.file}#L{result.line}"

@@ -23,12 +23,20 @@ on:
       - .github/workflows/mutation.yml
       - conformance/mutants/**
       - conformance/scripts/mutation.py
+      # The SDK pins: a bump can move or rename a target file.
+      - conformance/package.json
+      - conformance/package-lock.json
+      - conformance/adapters/python/pyproject.toml
+      - conformance/adapters/python/uv.lock
+      - conformance/adapters/go/go.mod
+      - conformance/adapters/rust/Cargo.toml
+      - conformance/adapters/rust/Cargo.lock
   schedule:
     - cron: "0 6 * * 0"
   workflow_dispatch:
     inputs:
       budget:
-        description: Seconds each SDK spends on mutants.
+        description: Seconds each SDK spends on the baseline and mutants, at most 14400.
         required: false
         default: "14400"
       seed:
@@ -46,7 +54,8 @@ jobs:
   mutate:
     name: mutate (${{ matrix.adapter }})
     runs-on: ubuntu-latest
-    timeout-minutes: 330
+    # Setup, a 14400 s budget and the last mutant's build and suites.
+    timeout-minutes: 360
     permissions:
       contents: read
       id-token: write
@@ -134,6 +143,9 @@ jobs:
           if [ "$EVENT_NAME" = pull_request ]; then
             set -- --seed 0 --max-mutants 1
           else
+            # Clamp the budget so the job's timeout leaves room for the last mutant.
+            case "$BUDGET" in ''|*[!0-9]*) BUDGET=14400 ;; esac
+            if [ "$BUDGET" -gt 14400 ]; then BUDGET=14400; fi
             set -- --budget "$BUDGET"
             if [ -n "$SEED" ]; then set -- "$@" --seed "$SEED"; fi
           fi
