@@ -1,0 +1,153 @@
+from __future__ import annotations
+
+import unittest
+
+from gap_report import Claim, Requirement, load_claims, requirements_from_xml
+from mandatory import DRAFTS, LEDGER, Ledger, audit, rule_context, scoped_claims
+
+
+class MandatoryTests(unittest.TestCase):
+    def test_ledger_names_real_scenarios(self) -> None:
+        ledger = Ledger.model_validate_json(LEDGER.read_bytes())
+        claims = load_claims(vector_rules=ledger.vectors)
+        self.assertEqual(set(ledger.vectors) - {claim.source for claim in claims}, set())
+
+    def test_supplemental_mapping_must_attach_to_a_vector(self) -> None:
+        source = "server-verification/cases.json#missing_credential_expires_rejected_with_route_expiry"
+        with self.assertRaisesRegex(ValueError, source):
+            load_claims(vector_rules={source: ["core#terms:abc"]})
+
+    def test_six_drafts_keep_only_in_scope_ids_in_mixed_scenarios(self) -> None:
+        self.assertEqual(
+            DRAFTS, {"core", "intent-charge", "tempo-charge", "tempo-session", "stripe-charge", "transport-mcp"}
+        )
+        claims = [
+            Claim("mixed", ["req-core-001", "req-other-001", "req-transport-mcp-002"]),
+            Claim("other", ["req-other-002"]),
+            Claim("unknown", ["req-tempo-session-999"]),
+        ]
+        scoped = scoped_claims(claims)
+        self.assertEqual(
+            [c.requirements for c in scoped], [["req-core-001", "req-transport-mcp-002"], ["req-tempo-session-999"]]
+        )
+        with self.assertRaisesRegex(ValueError, "unknown fixture references"):
+            audit([], scoped, Ledger(vectors={}), {})
+
+    def test_stable_ids_belong_in_the_fixture(self) -> None:
+        key = "req-core-001"
+        rule = Requirement("core", "draft.md", 1, "terms", "MUST pay", req_id=key, keywords=["MUST"])
+        claim = Claim("case", [key], flow_mode="raw_http")
+        with self.assertRaisesRegex(ValueError, "Cite stable IDs"):
+            audit([rule], [claim], Ledger(vectors={"case": [key]}), {})
+        self.assertEqual(audit([rule], [claim], Ledger(vectors={}), {})[0]["status"], "claimed")
+
+    @staticmethod
+    def extract_body(body: str, *, mandatory: bool = True) -> list[Requirement]:
+        xml = f'<rfc><middle><section anchor="terms">{body}</section></middle></rfc>'
+        return requirements_from_xml(
+            xml, "", "draft.md", "example", context_factory=rule_context if mandatory else None
+        )[0]
+
+    def test_prose_depends_on_rendered_semantics(self) -> None:
+        for template, left, right in [
+            ("<t>MUST pay 2{}.</t>", "<sup>3</sup>", "3"),
+            ("<t>MUST use x{}.</t>", "<sub>1</sub>", "1"),
+            ("<dl><dt>{}</dt><dd><t>MUST be positive.</t></dd></dl>", "amount", "period"),
+            ("<t>Servers MUST verify:</t><ul><li>{}</li></ul>", "payer", "recipient"),
+            ("<t>{}:</t><ol><li>MUST sign.</li></ol>", "Clients", "Servers"),
+        ]:
+            with self.subTest(template=template):
+                before = self.extract_body(template.format(left))[0]
+                after = self.extract_body(template.format(right))[0]
+                self.assertEqual(before.text, after.text)
+                self.assertNotEqual(before.key, after.key)
+
+    def test_fixture_references_validate_before_filtering(self) -> None:
+        claim = Claim("case", ["optional"], flow_mode="raw_http")
+        rule = Requirement(
+            "example", "draft.md", 1, "terms", "SHOULD respond", fallback_key="optional", keywords=["SHOULD"]
+        )
+        self.assertEqual(audit([rule], [claim], Ledger(vectors={}), {}), [])
+        with self.assertRaisesRegex(ValueError, "case: unknown fixture references.*optional"):
+            audit([], [claim], Ledger(vectors={}), {})
+
+    def test_repeated_prose_cannot_be_cited_by_position(self) -> None:
+        document = '<rfc><middle><section anchor="terms"><t>MUST pay</t><t>MUST pay</t></section></middle></rfc>'
+        rules, _, _ = requirements_from_xml(document, "", "draft.md", "example", context_factory=rule_context)
+        self.assertEqual(len(rules), 2)
+        self.assertEqual([row["status"] for row in audit(rules, [], Ledger(vectors={}), {})], ["open", "open"])
+        for rule in rules:
+            with self.assertRaisesRegex(ValueError, "stable IDs"):
+                audit(rules, [], Ledger(vectors={}, exemptions={rule.key: "No external signal"}), {})
+            with self.assertRaisesRegex(ValueError, "stable IDs"):
+                audit(
+                    rules, [Claim("case", [rule.key], flow_mode="raw_http")], Ledger(vectors={"case": [rule.key]}), {}
+                )
+
+    def test_ambiguous_scenario_name(self) -> None:
+        rule = Requirement("example", "draft.md", 1, "terms", "MUST pay", fallback_key="k", keywords=["MUST"])
+        claim = Claim("vectors/test.json#case", ["k"], operation="challenge.parse")
+        with self.assertRaisesRegex(ValueError, "ambiguous scenario"):
+            audit([rule], [claim, claim], Ledger(vectors={claim.source: ["k"]}), {"go": ["challenge.parse"]})
+
+    def test_claim_requires_runnable_adapter(self) -> None:
+        rule = Requirement("example", "draft.md", 1, "terms", "MUST respond", fallback_key="k", keywords=["MUST"])
+        ledger = Ledger(vectors={"case": ["k"]})
+        claim = Claim("case", ["k"], operation="challenge.parse")
+        self.assertEqual(audit([rule], [claim], ledger, {"go": []})[0]["status"], "open")
+        adapters = {"go": ["challenge.parse"]}
+        self.assertEqual(audit([rule], [claim], ledger, adapters)[0]["sources"], {"case": ["go"]})
+        claim = Claim("case", ["k"], operation="challenge.parse", runner_error="bad fixture")
+        self.assertEqual(audit([rule], [claim], ledger, adapters)[0]["status"], "open")
+        with self.assertRaisesRegex(ValueError, "Unknown scenarios"):
+            audit([rule], [], ledger, adapters)
+
+    def test_exceptions_are_individual_and_fail_closed(self) -> None:
+        rule = Requirement("example", "draft.md", 1, "terms", "MUST respond", fallback_key="k", keywords=["MUST NOT"])
+        for exemptions in [{"k": " "}, {"unknown": "outside protocol"}]:
+            with self.assertRaises(ValueError):
+                audit([rule], [], Ledger(vectors={}, exemptions=exemptions), {})
+        ledger = Ledger(vectors={}, exemptions={"k": "Subjective advice without an observable pass condition"})
+        self.assertEqual(audit([rule], [], ledger, {})[0]["status"], "exempt")
+        with self.assertRaisesRegex(ValueError, "exemption"):
+            audit([rule], [Claim("flow", ["k"], flow_mode="raw_http")], ledger, {})
+
+    def test_presence_is_explicit_and_not_inferred_from_other_rows(self) -> None:
+        for heading in ("Required", "REQUIRED?", "REQUIRED:"):
+            body = (
+                f"<texttable><ttcol>Field</ttcol><ttcol>{heading}</ttcol>"
+                "<c>Role</c><c>REQUIRED for v2</c><c>challenge</c><c>Yes</c>"
+                "<c>source</c><c>No</c><c>hint</c><c>OPTIONAL</c></texttable>"
+            )
+            rules = self.extract_body(body)
+            rows = audit(rules, [], Ledger(vectors={}), {})
+            self.assertEqual([r["text"] for r in rows], ["Role | REQUIRED for v2", "challenge | Yes"])
+
+    def test_unknown_conditions_need_review_not_guesses(self) -> None:
+        for answer in (
+            "only when signed",
+            "No except where clients cache",
+            "No except when signed",
+            "No unless signed (clients MAY cache)",
+            "not a required field",
+            "No" + ", if signed" * 5000,
+        ):
+            body = f"<texttable><ttcol>Field</ttcol><ttcol>REQUIRED?</ttcol><c>Role</c><c>{answer}</c></texttable>"
+            with self.assertRaisesRegex(ValueError, "review presence answer"):
+                self.extract_body(body)
+
+    def test_unrecognized_layout_is_not_silently_omitted(self) -> None:
+        for table in (
+            "<table><tbody><tr><td>Clients MUST sign</td></tr></tbody></table>",
+            "<texttable><ttcol>Field</ttcol><ttcol>Required</ttcol><c>id</c></texttable>",
+            "<texttable><ttcol>Required.</ttcol><c>Yes</c></texttable>",
+        ):
+            with self.assertRaises(ValueError):
+                self.extract_body(table)
+
+    def test_table_change_rejects_old_ledger_key(self) -> None:
+        body = "<texttable><ttcol>Field</ttcol><ttcol>Required</ttcol><c>proof</c><c>Yes</c></texttable>"
+        key = self.extract_body(body)[0].key
+        changed = self.extract_body(body.replace("proof", "payload"))
+        with self.assertRaisesRegex(ValueError, "unknown fixture references"):
+            audit(changed, [Claim("case", [key], operation="challenge.parse")], Ledger(vectors={"case": [key]}), {})
