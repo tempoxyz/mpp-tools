@@ -60,6 +60,7 @@ async def session_sequence(data: dict) -> dict:
 
         interleave = None
 
+        # pympp before the AtomicStore interface writes channels through compare_and_set.
         async def compare_and_set(self, key, expected, value):
             # Force a stale compare-and-set after the competing operation commits.
             if self.interleave is not None and key == channel_id.lower():
@@ -74,6 +75,29 @@ async def session_sequence(data: dict) -> dict:
             if self.lose_ack and committed and value is not None:
                 raise LostAck
             return committed
+
+        # pympp with mppx's AtomicStore interface writes channels through update.
+        if hasattr(MemoryStore, "update"):
+
+            async def update(self, key, fn):
+                # update is atomic, so the competing operation commits first and fn sees its write.
+                if self.interleave is not None and key == channel_id.lower():
+                    run, self.interleave = self.interleave, None
+                    await run()
+                wrote = False
+
+                def apply(current):
+                    nonlocal wrote
+                    change = fn(current)
+                    wrote = change.op == "set" and change.value is not None
+                    if self.fail_write and wrote:
+                        raise WriteFailure
+                    return change
+
+                result = await super().update(key, apply)
+                if self.lose_ack and wrote:
+                    raise LostAck
+                return result
 
     memory = SessionMemory()
     store = channel_store.from_store(memory)
