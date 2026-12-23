@@ -336,7 +336,7 @@
       "successRef": "protocol.schema.json#/$defs/SessionTopUpNodeOutput",
       "errorTypes": ["verification_error"],
       "comparison": "exact",
-      "description": "Open a channel on a loopback dev node, reject an unknown Challenge ID, then accept a valid top-up, or observe automatic SSE funding with stream=true."
+      "description": "Verify top-up refusal and acceptance on a loopback node, with optional server-paid fees, or observe automatic SSE funding."
     },
     "tempo.session.open_node": {
       "category": "vector",

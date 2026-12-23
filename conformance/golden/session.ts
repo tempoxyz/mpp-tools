@@ -642,14 +642,25 @@ function alteredChannels(payload: Record<string, unknown>) {
 	]
 }
 
-async function fundedSession(rpcUrl: string, key: Hex, checkOpen = false) {
+async function fundedSession(rpcUrl: string, key: Hex, mode: 'standard' | 'checkOpen' | 'sponsor' = 'standard') {
 	const client = await devClient(rpcUrl)
-	const account = privateKeyToAccount(key)
+	const sponsor = mode === 'sponsor'
+	const account = privateKeyToAccount(sponsor ? generatePrivateKey() : key)
 	const recipient = privateKeyToAccount(generatePrivateKey())
+	const token = '0x20c0000000000000000000000000000000000000'
+	const budget = 10_000_000n
+	if (sponsor) {
+		// Use isolated accounts so other node cases cannot affect the measured balances.
+		for (const to of [account.address, recipient.address])
+			await Actions.token.transferSync(client, { account: privateKeyToAccount(key), token, to, amount: budget, feeToken: token })
+	}
+	const balance = async (owner: Hex) => (await Actions.token.getBalance(client, { account: owner, token })).amount
+	if (sponsor && (await balance(account.address) !== budget || await balance(recipient.address) !== budget))
+		throw new Error('Expected isolated funded accounts')
 	const getClient = () => client
 	const method = serverTempo.session({
 		account: recipient, recipient: recipient.address, chainId: client.chain.id,
-		currency: '0x20c0000000000000000000000000000000000000', getClient, store: Store.memory(),
+		...(sponsor ? { feePayer: recipient } : {}), currency: token, getClient, store: Store.memory(),
 	})
 	const server = Mppx.create({ methods: [method], realm: 'example.com', secretKey: crypto.randomUUID() })
 	const route = server.tempo.session({ amount: '0.00001', unitType: 'item', suggestedDeposit: '0.0001' })
@@ -669,7 +680,7 @@ async function fundedSession(rpcUrl: string, key: Hex, checkOpen = false) {
 	const open = Methods.session.schema.credential.payload.parse(decoded.payload)
 	if (open.action !== 'open' || !open.descriptor) throw new Error('Expected an open descriptor')
 	checkWirePayload(decoded.payload, 'open', '10')
-	if (checkOpen) {
+	if (mode === 'checkOpen') {
 		for (const payload of alteredChannels(decoded.payload)) {
 			const refused = await route(request(Credential.serialize({ ...decoded, payload })))
 			if (refused.status !== 402) throw new Error('Expected session refusal')
@@ -688,7 +699,7 @@ async function fundedSession(rpcUrl: string, key: Hex, checkOpen = false) {
 		receipt.channelId !== open.channelId || receipt.reference !== open.channelId ||
 		receipt.spent !== '10' || receipt.acceptedCumulative !== '10' || receipt.units !== 1)
 		throw new Error('Unexpected paid open response')
-	if (checkOpen) {
+	if (mode === 'checkOpen') {
 		const resume = server.tempo.session({ amount: '0.000007', unitType: 'item', channelId: open.channelId as Hex })
 		const result = await resume(request())
 		if (result.status !== 402 || result.challenge.headers.has('Payment-Receipt')) throw new Error('Expected recovery challenge')
@@ -744,7 +755,7 @@ async function fundedSession(rpcUrl: string, key: Hex, checkOpen = false) {
 		if (stale.status !== 402) throw new Error('Expected stale voucher rejection')
 		await checkSessionProblem(stale.challenge)
 	}
-	return { client, account, recipient, buyer, route, request, challenge, first, open: { ...open, descriptor: open.descriptor } }
+	return { balance, budget, client, account, recipient, buyer, route, request, challenge, first, open: { ...open, descriptor: open.descriptor } }
 }
 
 // Exercise the real session manager and server in process. Only the loopback node sees transactions.
@@ -804,9 +815,15 @@ async function streamTopUp(rpcUrl: string, key: Hex) {
 }
 
 /** Exercise the management response and check the actual deposit after refusal and acceptance. */
-export async function sessionTopUp({ rpcUrl, stream }: { rpcUrl: string; stream?: boolean }, key: Hex) {
+export async function sessionTopUp({ rpcUrl, stream, feePayer }: { rpcUrl: string; stream?: boolean; feePayer?: boolean }, key: Hex) {
+	if (stream && feePayer) throw new Error('Use one top-up mode')
 	if (stream) return streamTopUp(rpcUrl, key)
-	const { client, account, buyer, route, request, challenge, first, open } = await fundedSession(rpcUrl, key)
+	const { client, account, recipient, balance, budget, buyer, route, request, challenge, first, open } =
+		await fundedSession(rpcUrl, key, feePayer ? 'sponsor' : 'standard')
+	const remaining = feePayer ? await balance(recipient.address) : 0n
+	if (feePayer && (remaining <= 0n || remaining >= budget || budget - await balance(account.address) !== 100n ||
+		!open.transaction.startsWith('0x78') || first.request.methodDetails?.feePayer !== true))
+		throw new Error('Expected the server to pay the opening fee')
 	const read = async () => String((await Session.Precompile.Chain.getChannelState(client, open.channelId as Hex)).deposit)
 	const deposits = [await read()]
 	const next = await challenge()
@@ -832,6 +849,8 @@ export async function sessionTopUp({ rpcUrl, stream }: { rpcUrl: string; stream?
 	await checkSessionProblem(refusal.challenge)
 	const replacement = Challenge.fromResponse(refusal.challenge)
 	deposits.push(await read())
+	if (feePayer && await balance(recipient.address) !== remaining)
+		throw new Error('Refused top-up spent sponsor funds')
 	const result = await route(request(top))
 	if (result.status !== 200) throw new Error('Expected top-up acceptance')
 	const response = await result.withReceipt(new Response('protected content'))
@@ -840,6 +859,13 @@ export async function sessionTopUp({ rpcUrl, stream }: { rpcUrl: string; stream?
 	if (receipt.status !== 'success' || receipt.channelId !== open.channelId || receipt.challengeId !== next.id)
 		throw new Error('Unexpected top-up receipt')
 	deposits.push(await read())
+	if (feePayer) {
+		const after = await balance(recipient.address)
+		if (after >= remaining || budget - await balance(account.address) !== 117n ||
+			next.request.methodDetails?.feePayer !== true || !isHex(decoded.payload.transaction) ||
+			!decoded.payload.transaction.startsWith('0x78')) throw new Error('Expected the server to pay the top-up fee')
+		return deposits
+	}
 	// Look up the exact bytes from each Credential, not a server-provided transaction ID.
 	for (const raw of [open.transaction, decoded.payload.transaction]) {
 		if (!isHex(raw) || !raw.startsWith('0x76')) throw new Error('Expected a self-paid transaction')
@@ -1022,7 +1048,7 @@ export async function sessionSettle({ rpcUrl, action }: { rpcUrl: string; action
 
 /** Keep the calldata fixed while changing the caller on a channel without an operator. */
 export async function sessionAccess({ rpcUrl }: { rpcUrl: string }, key: Hex) {
-	const { client, account, recipient, open } = await fundedSession(rpcUrl, key, true)
+	const { client, account, recipient, open } = await fundedSession(rpcUrl, key, 'checkOpen')
 	const { Chain, Constants, Protocol, Voucher } = Session.Precompile
 	const address = Constants.tip20ChannelEscrow
 	const descriptor = open.descriptor
