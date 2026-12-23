@@ -305,6 +305,11 @@ The client supports one payment method. Compare the offers, Credential
 creation and verification events, refusal codes for each changed Challenge
 field, and Receipt binding after a retry with reordered request keys.
 
+Then wrap an in-memory MCP client with both methods installed. Advertise
+only the other method. Call a free tool, then challenge for `supported` on
+a second tool. Check that the first two calls carry no Credential and that
+the retry pays the actual Challenge, not the advertised method.
+
 `tempo.subscription.activation` is optional. Configure a subscription route
 that requires a Credential. Issue a Challenge, sign it with the SDK client,
 race two identical requests and replay once more. Sort only the concurrent

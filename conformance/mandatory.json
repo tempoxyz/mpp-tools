@@ -105,10 +105,12 @@
       "transport-mcp#replay-protection:be05827f"
     ],
     "vectors/mcp-payment-choice.json#tempo_only": [
+      "transport-mcp#capability-advertisement:8e92947d",
       "transport-mcp#multiple-payment-options:7b32b115",
       "transport-mcp#multiple-payment-options:820396e6"
     ],
     "vectors/mcp-payment-choice.json#stripe_only": [
+      "transport-mcp#capability-advertisement:8e92947d",
       "transport-mcp#multiple-payment-options:7b32b115",
       "transport-mcp#multiple-payment-options:820396e6"
     ],

@@ -32,6 +32,7 @@ import { createInterface } from 'node:readline'
 
 import { BodyDigest, Challenge, Credential, Errors, Method, Receipt, z } from 'mppx'
 import * as Client from 'mppx/client'
+import { McpClient } from 'mppx/mcp/client'
 import { Proof } from 'mppx/tempo'
 import { Mppx, Request as ServerRequest, Store, Transport, stripe, tempo } from 'mppx/server'
 import {
@@ -1554,6 +1555,29 @@ async function mcpChoice({ supported }: McpChoice): Promise<AdapterResponse> {
 	if (result.status !== 200) throw new Error('Expected valid offer to settle')
 	const response = await result.withReceipt({ jsonrpc: '2.0', id, result: { content: [] } })
 	const receipt = response.result?._meta?.['org.paymentauth/receipt']
+	// An advertised method is neither authority to pay nor a restriction on the actual offer.
+	const advertised = supported === 'tempo' ? 'stripe' : 'tempo'
+	const actual = { ...offer, id: 'lookup-offer' }
+	const methods = [advertised, supported].map(name => Method.toClient(base(name), {
+		async createCredential({ challenge }) {
+			events.push('wrap:' + name)
+			return Credential.serialize(Credential.from({ challenge, payload: { approved: true } }))
+		},
+	}))
+	const wrapped = McpClient.wrap({
+		getServerCapabilities: () => ({ experimental: { payment: { methods: { [advertised]: { intents: ['charge'] } } } } }),
+		async callTool(params: { name: string; _meta?: Record<string, unknown> }) {
+			const paid = params._meta?.['org.paymentauth/credential']
+			events.push(params.name + (paid ? ':paid' : ':unpaid'))
+			if (params.name === 'lookup' && !paid)
+				throw { code: -32042, message: 'Payment Required', data: { httpStatus: 402, challenges: [actual] } }
+			const expected = { ...selected, challenge: { ...selected.challenge, id: actual.id } }
+			if (paid && !isDeepStrictEqual(paid, expected)) throw new Error('Wrong MCP retry Credential')
+			return { content: [] }
+		},
+	}, { methods, requireHttps: false })
+	await wrapped.callTool({ name: 'free' })
+	await wrapped.callTool({ name: 'lookup' })
 	return adapterSuccess({
 		events, refusals, offers: offers.map((item) => item.method).sort(),
 		method: receipt?.method, bound: receipt?.challengeId === offer.id,

@@ -1,6 +1,6 @@
 {
   "version": "1.0.0",
-  "spec_ref": "draft-payment-transport-mcp-00: Multiple Payment Options and Challenge Binding",
+  "spec_ref": "draft-payment-transport-mcp-00: Multiple Payment Options and Challenge Binding, Capability Advertisement",
   "description": "Exercise composed MCP routes with synthetic payment methods and real SDK selection.",
   "commands": {
     "operation": "mcp.payment.choice"
@@ -27,7 +27,11 @@
           ],
           "events": [
             "create:tempo",
-            "verify:tempo"
+            "verify:tempo",
+            "free:unpaid",
+            "lookup:unpaid",
+            "wrap:tempo",
+            "lookup:paid"
           ],
           "refusals": [
             {
@@ -85,7 +89,11 @@
           ],
           "events": [
             "create:stripe",
-            "verify:stripe"
+            "verify:stripe",
+            "free:unpaid",
+            "lookup:unpaid",
+            "wrap:stripe",
+            "lookup:paid"
           ],
           "refusals": [
             {
