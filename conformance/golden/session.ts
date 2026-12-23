@@ -36,8 +36,38 @@ type Step =
 	| { action: 'credit' | 'raceCredit'; amount: string; key: string }
 	| { action: 'charge' | 'failCharge' | 'loseChargeAck' | 'race'; amount: string; key?: string }
 
-/** Run signed voucher updates and deductions against one in-memory SDK channel. */
-export async function sessionSequence(input: { delegated?: boolean; deposit: string; minVoucherDelta?: string; steps: Step[] }) {
+type SequenceInput = { delegated?: boolean; deposit: string; minVoucherDelta?: string; steps: Step[] }
+
+/** Stream tests observe committed state from outside the writer connection. */
+export async function sessionSequence(input: SequenceInput) {
+	if (!input.steps.some(step => step.action === 'stream')) return runSequence(input, Store.memory())
+	const { DatabaseSync } = await import('node:sqlite')
+	const { mkdtempSync, rmSync } = await import('node:fs')
+	const { tmpdir } = await import('node:os')
+	const { join } = await import('node:path')
+	const dir = mkdtempSync(join(tmpdir(), 'mpp-stream-'))
+	try {
+		const path = join(dir, 'channel.db')
+		const writer = new DatabaseSync(path)
+		try {
+			return await runSequence(input, Store.sqlite(writer), async channelId => {
+				const reader = new DatabaseSync(path)
+				try {
+					return await ChannelStore.fromStore(Store.sqlite(reader)).getChannel(channelId)
+				} finally {
+					reader.close()
+				}
+			})
+		} finally {
+			writer.close()
+		}
+	} finally {
+		rmSync(dir, { recursive: true, force: true })
+	}
+}
+
+async function runSequence(input: SequenceInput, memory: Store.AtomicStore,
+	readCommitted?: ReturnType<typeof ChannelStore.fromStore>['getChannel']) {
 	const { Channel, Constants, Voucher } = Session.Precompile
 	const payer = privateKeyToAccount(generatePrivateKey())
 	const signer = input.delegated ? privateKeyToAccount(generatePrivateKey()) : payer
@@ -52,7 +82,6 @@ export async function sessionSequence(input: { delegated?: boolean; deposit: str
 		expiringNonceHash: `0x${'22'.repeat(32)}` as Hex,
 	} as const
 	const channelId = Channel.computeId({ ...descriptor, chainId, escrow: escrowContract })
-	const memory = Store.memory()
 	const failure = new Error('Simulated session write failure')
 	let failWrite = false
 	const lostAck = new Error('Simulated lost acknowledgment')
@@ -289,6 +318,20 @@ export async function sessionSequence(input: { delegated?: boolean; deposit: str
 			}
 			outcome = 'cancelled:' + delivered
 		} else if (action === 'stream') {
+			if (!readCommitted) throw new Error('Missing independent channel reader')
+			async function checkCommit(amount: bigint, spent: bigint, units: number) {
+				const saved = await readCommitted!(channelId)
+				const proof = saved?.highestVoucher
+				if (!proof || proof.channelId !== channelId || BigInt(proof.cumulativeAmount) !== amount ||
+					saved.highestVoucherAmount !== amount || saved.spent !== spent || saved.units !== units)
+					throw new Error('Unexpected persisted stream state')
+				const digest = hashTypedData({
+					domain: Voucher.getVoucherDomain(escrowContract, chainId), types: Voucher.voucherTypes,
+					primaryType: 'Voucher', message: { channelId, cumulativeAmount: amount },
+				})
+				if (await recoverAddress({ hash: digest, signature: proof.signature }) !== signer.address)
+					throw new Error('Unexpected persisted voucher signer')
+			}
 			const cost = BigInt(step.amount)
 			const events: string[] = []
 			let waits = 0
@@ -303,13 +346,16 @@ export async function sessionSequence(input: { delegated?: boolean; deposit: str
 						if (current?.spent !== cost || current.units !== 1 || ++waits > 2)
 							throw new Error('Unexpected paused accounting')
 						await submit(waits === 1 ? cost : cost * 2n, 'voucher')
+						await checkCommit(cost * BigInt(waits), cost, 1)
 					},
 				},
 				async *generate(session) {
 					for (const item of ['first', 'second']) {
-						await session.charge()
-						const state = await store.getChannel(channelId)
 						const count = item === 'first' ? 1 : 2
+						if (count === 1) await checkCommit(cost, 0n, 0)
+						await session.charge()
+						await checkCommit(cost * BigInt(count), cost * BigInt(count), count)
+						const state = await store.getChannel(channelId)
 						if (state?.spent !== cost * BigInt(count) || state.units !== count ||
 							state.highestVoucherAmount !== state.spent || (count === 2 && waits !== 2))
 							throw new Error('Uncommitted stream delivery')
