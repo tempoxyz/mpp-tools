@@ -2,11 +2,16 @@ from __future__ import annotations
 
 import unittest
 
-from gap_report import Claim, Requirement, requirements_from_xml
-from mandatory import DRAFTS, Ledger, audit, rule_context, scoped_claims
+from gap_report import Claim, Requirement, load_claims, requirements_from_xml
+from mandatory import DRAFTS, LEDGER, Ledger, audit, rule_context, scoped_claims
 
 
 class MandatoryTests(unittest.TestCase):
+    def test_ledger_names_real_scenarios(self) -> None:
+        ledger = Ledger.model_validate_json(LEDGER.read_bytes())
+        claims = load_claims(vector_rules=ledger.vectors)
+        self.assertEqual(set(ledger.vectors) - {claim.source for claim in claims}, set())
+
     def test_six_drafts_keep_only_in_scope_ids_in_mixed_scenarios(self) -> None:
         self.assertEqual(
             DRAFTS, {"core", "intent-charge", "tempo-charge", "tempo-session", "stripe-charge", "transport-mcp"}
@@ -774,6 +779,9 @@ class MandatoryTests(unittest.TestCase):
     def test_negative_presence_does_not_reintroduce_required(self) -> None:
         for value in (
             "NOT REQUIRED",
+            "no for <tt>except</tt>",
+            "no (e.g., <tt>yes</tt>)",
+            "<tt>false</tt> if the literal is <tt>unless</tt>",
             "no (formerly required for v1)",
             "no, never REQUIRED for clients",
             "no (no longer mandatory for v2)",

@@ -379,15 +379,19 @@ def rule_context(
         """Keep field names from code spans in the key but ignore keywords inside code."""
 
         def presence_value(cell: ET.Element) -> str:
-            # Inline code changes presentation, not a yes/no value.
-            # Keep the original markup in the row text and identity.
-            return gap.normalize(read_cell(cell)[0].replace("`", "")).casefold()
+            # A leading code token can be the answer itself. A literal inside
+            # its explanation is not a new exception or affirmative branch.
+            text, prose = read_cell(cell)
+            leading = re.match(r"\s*`(yes|no|true|false|required|mandatory|optional)`", text, re.I)
+            if leading:
+                prose = leading[1] + " " + prose
+            return gap.normalize(prose).casefold() or ("literal" if text.strip() else "")
 
         def presence_label(cell: ET.Element) -> bool:
             return gap.normalize(read_cell(cell)[1]).rstrip("?: ").strip() == "REQUIRED"
 
         answer = re.compile(
-            r"^(yes|true|required|mandatory|no|false|optional)(?:$| (?:if|when|for|unless|except) | ?[;,(.:/\u2013\u2014-])",
+            r"^(yes|true|required|mandatory|no|false|optional)(?:$| (?:if|when|for|unless|except)(?: |$)| ?[;,(.:/\u2013\u2014-])",
         )
         starts: dict[ET.Element, int] = {}
 
