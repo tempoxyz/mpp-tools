@@ -314,6 +314,9 @@ class MandatoryTests(unittest.TestCase):
             "optional for clients",
             "N/A for guests",
             "N/A in this version",
+            "<tt>not required</tt>",
+            "<tt>NOT STRICTLY REQUIRED</tt>",
+            "<tt>not mandatory</tt>",
             "No in this version",
             "optional under legacy rules",
             "not applicable (read-only)",
@@ -331,6 +334,14 @@ class MandatoryTests(unittest.TestCase):
                     f"<c>id</c><c>yes</c><c>memo</c><c>{negative}</c><c>hint</c><c>no</c></texttable>",
                 ):
                     self.assertEqual([r.text for r in self.extract_body(body)], ["id | yes"])
+
+    def test_permissive_exception_does_not_require_a_field(self) -> None:
+        body = (
+            "<table><thead><tr><th>Field</th><th>REQUIRED</th></tr></thead>"
+            "<tbody><tr><td>id</td><td>yes</td></tr>"
+            "<tr><td>memo</td><td>No, except a client MAY send a hint</td></tr></tbody></table>"
+        )
+        self.assertEqual([r.keywords for r in self.extract_body(body)], [["REQUIRED"], ["MAY"]])
 
     def test_unknown_presence_only_affects_its_own_row(self) -> None:
         for note, required in (
@@ -356,7 +367,7 @@ class MandatoryTests(unittest.TestCase):
                     self.assertEqual([r.text for r in self.extract_body(body)], expected)
 
     def test_unless_exception_is_a_conditional_requirement(self) -> None:
-        for negative in ("no", "false", "optional"):
+        for negative in ("no", "false", "optional", "not required"):
             value = f"<tt>{negative}</tt> unless signed"
             for body in (
                 "<table><thead><tr><th>Field</th><th>REQUIRED</th></tr></thead>"
@@ -722,10 +733,11 @@ class MandatoryTests(unittest.TestCase):
         self.assertEqual([r.text for r in self.extract_body(body)], ["name | REQUIRED", "proof | yes"])
 
     def test_leading_stub_spanning_a_presence_label_is_not_an_answer(self) -> None:
-        for label in ("Header", "Member", "Key", "Claim"):
+        for label in ("Header", "Member", "Key", "Claim", "Field"):
             body = (
                 f"<table><thead><tr><th>{label}</th><th>REQUIRED</th><th>Notes</th></tr></thead>"
                 '<tbody><tr><td colspan="2">Authorization</td><td>see 5.1</td></tr>'
+                '<tr><td colspan="2">yes</td><td>see 5.2</td></tr>'
                 "<tr><td>proof</td><td>yes</td><td>send</td></tr></tbody></table>"
             )
             self.assertEqual([r.text for r in self.extract_body(body)], ["proof | yes | send"])

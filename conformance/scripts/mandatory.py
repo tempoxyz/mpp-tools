@@ -410,6 +410,8 @@ def rule_context(
             )
             if leading:
                 prose = leading[1] + " " + prose
+            elif (literal := re.match(r"\s*`([^`]+)`", text)) and inactive_presence.fullmatch(literal[1].strip()):
+                prose = "no " + prose
             return gap.normalize(prose).casefold() or ("literal" if text.strip() else "")
 
         answer = re.compile(
@@ -506,6 +508,7 @@ def rule_context(
                     and gap.normalize(read_cell(row[0])[1]) == "Role"
                     and any(cell.tag == "th" for cell in row[1:])
                 }
+                leading_field = any(field_label(h) and starts[h] == 0 for h in headings)
                 absent = re.compile(r"^(?:n/a|none|never|not applicable)\b")
                 for cell in (c for row in rows for c in row):
                     if cell in heading_cells or cell in dividers or cell.tag not in ("td", "th", "c"):
@@ -513,6 +516,10 @@ def rule_context(
                     # Footer summaries can carry their own normative prose,
                     # but they do not describe the presence of a field.
                     if cell.tag != "c" and parents[parents[cell]].tag == "tfoot":
+                        continue
+                    # A leading field can span the answer column, even
+                    # when its name happens to be a token such as "yes".
+                    if leading_field and starts[cell] == 0 and bounds(cell)[1] > 1:
                         continue
                     value = inactive_presence.sub("no", presence_value(cell))
                     # Keep later branches so "N/A for guests; yes for members" still counts.
@@ -547,7 +554,7 @@ def rule_context(
                             read_cell(cell)[0],
                             re.I,
                         )
-                        exception = re.search(r"\b(?:unless|except)\b", value)
+                        exception = re.search(r"\b(?:unless|except)\b(?![^;.]*\bmay\b)", value)
                         # Distinct paragraphs can supply opposite branches without punctuation.
                         positive_paragraph = any(
                             (branch := answer.match(presence_value(part))) and branch[1] in positive_tokens
