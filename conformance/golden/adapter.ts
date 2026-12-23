@@ -2338,19 +2338,39 @@ async function mcpRace({ method }: { method: string }): Promise<AdapterResponse>
 			},
 		},
 	}
+	const secretKey = 'synthetic-conformance-local-test-only'
 	const server = Mppx.create({
 		methods: [stripe.charge({
 			client: client as never, currency: 'usd', networkId: 'conformance', decimals: 0, paymentMethodTypes: ['card'],
 		})],
-		realm: 'shop.example', secretKey: 'synthetic-conformance-local-test-only', transport: Transport.mcp(),
+		realm: 'shop.example', secretKey, transport: Transport.mcp(),
 	})
 	const route = server.stripe.charge({ amount: '100' })
 	const params = method === 'resources/read' ? { uri: 'file:///sample' } : { name: 'lookup' }
 	const input = { jsonrpc: '2.0' as const, method, params }
 	const start = await route({ ...input, id: 1 })
 	if (start.status !== 402 || start.challenge.error?.code !== -32042) throw new Error('Missing initial Challenge')
-	const challenge = start.challenge.error.data?.challenges[0]
+	// Serialize as MCP would, dropping undefined optional fields before signing.
+	const wire = JSON.parse(JSON.stringify(start.challenge)) as typeof start.challenge
+	const challenge = wire.error?.data?.challenges[0]
 	if (!challenge?.id || keys.size) throw new Error('Unexpected initial payment')
+	if (generateConformanceChallengeId({ ...challenge, secretKey }) !== challenge.id)
+		throw new Error('Unexpected challenge binding')
+	const refuse = async (id: number, offered: typeof challenge) => {
+		const credential = { challenge: offered, payload: { spt: 'spt_test' } }
+		const result = await route({
+			...input, id, params: { ...params, _meta: { 'org.paymentauth/credential': credential } },
+		})
+		if (result.status !== 402 || keys.size) throw new Error('Unexpected settlement')
+		const reply = result.challenge
+		const next = reply.error?.data?.challenges[0]?.id
+		if (reply.id !== id || reply.error?.code !== -32043 || !next || next === offered.id ||
+			JSON.stringify(reply).includes('"org.paymentauth/receipt"')) throw new Error('Unexpected challenge refusal')
+		return reply.error.data?.problem?.type
+	}
+	const unknown = await refuse(5, { ...challenge, id: 'unknown' })
+	const expires = '2000-01-01T00:00:00.000Z'
+	const expired = await refuse(6, { ...challenge, expires, id: generateConformanceChallengeId({ ...challenge, expires, secretKey }) })
 	let handled = 0
 	const pay = async (id: number) => {
 		const credential = { challenge, payload: { spt: 'spt_test' } }
@@ -2374,7 +2394,7 @@ async function mcpRace({ method }: { method: string }): Promise<AdapterResponse>
 	}
 	const race = await Promise.all([pay(2), pay(3)])
 	const replay = await pay(4)
-	return adapterSuccess({ race: race.sort(), replay, handled, settlements: keys.size })
+	return adapterSuccess({ race: race.sort(), unknown, expired, replay, handled, settlements: keys.size })
 }
 
 async function runAdapterRequest(request: { op: string; input: unknown }): Promise<AdapterResponse> {
