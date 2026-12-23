@@ -4,7 +4,7 @@ import { Challenge, Credential, Store } from 'mppx'
 import { Mppx as Client, tempo } from 'mppx/client'
 import { Methods, Session } from 'mppx/tempo'
 import { ChannelStore, Sse } from 'mppx/tempo/server'
-import { createClient, custom, encodeAbiParameters, fromRlp, hashTypedData, http, parseAbi, ContractFunctionRevertedError, isHex, keccak256, recoverAddress, toFunctionSelector, toEventSelector, toRlp, type Hex, zeroAddress } from 'viem'
+import { createClient, custom, encodeAbiParameters, formatUnits, fromRlp, hashTypedData, http, parseAbi, ContractFunctionRevertedError, isHex, keccak256, recoverAddress, toFunctionSelector, toEventSelector, toRlp, type Hex, zeroAddress } from 'viem'
 import { Actions, Transaction } from 'viem/tempo'
 import { readContract, simulateBlocks, simulateContract } from 'viem/actions'
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
@@ -1275,10 +1275,11 @@ export async function sessionAccess({ rpcUrl }: { rpcUrl: string }, key: Hex) {
 	if (after.settled !== before.settled || after.deposit !== before.deposit || after.closeRequestedAt !== before.closeRequestedAt)
 		throw new Error('Simulation changed channel')
 	const grace = await readContract(client, { address, abi, functionName: 'CLOSE_GRACE_PERIOD' })
+	if (grace !== 900n) throw new Error('Expected the documented 900-second dev escrow grace period')
 	const tx = await Chain.requestCloseOnChain(client, descriptor, address, { account, feeToken: descriptor.token })
 	await Chain.waitForSuccessfulReceipt(client, tx)
 	const pending = await Chain.getChannelState(client, channelId)
-	if (pending.closeRequestedAt <= 0 || grace <= 0n) throw new Error('Expected a pending close')
+	if (pending.closeRequestedAt <= 0) throw new Error('Expected a pending close')
 	const deadline = BigInt(pending.closeRequestedAt) + grace
 	// Override time only for each eth_call; never advance the shared dev chain.
 	const withdraw = (time: bigint) => check(caller => simulateContract(client, {
@@ -1331,4 +1332,56 @@ async function checkCooperativeClose(rpcUrl: string, key: Hex) {
 		receipt.channelId !== channelId || receipt.challengeId !== offer.id || receipt.units !== 1 ||
 		receipt.spent !== '10' || receipt.acceptedCumulative !== '30' || await balance() - before !== 90n)
 		throw new Error('Expected capture of spent units only and return of unused funds')
+}
+
+/** The fixed payee of tempo.session.lifecycle_node: the dev chain's second funded account. */
+const lifecyclePayeeKey = '0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d'
+
+type LifecycleInput = { rpcUrl: string; deposit: string; price: string; requests: number; topUp: string }
+
+/**
+ * Drive one channel through the SDK's session manager against its own session server:
+ * open with the deposit, pay each request with a voucher, top up automatically, then close.
+ */
+export async function sessionLifecycle(input: LifecycleInput, key: Hex) {
+	const client = await devClient(input.rpcUrl)
+	const getClient = () => client
+	const payee = privateKeyToAccount(lifecyclePayeeKey)
+	const decimals = 6
+	const method = serverTempo.session({
+		account: payee, recipient: payee.address, chainId: client.chain.id, decimals, getClient,
+		currency: '0x20c0000000000000000000000000000000000000', store: Store.memory(),
+	})
+	const server = Mppx.create({ methods: [method], realm: '127.0.0.1', secretKey: crypto.randomUUID() })
+	const route = server.tempo.session({
+		amount: formatUnits(BigInt(input.price), decimals), unitType: 'request',
+		suggestedDeposit: formatUnits(BigInt(input.deposit), decimals),
+	})
+	let topUps = 0
+	// The manager's fetch reaches the server's route handler in process; count the top-ups it accepts.
+	const fetch: typeof globalThis.fetch = async (resource, init) => {
+		const request = new Request(resource, init)
+		const authorization = request.headers.get('authorization')
+		const result = await route(request)
+		if (result.status === 402) return result.challenge
+		if (authorization && Credential.deserialize<{ action?: string }>(authorization).payload.action === 'topUp') topUps++
+		return result.withReceipt(new Response('paid'))
+	}
+	const manager = tempo.session.manager({
+		account: privateKeyToAccount(key), client, fetch, allowedChainIds: [client.chain.id], decimals,
+		topUpAmount: formatUnits(BigInt(input.topUp), decimals),
+	})
+	const voucherAmounts: string[] = []
+	for (let i = 0; i < input.requests; i++) {
+		const response = await manager.fetch('http://127.0.0.1/paid')
+		if (response.status !== 200 || response.receipt?.status !== 'success') break
+		voucherAmounts.push(response.receipt.acceptedCumulative)
+	}
+	const channelId = manager.channelId
+	const receipt = await manager.close()
+	const state = channelId ? await Session.Precompile.Chain.getChannelState(client, channelId) : undefined
+	return {
+		accepted: voucherAmounts.length, topUps, voucherAmounts,
+		closed: receipt?.status === 'success' && state?.deposit === 0n,
+	}
 }

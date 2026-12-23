@@ -58,6 +58,7 @@ Operation = Literal[
     "tempo.session.access_node",
     "tempo.session.settle_node",
     "tempo.session.top_up_node",
+    "tempo.session.lifecycle_node",
     "tempo.session.open_node",
     "tempo.session.sequence",
     "tempo.receipt.verify_sequence",

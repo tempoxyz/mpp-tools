@@ -33,6 +33,7 @@
         "tempo.session.access_node",
         "tempo.session.settle_node",
         "tempo.session.top_up_node",
+        "tempo.session.lifecycle_node",
         "tempo.session.open_node",
         "tempo.session.sequence",
         "tempo.receipt.verify_sequence",
@@ -1226,6 +1227,25 @@
         "reopenedDeposit": { "type": "string" },
         "senderMatches": { "type": "array", "minItems": 4, "maxItems": 4, "items": { "type": "boolean" } },
         "freshChallenge": { "type": "boolean" }
+      }
+    },
+    "SessionLifecycleNodeInput": {
+      "type": "object", "required": ["rpcUrl", "deposit", "price", "requests", "topUp"], "additionalProperties": false,
+      "properties": {
+        "rpcUrl": { "type": "string" },
+        "deposit": { "type": "string", "pattern": "^[1-9][0-9]*$" },
+        "price": { "type": "string", "pattern": "^[1-9][0-9]*$" },
+        "requests": { "type": "integer", "minimum": 1 },
+        "topUp": { "type": "string", "pattern": "^[1-9][0-9]*$" }
+      }
+    },
+    "SessionLifecycleNodeOutput": {
+      "type": "object", "required": ["accepted", "topUps", "voucherAmounts", "closed"], "additionalProperties": false,
+      "properties": {
+        "accepted": { "type": "integer", "minimum": 0 },
+        "topUps": { "type": "integer", "minimum": 0 },
+        "voucherAmounts": { "type": "array", "items": { "type": "string", "pattern": "^[0-9]+$" } },
+        "closed": { "type": "boolean" }
       }
     },
     "SessionOpenNodeInput": {
