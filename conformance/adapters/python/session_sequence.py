@@ -754,6 +754,9 @@ async def _funded_session(data: dict, key: str, *, check_open: bool = False):
 
 async def session_top_up(data: dict, key: str) -> dict:
     """Check the top-up management response and read back each deposit on the dev chain."""
+    import rlp
+    from eth_utils import keccak
+
     async with _funded_session(data, key) as (buyer, client, url, payload, route, request, challenge, first):
         cid = payload["channelId"]
 
@@ -800,6 +803,22 @@ async def session_top_up(data: dict, key: str) -> dict:
         if receipt.status != "success" or receipt.channel_id != cid or receipt.challenge_id != fresh.id:
             raise ValueError("Unexpected top-up receipt")
         deposits.append(await deposit())
+        # Look up the exact bytes from each Credential, not a server-provided transaction ID.
+        for wire in (payload, decoded.payload):
+            raw = bytes.fromhex(wire["transaction"].removeprefix("0x"))
+            fields = rlp.decode(raw[1:])
+            tx_hash = "0x" + keccak(raw).hex()
+            mined = await _chain._rpc(url, "eth_getTransactionReceipt", [tx_hash], client)
+            if (
+                raw[0] != 0x76
+                or "0x" + fields[10].hex() != first.request["currency"]
+                or fields[11] != b""
+                or mined["status"] != "0x1"
+                or mined["transactionHash"] != tx_hash
+                or mined["from"].lower() != Account.from_key(key).address.lower()
+                or int(mined["gasUsed"], 16) * int(mined["effectiveGasPrice"], 16) <= 0
+            ):
+                raise ValueError("Expected the client-paid transaction to execute unchanged")
         # Inspect a new sponsored offer locally. Never submit its signed envelope.
         offer = await challenge()
         offer.request["methodDetails"]["feePayer"] = True

@@ -742,6 +742,17 @@ export async function sessionTopUp({ rpcUrl }: { rpcUrl: string }, key: Hex) {
 	if (receipt.status !== 'success' || receipt.channelId !== open.channelId || receipt.challengeId !== next.id)
 		throw new Error('Unexpected top-up receipt')
 	deposits.push(await read())
+	// Look up the exact bytes from each Credential, not a server-provided transaction ID.
+	for (const raw of [open.transaction, decoded.payload.transaction]) {
+		if (!isHex(raw) || !raw.startsWith('0x76')) throw new Error('Expected a self-paid transaction')
+		const fields = fromRlp(`0x${raw.slice(4)}`)
+		const hash = keccak256(raw)
+		const mined = await client.request({ method: 'eth_getTransactionReceipt', params: [hash] })
+		if (!Array.isArray(fields) || fields[10] !== first.request.currency || fields[11] !== '0x' ||
+			mined?.status !== '0x1' || mined.transactionHash !== hash || mined.from.toLowerCase() !== account.address.toLowerCase() ||
+			BigInt(mined.gasUsed) * BigInt(mined.effectiveGasPrice) <= 0n)
+			throw new Error('Expected the client-paid transaction to execute unchanged')
+	}
 	// Inspect a new sponsored offer locally. Never submit its signed envelope.
 	const offer = await challenge()
 	const sponsored = await buyer.createCredential({
