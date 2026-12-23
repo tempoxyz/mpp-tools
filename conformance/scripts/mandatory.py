@@ -8,6 +8,7 @@ import heapq
 import json
 import re
 import shlex
+import tempfile
 import urllib.parse
 import xml.etree.ElementTree as ET
 from bisect import bisect_left, bisect_right
@@ -375,9 +376,51 @@ def rule_context(
         r"\b(?:not|never|formerly|previously|no longer|no more)\s+(?:required|mandatory)\b", re.I
     )
 
-    def count_table(table: ET.Element, section: str, pi_line: int) -> int:
-        """Keep field names from code spans in the key but ignore keywords inside code."""
+    def presence_label(cell: ET.Element) -> bool:
+        return gap.normalize(cell_text(cell)[1]).rstrip("?: ").strip() == "REQUIRED"
 
+    def is_caption(cells: list[ET.Element]) -> bool:
+        return (
+            len(cells) > 1
+            and gap.normalize(cell_text(cells[0])[1]).casefold() in {"field", "parameter", "name", "property"}
+            and any(presence_label(cell) for cell in cells[1:])
+        )
+
+    def count_table(table: ET.Element, section: str, pi_line: int) -> int:
+        """Start a new layout when a later body supplies its own captions."""
+        if table.tag == "texttable":
+            return count_rows(table, section, pi_line, [], 0)
+        # A table-wide instruction still applies when a body reorders the columns.
+        global_words = gap.keywords_in(
+            " ".join(
+                cell_text(c)[1]
+                for row in table.findall("./thead/tr")
+                for c in row
+                if gap.is_element(c) and not presence_label(c)
+            )
+        )
+        physical: list[ET.Element] = []
+        start = count = 0
+        for group in table:
+            rows = [group] if group.tag == "tr" else group.findall("tr")
+            if (
+                group.tag == "tbody"
+                and physical
+                and any(is_caption([c for c in row if gap.is_element(c)]) for row in rows)
+            ):
+                count += count_rows(table, section, pi_line, physical[start:], start, global_words)
+                start = len(physical)
+            physical.extend(rows)
+        return count + count_rows(table, section, pi_line, physical[start:], start, global_words)
+
+    def count_rows(
+        table: ET.Element,
+        section: str,
+        pi_line: int,
+        physical_rows: list[ET.Element],
+        offset: int,
+        global_words: Iterable[str] = (),
+    ) -> int:
         def presence_value(cell: ET.Element) -> str:
             # A leading code token can be the answer itself. A literal inside
             # its explanation is not a new exception or affirmative branch.
@@ -388,9 +431,6 @@ def rule_context(
             if leading:
                 prose = leading[1] + " " + prose
             return gap.normalize(prose).casefold() or ("literal" if text.strip() else "")
-
-        def presence_label(cell: ET.Element) -> bool:
-            return gap.normalize(read_cell(cell)[1]).rstrip("?: ").strip() == "REQUIRED"
 
         answer = re.compile(
             r"^(yes|true|required|mandatory|no|false|optional)(?:$| (?:if|when|for|unless|except)(?: |$)| ?[;,(.:/\u2013\u2014-])",
@@ -410,8 +450,9 @@ def rule_context(
             read_cell = gap.inline_text
         else:
             # Nested tables have their own row groups and span lifetimes.
-            physical_rows = [row for group in table for row in ([group] if group.tag == "tr" else group.findall("tr"))]
-            headings = [cell for row in table.findall("./thead/tr") for cell in row if gap.is_element(cell)]
+            headings = [
+                cell for row in physical_rows if parents[row].tag == "thead" for cell in row if gap.is_element(cell)
+            ]
             rows = [[cell for cell in row if gap.is_element(cell)] for row in physical_rows]
             read_cell = cache(cell_text)
             # Some v3 fragments put the presence header in the body.
@@ -422,13 +463,9 @@ def rule_context(
                 # inference at the caption, but still scan earlier prose for MUSTs.
                 first = []
                 for row in rows:
-                    if len(row) > 1 and parents[parents[row[0]]].tag in ("tbody", "table"):
-                        stub = gap.normalize(read_cell(row[0])[1])
-                        if stub.casefold() in {"field", "parameter", "name", "property"} and any(
-                            presence_label(cell) for cell in row[1:]
-                        ):
-                            first = row
-                            break
+                    if is_caption(row) and parents[parents[row[0]]].tag in ("tbody", "table"):
+                        first = row
+                        break
                     intro.update(row)
                 # A plain data cell called "name" is not evidence of a heading.
                 # Only infer an unmarked header for the conventional Field caption.
@@ -574,7 +611,7 @@ def rule_context(
         heading_prose = " ".join(read_cell(cell)[1] for cell in headings if cell not in labels)
         # A heading can be much longer than the rows it qualifies. Only
         # inherit its parsed keywords, not the full text, in each body row.
-        heading_keywords = gap.keywords_in(heading_prose)
+        heading_keywords = set(gap.keywords_in(heading_prose)).union(global_words)
         # Track active cells in insertion order, but expand them only for
         # emitted rows. Each cell enters and leaves the keyword counts once.
         active: dict[ET.Element, set[str]] = {}
@@ -620,7 +657,7 @@ def rule_context(
             if keywords:
                 count += 1
                 text = gap.normalize(" | ".join(read_cell(cell)[0] for cell in elements))
-                identity = json.dumps([context, position, [markup(cell) for cell in elements]])
+                identity = json.dumps([context, offset + position, [markup(cell) for cell in elements]])
                 digest = hashlib.sha256(identity.encode()).hexdigest()[:12]
                 requirements.append(
                     gap.Requirement(
@@ -758,19 +795,21 @@ def run(args: argparse.Namespace) -> int:
     )
     rows = audit(rules, scoped_claims(claims), ledger, gap.load_capabilities(), warnings)
     totals = Counter(row["status"] for row in rows)
-    args.json.write_text(
-        json.dumps(
-            {
-                "specs": gap.git_commit(args.specs),
-                "drafts": sorted(DRAFTS),
-                "totals": totals,
-                "warnings": warnings,
-                "rules": rows,
-            },
-            indent=2,
-        )
-        + "\n"
+    report = json.dumps(
+        {
+            "specs": gap.git_commit(args.specs),
+            "drafts": sorted(DRAFTS),
+            "totals": totals,
+            "warnings": warnings,
+            "rules": rows,
+        },
+        indent=2,
     )
+    # Publish the complete report in one rename, without truncating an existing target.
+    with tempfile.TemporaryDirectory(dir=args.json.parent) as directory:
+        output = Path(directory) / "report.json"
+        output.write_text(report + "\n", encoding="utf-8")
+        output.replace(args.json)
     print(dict(totals))
     return int(bool(totals["open"] or warnings))
 

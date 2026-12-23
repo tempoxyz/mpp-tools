@@ -35,7 +35,7 @@ make gap-report GAP_DRAFTS=                 # every draft on mpp-specs main
 From the conformance directory, with the same renderer as the gap report:
 
 ```bash
-uv run --locked python scripts/mandatory.py --specs ../mpp-specs --json /tmp/mandatory.json
+uv run --locked python scripts/mandatory.py --specs ../mpp-specs --json ./mandatory-report.json
 ```
 
 This audit covers only core HTTP Payment Authentication, the charge intent,

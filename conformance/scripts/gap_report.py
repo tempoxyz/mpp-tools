@@ -409,7 +409,7 @@ SOURCE_ID_RE = re.compile(r"""(?:(?<![\w&-])#|\bid=["'])(req-[A-Za-z0-9_-]+)""")
 Renderer = Callable[[bytes], str]
 
 
-def parse_xml(document: str, comments: list[str] | None = None) -> ET.Element:
+def parse_xml(document: str, comments: list[str] | None = None, *, keep_references: bool = False) -> ET.Element:
     """Parse kramdown-rfc XML into an element tree, keeping its processing instructions.
 
     kramdown-rfc declares each reference as an external entity in its DOCTYPE and uses
@@ -433,7 +433,15 @@ def parse_xml(document: str, comments: list[str] | None = None) -> ET.Element:
     if comments is not None:
         parser.CommentHandler = comments.append
     parser.SetParamEntityParsing(xml.parsers.expat.XML_PARAM_ENTITY_PARSING_NEVER)
-    parser.ExternalEntityRefHandler = lambda *_: 1
+
+    def external(context: str | None, base: str | None, system: str | None, public: str | None) -> int:
+        # Preserve citation identity for the audit without loading external data.
+        if keep_references and context:
+            builder.start("reference", {"anchor": context, "target": system or "", "public": public or ""})
+            builder.end("reference")
+        return 1
+
+    parser.ExternalEntityRefHandler = external
     parser.StartElementHandler = builder.start
     parser.EndElementHandler = builder.end
     parser.CharacterDataHandler = builder.data
@@ -805,7 +813,7 @@ def requirements_from_xml(
                     pi_line = abs(int(match.group(1)))
 
     comments: list[str] = []
-    root = parse_xml(document, comments)
+    root = parse_xml(document, comments, keep_references=context_factory is not None)
     parents = {child: parent for parent in root.iter() for child in parent} if context_factory else {}
     context = context_factory(root, parents, relative, draft, requirements) if context_factory else None
     walk(root, "abstract")

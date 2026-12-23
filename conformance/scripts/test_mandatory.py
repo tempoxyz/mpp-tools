@@ -619,6 +619,41 @@ class MandatoryTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "duplicate.*policy"):
             self.extract_body(body)
 
+    def test_body_captions_keep_table_wide_instructions(self) -> None:
+        body = (
+            '<table><thead><tr><th colspan="2">Clients MUST validate</th></tr></thead>'
+            "<tbody><tr><th>Field</th><th>REQUIRED</th></tr>"
+            "<tr><td>id</td><td>yes</td></tr><tr><td>note</td><td>no</td></tr></tbody></table>"
+        )
+        self.assertEqual([r.keywords for r in self.extract_body(body)], [["MUST"], ["MUST", "REQUIRED"], ["MUST"]])
+
+    def test_presence_captions_follow_row_groups(self) -> None:
+        for title in ("", '<thead><tr><th colspan="3">Parameters</th></tr></thead>'):
+            with self.subTest(title=title):
+                body = (
+                    f"<table>{title}<tbody><tr><th>Field</th><th>REQUIRED</th><th>Type</th></tr>"
+                    "<tr><td>id</td><td>yes</td><td>string</td></tr></tbody>"
+                    "<tbody><tr><th>Field</th><th>Type</th><th>REQUIRED</th></tr>"
+                    "<tr><td>proof</td><td>string</td><td>yes</td></tr>"
+                    "<tr><td>memo</td><td>string</td><td>no</td></tr></tbody></table>"
+                )
+                self.assertEqual(
+                    [r.text for r in self.extract_body(body)], ["id | yes | string", "proof | string | yes"]
+                )
+
+    def test_external_citation_tracks_the_identifier_without_fetching_it(self) -> None:
+        def key(target: str, extra: str) -> str:
+            xml = (
+                '<?xml version="1.0"?><!DOCTYPE rfc ['
+                f'<!ENTITY A SYSTEM "{target}"><!ENTITY B SYSTEM "{extra}">]>'
+                '<rfc><middle><section anchor="use"><t>Clients MUST use <xref target="A"/>.</t></section></middle>'
+                "<back><references>&A;&B;</references></back></rfc>"
+            )
+            return requirements_from_xml(xml, "", "draft.md", "example", context_factory=rule_context)[0][0].key
+
+        self.assertEqual(key("one", "two"), key("one", "three"))
+        self.assertNotEqual(key("one", "two"), key("three", "two"))
+
     def test_citation_binds_only_the_cited_entry(self) -> None:
         def key(cited: str, extra: str) -> str:
             xml = (
