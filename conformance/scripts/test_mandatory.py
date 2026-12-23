@@ -712,6 +712,16 @@ class MandatoryTests(unittest.TestCase):
             ["Clients MUST send | id", "Clients MUST send | Field | REQUIRED", "Clients MUST send | proof | no"],
         )
 
+    def test_presence_rowspan_ends_at_a_replacement_caption(self) -> None:
+        body = (
+            "<table><thead><tr><th>Field</th><th>REQUIRED</th></tr></thead>"
+            '<tbody><tr><td>proof</td><td rowspan="4">yes</td></tr>'
+            "<tr><td>second</td></tr>"
+            "<tr><th>Field</th><th>REQUIRED</th></tr>"
+            "<tr><td>memo</td><td>no</td></tr></tbody></table>"
+        )
+        self.assertEqual([r.text for r in self.extract_body(body)], ["proof | yes", "yes | second"])
+
     def test_merged_answer_with_inherited_trailing_field(self) -> None:
         body = (
             '<table><thead><tr><th colspan="2">REQUIRED</th><th>Field</th></tr></thead>'

@@ -622,11 +622,15 @@ def rule_context(
         active: dict[ET.Element, set[str]] = {}
         ending: dict[int, list[ET.Element]] = {}
         inherited: Counter[str] = Counter()
+        # A yes answer implies REQUIRED only under its original caption.
+        # Literal keywords in the same cell survive a caption change.
+        required_until = 0
         group = None
         count = 0
         for position, elements in enumerate(rows):
             if position in layouts:
                 heading_text, heading_keywords = layouts[position]
+                required_until = 0
             if table.tag != "texttable":
                 parent = parents[physical_rows[position]]
                 if parent is not group:
@@ -634,9 +638,12 @@ def rule_context(
                     active.clear()
                     ending.clear()
                     inherited.clear()
+                    required_until = 0
             for expired in ending.pop(position, []):
                 inherited.subtract(active.pop(expired))
             keywords = {word for word, n in inherited.items() if n > 0}
+            if position < required_until:
+                keywords.add("REQUIRED")
             pending = []
             for cell in elements:
                 prose = read_cell(cell)[1]
@@ -644,12 +651,14 @@ def rule_context(
                     prose = inactive_presence.sub(" ", prose)
                 words = set() if cell in all_labels else set(gap.keywords_in(prose))
                 if cell in affirmative:
-                    words.add("REQUIRED")
+                    keywords.add("REQUIRED")
                 keywords.update(words)
                 if group is not None and group.tag in ("thead", "tbody", "tfoot", "table"):
                     height = int(cell.get("rowspan", "1"))
                     if height > 1:
                         pending.append((cell, words, position + height))
+                        if cell in affirmative:
+                            required_until = max(required_until, position + height)
             body_row = (bool(active) and group is not None and group.tag != "thead") or any(
                 cell not in heading_cells for cell in elements
             )
