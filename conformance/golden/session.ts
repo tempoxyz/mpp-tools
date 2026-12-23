@@ -10,6 +10,17 @@ import { readContract, simulateBlocks, simulateContract } from 'viem/actions'
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
 import { tempo as tempoChain, tempoModerato } from 'viem/chains'
 
+async function checkAmountOverflow(credential: Credential.Credential<Record<string, unknown>>,
+	send: (header: string) => Promise<{ status: 200 } | { status: 402; challenge: Response }>) {
+	const field = credential.payload.action === 'topUp' ? 'additionalDeposit' : 'cumulativeAmount'
+	const payload = { ...credential.payload, [field]: String(1n << 96n) }
+	const refused = await send(Credential.serialize({ ...credential, payload }))
+	if (refused.status !== 402 ||
+		await checkSessionProblem(refused.challenge.clone()) !== 'https://paymentauth.org/problems/verification-failed' ||
+		!(await refused.challenge.json()).detail?.includes('uint96'))
+		throw new Error('Expected uint96 verification failure')
+}
+
 async function checkSessionProblem(response: Response) {
 	if (response.status !== 402 || response.headers.has('Payment-Receipt') ||
 		response.headers.get('content-type')?.split(';')[0] !== 'application/problem+json')
@@ -215,7 +226,7 @@ async function runSequence(input: SequenceInput, memory: Store.AtomicStore,
 			const seller = Mppx.create({
 				methods: [serverTempo.session({
 					account: other, store: Store.memory(), recipient: descriptor.payee,
-					currency: descriptor.token, decimals: 6, chainId,
+					currencies: [descriptor.token], decimals: 6, chainId,
 					...(step.escrow ? { escrowContract: step.escrow } : {}),
 					getClient: () => createClient({
 						chain: tempoModerato,
@@ -721,11 +732,21 @@ async function fundedSession(rpcUrl: string, key: Hex, mode: 'standard' | 'check
 	const balance = async (owner: Hex) => (await Actions.token.getBalance(client, { account: owner, token })).amount
 	if (sponsor && (await balance(account.address) !== budget || await balance(recipient.address) !== budget))
 		throw new Error('Expected isolated funded accounts')
+	// A rejected transaction must never reach the fee signer, even if it
+	// would later revert or never be broadcast. Count calls, not signatures.
+	let signatures = 0
+	const feeSigner = {
+		...recipient,
+		sign: async (input: { hash: Hex }) => {
+			signatures++
+			return recipient.sign(input)
+		},
+	}
 	const getClient = () => client
 	const serverClient = reads ? await devClient(rpcUrl, reads) : client
 	const method = serverTempo.session({
 		account: recipient, recipient: recipient.address, chainId: client.chain.id,
-		...(sponsor ? { feePayer: recipient } : {}), ...(operator ? { operator } : {}), currency: token, getClient: () => serverClient, store: Store.memory(),
+		...(sponsor ? { feePayer: feeSigner } : {}), ...(operator ? { operator } : {}), currencies: [token], getClient: () => serverClient, store: Store.memory(),
 	})
 	const server = Mppx.create({ methods: [method], realm: 'example.com', secretKey: crypto.randomUUID() })
 	const route = server.tempo.session({ amount: '0.00001', unitType: 'item', suggestedDeposit: '0.0001' })
@@ -775,16 +796,34 @@ async function fundedSession(rpcUrl: string, key: Hex, mode: 'standard' | 'check
 			refusedFields.push(Object.keys(change)[0]!)
 		}
 	}
-	if (mode === 'checkOpen') {
-		for (const payload of alteredChannels(decoded.payload)) {
+	if (mode === 'checkOpen' || sponsor) {
+		await checkAmountOverflow(decoded, header => route(request(header)))
+		const candidates = alteredChannels(decoded.payload)
+		if (sponsor) {
+			// Keep the server-issued terms and descriptor, but swap in an
+			// independently signed open for a different recipient.
+			const other = await buyer.createCredential({
+				challenge: { ...first, request: { ...first.request, recipient: privateKeyToAccount(generatePrivateKey()).address } },
+				context: {},
+			})
+			const alternate = Credential.deserialize<Record<string, unknown>>(other).payload
+			if (!isHex(alternate.transaction) || alternate.transaction === open.transaction)
+				throw new Error('Expected a different signed open')
+			candidates.push({ ...decoded.payload, transaction: alternate.transaction })
+		}
+		for (const payload of candidates) {
 			const refused = await route(request(Credential.serialize({ ...decoded, payload })))
 			if (refused.status !== 402) throw new Error('Expected session refusal')
-			await checkSessionProblem(refused.challenge)
+			const problem = await checkSessionProblem(refused.challenge)
+			if ('transaction' in payload && payload.transaction !== decoded.payload.transaction && problem !== 'https://paymentauth.org/problems/verification-failed')
+				throw new Error('Expected calldata verification failure')
 			const state = await Session.Precompile.Chain.getChannelState(client, open.channelId as Hex)
 			if (state.deposit !== 0n) throw new Error('Refused open funded the channel')
 		}
 	}
+	if (sponsor && signatures !== 0) throw new Error('Refused open reached the fee signer')
 	const result = await route(request(header))
+	if (sponsor && signatures === 0) throw new Error('Expected a sponsored open signature')
 	if (result.status !== 200)
 		throw new Error('Expected a successful open')
 	const response = await result.withReceipt(new Response('paid content'))
@@ -830,6 +869,7 @@ async function fundedSession(rpcUrl: string, key: Hex, mode: 'standard' | 'check
 			return credential
 		}
 		const good = await voucher('50')
+		await checkAmountOverflow(good, header => route(request(header)))
 		// Keep the descriptor and amount fixed. The payee cannot sign for the payer.
 		const { Voucher, Protocol, Constants } = Session.Precompile
 		const signature = await Voucher.signVoucher(client, recipient,
@@ -850,7 +890,7 @@ async function fundedSession(rpcUrl: string, key: Hex, mode: 'standard' | 'check
 		if (stale.status !== 402) throw new Error('Expected stale voucher rejection')
 		await checkSessionProblem(stale.challenge)
 	}
-	return { decoded, refusedFields, balance, budget, client, account, recipient, buyer, route, request, challenge, first, open: { ...open, descriptor: open.descriptor } }
+	return { signatureCount: () => signatures, decoded, refusedFields, balance, budget, client, account, recipient, buyer, route, request, challenge, first, open: { ...open, descriptor: open.descriptor } }
 }
 
 // Exercise the real session manager and server in process. Only the loopback node sees transactions.
@@ -860,7 +900,7 @@ async function streamTopUp(rpcUrl: string, key: Hex) {
 	const payee = privateKeyToAccount(generatePrivateKey())
 	const method = serverTempo.session({
 		account: payee, recipient: payee.address, chainId: client.chain.id,
-		currency: '0x20c0000000000000000000000000000000000000', getClient: () => client, store: Store.memory(), sse: true,
+		currencies: ['0x20c0000000000000000000000000000000000000'], getClient: () => client, store: Store.memory(), sse: true,
 	})
 	const server = Mppx.create({ methods: [method], realm: 'example.com', secretKey: crypto.randomUUID() })
 	const route = server.tempo.session({ amount: '0.00001', unitType: 'item', suggestedDeposit: '0.00002' })
@@ -913,8 +953,9 @@ async function streamTopUp(rpcUrl: string, key: Hex) {
 export async function sessionTopUp({ rpcUrl, stream, feePayer }: { rpcUrl: string; stream?: boolean; feePayer?: boolean }, key: Hex) {
 	if (stream && feePayer) throw new Error('Use one top-up mode')
 	if (stream) return streamTopUp(rpcUrl, key)
-	const { client, account, recipient, balance, budget, buyer, route, request, challenge, first, open } =
+	const { signatureCount, client, account, recipient, balance, budget, buyer, route, request, challenge, first, open } =
 		await fundedSession(rpcUrl, key, feePayer ? 'sponsor' : 'standard')
+	const openingSignatures = signatureCount()
 	const remaining = feePayer ? await balance(recipient.address) : 0n
 	if (feePayer && (remaining <= 0n || remaining >= budget || budget - await balance(account.address) !== 100n ||
 		!open.transaction.startsWith('0x78') || first.request.methodDetails?.feePayer !== true))
@@ -931,11 +972,16 @@ export async function sessionTopUp({ rpcUrl, stream, feePayer }: { rpcUrl: strin
 		throw new Error('Expected a fresh top-up Challenge echo')
 	checkWirePayload(decoded.payload, 'topUp', '17')
 	if (decoded.payload.channelId !== open.channelId) throw new Error('Wrong top-up channel')
-	// Keep the signed transaction fixed. Refusal must not spend it or fund the channel.
-	for (const payload of alteredChannels(decoded.payload)) {
+	await checkAmountOverflow(decoded, header => route(request(header)))
+	// Vary the channel against a fixed transaction, then try a signed open instead of a top-up.
+	const candidates = alteredChannels(decoded.payload)
+	if (feePayer) candidates.push({ ...decoded.payload, transaction: open.transaction })
+	for (const payload of candidates) {
 		const refused = await route(request(Credential.serialize({ ...decoded, payload })))
 		if (refused.status !== 402) throw new Error('Expected session refusal')
-		await checkSessionProblem(refused.challenge)
+		const problem = await checkSessionProblem(refused.challenge)
+		if ('transaction' in payload && payload.transaction !== decoded.payload.transaction && problem !== 'https://paymentauth.org/problems/verification-failed')
+			throw new Error('Expected calldata verification failure')
 		if (await read() !== deposits[0]) throw new Error('Refused top-up changed the deposit')
 	}
 	const unknown = Credential.serialize({ ...decoded, challenge: { ...decoded.challenge, id: 'unknown' } })
@@ -946,7 +992,9 @@ export async function sessionTopUp({ rpcUrl, stream, feePayer }: { rpcUrl: strin
 	deposits.push(await read())
 	if (feePayer && await balance(recipient.address) !== remaining)
 		throw new Error('Refused top-up spent sponsor funds')
+	if (feePayer && signatureCount() !== openingSignatures) throw new Error('Refused top-up reached the fee signer')
 	const result = await route(request(top))
+	if (feePayer && signatureCount() === openingSignatures) throw new Error('Expected a sponsored top-up signature')
 	if (result.status !== 200) throw new Error('Expected top-up acceptance')
 	const response = await result.withReceipt(new Response('protected content'))
 	if (response.status !== 204 || await response.text() !== '') throw new Error('Expected an empty top-up response')
@@ -1316,6 +1364,7 @@ async function checkCooperativeClose(rpcUrl: string, key: Hex) {
 	const decoded = Credential.deserialize<Record<string, unknown>>(close)
 	checkWirePayload(decoded.payload, 'close', '30')
 	if (decoded.payload.channelId !== channelId) throw new Error('Wrong close channel')
+	await checkAmountOverflow(decoded, header => route(request(header)))
 	for (const payload of alteredChannels(decoded.payload)) {
 		const refused = await route(request(Credential.serialize({ ...decoded, payload })))
 		if (refused.status !== 402) throw new Error('Expected session refusal')
@@ -1350,7 +1399,7 @@ export async function sessionLifecycle(input: LifecycleInput, key: Hex) {
 	const decimals = 6
 	const method = serverTempo.session({
 		account: payee, recipient: payee.address, chainId: client.chain.id, decimals, getClient,
-		currency: '0x20c0000000000000000000000000000000000000', store: Store.memory(),
+		currencies: ['0x20c0000000000000000000000000000000000000'], store: Store.memory(),
 	})
 	const server = Mppx.create({ methods: [method], realm: '127.0.0.1', secretKey: crypto.randomUUID() })
 	const route = server.tempo.session({

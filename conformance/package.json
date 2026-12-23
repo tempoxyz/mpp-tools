@@ -17,7 +17,7 @@
     "build:all": "make install"
   },
   "dependencies": {
-    "mppx": "0.23.5",
+    "mppx": "0.24.0",
     "ox": "1.10.4",
     "viem": "2.58.13"
   },

@@ -110,12 +110,12 @@ const baseMethod = Method.from({
 })
 
 const method = Method.toServer(baseMethod, {
-  async verify({ credential, envelope }) {
+  async broadcast({ credential, envelope }) {
     const path = envelope?.capturedRequest.url.pathname
     const flowCase = path ? caseByPath.get(path) : undefined
     if (!flowCase) throw new Error('Unknown flow case')
     // A declined payment is a PaymentError: mppx answers any other error thrown
-    // from verify with 500 internal-payment-error. No reason, so the problem
+    // from broadcast with 500 internal-payment-error. No reason, so the problem
     // detail stays the generic "Payment verification failed.".
     if (flowCase.fail_verification) throw new Errors.VerificationFailedError()
     if (flowCase.check_expires && flowCase.request?.expires) {

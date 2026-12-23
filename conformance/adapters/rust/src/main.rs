@@ -543,6 +543,17 @@ fn handle_adapter_request() {
         use mpp::protocol::methods::tempo::compute_precompile_channel_id_with_escrow;
         let field = |name: &str| input_value.get(name)?.as_str();
         let id = (|| {
+            if field("sessionProtocol") == Some("v1") {
+                return Some(mpp::protocol::methods::tempo::compute_channel_id(
+                    field("payer")?.parse().ok()?,
+                    field("payee")?.parse().ok()?,
+                    field("token")?.parse().ok()?,
+                    field("salt")?.parse().ok()?,
+                    field("authorizedSigner")?.parse().ok()?,
+                    field("escrow")?.parse().ok()?,
+                    input_value.get("chainId")?.as_u64()?,
+                ));
+            }
             Some(compute_precompile_channel_id_with_escrow(
                 field("payer")?.parse().ok()?,
                 field("payee")?.parse().ok()?,

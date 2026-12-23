@@ -260,7 +260,7 @@ Required for vector conformance:
 | `tempo.proof.verify` | zero-amount Tempo proof credential plus AccountKeychain fixture | `{ "status": "success", "reference": string }` |
 | `stripe.external_id_binding` | Stripe request, credential payload, and PaymentIntent fixture | verification outcome |
 | `tempo.session.voucher_digest` | v2 channel ID, cumulative amount, escrow and chain ID | EIP-712 signing digest as lowercase prefixed hex; `format_error` outside uint96 |
-| `tempo.session.channel_id` | v2 descriptor by default, or `sessionProtocol: "v1"` without operator or expiringNonceHash (TypeScript); both include escrow and chain ID | 32-byte channel ID as lowercase prefixed hex |
+| `tempo.session.channel_id` | v2 descriptor by default, or `sessionProtocol: "v1"` without operator or expiringNonceHash (Rust); both include escrow and chain ID | 32-byte channel ID as lowercase prefixed hex |
 | `tempo.charge.credential` | a Tempo charge challenge | `{ "payload": object, "source"?: string }` |
 | `tempo.charge.credential_node` | a Tempo charge challenge plus the runner's `rpcUrl` | `{ "payload": object, "source"?: string }`, compared as its decoded view |
 | `tempo.subscription.reuse` | terminal state: canceled, revoked or expired | HTTP statuses, stored periods, Receipt IDs and ordered renewal and access events |
@@ -456,6 +456,12 @@ from the close request’s block timestamp before withdrawing. Clients should re
 These operations reject non-loopback URLs, including Compose service names.
 Use the runner’s default local node or an HTTP `TEMPO_RPC_URL` on localhost,
 127.0.0.1 or [::1].
+
+For the TypeScript session checks, send the first amount above uint96 on
+open, top-up, voucher and close. Require HTTP 402 with `verification-failed`
+and no Receipt, then retry the valid Credential. For sponsored opens and
+top-ups, swap in a mismatched signed transaction and require the same
+refusal before any fee signature. Check that valid payments reach the signer.
 
 For session top-ups, use a local dev node to open with 100 base units.
 Answer a new Challenge with a top-up of 17. Change only the echoed Challenge
