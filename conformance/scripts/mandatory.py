@@ -425,6 +425,12 @@ def rule_context(
             left = starts[cell]
             return left, left + max(1, int(cell.get("colspan", "1")))
 
+        def marked_caption(cells: list[ET.Element]) -> bool:
+            # An explicit heading can name the field column in the draft's own terms.
+            return any(c.tag == "th" and presence_label(c) for c in cells) and any(
+                c.tag == "th" and not presence_label(c) and read_cell(c)[1].strip() for c in cells
+            )
+
         physical_rows: list[ET.Element] = []
         boundaries = [0]
         if table.tag == "texttable":
@@ -449,14 +455,15 @@ def rule_context(
                 # A marked answer beside a data field such as "name" is not a new caption.
                 fields = [c for c in cells if field_label(c)]
                 captions = [c for c in cells if presence_label(c)]
-                if not fields or not captions:
+                if not captions:
                     continue
                 # Under an existing heading a lowercase wire name such as
                 # "name" can itself be styled as a row header.
-                if has_layout and all(read_cell(c)[1].islower() for c in fields):
+                if has_layout and (not fields or all(read_cell(c)[1].islower() for c in fields)):
                     continue
-                marked = any(c.tag == "th" for c in captions) and any(c.tag == "th" for c in fields)
-                if not marked and (has_layout or not any(gap.normalize(read_cell(c)[1]) == "Field" for c in fields)):
+                if not marked_caption(cells) and (
+                    has_layout or not any(gap.normalize(read_cell(c)[1]) == "Field" for c in fields)
+                ):
                     continue
                 if index:
                     boundaries.append(index)
@@ -470,9 +477,9 @@ def rule_context(
         global_words = gap.keywords_in(" ".join(read_cell(c)[1] for c in headers if not presence_label(c)))
 
         def layout(rows: list[list[ET.Element]], headings: list[ET.Element]) -> tuple[str, set[str]]:
-            if not headings and rows and any(field_label(c) for c in rows[0]):
+            if not headings and rows:
                 captions = [c for c in rows[0] if presence_label(c)]
-                if any(c.tag == "th" for c in captions) and any(c.tag == "th" and field_label(c) for c in rows[0]):
+                if marked_caption(rows[0]):
                     headings = rows[0]
                 elif captions and any(gap.normalize(read_cell(c)[1]) == "Field" for c in rows[0]):
                     overlaps = interval_lookup(bounds(cell) for cell in captions)
@@ -541,7 +548,7 @@ def rule_context(
                         # A later affirmative branch can qualify an initial negative:
                         # "no for guests; yes for members".
                         later_positive = re.search(
-                            r"(?:[;(,.:/\u2013\u2014-]|\b(?:but|or|and|otherwise|once)\b)\s*(?:yes|true|required|mandatory)(?:$|\s*\(|\s+(?:for|when|if|unless|except)\b|[;),.:/\u2013\u2014-])",
+                            r"(?:[;(,.:/\u2013\u2014-]|\b(?:but|or|and|otherwise|once)\b)\s*(?:yes|true|required|mandatory)(?:$|\s*\(|\s+(?:only\s+)?(?:for|when|if|unless|except)\b|[;),.:/\u2013\u2014-])",
                             value,
                         )
                         condition_first = re.search(
@@ -552,7 +559,7 @@ def rule_context(
                         # Restore a quoted answer only at a branch boundary, not
                         # in an explanation such as "no (e.g., `yes`)".
                         coded_branch = re.search(
-                            r"(?:[;/]|\b(?:but|or|and|otherwise)\b)\s*`(?:yes|true|required|mandatory)`(?:$|\s*\(|\s+(?:for|when|if)\b)",
+                            r"(?:[;/]|\b(?:but|or|and|otherwise)\b)\s*`(?:yes|true|required|mandatory)`(?:$|\s*\(|\s+(?:only\s+)?(?:for|when|if)\b)",
                             read_cell(cell)[0],
                             re.I,
                         )
@@ -578,7 +585,9 @@ def rule_context(
                             positives[cell] = bounds(cell)
                         else:
                             negatives[cell] = bounds(cell)
-                    elif parents[cell] not in subheadings and not gap.keywords_in(read_cell(cell)[1]):
+                    elif parents[cell] not in subheadings and not gap.keywords_in(
+                        re.split(r"[;.]|\s+—\s+", read_cell(cell)[1], maxsplit=1)[0]
+                    ):
                         other[cell] = bounds(cell)
 
                 overlaps_value = interval_lookup(values)

@@ -12,6 +12,11 @@ class MandatoryTests(unittest.TestCase):
         claims = load_claims(vector_rules=ledger.vectors)
         self.assertEqual(set(ledger.vectors) - {claim.source for claim in claims}, set())
 
+    def test_supplemental_mapping_must_attach_to_a_vector(self) -> None:
+        source = "server-verification/cases.json#missing_credential_expires_rejected_with_route_expiry"
+        with self.assertRaisesRegex(ValueError, source):
+            load_claims(vector_rules={source: ["core#terms:abc"]})
+
     def test_six_drafts_keep_only_in_scope_ids_in_mixed_scenarios(self) -> None:
         self.assertEqual(
             DRAFTS, {"core", "intent-charge", "tempo-charge", "tempo-session", "stripe-charge", "transport-mcp"}
@@ -306,6 +311,17 @@ class MandatoryTests(unittest.TestCase):
             )
             self.assertEqual([r.text for r in self.extract_body(body)], ["id | yes if signed"])
 
+    def test_condition_with_advice_still_requires_the_field(self) -> None:
+        for label in ("MAY", "SHOULD"):
+            body = (
+                "<table><thead><tr><th>Field</th><th>REQUIRED</th></tr></thead>"
+                f"<tbody><tr><td>proof</td><td>only when signed; clients {label} retain it</td></tr>"
+                "<tr><td>memo</td><td>no</td></tr></tbody></table>"
+            )
+            with self.subTest(label=label):
+                (rule,) = self.extract_body(body)
+                self.assertCountEqual(rule.keywords, ["REQUIRED", label])
+
     def test_qualified_negative_does_not_promote_optional_rows(self) -> None:
         for negative in (
             "no if signed",
@@ -387,6 +403,7 @@ class MandatoryTests(unittest.TestCase):
     def test_later_affirmative_branch_is_a_conditional_requirement(self) -> None:
         for clause in (
             "no for guests; yes for members",
+            "no for guests; yes only for members",
             "no for guests; yes (if signed)",
             "no, but yes(when renewed)",
             "no for guests; for members it is required",
@@ -1038,7 +1055,7 @@ class MandatoryTests(unittest.TestCase):
                 self.assertEqual([r.text for r in self.extract_body(body)], [f"{field} | {condition}"])
 
     def test_body_headers_and_conditional_name_field(self) -> None:
-        for label in ("Parameter", "Name", "Property"):
+        for label in ("Parameter", "Name", "Property", "Attribute", "HTTP Header"):
             with self.subTest(label=label):
                 body = (
                     f"<table><tbody><tr><th>{label}</th><th>REQUIRED</th></tr>"

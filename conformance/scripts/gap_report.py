@@ -1346,6 +1346,8 @@ def load_claims(
                     crashed_adapters=tuple(sorted(crashed)),
                 )
             )
+    if vector_rules and (unused := vector_rules.keys() - {claim.source for claim in claims}):
+        raise ValueError(f"Unknown vector scenarios: {sorted(unused)}")
     flow_cases = load_flow_case_file(flow_cases_path).cases
     # flow_runner looks a challenge_path up among every case's path, server_only ones
     # included, and fails the case before sending anything when none has it.
