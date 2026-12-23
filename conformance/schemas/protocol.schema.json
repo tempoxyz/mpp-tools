@@ -1170,11 +1170,12 @@
       "type": "object", "required": ["rpcUrl"], "additionalProperties": false,
       "properties": {
         "rpcUrl": { "type": "string" },
-        "action": { "enum": ["settle", "close", "settleDeltas"] }
+        "action": { "enum": ["settle", "close", "settleDeltas", "voucherSigners"] }
       }
     },
     "SessionSettleNodeOutput": {
       "oneOf": [
+        { "type": "array", "minItems": 6, "maxItems": 6, "items": { "enum": [200, 402] } },
         {
           "type": "array", "minItems": 9, "maxItems": 9,
           "items": { "enum": ["accepted", "invalidSignature"] }
