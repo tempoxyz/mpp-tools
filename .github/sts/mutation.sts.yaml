@@ -1,0 +1,9 @@
+# Allow the Mutation workflow (schedule / workflow_dispatch on main) to mint a
+# short-lived token that opens, edits, comments on and closes its
+# surviving-mutant issue and creates that label. Only its report job uses it;
+# the jobs that build and run SDK mutants hold no write token.
+subject: repo:tempoxyz@211589300/mpp-tools@1255838786:ref:refs/heads/main
+claim_pattern:
+  job_workflow_ref: tempoxyz/mpp-tools/\.github/workflows/mutation\.yml@refs/heads/main
+permissions:
+  issues: write
