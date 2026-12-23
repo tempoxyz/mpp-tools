@@ -112,51 +112,35 @@ class MandatoryTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "exemption"):
             audit([rule], [Claim("flow", ["k"], flow_mode="raw_http")], ledger, {})
 
-    def test_presence_is_explicit_and_not_inferred_from_other_rows(self) -> None:
-        for heading in ("Required", "REQUIRED?", "REQUIRED:"):
-            body = (
-                f"<texttable><ttcol>Field</ttcol><ttcol>{heading}</ttcol>"
-                "<c>Role</c><c>REQUIRED for v2</c><c>challenge</c><c>Yes</c>"
-                "<c>source</c><c>No</c><c>hint</c><c>OPTIONAL</c></texttable>"
-            )
-            rules = self.extract_body(body)
-            rows = audit(rules, [], Ledger(vectors={}), {})
-            self.assertEqual([r["text"] for r in rows], ["Role | REQUIRED for v2", "challenge | Yes"])
+    TABLE = (
+        "<texttable><ttcol>Field</ttcol><ttcol>Type</ttcol><ttcol>Required</ttcol><ttcol>Description</ttcol>"
+        "<c>proof</c><c>string</c><c>Yes</c><c>Payment proof</c></texttable>"
+    )
 
-    def test_unknown_conditions_need_review_not_guesses(self) -> None:
-        for answer in (
-            "only when signed",
-            "No except where clients cache",
-            "No except when signed",
-            "No unless signed (clients MAY cache)",
-            "not a required field",
-            "No" + ", if signed" * 5000,
+    def test_field_table(self) -> None:
+        for answer in ("Yes", "REQUIRED", "REQUIRED for v2", "No", "OPTIONAL"):
+            with self.subTest(answer=answer):
+                rules = self.extract_body(self.TABLE.replace("Yes", answer))
+                rows = audit(rules, [], Ledger(vectors={}), {})
+                self.assertEqual(len(rows), int(answer not in {"No", "OPTIONAL"}))
+        self.assertEqual(self.extract_body("<texttable><ttcol>Code</ttcol><c>402</c></texttable>"), [])
+
+    def test_unsupported_tables_stop_at_the_source(self) -> None:
+        for old, new in (
+            ("Field", "Role"),
+            ("Required", "Presence"),
+            ("Required", "Required?"),
+            ("Yes", "No except when signed"),
+            ("Yes", "No<t>Clients MUST sign</t>"),
+            ("<c>Yes</c>", ""),
+            ("<c>Yes</c>", "<tr><td>Yes</td></tr>"),
+            ("texttable", "table"),
         ):
-            body = f"<texttable><ttcol>Field</ttcol><ttcol>REQUIRED?</ttcol><c>Role</c><c>{answer}</c></texttable>"
-            with self.assertRaisesRegex(ValueError, "review presence answer"):
-                self.extract_body(body)
-
-    def test_unrecognized_presence_headings_require_review(self) -> None:
-        for heading in ("Mandatory", "Presence", "Requirement", "Req."):
-            xml = f"<texttable><ttcol>Field</ttcol><ttcol>{heading}</ttcol><c>id</c><c>Yes</c></texttable>"
-            with self.subTest(heading=heading), self.assertRaisesRegex(ValueError, "review table heading"):
-                self.extract_body(xml)
-
-    def test_unrecognized_layout_is_not_silently_omitted(self) -> None:
-        for table in (
-            "<texttable><ttcol>Field</ttcol><tbody><tr><td>Clients MUST sign</td></tr></tbody></texttable>",
-            "<texttable><ttcol>Field</ttcol><c>id</c><c><tr><td>Clients MUST sign</td></tr></c></texttable>",
-            "<table><tbody><tr><td>Clients MUST sign</td></tr></tbody></table>",
-            "<texttable><ttcol>Field</ttcol><ttcol>Required</ttcol><c>id</c></texttable>",
-            "<texttable><ttcol>Required.</ttcol><c>Yes</c></texttable>",
-            "<texttable><ttcol>Required</ttcol><c>No<t>Clients MUST sign</t></c></texttable>",
-            "<texttable><ttcol>Field<t>Clients MUST sign</t></ttcol><c>id</c></texttable>",
-        ):
-            with self.assertRaises(ValueError):
-                self.extract_body(table)
+            with self.subTest(new=new), self.assertRaisesRegex(ValueError, "line 42: unsupported mandatory table"):
+                self.extract_body("<?line 42?>" + self.TABLE.replace(old, new))
 
     def test_table_change_rejects_old_ledger_key(self) -> None:
-        body = "<texttable><ttcol>Field</ttcol><ttcol>Required</ttcol><c>proof</c><c>Yes</c></texttable>"
+        body = self.TABLE
         key = self.extract_body(body)[0].key
         changed = self.extract_body(body.replace("proof", "payload"))
         with self.assertRaisesRegex(ValueError, "unknown fixture references"):

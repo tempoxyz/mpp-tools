@@ -21,51 +21,8 @@ from pydantic import BaseModel, ConfigDict, Field
 
 DRAFTS = frozenset({"core", "intent-charge", "tempo-charge", "tempo-session", "stripe-charge", "transport-mcp"})
 MANDATORY = {"MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT"}
-# Only these headings in the six drafts describe data rather than presence.
-# Review new headings before treating their cells as ordinary prose.
-DATA_HEADINGS = frozenset(
-    [
-        "Action",
-        "Applicable Methods",
-        "Bytes 25-31",
-        "Caller",
-        "Chain ID",
-        "Channel backend",
-        "Code",
-        "Condition",
-        "Contract Address",
-        "Description",
-        "Encoding",
-        "Example",
-        "Example Methods",
-        "Field",
-        "Field Name",
-        "Format",
-        "Function",
-        "HTTP",
-        "Intent",
-        "Length",
-        "Method Identifier",
-        "Name",
-        "Network",
-        "Offset",
-        "Parameter",
-        "Proof Type",
-        "Proof fields",
-        "Property",
-        "Reference",
-        "Response",
-        "Slot",
-        "Status",
-        "Stripe parameter",
-        "Title",
-        "Type",
-        "Type URI",
-        "Value",
-        "Version",
-        "When",
-    ]
-)
+RULE_COLUMNS = ["Field", "Type", "Required", "Description"]
+PRESENCE = {"Yes": True, "REQUIRED": True, "REQUIRED for v2": True, "No": False, "OPTIONAL": False}
 LEDGER = Path(__file__).resolve().parents[1] / "mandatory.json"
 
 
@@ -351,37 +308,41 @@ def rule_context(
         return prose_contexts[block] + markup(element)
 
     def count_table(table: ET.Element, section: str, pi_line: int) -> int:
-        """Read the flat texttables emitted by the pinned renderer; never guess at new formats."""
+        """Only field tables carry mandatory rows in the six drafts."""
+        error = ValueError(f"line {pi_line}: unsupported mandatory table; expected {' | '.join(RULE_COLUMNS)}")
         headers = table.findall("ttcol")
         cells = table.findall("c")
-        width = len(headers)
-        # Do not let findall or inline_text silently skip wrapped rows or block children.
-        inline = {"spanx", "strong", "bcp14", "xref"}
         if (
             table.tag != "texttable"
-            or not width
+            or not headers
             or not cells
-            or len(cells) % width
+            or len(cells) % len(headers)
             or list(table) != headers + cells
-            or any(node is not cell and node.tag not in inline for cell in table for node in cell.iter())
+            or any(n is not c and n.tag not in {"spanx", "strong", "bcp14", "xref"} for c in table for n in c.iter())
         ):
-            raise ValueError(f"{relative}:{pi_line}: unsupported table layout")
-        names = [gap.normalize(gap.inline_text(h)[0]) for h in headers]
-        heading_text = " | ".join(names)
-        presence = [i for i, name in enumerate(names) if name.casefold().strip(" ?:") == "required"]
-        if len(presence) > 1 or any(name not in DATA_HEADINGS for i, name in enumerate(names) if i not in presence):
-            raise ValueError(f"{relative}:{pi_line}: review table heading: {heading_text}")
+            raise error
+        if [gap.normalize(gap.inline_text(h)[0]) for h in headers] != RULE_COLUMNS:
+            # Ignore reference tables only when there is no mandatory language or presence marker.
+            for cell in table:
+                text, prose = gap.inline_text(cell)
+                if MANDATORY.intersection(gap.keywords_in(prose)) or gap.normalize(text).lower() in {
+                    "required",
+                    "yes",
+                    "no",
+                    "m",
+                }:
+                    raise error
+            return 0
         context = block_context(table)
         count = 0
-        for position, start in enumerate(range(0, len(cells), width), 1):
-            elements = cells[start : start + width]
+        for position, start in enumerate(range(0, len(cells), 4), 1):
+            elements = cells[start : start + 4]
+            answer = gap.normalize(gap.inline_text(elements[2])[0])
+            if answer not in PRESENCE:
+                raise error
             keywords = set(gap.keywords_in(" ".join(gap.inline_text(cell)[1] for cell in elements)))
-            if presence:
-                answer = gap.normalize(gap.inline_text(elements[presence[0]])[0])
-                if answer in {"Yes", "REQUIRED", "REQUIRED for v2"}:
-                    keywords.add("REQUIRED")
-                elif answer not in {"No", "OPTIONAL"}:
-                    raise ValueError(f"{relative}:{pi_line}: review presence answer: {answer}")
+            if PRESENCE[answer]:
+                keywords.add("REQUIRED")
             if keywords:
                 count += 1
                 text = gap.normalize(" | ".join(gap.inline_text(cell)[0] for cell in elements))
@@ -396,7 +357,7 @@ def rule_context(
                         text=text,
                         keywords=sorted(keywords),
                         fallback_key=f"{draft}#{section}:table:{digest}",
-                        heading=heading_text,
+                        heading=" | ".join(RULE_COLUMNS),
                     )
                 )
         return count

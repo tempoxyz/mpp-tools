@@ -669,7 +669,8 @@ def requirements_from_xml(
     def count_table(table: ET.Element, section: str) -> int:
         """Count a table's rows with a keyword in a cell's prose, header rows included."""
         if context:
-            return context.table(table, section, pi_line)
+            heading = " ".join(inline_text(h)[0] for h in table.findall("ttcol"))
+            return context.table(table, section, source.locate(heading, pi_line))
         if table.tag == "texttable":
             # kramdown-rfc's default vocabulary: <ttcol> headings, then the cells (<c>)
             # of every row in order, as many per row as there are columns.

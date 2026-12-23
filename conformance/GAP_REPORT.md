@@ -51,10 +51,10 @@ Cite stable IDs in the fixture. For rules without IDs, map the vector file and s
 to the generated keys in `mandatory.json`. A change to the surrounding section or table
 can invalidate a key. Check the affected assertions before replacing it.
 
-The pinned renderer produces flat XML `texttable` rows. In a Required column the audit
-recognizes `Yes`, `REQUIRED` and `REQUIRED for v2` as mandatory, and `No` and `OPTIONAL`
-as nonmandatory. It also checks the row for explicit keywords. An unsupported table
-layout, new column heading or unknown presence answer stops the audit for review.
+The audit reads one mandatory table format: `Field | Type | Required | Description`.
+It counts `Yes`, `REQUIRED` and `REQUIRED for v2`. Rows marked `No` or `OPTIONAL` still
+count if they contain a mandatory keyword. It skips reference tables without mandatory
+language or presence markers. Unsupported rule tables stop the audit with a file and line.
 
 This is a manual check, separate from CI. It ignores the gap report's exclusion list.
 Exit 1 means open rules or warnings; exit 2 means an invalid input, such as a stale key.
