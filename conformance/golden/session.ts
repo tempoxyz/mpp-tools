@@ -4,7 +4,7 @@ import { Challenge, Credential, Store } from 'mppx'
 import { Mppx as Client, tempo } from 'mppx/client'
 import { Methods, Session } from 'mppx/tempo'
 import { ChannelStore, Sse } from 'mppx/tempo/server'
-import { createClient, custom, encodeAbiParameters, formatUnits, fromRlp, hashTypedData, http, parseAbi, ContractFunctionRevertedError, isHex, keccak256, recoverAddress, toFunctionSelector, toEventSelector, toRlp, type Hex, zeroAddress } from 'viem'
+import { createClient, custom, encodeAbiParameters, formatUnits, fromRlp, hashTypedData, http, parseAbi, ContractFunctionRevertedError, isHex, keccak256, recoverAddress, toFunctionSelector, toEventSelector, toRlp, type Hex, type EIP1193Parameters, type PublicRpcSchema, zeroAddress } from 'viem'
 import { Actions, Transaction } from 'viem/tempo'
 import { readContract, simulateBlocks, simulateContract } from 'viem/actions'
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
@@ -636,12 +636,47 @@ async function devClient(rpcUrl: string, reads?: Set<string>) {
 }
 
 /** Inspect a signed open and optionally verify it against a local server. */
-export async function sessionOpen(input: { rpcUrl: string; operator?: Hex; feePayer?: boolean; verify?: boolean }, key: Hex) {
+export async function sessionOpen(input: { rpcUrl: string; operator?: Hex; feePayer?: boolean; verify?: boolean; omitOpenEvent?: boolean }, key: Hex) {
 	const client = await devClient(input.rpcUrl)
 	const chainId = client.chain.id
 	const account = privateKeyToAccount(key)
 	const buyer = tempo.session({ account, allowedChainIds: [chainId], getClient: () => client, autoSwap: false })
 	const escrow = Session.Precompile.Constants.tip20ChannelEscrow
+	if (input.omitOpenEvent) {
+		// Only the server sees the altered receipt. The buyer and control reads use the real node.
+		const opened = toEventSelector('ChannelOpened(bytes32,address,address,address,address,address,bytes32,bytes32,uint96)')
+		let removed: Hex | undefined
+		const serverClient = createClient({ chain: client.chain, transport: custom({
+			async request(args: EIP1193Parameters<PublicRpcSchema>) {
+				if (args.method !== 'eth_getTransactionReceipt') return client.request(args)
+				const receipt = await client.request(args)
+				if (!receipt || receipt.status !== '0x1') return receipt
+				const logs = receipt.logs.filter(log => {
+					if (log.address.toLowerCase() !== escrow.toLowerCase() || log.topics[0] !== opened) return true
+					removed = log.topics[1]
+					return false
+				})
+				return { ...receipt, logs }
+			},
+		}) })
+		const payee = privateKeyToAccount(generatePrivateKey())
+		const method = serverTempo.session({
+			account: payee, recipient: payee.address, chainId, currencies: ['0x20c0000000000000000000000000000000000000'],
+			getClient: () => serverClient, store: Store.memory(),
+		})
+		const server = Mppx.create({ methods: [method], realm: 'example.com', secretKey: crypto.randomUUID() })
+		const route = server.tempo.session({ amount: '0.00001', unitType: 'item', suggestedDeposit: '0.0001' })
+		const url = 'https://example.com/paid'
+		const offer = await route(new Request(url))
+		if (offer.status !== 402) throw new Error('Expected open challenge')
+		const challenge = Challenge.fromResponse(offer.challenge, { methods: [method[0]] })
+		const authorization = await buyer.createCredential({ challenge, context: {} })
+		const { channelId } = Credential.deserialize<{ channelId: Hex }>(authorization).payload
+		const result = await route(new Request(url, { headers: { authorization } }))
+		if (!removed || removed !== channelId || result.status !== 402) throw new Error('Expected refusal without ChannelOpened')
+		const state = await Session.Precompile.Chain.getChannelState(client, channelId)
+		return { deposit: String(state.deposit), problem: await checkSessionProblem(result.challenge) }
+	}
 	const challenge = {
 		id: 'test', method: 'tempo', intent: 'session', realm: 'example.com',
 		request: {

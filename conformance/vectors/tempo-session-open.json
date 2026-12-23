@@ -211,6 +211,17 @@
           ]
         }
       }
+    },
+    {
+      "name": "missing_open_event",
+      "description": "Mine a self-paid open, but remove ChannelOpened from the successful receipt seen by the server. Refuse the credential despite a funded channel.",
+      "tags": ["tempo", "session", "negative"],
+      "adapters": ["typescript"],
+      "input": { "omitOpenEvent": true },
+      "expected": {
+        "ok": true,
+        "value": { "deposit": "100", "problem": "https://paymentauth.org/problems/verification-failed" }
+      }
     }
   ]
 }
