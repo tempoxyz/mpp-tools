@@ -326,6 +326,8 @@ def rule_context(
             or not cells
             or len(cells) % len(headers)
             or list(table) != headers + cells
+            or (table.text or "").strip()
+            or any((child.tail or "").strip() for child in table)
             or any(n is not c and n.tag not in {"spanx", "strong", "bcp14", "xref"} for c in table for n in c.iter())
         ):
             raise error

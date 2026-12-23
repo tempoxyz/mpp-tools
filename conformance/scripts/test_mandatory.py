@@ -128,6 +128,8 @@ class MandatoryTests(unittest.TestCase):
     def test_unsupported_tables_stop_at_the_source(self) -> None:
         for old, new in (
             ("Field", "Role"),
+            ("<ttcol>Field", "Clients MUST sign<ttcol>Field"),
+            ("</c></texttable>", "</c>Clients MUST sign</texttable>"),
             ("Required", "Presence"),
             ("Required", "Required?"),
             ("Yes", "No except when signed"),
