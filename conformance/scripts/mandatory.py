@@ -116,6 +116,7 @@ def audit(
                 "section": rule.section,
                 "file": rule.file,
                 "text": rule.text,
+                **({"heading": rule.heading} if rule.heading else {}),
                 "sources": sources,
                 "exemption": reason,
                 "status": "claimed" if sources else "exempt" if reason else "open",
@@ -485,7 +486,7 @@ def rule_context(
                         and (token := answer.match(presence_value(cell))) is not None
                         and token[1] in {"yes", "no", "true", "false"}
                         for row in rows
-                        if row and row is not first and parents[parents[row[0]]].tag != "tfoot"
+                        if row and row is not first and row[0] not in intro and parents[parents[row[0]]].tag != "tfoot"
                         for cell in row
                     )
                 if (caption == "Field" and boolean_answers) or (
@@ -517,6 +518,12 @@ def rule_context(
 
                 # Index each physical cell once. A yes/no value applies to
                 # every heading it overlaps, including across column spans.
+                # A divider spanning the field and its answer is not a field.
+                dividers = {
+                    row[0]
+                    for row in rows
+                    if len(row) == 1 and int(row[0].get("colspan", "1")) > 1 and starts[row[0]] == 0
+                }
                 values: list[tuple[int, int]] = []
                 positives: dict[ET.Element, tuple[int, int]] = {}
                 negatives: dict[ET.Element, tuple[int, int]] = {}
@@ -534,7 +541,7 @@ def rule_context(
                 data_rows = {parents[cell] for cell in starts if cell.tag == "td"} - subheadings
                 absent = re.compile(r"^(?:n/a|none|never|not applicable)\b")
                 for cell in starts:
-                    if cell in heading_cells or cell in intro or cell.tag not in ("td", "th", "c"):
+                    if cell in heading_cells or cell in intro or cell in dividers or cell.tag not in ("td", "th", "c"):
                         continue
                     # Footer summaries can carry their own normative prose,
                     # but they do not describe the presence of a field.
@@ -587,7 +594,10 @@ def rule_context(
                     elif (
                         cell.tag != "th"
                         or parents[cell] in data_rows
-                        or re.search(r"\b(?:if|when|for|unless|except|conditional|conditions|only)\b", value)
+                        or re.search(
+                            r"\b(?:if|when|for|unless|except|conditional|conditions|only|always|all|unconditional|unconditionally)\b",
+                            value,
+                        )
                     ):
                         other[cell] = bounds(cell)
 
@@ -612,6 +622,7 @@ def rule_context(
                     # A full-width divider has no separate field to qualify.
                     if (index >= 0 and right <= covered[index][1]) or (left > 0 and overlaps_label(left, right)):
                         affirmative.add(cell)
+        heading_text = gap.normalize(" | ".join(read_cell(c)[0] for c in headings))
         heading_prose = " ".join(read_cell(cell)[1] for cell in headings if cell not in labels)
         # A heading can be much longer than the rows it qualifies. Only
         # inherit its parsed keywords, not the full text, in each body row.
@@ -672,6 +683,7 @@ def rule_context(
                         text=text,
                         keywords=sorted(keywords),
                         fallback_key=f"{draft}#{section}:table:{digest}",
+                        heading=heading_text if body_row and (group is None or group.tag != "tfoot") else "",
                     )
                 )
         return count

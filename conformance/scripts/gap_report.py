@@ -243,6 +243,7 @@ class Requirement:
     # it, so it counts as neither tagged nor covered. Such a rule counts as uncovered
     # until its ID is fixed.
     id_problem: str | None = None
+    heading: str = ""
 
     @property
     def key(self) -> str:
@@ -1925,6 +1926,9 @@ def answering_case(
         # so "..;end" climbs a directory. WHATWG treats it as one segment.
         # Both inputs are ASCII, so the fullwidth semicolon cannot collide.
         target_path = urllib.parse.urljoin(path, location.replace(";", "\uff1b")).replace("\uff1b", ";")
+        # HTTPRedirectHandler round-trips the absolute Location through
+        # urlparse/urlunparse, dropping an empty final parameter delimiter.
+        target_path = urllib.parse.urlparse(target_path).geturl()
         next_method = "HEAD" if method == "HEAD" else "GET"
         # Follow the redirect: the target is requested with no initial_query. A loop stops
         # at the redirect cap above (or once hops exceeds the number of cases).

@@ -641,6 +641,24 @@ class MandatoryTests(unittest.TestCase):
                         [r.text for r in self.extract_body(body)], ["id | yes", f"{field} | REQUIRED", "proof | yes"]
                     )
 
+    def test_pre_caption_boolean_is_not_an_answer(self) -> None:
+        body = "<table><tbody><tr><td>memo</td><td>No</td></tr><tr><td>Field</td><td>REQUIRED</td></tr><tr><td>extra</td><td>optional</td></tr></tbody></table>"
+        self.assertEqual([r.text for r in self.extract_body(body)], ["Field | REQUIRED"])
+
+    def test_divider_is_not_a_presence_answer(self) -> None:
+        for tag in ("th", "td"):
+            body = (
+                "<table><thead><tr><th>Field</th><th>REQUIRED</th></tr></thead><tbody>"
+                f'<tr><{tag} colspan="2">Required</{tag}></tr>'
+                "<tr><td>id</td><td>yes</td></tr><tr><td>memo</td><td>no</td></tr></tbody></table>"
+            )
+            self.assertEqual([r.text for r in self.extract_body(body)], ["id | yes"])
+
+    def test_report_explains_inherited_obligations(self) -> None:
+        body = "<table><thead><tr><th>Clients MUST send</th></tr></thead><tbody><tr><td>proof</td></tr></tbody></table>"
+        report = audit(self.extract_body(body), [], Ledger(vectors={}), {})
+        self.assertEqual(report[1].get("heading"), "Clients MUST send")
+
     def test_presence_captions_follow_row_groups(self) -> None:
         for title in ("", '<thead><tr><th colspan="3">Parameters</th></tr></thead>'):
             with self.subTest(title=title):
@@ -829,7 +847,7 @@ class MandatoryTests(unittest.TestCase):
         self.assertNotEqual(keys(references, ""), keys(references, "<t>For clients only.</t>"))
 
     def test_mandatory_presence_token_in_header_cells(self) -> None:
-        for token in ("mandatory", "mandatory for refunds", "mandatory when signed"):
+        for token in ("mandatory", "mandatory for refunds", "mandatory when signed", "Always", "In all requests"):
             with self.subTest(token=token):
                 body = (
                     "<table><thead><tr><th>Field</th><th>REQUIRED</th></tr></thead><tbody>"

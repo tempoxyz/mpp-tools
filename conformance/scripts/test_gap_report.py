@@ -508,6 +508,13 @@ class ReportTests(unittest.TestCase):
                 first_challenge_case(start, {"/r": start}, uncertain=uncertain)
                 self.assertTrue(uncertain)
 
+    def test_urllib_drops_empty_redirect_parameters(self) -> None:
+        for target in ("/paid;", "paid;?attempt=1", "/paid;#section"):
+            with self.subTest(target=target):
+                start = {"name": "start", "path": "/start", "redirect_to": target}
+                self.assertEqual(mode_of(start, {"/paid": {"name": "paid", "path": "/paid"}}), "ordinary")
+                self.assertEqual(mode_of(start, {"/paid;": {"name": "decoy", "path": "/paid;"}}), "raw_http")
+
     def test_redirect_semicolon_is_part_of_the_path(self) -> None:
         for target in ("/a/..;end", "..;end", ";end"):
             with self.subTest(target=target):
