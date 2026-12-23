@@ -1253,6 +1253,7 @@ def load_claims(
     verification case (load_server_verification_claims). generate passes both.
     """
     claims: list[Claim] = []
+    unused = set(vector_rules or {})
     for path in sorted(vectors_dir.glob("*.json")):
         if path.name == "package.json":
             continue
@@ -1326,7 +1327,12 @@ def load_claims(
                         file_constraints[adapter] = (*file_constraints.get(adapter, ()), expression)
         for scenario in vector.scenarios:
             source = f"vectors/{path.name}#{scenario.name}"
-            ids = [*(scenario.requirements or []), *(vector_rules or {}).get(source, [])]
+            ids = list(scenario.requirements or [])
+            if vector_rules and source in vector_rules:
+                if source not in unused:
+                    raise ValueError(f"{source}: ambiguous scenario name")
+                unused.remove(source)
+                ids.extend(vector_rules[source])
             if not ids:
                 continue
             operations = scenario_operations(vector, scenario)
@@ -1358,7 +1364,7 @@ def load_claims(
                     crashed_adapters=tuple(sorted(crashed)),
                 )
             )
-    if vector_rules and (unused := vector_rules.keys() - {claim.source for claim in claims}):
+    if unused:
         raise ValueError(f"Unknown vector scenarios: {sorted(unused)}")
     flow_cases = load_flow_case_file(flow_cases_path).cases
     # flow_runner looks a challenge_path up among every case's path, server_only ones
@@ -1915,25 +1921,28 @@ def answering_case(
             split = split._replace(path="/".join(segments))
         except ValueError:
             split = None
+        # A PUT still needs a valid Location, but the runner never looks up its landing path.
+        follows = method in {"GET", "HEAD", "POST"}
         # Only the two server listeners are predictable. An invalid port
         # assignment can even leave the original port unchanged. Also reject
         # destinations where WHATWG URL and urllib may resolve different paths.
         if (
             split is None
-            or flow_case.redirect_to_port_offset not in (None, 0, 1)
+            or (follows and flow_case.redirect_to_port_offset not in (None, 0, 1))
             or split.scheme
             or split.netloc
             or target.startswith("//")
-            or "//" in split.path
-            or ("//" in path and not split.path.startswith("/"))
-            or "%" in split.path
+            or (
+                follows
+                and ("//" in split.path or "%" in split.path or ("//" in path and not split.path.startswith("/")))
+            )
             or any(not ("!" <= char <= "~") or char == "\\" for char in re.split(r"[?#]", target, maxsplit=1)[0])
         ):
             if uncertain is not None:
                 uncertain.append("cannot determine adapter participation for this redirect")
             return None
         # The server constructs Location even if urllib will not follow it.
-        if method not in {"GET", "HEAD", "POST"} or cases_by_path is None:
+        if not follows or cases_by_path is None:
             return None
         # urllib's default HTTPRedirectHandler follows at most max_redirections (10)
         # redirects and raises HTTPError on the next 302, which flow_runner reads as an

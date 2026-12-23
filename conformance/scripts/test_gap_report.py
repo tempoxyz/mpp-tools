@@ -309,6 +309,34 @@ class ExtractTests(unittest.TestCase):
         self.assertEqual(last.section, "second-section")
         self.assertEqual(last.keywords, ["MUST NOT"])
 
+    def test_optional_context_reads_nested_table_prose_and_scopes_keys(self) -> None:
+        document = (
+            '<section anchor="terms"><texttable><ttcol>Field</ttcol><c><texttable>'
+            "<preamble>Clients MUST pay.</preamble><ttcol>Proof</ttcol><c>token</c>"
+            "</texttable></c></texttable></section>"
+        )
+        keys = set()
+        for scope in ("first", "second"):
+            (rule,), _, rows = requirements_from_xml(
+                document,
+                "",
+                "x.md",
+                "x",
+                context_factory=lambda *_, value=scope: gap_report.RuleContext(lambda _: value, lambda *_: 1),
+            )
+            self.assertEqual((rule.text, rows), ("Clients MUST pay.", 2))
+            keys.add(rule.key)
+        self.assertEqual(len(keys), 2)
+
+    def test_external_alias_does_not_duplicate_a_local_anchor(self) -> None:
+        document = (
+            '<?xml version="1.0"?><!DOCTYPE rfc [<!ENTITY policy SYSTEM "external"><!ENTITY link "&policy;">]>'
+            '<rfc><middle><section anchor="link"/></middle><back><references>&link;</references></back></rfc>'
+        )
+        root = gap_report.parse_xml(document, keep_references=True)
+        self.assertEqual([node.tag for node in root.iter() if node.get("anchor") == "link"], ["section"])
+        self.assertIsNotNone(root.find(".//reference[@anchor='policy']"))
+
     def test_fallback_key_survives_reflow(self) -> None:
         before = extract_requirements(self.path, "specs/x.md", RENDER)[0]
         self.path.write_text(
@@ -557,8 +585,17 @@ class ReportTests(unittest.TestCase):
         self.assertTrue(uncertain)
 
     def test_unfollowed_redirect_still_needs_a_valid_location(self) -> None:
-        for target, ambiguous in (("http://[", True), ("/end", False)):
-            start = flow_case({"name": "start", "path": "/start", "http_method": "PUT", "redirect_to": target})
+        for target, ambiguous in (("http://[", True), ("/end", False), ("/a//b", False)):
+            start = flow_case(
+                {
+                    "name": "start",
+                    "path": "/start",
+                    "http_method": "PUT",
+                    "no_payment": True,
+                    "redirect_to": target,
+                    "redirect_to_port_offset": 2,
+                }
+            )
             uncertain: list[str] = []
             self.assertEqual(flow_mode(start, {"/start": start}, uncertain=uncertain), "raw_http")
             self.assertEqual(bool(uncertain), ambiguous)
@@ -1872,7 +1909,7 @@ class CoverageCorrectnessTests(unittest.TestCase):
         self.assertEqual(report["profiles"]["go"]["unknown_drafts"], [])
         self.assertEqual(report["profiles"]["go"]["drafts"]["tempo-charge"], {"rules": 0, "covered": 0})
 
-    def load_vector_claims(self, vector: dict) -> list[Claim]:
+    def load_vector_claims(self, vector: dict, vector_rules: dict[str, list[str]] | None = None) -> list[Claim]:
         with tempfile.TemporaryDirectory() as directory:
             vectors = Path(directory) / "vectors"
             vectors.mkdir()
@@ -1882,7 +1919,19 @@ class CoverageCorrectnessTests(unittest.TestCase):
                 json.dumps({"version": "1.0.0", "cases": [{"name": "a", "path": "/a"}]}),
                 encoding="utf-8",
             )
-            return load_claims(vectors, flows)
+            return load_claims(vectors, flows, vector_rules=vector_rules)
+
+    def test_mapping_requires_exactly_one_scenario(self) -> None:
+        vector = self.www_authenticate_vector()
+        rules = {"vectors/v.json#tagged": ["untagged"]}
+        (claim,) = self.load_vector_claims(vector, rules)
+        self.assertEqual(claim.requirements, ["req-core-001", "untagged"])
+        vector["scenarios"].append(dict(vector["scenarios"][0], adapters=["go"]))
+        with self.assertRaisesRegex(ValueError, "ambiguous scenario"):
+            self.load_vector_claims(vector, rules)
+        self.assertEqual(len(self.load_vector_claims(vector)), 2)
+        with self.assertRaisesRegex(ValueError, "Unknown vector scenarios"):
+            self.load_vector_claims(vector, {"vectors/v.json#missing": ["untagged"]})
 
     def www_authenticate_vector(self, **commands: str) -> dict:
         vector = json.loads((VECTORS_DIR / "www-authenticate.json").read_text(encoding="utf-8"))
