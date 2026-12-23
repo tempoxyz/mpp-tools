@@ -51,6 +51,7 @@
     "tempo.charge.validate_transaction",
     "tempo.charge.sponsored_node",
     "tempo.charge.credential_node",
+    "tempo.charge.http_node",
     "tempo.subscription.activation",
     "tempo.session.need_voucher",
     "tempo.subscription.terms",

@@ -101,12 +101,19 @@ jobs:
           fi
           uv run --locked python scripts/charge_lifecycle.py "$@"
 
+      - name: Check client charge effects
+        id: effects
+        continue-on-error: true
+        timeout-minutes: 10
+        run: uv run --locked python scripts/charge_effects.py
+
       - name: Report charge checks
         env:
           BINDING: ${{ steps.binding.outcome }}
           LIFECYCLE: ${{ steps.lifecycle.outcome }}
+          EFFECTS: ${{ steps.effects.outcome }}
         run: |
-          echo "Charge checks (advisory): server binding $BINDING, client lifecycle $LIFECYCLE." >> "$GITHUB_STEP_SUMMARY"
+          echo "Charge checks (advisory): server binding $BINDING, client lifecycle $LIFECYCLE, client effects $EFFECTS." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Run differential fuzzing
         env:

@@ -577,6 +577,11 @@ fn handle_adapter_request() {
         return;
     }
 
+    if op == "tempo.charge.http_node" {
+        println!("{}", run_tempo_charge_http_node(&input_value));
+        return;
+    }
+
     if op == "tempo.charge.validate_transaction" {
         match run_tempo_charge_validate_transaction(&input_value) {
             Ok(value) => print_adapter_success(value),
@@ -834,20 +839,26 @@ fn run_http_payment_request(
             }
             None => request.send().await.map_err(|e| http_err(e.to_string()))?,
         };
-        let status = response.status().as_u16();
-        let mut headers = serde_json::Map::new();
-        for name in response.headers().keys() {
-            let values: Vec<&str> = response
-                .headers()
-                .get_all(name)
-                .iter()
-                .filter_map(|value| value.to_str().ok())
-                .collect();
-            headers.insert(name.as_str().to_owned(), json!(values.join(", ")));
-        }
-        let body = response.text().await.map_err(|e| http_err(e.to_string()))?;
-        Ok(json!({ "status": status, "headers": headers, "body": body }))
+        http_response_json(response).await.map_err(http_err)
     })
+}
+
+/// A response as the adapter's `HttpResponse`: status, headers (repeated
+/// values joined with ", ") and body text.
+async fn http_response_json(response: reqwest::Response) -> Result<Value, String> {
+    let status = response.status().as_u16();
+    let mut headers = serde_json::Map::new();
+    for name in response.headers().keys() {
+        let values: Vec<&str> = response
+            .headers()
+            .get_all(name)
+            .iter()
+            .filter_map(|value| value.to_str().ok())
+            .collect();
+        headers.insert(name.as_str().to_owned(), json!(values.join(", ")));
+    }
+    let body = response.text().await.map_err(|e| e.to_string())?;
+    Ok(json!({ "status": status, "headers": headers, "body": body }))
 }
 
 /// The first request a fake JSON-RPC could not serve: a body it could not
@@ -1219,11 +1230,36 @@ fn run_tempo_charge_credential_node(input: &Value) -> Result<Value, (&'static st
         .get("rpcUrl")
         .and_then(Value::as_str)
         .ok_or_else(|| generation("rpcUrl is required".to_string()))?;
-    let signer: mpp::PrivateKeySigner = TEMPO_CLIENT_PRIVATE_KEY.parse().map_err(
-        |e: <mpp::PrivateKeySigner as std::str::FromStr>::Err| generation(e.to_string()),
-    )?;
+    let provider = node_tempo_provider(input, rpc_url, "generation_error")?;
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| generation(e.to_string()))?;
+    let credential = runtime
+        .block_on(provider.pay(&challenge))
+        .map_err(|e| generation(e.to_string()))?;
+    let mut value = json!({ "payload": credential.payload });
+    if let Some(source) = credential.source {
+        value["source"] = json!(lowercase_trailing_address(&source));
+    }
+    Ok(value)
+}
+
+/// The SDK's client Tempo charge (`TempoProvider`) as the fixed payer against
+/// the node at `rpc_url`, with the input's policy mapped onto its options.
+/// Errors carry `error_type`, or `unsupported_operation` for a policy option
+/// the provider lacks.
+fn node_tempo_provider(
+    input: &Value,
+    rpc_url: &str,
+    error_type: &'static str,
+) -> Result<mpp::client::TempoProvider, (&'static str, String)> {
+    let error = |message: String| (error_type, message);
+    let signer: mpp::PrivateKeySigner = TEMPO_CLIENT_PRIVATE_KEY
+        .parse()
+        .map_err(|e: <mpp::PrivateKeySigner as std::str::FromStr>::Err| error(e.to_string()))?;
     let mut provider =
-        mpp::client::TempoProvider::new(signer, rpc_url).map_err(|e| generation(e.to_string()))?;
+        mpp::client::TempoProvider::new(signer, rpc_url).map_err(|e| error(e.to_string()))?;
     if let Some(policy) = input.get("policy") {
         if policy.get("recipients").is_some() {
             return Err((
@@ -1240,22 +1276,150 @@ fn run_tempo_charge_credential_node(input: &Value) -> Result<Value, (&'static st
             );
         }
         if let Some(max) = policy.get("maxAtomicAmount").and_then(Value::as_str) {
-            let max: mpp::U256 = max.parse().map_err(|e| generation(format!("{e}")))?;
+            let max: mpp::U256 = max.parse().map_err(|e| error(format!("{e}")))?;
             provider = provider.with_max_atomic_amount(max);
         }
     }
+    Ok(provider)
+}
+
+/// A provider that counts the credentials `inner` creates (a payment that
+/// returns one; a refusal creates none) and forwards every
+/// hook `TempoProvider` overrides, so the flow behaves as with `inner` itself.
+/// The other hooks keep the trait defaults `TempoProvider` also uses (the
+/// sealed `release_unsent_payment` cannot be forwarded, and `TempoProvider`
+/// does not override it).
+#[derive(Clone)]
+struct CountingProvider<P> {
+    inner: P,
+    credentials: Arc<AtomicUsize>,
+}
+
+impl<P: PaymentProvider> PaymentProvider for CountingProvider<P> {
+    fn supports(&self, method: &str, intent: &str) -> bool {
+        self.inner.supports(method, intent)
+    }
+
+    fn trusted_tempo_proof_realm(&self, url: &reqwest::Url) -> Option<&str> {
+        self.inner.trusted_tempo_proof_realm(url)
+    }
+
+    fn set_trusted_tempo_proof_realm(&mut self, origin: reqwest::Url, realm: String) {
+        self.inner.set_trusted_tempo_proof_realm(origin, realm)
+    }
+
+    fn select_challenge<'a>(
+        &self,
+        challenges: &[&'a PaymentChallenge],
+    ) -> Option<&'a PaymentChallenge> {
+        self.inner.select_challenge(challenges)
+    }
+
+    fn rejection_reason(&self, challenge: &PaymentChallenge) -> Option<String> {
+        self.inner.rejection_reason(challenge)
+    }
+
+    async fn pay(&self, challenge: &PaymentChallenge) -> Result<PaymentCredential, MppError> {
+        let credential = self.inner.pay(challenge).await?;
+        self.credentials.fetch_add(1, Ordering::Relaxed);
+        Ok(credential)
+    }
+
+    async fn pay_with_context(
+        &self,
+        challenge: &PaymentChallenge,
+        context: mpp::client::PaymentContext,
+    ) -> Result<PaymentCredential, MppError> {
+        let credential = self.inner.pay_with_context(challenge, context).await?;
+        self.credentials.fetch_add(1, Ordering::Relaxed);
+        Ok(credential)
+    }
+
+    fn resumes_payment(&self, challenge: &PaymentChallenge) -> bool {
+        self.inner.resumes_payment(challenge)
+    }
+
+    async fn payment_fee(&self, challenge: &PaymentChallenge) -> Result<Option<u128>, MppError> {
+        self.inner.payment_fee(challenge).await
+    }
+
+    fn accept_payment_header(&self) -> Option<String> {
+        self.inner.accept_payment_header()
+    }
+}
+
+/// Send one request through the SDK's 402 payment flow, as
+/// `http.payment_request` does, paying with its client Tempo charge against
+/// the node at `rpcUrl`, and report the credentials the charge created in
+/// `effects`. `TempoProvider` has no charge mode option (it pays push or
+/// pull as the challenge's `supportedModes` allow), so `mode` is ignored.
+fn run_tempo_charge_http_node(input: &Value) -> Value {
+    let credentials = Arc::new(AtomicUsize::new(0));
+    let mut response = match tempo_charge_http_node(input, credentials.clone()) {
+        Ok(value) => json!({ "ok": true, "value": value }),
+        Err((kind, message)) => {
+            json!({ "ok": false, "error": { "type": kind, "message": message } })
+        }
+    };
+    response["effects"] = json!({ "credentials": credentials.load(Ordering::Relaxed) });
+    response
+}
+
+fn tempo_charge_http_node(
+    input: &Value,
+    credentials: Arc<AtomicUsize>,
+) -> Result<Value, (&'static str, String)> {
+    let http_err = |message: String| ("http_error", message);
+    let field = |name: &str| {
+        input
+            .get(name)
+            .and_then(Value::as_str)
+            .ok_or_else(|| http_err(format!("missing {name}")))
+    };
+    let url = field("url")?;
+    let method = field("method")?
+        .parse::<reqwest::Method>()
+        .map_err(|e| http_err(e.to_string()))?;
+    let rpc_url = field("rpcUrl")?;
+    let provider = CountingProvider {
+        inner: node_tempo_provider(input, rpc_url, "http_error")?,
+        credentials,
+    };
+
+    let client = reqwest::Client::new();
+    let mut request = client.request(method, url);
+    if let Some(body) = input.get("body").and_then(Value::as_str) {
+        request = request.body(body.to_owned());
+    }
+    let request = request.build().map_err(|e| http_err(e.to_string()))?;
+    let no_redirect = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .map_err(|e| http_err(e.to_string()))?;
+
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
-        .map_err(|e| generation(e.to_string()))?;
-    let credential = runtime
-        .block_on(provider.pay(&challenge))
-        .map_err(|e| generation(e.to_string()))?;
-    let mut value = json!({ "payload": credential.payload });
-    if let Some(source) = credential.source {
-        value["source"] = json!(lowercase_trailing_address(&source));
-    }
-    Ok(value)
+        .map_err(|e| http_err(e.to_string()))?;
+    runtime.block_on(async move {
+        let response = send_with_exchange(
+            &mut RedirectSafeExchange {
+                client,
+                no_redirect,
+            },
+            request,
+            &provider,
+            &mpp::client::AcceptPaymentPolicy::Always,
+            &mpp::client::ClientEvents::default(),
+            mpp::client::DEFAULT_MAX_PAYMENT_RETRIES,
+        )
+        .await
+        .map_err(|e| match e {
+            FlowError::Payment(e) => http_err(e.to_string()),
+            FlowError::Send(e) => http_err(e.to_string()),
+        })?;
+        http_response_json(response).await.map_err(http_err)
+    })
 }
 
 /// A 65-byte hex signature with its recovery byte 0/1 written as 27/28.

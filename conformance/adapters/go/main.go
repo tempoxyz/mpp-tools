@@ -40,10 +40,11 @@ type adapterRequest struct {
 }
 
 type adapterResponse struct {
-	CredentialCalls *int          `json:"credentialCalls,omitempty"`
-	OK              bool          `json:"ok"`
-	Value           any           `json:"value,omitempty"`
-	Error           *adapterError `json:"error,omitempty"`
+	CredentialCalls *int            `json:"credentialCalls,omitempty"`
+	OK              bool            `json:"ok"`
+	Value           any             `json:"value,omitempty"`
+	Error           *adapterError   `json:"error,omitempty"`
+	Effects         *adapterEffects `json:"effects,omitempty"`
 }
 
 const minimumSecretKeyBytes = 32
@@ -571,6 +572,10 @@ func handleAdapterRequest() {
 	}
 	if request.Op == "tempo.charge.credential_node" {
 		printJSON(runTempoChargeCredentialNode(request.Input))
+		return
+	}
+	if request.Op == "tempo.charge.http_node" {
+		printJSON(runTempoChargeHTTPNode(request.Input))
 		return
 	}
 

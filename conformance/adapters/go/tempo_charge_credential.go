@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"math/big"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
@@ -13,7 +12,6 @@ import (
 	"sync"
 
 	"github.com/tempoxyz/mpp-go/pkg/mpp"
-	"github.com/tempoxyz/mpp-go/pkg/tempo"
 	tempoclient "github.com/tempoxyz/mpp-go/pkg/tempo/client"
 )
 
@@ -115,29 +113,16 @@ func runTempoChargeCredential(raw json.RawMessage) adapterResponse {
 // rpcUrl; the runner decodes the transaction it signed or broadcast.
 func runTempoChargeCredentialNode(raw json.RawMessage) adapterResponse {
 	var input struct {
-		Challenge mpp.Challenge `json:"challenge"`
-		Policy    *struct {
-			Currencies      []string `json:"currencies"`
-			MaxAtomicAmount string   `json:"maxAtomicAmount"`
-		} `json:"policy"`
-		RPCURL string `json:"rpcUrl"`
+		Challenge mpp.Challenge          `json:"challenge"`
+		Policy    *tempoChargeNodePolicy `json:"policy"`
+		RPCURL    string                 `json:"rpcUrl"`
 	}
 	if err := json.Unmarshal(raw, &input); err != nil {
 		return adapterResponse{OK: false, Error: &adapterError{Type: "unknown_error", Message: err.Error()}}
 	}
-	// mpp-go refuses nonzero payments without a policy: without one in the
-	// input, allow every payment, as a client without spending limits does in
-	// mppx. A policy maps to MaxAtomicAmount, which also pins the currency.
-	policy := func(context.Context, tempo.ChargeRequest) error { return nil }
-	if input.Policy != nil {
-		if len(input.Policy.Currencies) != 1 || input.Policy.MaxAtomicAmount == "" {
-			return adapterResponse{OK: false, Error: &adapterError{Type: "unsupported_operation", Message: "mpp-go's MaxAtomicAmount policy takes one currency and a limit"}}
-		}
-		limit, ok := new(big.Int).SetString(input.Policy.MaxAtomicAmount, 10)
-		if !ok {
-			return adapterResponse{OK: false, Error: &adapterError{Type: "unknown_error", Message: "invalid maxAtomicAmount"}}
-		}
-		policy = tempoclient.MaxAtomicAmount(input.Policy.Currencies[0], limit)
+	policy, policyErr := tempoChargePaymentPolicy(input.Policy)
+	if policyErr != nil {
+		return adapterResponse{OK: false, Error: policyErr}
 	}
 	method, err := tempoclient.New(tempoclient.Config{
 		PrivateKey:    tempoClientPrivateKey,
