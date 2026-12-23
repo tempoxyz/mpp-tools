@@ -329,7 +329,7 @@ def rule_context(
         cells = table.findall("c")
         if (
             table.tag != "texttable"
-            or table.get("title")
+            or MANDATORY.intersection(gap.keywords_in(table.get("title", "")))
             or not headers
             or not cells
             or len(cells) % len(headers)
@@ -348,10 +348,12 @@ def rule_context(
             for cell in table:
                 text, prose = gap.inline_text(cell)
                 marker = gap.normalize(text).casefold()
-                presence = marker in PRESENCE_MARKERS or marker.startswith("required ")
+                presence = marker in PRESENCE_MARKERS or marker.startswith(("required ", "yes "))
                 if presence or MANDATORY.intersection(gap.keywords_in(prose)):
                     raise error
             return 0
+        if table.get("title"):
+            raise error
         context = block_context(table) + table_group(parents[table])
         count = 0
         for position, start in enumerate(range(0, len(cells), 4), 1):

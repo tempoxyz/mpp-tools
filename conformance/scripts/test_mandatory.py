@@ -126,6 +126,17 @@ class MandatoryTests(unittest.TestCase):
         link = '<eref target="https://example.com/status">402</eref>'
         self.assertEqual(self.extract_body(f"<texttable><ttcol>Code</ttcol><c>{link}</c></texttable>"), [])
 
+    def test_reference_caption_and_qualified_presence(self) -> None:
+        ref = '<texttable title="HTTP status codes"><ttcol>Code</ttcol><c>402</c></texttable>'
+        self.assertEqual(self.extract_body(ref), [])
+        with self.assertRaisesRegex(ValueError, "unsupported mandatory table"):
+            self.extract_body(ref.replace("HTTP status codes", "Clients MUST pay"))
+
+    def test_qualified_presence_is_not_reference_data(self) -> None:
+        table = self.TABLE.replace("<ttcol>Type</ttcol>", "").replace("<c>string</c>", "")
+        with self.assertRaisesRegex(ValueError, "unsupported mandatory table"):
+            self.extract_body(table.replace("Required", "Presence").replace("Yes", "Yes (for v2)"))
+
     def test_unsupported_tables_stop_at_the_source(self) -> None:
         for old, new in (
             ("Field", "Role"),
@@ -146,7 +157,7 @@ class MandatoryTests(unittest.TestCase):
     def test_changed_presence_column_is_not_a_reference_table(self) -> None:
         with self.assertRaisesRegex(ValueError, "unsupported mandatory table"):
             self.extract_body("<texttable><ttcol>Flag</ttcol><c>Mandatory</c></texttable>")
-        for heading, answer in (("Presence", "Y"), ("Mandatory?", "True")):
+        for heading, answer in (("Presence", "Y"), ("Mandatory?", "True"), ("Mandatory", "Mandatory")):
             with self.subTest(heading=heading), self.assertRaisesRegex(ValueError, "unsupported mandatory table"):
                 self.extract_body(
                     f"<texttable><ttcol>Field</ttcol><ttcol>{heading}</ttcol><c>id</c><c>{answer}</c></texttable>"
@@ -167,7 +178,10 @@ class MandatoryTests(unittest.TestCase):
             self.assertNotEqual(self.extract_body(body)[0].key, self.extract_body(body.replace("proof", "id"))[0].key)
 
     def test_field_key_depends_on_nested_section(self) -> None:
-        body = self.TABLE + '<section title="Encoding"><t>Use base64.</t></section>'
+        body = (
+            self.TABLE.replace("Payment proof", "See Encoding below")
+            + '<section title="Encoding"><t>Use base64.</t></section>'
+        )
         self.assertNotEqual(self.extract_body(body)[0].key, self.extract_body(body.replace("base64", "hex"))[0].key)
 
     def test_field_key_depends_on_following_reference_table(self) -> None:
