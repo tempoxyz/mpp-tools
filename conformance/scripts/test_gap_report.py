@@ -490,6 +490,155 @@ class ReportTests(unittest.TestCase):
         self.assertTrue(claim_applies(client, "go", ["http.payment_request"]))
         self.assertFalse(claim_applies(server, "go", ["http.payment_request", "http.server"]))
 
+    def test_redirect_uses_whatwg_encoded_landing_path(self) -> None:
+        for character, encoded in zip(
+            '"<>^{}' + chr(96), ("%22", "%3C", "%3E", "%5E", "%7B", "%7D", "%60"), strict=True
+        ):
+            with self.subTest(character=character):
+                path = f"/a{encoded}b"
+                landing = {"name": "landing", "path": path}
+                start = {"name": "start", "path": "/start", "redirect_to": f"/a{character}b"}
+                self.assertEqual(mode_of(start, {"/start": start, path: landing}), "ordinary")
+
+    def test_unsupported_redirect_ports_do_not_establish_server_only_coverage(self) -> None:
+        for offset in (65536, -65536):
+            with self.subTest(offset=offset):
+                start = flow_case({"name": "r", "path": "/r", "redirect_to": "/end", "redirect_to_port_offset": offset})
+                uncertain: list[str] = []
+                first_challenge_case(start, {"/r": start}, uncertain=uncertain)
+                self.assertTrue(uncertain)
+
+    def test_redirect_cannot_climb_above_the_server_root(self) -> None:
+        for target in ("../;landing", "../../;landing", "/../;landing"):
+            with self.subTest(target=target):
+                start = {"name": "start", "path": "/start", "redirect_to": target}
+                self.assertEqual(mode_of(start, {"/;landing": {"name": "paid", "path": "/;landing"}}), "ordinary")
+
+    def test_escaped_query_does_not_change_redirect_path(self) -> None:
+        for suffix in ("?tag=a%20b", "?note=hello world", "#two words", "?note=café", r"?tag=a\b"):
+            start = {"name": "start", "path": "/start", "redirect_to": "/paid" + suffix}
+            with self.subTest(suffix=suffix):
+                self.assertEqual(mode_of(start, {"/paid": {"name": "paid", "path": "/paid"}}), "ordinary")
+
+    def test_redirect_resolves_encoded_dot_segments(self) -> None:
+        for target in ("%2e/paid", "/a/%2E%2e/paid", "/a/.%2e/paid", "/a/%2E./paid"):
+            start = {"name": "start", "path": "/start", "redirect_to": target}
+            with self.subTest(target=target):
+                self.assertEqual(mode_of(start, {"/paid": {"name": "paid", "path": "/paid"}}), "ordinary")
+
+    def test_redirect_empty_parameter_can_expose_a_dot_segment(self) -> None:
+        for target, landing in (("..;", "/"), (".;", "/a/"), ("../..;?x=1", "/")):
+            with self.subTest(target=target):
+                start = {"name": "start", "path": "/a/start", "redirect_to": target}
+                self.assertEqual(mode_of(start, {landing: {"name": "paid", "path": landing}}), "ordinary")
+
+    def test_urllib_drops_empty_redirect_parameters(self) -> None:
+        for target in ("/paid;", "paid;?attempt=1", "/paid;#section"):
+            with self.subTest(target=target):
+                start = {"name": "start", "path": "/start", "redirect_to": target}
+                self.assertEqual(mode_of(start, {"/paid": {"name": "paid", "path": "/paid"}}), "ordinary")
+                self.assertEqual(mode_of(start, {"/paid;": {"name": "decoy", "path": "/paid;"}}), "raw_http")
+
+    def test_redirect_semicolon_is_part_of_the_path(self) -> None:
+        for target in ("/a/..;end", "..;end", ";end"):
+            with self.subTest(target=target):
+                start = {"name": "start", "path": "/a/start", "redirect_to": target}
+                path = target if target.startswith("/") else "/a/" + target
+                cases = {"/a/start": start, "/;end": {"name": "decoy", "path": "/;end"}}
+                self.assertEqual(mode_of(start, cases), "raw_http")
+                cases[path] = {"name": "landing", "path": path}
+                self.assertEqual(mode_of(start, cases), "ordinary")
+
+    def test_relative_redirect_from_empty_segment_is_uncertain(self) -> None:
+        start = flow_case({"name": "r", "path": "/a//via", "redirect_to": "landing"})
+        landing = flow_case({"name": "f", "path": "/a//landing"})
+        uncertain: list[str] = []
+        first_challenge_case(start, {"/a//via": start, "/a//landing": landing}, uncertain=uncertain)
+        self.assertTrue(uncertain)
+
+    def test_unfollowed_redirect_still_needs_a_valid_location(self) -> None:
+        for target, ambiguous in (("http://[", True), ("/end", False)):
+            start = flow_case({"name": "start", "path": "/start", "http_method": "PUT", "redirect_to": target})
+            uncertain: list[str] = []
+            self.assertEqual(flow_mode(start, {"/start": start}, uncertain=uncertain), "raw_http")
+            self.assertEqual(bool(uncertain), ambiguous)
+
+    def test_no_payment_traces_redirects_before_crediting_the_server(self) -> None:
+        for target, ambiguous in (("https://elsewhere.example/end", True), ("http://[", True), ("/end", False)):
+            for indirect in (False, True):
+                with self.subTest(target=target, indirect=indirect):
+                    start = flow_case(
+                        {
+                            "name": "start",
+                            "path": "/start",
+                            "no_payment": True,
+                            "redirect_to": "/via" if indirect else target,
+                        }
+                    )
+                    via = flow_case({"name": "via", "path": "/via", "redirect_to": target})
+                    end = flow_case({"name": "end", "path": "/end"})
+                    uncertain: list[str] = []
+                    mode = flow_mode(start, {"/start": start, "/via": via, "/end": end}, uncertain=uncertain)
+                    self.assertEqual(mode, "raw_http")
+                    self.assertEqual(bool(uncertain), ambiguous)
+
+    def test_unmodeled_redirect_is_not_reference_server_evidence(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            flows = Path(directory) / "flows.json"
+            cases: list[dict[str, object]] = [
+                {"name": "start", "path": "/start", "redirect_to": "/via", "requirements": ["req-core-001"]},
+                {"name": "via", "path": "/via", "redirect_to": "/a%20b"},
+                {"name": "landing", "path": "/a%20b"},
+            ]
+            vectors = Path(directory) / "vectors"
+            vectors.mkdir()
+            for target in (
+                "/a%20b",
+                "http:/landing",
+                "http:landing",
+                "http://127.0.0.1/landing",
+                "//localhost/landing",
+                "http://[",
+            ):
+                with self.subTest(target=target):
+                    cases[1]["redirect_to"] = target
+                    if "//" in target:
+                        cases[1]["redirect_to_port_offset"] = 1
+                    cases[2]["path"] = "/a%20b" if target == "/a%20b" else "/landing"
+                    flows.write_text(json.dumps({"version": "1.0.0", "cases": cases}), encoding="utf-8")
+                    (claim,) = load_claims(vectors, flows)
+                    self.assertIn("redirect", claim.runner_error or "")
+
+    def test_raw_http_credit_requires_the_declared_pathname(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            flows = Path(directory) / "flows.json"
+            vectors = Path(directory) / "vectors"
+            vectors.mkdir()
+            for fields, valid in (
+                ({"json_rpc": True, "path": "/mcp?feature=receipt"}, False),
+                ({"json_rpc": True, "path": "/mcp", "initial_query": "/ignored"}, True),
+                ({"discovery": True, "path": "/d?x=1"}, False),
+                ({"discovery": True, "path": "/d", "initial_query": "?x=1"}, True),
+            ):
+                with self.subTest(fields=fields):
+                    case = {"name": "route", "requirements": ["req-core-001"], **fields}
+                    flows.write_text(json.dumps({"version": "1.0.0", "cases": [case]}), encoding="utf-8")
+                    (claim,) = load_claims(vectors, flows)
+                    self.assertEqual("pathname" in (claim.runner_error or ""), not valid)
+
+    def test_initial_query_cannot_silently_change_the_route(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            flows = Path(directory) / "flows.json"
+            cases = [
+                {"name": "start", "path": "/start", "initial_query": "/via", "requirements": ["req-core-001"]},
+                {"name": "via", "path": "/start/via", "redirect_to": "https://example.org/"},
+            ]
+            vectors = Path(directory) / "vectors"
+            vectors.mkdir()
+            flows.write_text(json.dumps({"version": "1.0.0", "cases": cases}), encoding="utf-8")
+            (claim,) = load_claims(vectors, flows)
+            self.assertIn("pathname", claim.runner_error or "")
+
     def test_flow_claim_with_missing_challenge_path_covers_nothing(self) -> None:
         # flow_runner fails a case whose challenge_path no case's path matches before it
         # sends anything; a server_only case's path still counts as a match.
@@ -591,7 +740,7 @@ class ReportTests(unittest.TestCase):
 
     def test_redirect_targets_whatwg_resolves_differently_are_not_followed(self) -> None:
         landing = {"name": "l", "path": "/charge/landing"}
-        for target in ("///charge/landing", "landing//x", "\\charge\\landing", "%2e/landing", " /charge/landing"):
+        for target in ("///charge/landing", "landing//x", "\\charge\\landing", " /charge/landing"):
             case = {"name": "r", "path": "/charge/r", "redirect_to": target}
             cases = {"/charge/r": case, "/charge/landing": landing, "/charge/landing/x": landing}
             with self.subTest(target=target):
@@ -705,10 +854,14 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(mode_of({"name": "p", "path": "/p", "no_payment": True, **bad}), "unsent")
         self.assertEqual(mode_of({"name": "p", "path": "/p", "no_payment": True}), "raw_http")
         # urllib never sends a URL with a space, control or non-ASCII character.
-        for path, query in (("/a b", None), ("/a", "?x=1 2"), ("/a", "?x=\u00e9"), ("/a\x01", "")):
+        for path, query in (("/a b", None), ("/a\x01", "")):
             case = {"name": "u", "path": path, "initial_query": query, "discovery": True}
             self.assertEqual(mode_of(case), "unsent", (path, query))
-        self.assertEqual(mode_of({"name": "q", "path": "/q", "initial_query": "?x=1", "discovery": True}), "raw_http")
+        for ignored in ("?x=1", "?x=1 2", "?x=\u00e9"):
+            self.assertEqual(
+                mode_of({"name": "q", "path": "/q", "initial_query": ignored, "discovery": True}), "raw_http"
+            )
+        self.assertEqual(mode_of({"name": "q", "path": "/q", "initial_query": "?x=1 2"}), "unsent")
         # A no_payment case sends the challenge_path case's request.
         target = {"name": "t", "path": "/t", **bad}
         via = {"name": "v", "path": "/v", "no_payment": True, "challenge_path": "/t"}
@@ -2950,6 +3103,19 @@ class PairClaimTests(unittest.TestCase):
         self.assertFalse(claim_applies(client, "go", PAIR_SERVER))
         # One client operation short: pair_runner does not pick it as a client.
         self.assertFalse(claim_applies(client, "go", PAIR_CLIENT[:-1]))
+
+    def test_expected_exception_can_skip_a_later_claimed_step(self) -> None:
+        scenario = pair_scenario(
+            expectedFailures=[
+                {"client": "go", "server": "*", "steps": ["unpaid"], "reason": "stops before pay"},
+                {"client": "rust", "server": "*", "steps": ["unpaid"], "fields": ["body"], "reason": "still pays"},
+            ],
+            requirements={"client": [{"ids": ["req-core-036"], "steps": ["pay"]}]},
+        )
+        (claim,) = pair_claims([scenario])
+        self.assertFalse(claim_applies(claim, "go", PAIR_CLIENT))
+        self.assertTrue(claim_applies(claim, "rust", PAIR_CLIENT))
+        self.assertTrue(claim_applies(claim, "python", PAIR_CLIENT))
 
     def test_expected_failure_excludes_only_the_adapter_on_its_side(self) -> None:
         scenario = pair_scenario(
