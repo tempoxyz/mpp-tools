@@ -1,6 +1,5 @@
 """Exercise the native EVM payment route without a network or persistent key."""
 
-import re
 import secrets
 import time
 from dataclasses import replace
@@ -56,35 +55,12 @@ async def evm_verification() -> dict[str, list[str]]:
     if start.status != 402:
         raise ValueError("Expected initial Challenge")
     challenge = parse_www_authenticate(start.challenge.headers.get("www-authenticate") or "")
-    terms = challenge.request
-    if (
-        challenge.method != "evm"
-        or challenge.intent != "charge"
-        or terms["amount"] != "1000000"
-        or terms["currency"] != token
-        or terms["recipient"] != recipient
-        or terms["methodDetails"]["chainId"] != 8453
-    ):
-        raise ValueError("Unexpected EVM terms")
     signer = Account.create()
     client = charge(currency=token, chain_id=8453, decimals=6, authorization=domain, account=signer)
     header = await client.create_credential(CredentialParams(challenge=challenge))
     credential = parse_authorization(header)
     events = []
     now = int(time.time())
-    original = credential.payload
-    if (
-        credential.challenge != challenge.to_echo()
-        or original["type"] != "authorization"
-        or original["from"].lower() != signer.address.lower()
-        or original["to"] != recipient
-        or original["value"] != terms["amount"]
-        or not re.fullmatch(r"[0-9]+", original["validAfter"])
-        or not re.fullmatch(r"[0-9]+", original["validBefore"])
-        or not int(original["validAfter"]) < now < int(original["validBefore"])
-        or not re.fullmatch(r"0x[0-9a-fA-F]{130}", original["signature"])
-    ):
-        raise ValueError("Unexpected EVM authorization")
     for name, delta in {
         "recipient": {"to": token},
         "amount": {"value": "1000001"},

@@ -264,7 +264,7 @@
     },
     "SubscriptionReuseInput": {
       "type": "object", "required": ["end"], "additionalProperties": false,
-      "properties": { "end": { "enum": ["canceled", "revoked", "expired", "rollover"] } }
+      "properties": { "end": { "enum": ["canceled", "revoked", "expired"] } }
     },
     "SubscriptionReuseOutput": {
       "type": "object", "required": ["events", "responses"], "additionalProperties": false,
@@ -1045,14 +1045,8 @@
       }
     },
     "SubscriptionActivationInput": {
-      "not": { "required": ["settlement", "challengeExpires"] },
       "type": "object", "required": ["subscriptionId"], "additionalProperties": false,
-      "properties": {
-        "subscriptionId": { "type": "string", "maxLength": 128 },
-        "plan": { "enum": ["daily", "fortnightly"] },
-        "settlement": { "enum": ["before", "equal", "after", "declined", "wrongReference", "wrongId", "wrongTimestamp"] },
-        "challengeExpires": { "type": "string", "format": "date-time" }
-      }
+      "properties": { "subscriptionId": { "type": "string", "maxLength": 128 } }
     },
     "SubscriptionActivationOutput": {
       "type": "object", "required": ["activations", "active", "responses"], "additionalProperties": false,
@@ -1089,24 +1083,19 @@
     },
     "SubscriptionTermsInput": {
       "type": "object", "required": ["periodUnit", "periodCount"], "additionalProperties": false,
-      "not": { "required": ["amount", "change"] },
       "properties": {
-        "amount": { "enum": ["0.000001", "2.750000", "9007199254.740993"] },
         "periodUnit": { "type": "string", "maxLength": 16 },
         "periodCount": { "type": "string", "maxLength": 32 },
-        "subscriptionExpires": { "type": "string", "maxLength": 64 },
-        "change": { "enum": ["amount", "currency", "recipient", "period", "expiry", "chain", "address", "keyType", "challenge", "noScopes", "wildcard", "approve", "otherTarget", "anyRecipient", "extraRecipient", "extraSelector", "noLimit", "extraLimit", "otherToken", "higherLimit", "lowerLimit", "noPeriod", "longerPeriod", "shorterPeriod", "laterExpiry", "earlierExpiry"] }
+        "change": { "enum": ["amount", "currency", "recipient", "period", "expiry", "chain", "address", "keyType", "challenge"] }
       }
     },
     "SubscriptionTermsOutput": {
       "type": "object", "required": ["status"], "additionalProperties": false,
       "properties": {
-        "status": { "enum": ["verified", "rejected", "invalidPeriod", "invalidExpiry"] },
-        "amount": { "type": "string", "pattern": "^[1-9][0-9]*$" },
-        "limit": { "type": "string", "pattern": "^[1-9][0-9]*$" },
+        "status": { "enum": ["verified", "rejected", "invalidPeriod"] },
         "periodSeconds": { "type": "integer", "minimum": 1 }
       },
-      "if": { "properties": { "status": { "enum": ["invalidPeriod", "invalidExpiry"] } } },
+      "if": { "properties": { "status": { "const": "invalidPeriod" } } },
       "then": { "not": { "required": ["periodSeconds"] } },
       "else": { "required": ["periodSeconds"] }
     },

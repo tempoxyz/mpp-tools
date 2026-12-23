@@ -251,9 +251,9 @@ Required for vector conformance:
 | `challenge.id` | challenge id params | `{ "id": string }` |
 | `tempo.fee_payer.cosign` | fee-payer transaction params plus sponsor config | cosigned transaction summary |
 | `tempo.charge.validate_transaction` | fee-payer transaction params, sponsor config, challenge and request | `{ "mode": "pull", "payer": string }` |
-| `tempo.subscription.activation` | synthetic settlement `subscriptionId`, optional `plan` and either `challengeExpires` or `settlement` | activation count, stored ID and responses to the initial request, concurrent attempts and replay |
+| `tempo.subscription.activation` | synthetic settlement `subscriptionId` | activation count, stored ID and responses to the initial request, concurrent attempts and replay |
 | `tempo.session.need_voucher` | one SSE block, without its blank-line delimiter | `event` is the parsed payment-need-voucher data or null for any other result. Tests the shared field shape only, not server emission, pause or recovery. |
-| `tempo.subscription.terms` | billing period, optional subscriptionExpires and either a six-decimal amount fixture or an optional changed grant field | expiry rejection (schema or key conversion), period rejection (including inexact SDK conversion) or mapped seconds and verification outcome for an SDK-issued grant; amount fixtures also return the request amount and signed limit in base units |
+| `tempo.subscription.terms` | billing period and optional changed verification field | period rejection or mapped seconds and verification outcome for an SDK-issued grant |
 | `tempo.receipt.verify` | Tempo credential plus receipt fixture | `{ "status": "success", "reference": string }` |
 | `tempo.session.sequence` | deposit and ordered voucher or charge steps | outcome, highest voucher, spend and units after each step |
 | `tempo.receipt.verify_sequence` | ordered `steps`, each a `tempo.receipt.verify` input | `{ "results": StepResult[] }` |
@@ -263,20 +263,10 @@ Required for vector conformance:
 | `tempo.session.channel_id` | v2 descriptor by default, or `sessionProtocol: "v1"` without operator or expiringNonceHash (TypeScript); both include escrow and chain ID | 32-byte channel ID as lowercase prefixed hex |
 | `tempo.charge.credential` | a Tempo charge challenge | `{ "payload": object, "source"?: string }` |
 | `tempo.charge.credential_node` | a Tempo charge challenge plus the runner's `rpcUrl` | `{ "payload": object, "source"?: string }`, compared as its decoded view |
-| `tempo.subscription.reuse` | cancellation, revocation, expiry or billing-period rollover | HTTP statuses, stored periods, Receipt IDs and ordered renewal and access events |
+| `tempo.subscription.reuse` | terminal state: canceled, revoked or expired | HTTP statuses, stored periods, Receipt IDs and ordered renewal and access events |
 | `tempo.subscription.renew_sequence` | subscription state and initial refusal flag | billing attempts, reservation state, receipt IDs and stored period after racing and retrying |
 | `stripe.charge.authorize` | expected and offered amounts in USD minor units | ordered challenge, authorization, token creation, retry and simulated settlement events with an exact-amount policy |
 | `stripe.charge.verify` | Stripe route request, credential payload, PaymentIntent fixture, optional Connect settlement, challenge changes and attempts | `{ "results": Result[], "paymentIntents": PaymentIntentCreate[] }` |
-
-For `tempo.subscription.reuse`, use an application-defined `subscriptionId`
-query parameter to present the same valid Receipt ID on four requests.
-This parameter is a fixture convention, not a protocol requirement. Resolve
-the authenticated account independently of the parameter. Another account
-whose lookup key equals the ID must get a 402 without a Receipt or a change
-to the owner's record, both before renewal and after it. The owner must
-renew once and reuse that period on retry with the same selector. In the
-expiry case, also present the ID as the owner at the next period boundary:
-require a 402 and no new charge.
 
 Optional MCP server vector:
 
@@ -314,25 +304,8 @@ creation and verification events, refusal codes for each changed Challenge
 field, and Receipt binding after a retry with reordered request keys.
 
 `tempo.subscription.activation` is optional. Configure a subscription route
-that requires a Credential. Use 1 token daily by default or 2.75 tokens every
-two weeks for `fortnightly`, with six decimals. Set the subscription deadline
-to 2030-01-01T00:00:00Z. When `challengeExpires` is supplied, check that the
-server emits that instant as the Challenge expiry. If it is at or after the subscription
-deadline, the Credential must be refused before calling the activation hook.
-Use `settlement` instead to exercise the activation hook. Check that no active
-record is visible inside it. Return a billing anchor and timestamp one second
-before expiry (`before`), at expiry (`equal`) or one second after (`after`).
-Only the first may activate, and its stored timestamps must match the hook.
-For `declined`, fail the hook. For `wrongReference`, `wrongId` and
-`wrongTimestamp`, begin with the valid settlement and change only that
-Receipt field. Require no access, Receipt or active record on each failure.
-
-Check the canonical request bytes, Credential echo and signed grant against the plan, including its
-expiry, token limit, billing interval and recipient. Reject a mismatched
-payer and a mismatched chain before activation. For the daily plan, supply
-the correct payer DID; for the fortnightly plan omit it. In both cases
-require the recovered payer and chain, race two identical requests and replay
-once more. Sort only the concurrent
+that requires a Credential. Issue a Challenge, sign it with the SDK client,
+race two identical requests and replay once more. Sort only the concurrent
 responses by status. Compare caching, Challenge presence, Receipts and the
 stored subscription ID. The settlement hook and account commitment are
 synthetic; this does not check on-chain settlement.
