@@ -335,6 +335,10 @@ signs `wrongSigner` attempts. `closing` supplies a pending close for that read. 
 starts two equal deductions together; compare their success count, not order.
 With a `key`, both attempts use the same idempotency key. Count replays
 separately from new deductions and check persisted spend and units.
+For `amountBounds` (TypeScript), check open, top-up, voucher and close credentials,
+then top-up, settle, close cumulative and capture transaction amounts in that order.
+At the uint96 maximum, report local signatures or the first attempted RPC (stubbed).
+One unit above, require a range error before any RPC. No transaction is submitted.
 For `recover`, give a fresh TypeScript or Python buyer a snapshot from the last payer
 voucher and request one more unit. Supply the channel balance through a local
 RPC stub. Change the salt, replace the ID, or derive the ID with a different

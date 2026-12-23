@@ -34,6 +34,7 @@ function highSTwin(good: Hex): Hex {
 }
 
 type Step =
+	| { action: 'amountBounds'; amount: string }
 	| { action: 'voucherDuringCharge' | 'chargeDuringVoucher'; amount: string; cumulativeAmount: string }
 	| { action: 'invalidPayloads'; escrow?: Hex }
 	| { action: 'negotiate' }
@@ -155,7 +156,61 @@ async function runSequence(input: SequenceInput, memory: Store.AtomicStore,
 		failWrite = action === 'failVoucher' || action === 'failCharge'
 		loseAck = action === 'loseChargeAck'
 		let outcome: string
-		if (action === 'invalidPayloads') {
+		if (action === 'amountBounds') {
+			const { Chain } = Session.Precompile
+			const amount = BigInt(step.amount)
+			const overflow = amount >= 1n << 96n
+			let calls = 0
+			const client = createClient({ account: payer, chain: tempoModerato, transport: custom({
+				async request() {
+					calls++
+					throw new Error('Boundary probe stopped at RPC')
+				},
+			}, { retryCount: 0 }) })
+			const buyer = tempo.session({ account: payer, getClient: () => client, autoSwap: false, allowedChainIds: [chainId] })
+			const challenge = {
+				id: 'bounds', realm: 'example.com', method: 'tempo', intent: 'session',
+				request: { amount: '1', currency: descriptor.token, recipient: descriptor.payee, unitType: 'item',
+					methodDetails: { chainId, escrowContract, sessionProtocol: 'v2' } },
+			} as const
+			const signature = ('0x' + '11'.repeat(65)) as Hex
+			// Stop submission at the first RPC. Vouchers and close credentials are local.
+			const checks = {
+				open: () => buyer.createCredential({ challenge, context: { depositRaw: step.amount } }),
+				topUp: () => buyer.createCredential({ challenge, context: {
+					action: 'topUp', channelId, descriptor, additionalDepositRaw: step.amount,
+				} }),
+				voucher: () => buyer.createCredential({ challenge, context: {
+					action: 'voucher', channelId, descriptor, cumulativeAmountRaw: step.amount,
+				} }),
+				close: () => buyer.createCredential({ challenge, context: {
+					action: 'close', channelId, descriptor, cumulativeAmountRaw: step.amount,
+				} }),
+				deposit: () => Chain.topUpOnChain(client, descriptor, amount),
+				settle: () => Chain.settleOnChain(client, descriptor, amount, signature),
+				final: () => Chain.closeOnChain(client, descriptor, amount, 1n, signature),
+				capture: () => Chain.closeOnChain(client, descriptor, 1n, amount, signature),
+			}
+			const observations = []
+			for (const [name, run] of Object.entries(checks)) {
+				const local = name === 'voucher' || name === 'close'
+				calls = 0
+				let header
+				try {
+					header = await run()
+				} catch (error) {
+					if (!(error instanceof Error)) throw error
+					if (overflow && !calls && /uint96 (bounds|range)/.test(error.message)) observations.push('rejected')
+					else if (!overflow && !local && calls && error.message.includes('Boundary probe stopped at RPC')) observations.push('rpc')
+					else throw error
+					continue
+				}
+				if (overflow || !local || calls) throw new Error('Unexpected amount acceptance')
+				checkWirePayload(Credential.deserialize<Record<string, unknown>>(header).payload, name, step.amount)
+				observations.push('signed')
+			}
+			outcome = observations.join(',')
+		} else if (action === 'invalidPayloads') {
 			let calls = 0
 			const seller = Mppx.create({
 				methods: [serverTempo.session({
