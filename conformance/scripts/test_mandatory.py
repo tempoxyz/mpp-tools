@@ -368,10 +368,12 @@ class MandatoryTests(unittest.TestCase):
             "<tbody><tr><td>id</td><td>yes</td></tr>"
             "<tr><td>memo</td><td>No, except clients SHOULD include a memo</td></tr>"
             "<tr><td>proof</td><td>No unless signed, in which case clients MAY cache it</td></tr>"
+            "<tr><td>tag</td><td>No except clients MAY omit it unless signed</td></tr>"
+            "<tr><td>hint</td><td>No unless signed except clients MAY omit it</td></tr>"
             "</tbody></table>"
         )
         rows = self.extract_body(body)
-        self.assertEqual([r.text.split(" | ")[0] for r in rows if "REQUIRED" in r.keywords], ["id", "proof"])
+        self.assertEqual([r.text.split(" | ")[0] for r in rows if "REQUIRED" in r.keywords], ["id", "proof", "tag"])
 
     def test_unknown_presence_only_affects_its_own_row(self) -> None:
         for note, required in (
@@ -415,6 +417,8 @@ class MandatoryTests(unittest.TestCase):
         for clause in (
             "no for guests; yes for members",
             "no for guests; yes only for members",
+            "no in v1; yes in v2",
+            "no in v1; yes only in v2",
             "no for guests; yes (if signed)",
             "no, but yes(when renewed)",
             "no for guests; for members it is required",

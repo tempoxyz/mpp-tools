@@ -421,7 +421,7 @@ def rule_context(
             return gap.normalize(prose).casefold() or ("literal" if text.strip() else "")
 
         answer = re.compile(
-            r"^(yes|true|required|mandatory|no|false|optional)(?:$| (?:if|when|for|unless|except)(?: |$)| ?[;,(.:/\u2013\u2014-])",
+            r"^(yes|true|required|mandatory|no|false|optional)(?:$| (?:if|when|for|in|unless|except)(?: |$)| ?[;,(.:/\u2013\u2014-])",
         )
         starts: dict[ET.Element, int] = {}
 
@@ -556,24 +556,30 @@ def rule_context(
                         # A later affirmative branch can qualify an initial negative:
                         # "no for guests; yes for members".
                         later_positive = re.search(
-                            r"(?:[;(,.:/\u2013\u2014-]|\b(?:but|or|and|otherwise|once)\b)\s*(?:yes|true|required|mandatory)(?:$|\s*\(|\s+(?:only\s+)?(?:for|when|if|unless|except)\b|[;),.:/\u2013\u2014-])",
+                            r"(?:[;(,.:/\u2013\u2014-]|\b(?:but|or|and|otherwise|once)\b)\s*(?:yes|true|required|mandatory)(?:$|\s*\(|\s+(?:only\s+)?(?:for|when|if|in|unless|except)\b|[;),.:/\u2013\u2014-])",
                             value,
                         )
                         condition_first = re.search(
                             r"(?:[;,.]|\bbut\b)\s*(?:for|if|when)\b[^;.]*?\b(?:is|are) (?:required|mandatory)\b",
                             value,
                         )
-                        alternate = re.search(r"(?<!\bnot)\s(?:yes|true|required|mandatory) (?:for|when|if) ", value)
+                        alternate = re.search(r"(?<!\bnot)\s(?:yes|true|required|mandatory) (?:for|when|if|in) ", value)
                         # Restore a quoted answer only at a branch boundary, not
                         # in an explanation such as "no (e.g., `yes`)".
                         coded_branch = re.search(
-                            r"(?:[;/]|\b(?:but|or|and|otherwise)\b)\s*`(?:yes|true|required|mandatory)`(?:$|\s*\(|\s+(?:only\s+)?(?:for|when|if)\b)",
+                            r"(?:[;/]|\b(?:but|or|and|otherwise)\b)\s*`(?:yes|true|required|mandatory)`(?:$|\s*\(|\s+(?:only\s+)?(?:for|when|if|in)\b)",
                             read_cell(cell)[0],
                             re.I,
                         )
-                        exception = re.search(
-                            r"\b(?:unless|except)\b(?![^,;.]*\b(?:may|should|optional|recommended)\b)", value
-                        )
+                        # A later advisory cancels an exception in the same clause.
+                        # Scan each word once, even when "unless" repeats.
+                        exception = False
+                        for token in re.finditer(r"[,;.]|\b(?:unless|except|may|should|optional|recommended)\b", value):
+                            if token[0] in ",;.":
+                                if exception:
+                                    break
+                            else:
+                                exception = token[0] in {"unless", "except"}
                         # Distinct paragraphs can supply opposite branches without punctuation.
                         positive_paragraph = any(
                             (branch := answer.match(presence_value(part))) and branch[1] in positive_tokens
