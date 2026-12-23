@@ -585,6 +585,8 @@ Differential Fuzzing reports these checks without blocking the existing job. Pul
 
 For these cases, `http.payment_request` accepts `observeCredentialCalls: true`. Supporting adapters include `credentialCalls` on the response envelope, including errors. Count calls to the synthetic credential provider during this request, not HTTP sends, signatures or settlements. Omit the field when not requested. The lifecycle runner requires an observed count; missing does not mean zero.
 
+Run `make charge-effects` (docker, or `TEMPO_RPC_URL`) to check what a client's real Tempo charge does, not only what it sends. `tempo.charge.http_node` sends one request through the SDK's payment-aware HTTP client with its client Tempo charge, as the fixed payer, its `mode` option and the `policy` of `tempo.charge.credential_node`, against a local dev node whose `rpcUrl` is the runner's proxy. The adapter puts `effects: { "credentials": n }` on the response envelope, including errors: the credentials the charge method created, where a call it refuses creates none. The runner counts broadcasts (`eth_sendRawTransaction` and `eth_sendRawTransactionSync`) at the proxy, and serves a real challenge that answers each credential with `200`, `503` or a fresh `402`. In push mode the client creates and broadcasts one payment and never pays the fresh `402`. In pull mode it broadcasts nothing and may pay each fresh challenge, up to three times, sending every credential it creates. A policy that refuses the offer creates and broadcasts nothing. An adapter without the operation, or without `effects`, shows `unsupported`, which never passes. Differential Fuzzing reports it beside the other charge checks.
+
 Optional for server verification conformance:
 
 | Operation | Input | Output |

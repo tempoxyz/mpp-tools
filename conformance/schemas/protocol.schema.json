@@ -51,7 +51,8 @@
         "tempo.charge.credential",
         "tempo.charge.sponsored_node",
         "tempo.charge.credential_node",
-        "tempo.charge.race_node"
+        "tempo.charge.race_node",
+        "tempo.charge.http_node"
       ]
     },
     "AdapterName": {
@@ -594,6 +595,20 @@
             "properties": { "status": { "type": "integer" }, "receipt": { "type": "boolean" } }
           }
         }
+      }
+    },
+    "TempoChargeHttpNodeInput": {
+      "type": "object",
+      "description": "One paid HTTP request through the SDK's payment-aware client with its real client Tempo charge, as the fixed payer, against the local Tempo dev node at rpcUrl.",
+      "required": ["url", "method", "body", "rpcUrl"],
+      "additionalProperties": false,
+      "properties": {
+        "url": { "type": "string", "format": "uri" },
+        "method": { "type": "string", "enum": ["GET", "POST"] },
+        "body": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
+        "mode": { "type": "string", "enum": ["push", "pull"], "description": "The client's charge mode option; omitted, the client chooses from the challenge's supportedModes." },
+        "policy": { "$ref": "#/$defs/TempoChargeCredentialNodeInput/properties/policy" },
+        "rpcUrl": { "type": "string", "description": "The runner's counting proxy in front of the local Tempo dev node." }
       }
     },
     "TempoChargeCredentialOutput": {

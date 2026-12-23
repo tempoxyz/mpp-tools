@@ -10,6 +10,12 @@
       "properties": {
         "ok": { "const": true },
         "credentialCalls": { "type": "integer", "minimum": 0 },
+        "effects": {
+          "type": "object",
+          "description": "Side effects the adapter observed in its SDK during the operation. credentials counts the credentials the SDK's client method created. An adapter that cannot observe one leaves it out, and runners report it as unsupported.",
+          "additionalProperties": false,
+          "properties": { "credentials": { "type": "integer", "minimum": 0 } }
+        },
         "value": true
       }
     },
@@ -20,6 +26,12 @@
       "properties": {
         "ok": { "const": false },
         "credentialCalls": { "type": "integer", "minimum": 0 },
+        "effects": {
+          "type": "object",
+          "description": "Side effects the adapter observed in its SDK during the operation. credentials counts the credentials the SDK's client method created. An adapter that cannot observe one leaves it out, and runners report it as unsupported.",
+          "additionalProperties": false,
+          "properties": { "credentials": { "type": "integer", "minimum": 0 } }
+        },
         "error": {
           "type": "object",
           "required": ["type", "message"],

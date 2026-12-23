@@ -58,6 +58,7 @@
     "tempo.charge.validate_transaction",
     "tempo.charge.credential_node",
     "tempo.charge.race_node",
+    "tempo.charge.http_node",
     "stripe.external_id_binding",
     "stripe.charge.verify"
   ]

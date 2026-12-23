@@ -742,6 +742,59 @@ async function chargeRaceNode(input: TempoChargeRaceNodeInput): Promise<AdapterR
 	}
 }
 
+type TempoChargeHttpNodeInput = {
+	url: string
+	method: 'GET' | 'POST'
+	body: string | null
+	mode?: 'push' | 'pull'
+	policy?: TempoChargeCredentialNodeInput['policy']
+	rpcUrl: string
+}
+
+// Sends one request through mppx's payment-aware fetch with its real client
+// Tempo charge, as the payer tempoClientPrivateKey, against the node behind the
+// runner's counting proxy at rpcUrl. effects.credentials counts the
+// credentials the charge created (a refused call creates none); the runner counts broadcasts at the proxy.
+async function tempoChargeHttpNode(input: TempoChargeHttpNodeInput) {
+	const account = privateKeyToAccount(tempoClientPrivateKey)
+	const { policy } = input
+	const charge = Client.tempo.charge({
+		account,
+		...(input.mode ? { mode: input.mode } : {}),
+		...(policy?.currencies ? { currencies: policy.currencies } : {}),
+		...(policy?.maxAtomicAmount ? { maxAtomicAmount: policy.maxAtomicAmount } : {}),
+		...(policy?.recipients ? { expectedRecipients: policy.recipients } : {}),
+		getClient: ({ chainId }: { chainId?: number }) =>
+			createClient({
+				chain: { ...tempoChain, id: chainId ?? tempoChain.id },
+				transport: http(input.rpcUrl, { retryCount: 0 }),
+			}),
+	} as never)
+	const method = (Array.isArray(charge) ? charge[0] : charge) as unknown as {
+		createCredential(parameters: unknown): Promise<string>
+	}
+	let credentials = 0
+	// Count in place: mppx keys what it knows about a method (such as how to read a push
+	// payment's hash) by the method object, so a copy would change what the client does.
+	const create = method.createCredential.bind(method)
+	method.createCredential = async (parameters: unknown) => {
+		const credential = await create(parameters)
+		credentials++
+		return credential
+	}
+	const effects = () => ({ effects: { credentials } })
+	try {
+		const mppx = Client.Mppx.create({ methods: [method as never], polyfill: false })
+		const response = await mppx.fetch(input.url, { method: input.method, body: input.body })
+		return {
+			...adapterSuccess({ status: response.status, headers: headersToObject(response.headers), body: await response.text() }),
+			...effects(),
+		}
+	} catch (err) {
+		return { ...adapterError(err instanceof Error ? err.message : String(err), 'http_error'), ...effects() }
+	}
+}
+
 type TempoCredentialInput = {
 	challenge: {
 		id: string
@@ -2583,6 +2636,7 @@ async function runAdapterRequest(request: { op: string; input: unknown }): Promi
 			return adapterError('Sponsored split sequence failed', 'verification_error')
 		}
 	}
+	if (request.op === 'tempo.charge.http_node') return tempoChargeHttpNode(request.input as TempoChargeHttpNodeInput)
 	if (request.op === 'tempo.charge.credential_node')
 		return createTempoChargeCredentialNode(request.input as TempoChargeCredentialNodeInput)
 	if (request.op === 'tempo.charge.race_node') return chargeRaceNode(request.input as TempoChargeRaceNodeInput)
