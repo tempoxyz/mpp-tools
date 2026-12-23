@@ -102,6 +102,7 @@ async function runSequence(input: SequenceInput, memory: Store.AtomicStore,
 	let interleave: (() => Promise<void>) | undefined
 	const update: typeof memory.update = async (key, fn) => {
 		if (interleave) {
+			if (key !== channelId.toLowerCase()) throw new Error('Expected the lowercase channel key')
 			const run = interleave
 			interleave = undefined
 			await run()
@@ -486,7 +487,9 @@ async function runSequence(input: SequenceInput, memory: Store.AtomicStore,
 				accepted = String(receipt.acceptedCumulative)
 			}
 			const debit = async () => {
-				const result = await ChannelStore.deductFromChannel(store, channelId, BigInt(step.amount))
+				// Race the same channel under two spellings, not two different balances.
+				const upper: Hex = `0x${channelId.slice(2).toUpperCase()}`
+				const result = await ChannelStore.deductFromChannel(store, upper, BigInt(step.amount))
 				charged = result.ok && !result.replayed
 			}
 			interleave = action === 'voucherDuringCharge' ? voucher : debit
