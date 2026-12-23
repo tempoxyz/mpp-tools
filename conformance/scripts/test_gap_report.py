@@ -490,6 +490,16 @@ class ReportTests(unittest.TestCase):
         self.assertTrue(claim_applies(client, "go", ["http.payment_request"]))
         self.assertFalse(claim_applies(server, "go", ["http.payment_request", "http.server"]))
 
+    def test_redirect_uses_whatwg_encoded_landing_path(self) -> None:
+        for character, encoded in zip(
+            '"<>^{}' + chr(96), ("%22", "%3C", "%3E", "%5E", "%7B", "%7D", "%60"), strict=True
+        ):
+            with self.subTest(character=character):
+                path = f"/a{encoded}b"
+                landing = {"name": "landing", "path": path}
+                start = {"name": "start", "path": "/start", "redirect_to": f"/a{character}b"}
+                self.assertEqual(mode_of(start, {"/start": start, path: landing}), "ordinary")
+
     def test_unmodeled_redirect_is_not_reference_server_evidence(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             flows = Path(directory) / "flows.json"

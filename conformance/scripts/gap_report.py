@@ -2439,7 +2439,10 @@ def answering_case(
         # unexpected status before any adapter call.
         if hops >= urllib.request.HTTPRedirectHandler.max_redirections:
             return None
-        target_path = urllib.parse.urljoin(path, split.path) if split.path else path
+        # new URL() encodes these printable characters in Location. urllib
+        # preserves those escapes, so the server looks up the encoded case.
+        location = "".join(f"%{ord(c):02X}" if c in PATH_PERCENT_ENCODE else c for c in split.path)
+        target_path = urllib.parse.urljoin(path, location) if location else path
         next_method = "HEAD" if method == "HEAD" else "GET"
         # Follow the redirect: the target is requested with no initial_query. A loop stops
         # at the redirect cap above (or once hops exceeds the number of cases).
