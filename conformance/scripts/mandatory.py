@@ -1,4 +1,4 @@
-"""Audit every mandatory clause, including table rows, without inheriting broad exclusions."""
+"""Audit mandatory clauses and table rows in the six supported drafts."""
 
 from __future__ import annotations
 
@@ -8,11 +8,13 @@ import re
 import shlex
 from collections import Counter, defaultdict
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from pathlib import Path
 
 import gap_report as gap
 from pydantic import BaseModel, ConfigDict, Field
 
+DRAFTS = frozenset({"core", "intent-charge", "tempo-charge", "tempo-session", "stripe-charge", "transport-mcp"})
 MANDATORY = {"MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT"}
 LEDGER = Path(__file__).resolve().parents[1] / "mandatory.json"
 
@@ -112,6 +114,28 @@ def audit(
     return rows
 
 
+def load_ledger(path: Path) -> Ledger:
+    ledger = Ledger.model_validate_json(path.read_bytes())
+    # Additional scenario mappings travel with the Tempo fixtures they cite.
+    tempo = path.with_name("mandatory-tempo.json")
+    if tempo.exists():
+        additions = Ledger.model_validate_json(tempo.read_bytes())
+        if additions.exemptions or additions.vectors.keys() & ledger.vectors.keys():
+            raise ValueError("Tempo supplement must contain only distinct scenario mappings")
+        ledger.vectors.update(additions.vectors)
+    return ledger
+
+
+def scoped_claims(claims: list[gap.Claim]) -> list[gap.Claim]:
+    """Keep mixed scenarios, but not their IDs for drafts we did not render."""
+    scoped = []
+    for claim in claims:
+        ids = [key for key in claim.requirements if not gap.skipped_draft(key, DRAFTS)]
+        if ids:
+            scoped.append(replace(claim, requirements=ids))
+    return scoped
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--specs", type=Path, required=True)
@@ -125,19 +149,28 @@ def main() -> int:
 
 
 def run(args: argparse.Namespace) -> int:
-    ledger = Ledger.model_validate_json(LEDGER.read_bytes())
+    ledger = load_ledger(LEDGER)
     renderer = gap.checked_renderer(args.specs, args.kramdown_rfc)
-    rules, warnings, _, _ = gap.extract_all(args.specs, renderer, include_tables=True)
+    rules, warnings, _, paths = gap.extract_all(args.specs, renderer, drafts=DRAFTS, include_tables=True)
+    if missing := DRAFTS - paths.keys():
+        raise ValueError(f"Missing mandatory drafts: {sorted(missing)}")
     claims = gap.load_claims(
         pair_scenarios_path=gap.PAIR_SCENARIOS_PATH,
         server_verification_path=gap.SERVER_VERIFICATION_PATH,
         vector_rules=ledger.vectors,
     )
-    rows = audit(rules, claims, ledger, gap.load_capabilities(), warnings)
+    rows = audit(rules, scoped_claims(claims), ledger, gap.load_capabilities(), warnings)
     totals = Counter(row["status"] for row in rows)
     args.json.write_text(
         json.dumps(
-            {"specs": gap.git_commit(args.specs), "totals": totals, "warnings": warnings, "rules": rows}, indent=2
+            {
+                "specs": gap.git_commit(args.specs),
+                "drafts": sorted(DRAFTS),
+                "totals": totals,
+                "warnings": warnings,
+                "rules": rows,
+            },
+            indent=2,
         )
         + "\n"
     )

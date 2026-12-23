@@ -38,7 +38,10 @@ From the conformance directory, with the same renderer as the gap report:
 uv run --locked python scripts/mandatory.py --specs ../mpp-specs --json /tmp/mandatory.json
 ```
 
-This separate audit includes mandatory prose and table rows, even without a
+This audit covers only core HTTP Payment Authentication, the charge intent,
+Tempo charge, Tempo session, Stripe charge and MCP transport. It requires
+all six drafts and ignores other drafts, including their IDs on shared fixtures.
+The JSON lists these drafts alongside the totals. The audit includes mandatory prose and table rows, even without a
 requirement ID. It reports paragraphs or rows, not individual assertions.
 A row containing several obligations needs evidence for each one during review.
 The output records the spec commit and the tests and adapters behind each claim.
@@ -48,7 +51,7 @@ The output records the spec commit and the tests and adapters behind each claim.
 - **open** means neither. Missing adapter support and skipped scenarios are not exemptions.
 
 Prefer requirement IDs in fixtures. For untagged rules, map the exact vector
-file and scenario to the generated keys in `mandatory.json`. Check the actual
+file and scenario to the generated keys in `mandatory.json`. Additional Tempo scenarios can carry their mappings in `mandatory-tempo.json` alongside it. Check the actual
 assertions before adding a mapping. Untagged prose keys include the rendered
 section so a change to a list, definition or inline markup requires review.
 Editing a table, an enclosing heading or

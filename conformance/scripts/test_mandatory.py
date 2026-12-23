@@ -1,12 +1,41 @@
 from __future__ import annotations
 
+import tempfile
 import unittest
+from pathlib import Path
 
 from gap_report import Claim, Requirement, requirements_from_xml
-from mandatory import Ledger, audit
+from mandatory import DRAFTS, Ledger, audit, load_ledger, scoped_claims
 
 
 class MandatoryTests(unittest.TestCase):
+    def test_six_drafts_keep_only_in_scope_ids_in_mixed_scenarios(self) -> None:
+        self.assertEqual(
+            DRAFTS, {"core", "intent-charge", "tempo-charge", "tempo-session", "stripe-charge", "transport-mcp"}
+        )
+        claims = [
+            Claim("mixed", ["req-core-001", "req-evm-charge-001", "req-transport-mcp-002"]),
+            Claim("other", ["req-tempo-subscription-001"]),
+            Claim("unknown", ["req-tempo-session-999"]),
+        ]
+        scoped = scoped_claims(claims)
+        self.assertEqual(
+            [c.requirements for c in scoped], [["req-core-001", "req-transport-mcp-002"], ["req-tempo-session-999"]]
+        )
+        with self.assertRaisesRegex(ValueError, "unknown fixture references"):
+            audit([], scoped, Ledger(vectors={}), {})
+
+    def test_tempo_supplement_cannot_override_an_existing_claim(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            ledger = Path(tmp) / "mandatory.json"
+            ledger.write_text('{"vectors":{"core":["req-core-001"]}}')
+            tempo = ledger.with_name("mandatory-tempo.json")
+            tempo.write_text('{"vectors":{"voucher":["req-tempo-session-001"]}}')
+            self.assertEqual(set(load_ledger(ledger).vectors), {"core", "voucher"})
+            tempo.write_text('{"vectors":{"core":["req-core-002"]}}')
+            with self.assertRaisesRegex(ValueError, "distinct scenario"):
+                load_ledger(ledger)
+
     def test_tables_keep_field_names_and_ignore_literals(self) -> None:
         for table in [
             "<texttable><ttcol>Field</ttcol><ttcol>Rule</ttcol><c>amount</c><c>REQUIRED</c><c>note</c><c><tt>MUST</tt></c></texttable>",
