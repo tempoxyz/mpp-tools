@@ -379,11 +379,11 @@ def rule_context(
     def presence_label(cell: ET.Element) -> bool:
         return gap.normalize(cell_text(cell)[1]).rstrip("?: ").strip() == "REQUIRED"
 
-    def is_caption(cells: list[ET.Element]) -> bool:
+    def is_caption(cells: list[ET.Element], *, marked: bool = False) -> bool:
         return (
             len(cells) > 1
             and gap.normalize(cell_text(cells[0])[1]).casefold() in {"field", "parameter", "name", "property"}
-            and any(presence_label(cell) for cell in cells[1:])
+            and any((not marked or cell.tag == "th") and presence_label(cell) for cell in cells[1:])
         )
 
     def count_table(table: ET.Element, section: str, pi_line: int) -> int:
@@ -401,15 +401,19 @@ def rule_context(
         )
         physical: list[ET.Element] = []
         start = count = 0
+        # Plain data like "name | REQUIRED" must not replace a known layout.
+        # Only explicit header cells can supersede existing presence headings.
+        has_layout = False
         for group in table:
             rows = [group] if group.tag == "tr" else group.findall("tr")
-            if (
-                group.tag == "tbody"
-                and physical
-                and any(is_caption([c for c in row if gap.is_element(c)]) for row in rows)
-            ):
+            captions = any(is_caption([c for c in row if gap.is_element(c)], marked=has_layout) for row in rows)
+            if group.tag == "tbody" and physical and captions:
                 count += count_rows(table, section, pi_line, physical[start:], start, global_words)
                 start = len(physical)
+            if captions or (
+                group.tag == "thead" and any(presence_label(c) for row in rows for c in row if gap.is_element(c))
+            ):
+                has_layout = True
             physical.extend(rows)
         return count + count_rows(table, section, pi_line, physical[start:], start, global_words)
 

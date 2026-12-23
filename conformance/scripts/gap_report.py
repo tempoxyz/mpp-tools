@@ -1640,9 +1640,17 @@ def flow_mode(
     # Same order as flow_runner's dispatch (discovery before JSON-RPC): both send raw
     # HTTP without the adapter; client_flow wins over no_payment; a remaining
     # no_payment case also never calls the adapter.
+    # Both raw handlers use base_url + path, not flow_case_url. A different
+    # pathname can miss the handler entirely or match an unrelated route.
+    if (
+        (flow_case.discovery or flow_case.json_rpc)
+        and uncertain is not None
+        and lookup_path(flow_case.path) != flow_case.path
+    ):
+        uncertain.append("request pathname differs from the declared route")
     # A discovery case sends its own request through perform_request.
     if flow_case.discovery:
-        return "raw_http" if request_sendable(flow_case) else "unsent"
+        return "raw_http" if request_sendable(flow_case, direct=True) else "unsent"
     # A JSON-RPC case posts a JSON payload (perform_json_request) to base_url + path:
     # the payload always encodes, but urllib refuses a path with a control character,
     # space or non-ASCII text, so such a case is never sent.
@@ -1688,7 +1696,7 @@ def first_challenge_case(
     return answering_case(first, cases_by_path, method=method, query=query, uncertain=uncertain)
 
 
-def request_sendable(case: FlowCase) -> bool:
+def request_sendable(case: FlowCase, *, direct: bool = False) -> bool:
     """Whether flow_runner's perform_request can send this case's request at all.
 
     perform_request encodes the case's body (a string) as UTF-8 for a POST, PUT or
@@ -1710,7 +1718,7 @@ def request_sendable(case: FlowCase) -> bool:
             return False
     # flow_case_url appends initial_query to path; http.client refuses a request target
     # with a control character or space, and cannot encode one outside ASCII.
-    query = case.initial_query
+    query = None if direct else case.initial_query
     target = f"{case.path}{'' if query is None else query}"
     return all(0x20 < ord(char) < 0x7F for char in target)
 

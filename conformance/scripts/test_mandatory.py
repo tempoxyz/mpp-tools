@@ -627,6 +627,20 @@ class MandatoryTests(unittest.TestCase):
         )
         self.assertEqual([r.keywords for r in self.extract_body(body)], [["MUST"], ["MUST", "REQUIRED"], ["MUST"]])
 
+    def test_data_field_does_not_reset_explicit_layout(self) -> None:
+        for separator in ("", "</tbody><tbody>"):
+            for field in ("name", "field", "parameter", "property", "Field"):
+                with self.subTest(field=field, separator=separator):
+                    body = (
+                        "<table><thead><tr><th>Field</th><th>REQUIRED</th></tr></thead>"
+                        f"<tbody><tr><td>id</td><td>yes</td></tr>{separator}"
+                        f"<tr><td>{field}</td><td>REQUIRED</td></tr>"
+                        "<tr><td>proof</td><td>yes</td></tr><tr><td>memo</td><td>no</td></tr></tbody></table>"
+                    )
+                    self.assertEqual(
+                        [r.text for r in self.extract_body(body)], ["id | yes", f"{field} | REQUIRED", "proof | yes"]
+                    )
+
     def test_presence_captions_follow_row_groups(self) -> None:
         for title in ("", '<thead><tr><th colspan="3">Parameters</th></tr></thead>'):
             with self.subTest(title=title):

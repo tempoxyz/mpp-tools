@@ -571,6 +571,23 @@ class ReportTests(unittest.TestCase):
                     (claim,) = load_claims(vectors, flows)
                     self.assertIn("redirect", claim.runner_error or "")
 
+    def test_raw_http_credit_requires_the_declared_pathname(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            flows = Path(directory) / "flows.json"
+            vectors = Path(directory) / "vectors"
+            vectors.mkdir()
+            for fields, valid in (
+                ({"json_rpc": True, "path": "/mcp?feature=receipt"}, False),
+                ({"json_rpc": True, "path": "/mcp", "initial_query": "/ignored"}, True),
+                ({"discovery": True, "path": "/d?x=1"}, False),
+                ({"discovery": True, "path": "/d", "initial_query": "?x=1"}, True),
+            ):
+                with self.subTest(fields=fields):
+                    case = {"name": "route", "requirements": ["req-core-001"], **fields}
+                    flows.write_text(json.dumps({"version": "1.0.0", "cases": [case]}), encoding="utf-8")
+                    (claim,) = load_claims(vectors, flows)
+                    self.assertEqual("pathname" in (claim.runner_error or ""), not valid)
+
     def test_initial_query_cannot_silently_change_the_route(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             flows = Path(directory) / "flows.json"
@@ -799,10 +816,14 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(mode_of({"name": "p", "path": "/p", "no_payment": True, **bad}), "unsent")
         self.assertEqual(mode_of({"name": "p", "path": "/p", "no_payment": True}), "raw_http")
         # urllib never sends a URL with a space, control or non-ASCII character.
-        for path, query in (("/a b", None), ("/a", "?x=1 2"), ("/a", "?x=\u00e9"), ("/a\x01", "")):
+        for path, query in (("/a b", None), ("/a\x01", "")):
             case = {"name": "u", "path": path, "initial_query": query, "discovery": True}
             self.assertEqual(mode_of(case), "unsent", (path, query))
-        self.assertEqual(mode_of({"name": "q", "path": "/q", "initial_query": "?x=1", "discovery": True}), "raw_http")
+        for ignored in ("?x=1", "?x=1 2", "?x=\u00e9"):
+            self.assertEqual(
+                mode_of({"name": "q", "path": "/q", "initial_query": ignored, "discovery": True}), "raw_http"
+            )
+        self.assertEqual(mode_of({"name": "q", "path": "/q", "initial_query": "?x=1 2"}), "unsent")
         # A no_payment case sends the challenge_path case's request.
         target = {"name": "t", "path": "/t", **bad}
         via = {"name": "v", "path": "/v", "no_payment": True, "challenge_path": "/t"}
