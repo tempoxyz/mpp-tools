@@ -50,7 +50,8 @@
         "tempo.session.channel_id",
         "tempo.charge.credential",
         "tempo.charge.sponsored_node",
-        "tempo.charge.credential_node"
+        "tempo.charge.credential_node",
+        "tempo.charge.race_node"
       ]
     },
     "AdapterName": {
@@ -561,6 +562,36 @@
           }
         },
         "rpcUrl": { "type": "string", "description": "The local Tempo dev node the runner started; vectors leave it out and the runner adds it." }
+      }
+    },
+    "TempoChargeRaceNodeInput": {
+      "type": "object",
+      "required": ["rpcUrl", "mode", "order", "recipient"],
+      "additionalProperties": false,
+      "properties": {
+        "rpcUrl": { "type": "string", "description": "The local Tempo dev node the runner started." },
+        "mode": { "enum": ["push", "pull"], "description": "The one charge mode both servers support." },
+        "order": { "enum": ["concurrent", "sequential"], "description": "Present the credential to both servers at once, or to A then B." },
+        "recipient": { "$ref": "#/$defs/Address" }
+      }
+    },
+    "TempoChargeRaceNodeOutput": {
+      "type": "object",
+      "required": ["results"],
+      "additionalProperties": false,
+      "properties": {
+        "results": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "description": "Each server's answer to the shared credential, sorted by status.",
+          "items": {
+            "type": "object",
+            "required": ["status", "receipt"],
+            "additionalProperties": false,
+            "properties": { "status": { "type": "integer" }, "receipt": { "type": "boolean" } }
+          }
+        }
       }
     },
     "TempoChargeCredentialOutput": {

@@ -691,6 +691,57 @@ async function createTempoChargeCredentialNode(input: TempoChargeCredentialNodeI
 	}
 }
 
+type TempoChargeRaceNodeInput = {
+	rpcUrl: string
+	mode: 'push' | 'pull'
+	order: 'concurrent' | 'sequential'
+	recipient: Hex
+}
+
+// Two mppx servers behind a load balancer: separate tempo.charge methods and
+// Mppx instances with the same secret key and realm, sharing one
+// Store.memory(). Instance A issues the challenge, mppx's client Tempo charge
+// pays it as tempoClientPrivateKey on the local node (in push mode it
+// broadcasts the payment), and both instances' routes get the same credential.
+// POST, without a body digest, so neither route recovers a settled payment's
+// receipt for a credential sent again (mppx does that for GET and HEAD).
+async function chargeRaceNode(input: TempoChargeRaceNodeInput): Promise<AdapterResponse> {
+	const getClient = ({ chainId }: { chainId?: number }) =>
+		createClient({ chain: { ...tempoChain, id: chainId ?? 1337 }, transport: http(input.rpcUrl, { retryCount: 0 }) })
+	const store = Store.memory()
+	const instance = () => {
+		const charge = tempo.charge({
+			getClient, store, chainId: 1337, currency: '0x20c0000000000000000000000000000000000000',
+			recipient: input.recipient, decimals: 6, supportedModes: [input.mode],
+		})
+		const server = Mppx.create({ methods: [charge], realm: 'shop.example', secretKey: 'synthetic-conformance-local-test-only' })
+		return server.tempo.charge({ amount: '0.001' })
+	}
+	const [a, b] = [instance(), instance()]
+	const url = 'https://shop.example/paid'
+	const present = async (route: typeof a, authorization?: string) => {
+		const result = await route(new Request(url, { method: 'POST', ...(authorization ? { headers: { Authorization: authorization } } : {}) }))
+		const response = result.status === 200 ? await result.withReceipt(new Response('ok')) : result.challenge
+		return { status: response.status, receipt: response.headers.has('Payment-Receipt') }
+	}
+	try {
+		const issued = await a(new Request(url, { method: 'POST' }))
+		if (issued.status !== 402) return adapterError('Expected a challenge', 'verification_error')
+		const challenge = Challenge.fromResponse(issued.challenge)
+		const client = Client.tempo.charge({ account: privateKeyToAccount(tempoClientPrivateKey), getClient } as never)
+		const method = (Array.isArray(client) ? client[0] : client) as unknown as {
+			createCredential(parameters: { challenge: unknown }): Promise<string>
+		}
+		const credential = await method.createCredential({ challenge })
+		const results = input.order === 'concurrent'
+			? await Promise.all([present(a, credential), present(b, credential)])
+			: [await present(a, credential), await present(b, credential)]
+		return adapterSuccess({ results: results.sort((x, y) => x.status - y.status) })
+	} catch (err) {
+		return adapterError(err instanceof Error ? err.message : String(err), 'verification_error')
+	}
+}
+
 type TempoCredentialInput = {
 	challenge: {
 		id: string
@@ -2514,6 +2565,7 @@ async function runAdapterRequest(request: { op: string; input: unknown }): Promi
 	}
 	if (request.op === 'tempo.charge.credential_node')
 		return createTempoChargeCredentialNode(request.input as TempoChargeCredentialNodeInput)
+	if (request.op === 'tempo.charge.race_node') return chargeRaceNode(request.input as TempoChargeRaceNodeInput)
 	if (request.op === 'tempo.subscription.reuse') {
 		try {
 			return await subscriptionReuse((request.input as { end: SubscriptionEnd }).end)
