@@ -3,7 +3,6 @@
 import unittest
 
 import mutation
-import report_mutation as report
 
 
 def ids(text: str, language: mutation.Language) -> list[str]:
@@ -38,53 +37,20 @@ class MutationTest(unittest.TestCase):
             mutation.apply("if a < b:\n    c\n", mutant)
 
 
-def row(key: str, outcome: str, source: str = "a == b") -> report.JsonValue:
-    return {
-        "id": key,
-        "outcome": outcome,
-        "file": "src/x.py",
-        "line": 3,
-        "original": "==",
-        "mutated": "!=",
-        "source": source,
-    }
+class SummaryTest(unittest.TestCase):
+    def test_lists_survivors_with_links(self) -> None:
+        def result(key: str, outcome: mutation.Outcome) -> mutation.Result:
+            return mutation.Result(key, "src/x.py", 3, "eq-to-ne", "==", "!=", "a == b", outcome, None)
 
-
-def run(name: str, repository: str, version: str, *rows: report.JsonValue) -> dict[str, dict[str, report.JsonValue]]:
-    return {name: {"repository": repository, "version": version, "mutants": list(rows)}}
-
-
-class ReportMutationTest(unittest.TestCase):
-    def test_survivors_accumulate_until_killed(self) -> None:
-        sdks, new = report.merge({}, run("python", "tempoxyz/pympp", "0.1.0", row("a", "survived"), row("b", "killed")))
-        self.assertEqual(new, ["python a"])
-        self.assertEqual(set(sdks["python"].survivors), {"a"})
-        body = report.issue_body(sdks, "https://run")
-        decoded = report.decode(body)
-        self.assertEqual(set(decoded["python"].survivors), {"a"})
-        self.assertIn("https://github.com/tempoxyz/pympp/blob/v0.1.0/src/x.py#L3", body)
-        sdks, new = report.merge(decoded, run("python", "tempoxyz/pympp", "0.1.0", row("c", "survived")))
-        self.assertEqual((set(sdks["python"].survivors), new), ({"a", "c"}, ["python c"]))
-        sdks, new = report.merge(
-            sdks, run("python", "tempoxyz/pympp", "0.1.0", row("a", "killed"), row("c", "invalid"))
+        text = mutation.summarize(
+            "python", "tempoxyz/pympp", "0.1.0", 7, [result("a", "survived"), result("b", "killed")]
         )
-        self.assertEqual((sdks["python"].survivors, new), ({}, []))
-
-    def test_a_new_pin_drops_earlier_entries(self) -> None:
-        sdks, _ = report.merge({}, run("go", "tempoxyz/mpp-go", "0.1.0", row("a", "survived")))
-        sdks, _ = report.merge(sdks, run("go", "tempoxyz/mpp-go", "0.2.0"))
-        self.assertEqual(sdks["go"].survivors, {})
-
-    def test_mppx_links_use_its_tag(self) -> None:
-        sdks, _ = report.merge({}, run("typescript", "wevm/mppx", "0.23.5", row("a", "survived")))
-        self.assertIn("https://github.com/wevm/mppx/blob/mppx@0.23.5/src/x.py#L3", report.issue_body(sdks, "u"))
-
-    def test_report_text_is_sanitized(self) -> None:
-        hostile = row("x", "survived", source="a | <b>[](javascript:)")
-        sdks, _ = report.merge({}, run("rust", "tempoxyz/mpp-rs", "1", hostile))
-        body = report.issue_body(sdks, "https://run")
-        self.assertNotIn("[](javascript:)", body)
-        self.assertIn("\\|", body)
+        self.assertIn("Tested 2 mutants: 1 killed, 1 survived, 0 did not build.", text)
+        self.assertIn("[a](https://github.com/tempoxyz/pympp/blob/v0.1.0/src/x.py#L3)", text)
+        self.assertNotIn("[b]", text)
+        self.assertIn(
+            "blob/mppx@0.23.5/", mutation.summarize("typescript", "wevm/mppx", "0.23.5", 0, [result("a", "survived")])
+        )
 
 
 if __name__ == "__main__":

@@ -8,9 +8,9 @@ name: Mutation
 # kills survives and becomes a new shared scenario. No SDK repository runs any
 # of it.
 #
-# The report job keeps one open issue (label surviving-mutant) listing the
-# survivors. Pull requests that change the mutation tooling run one mutant per
-# SDK and touch no issue.
+# Each job writes its survivors to the job summary and uploads them as a JSON
+# artifact; turn each survivor into a shared scenario. Pull requests that
+# change the mutation tooling run one mutant per SDK.
 
 on:
   pull_request:
@@ -23,7 +23,6 @@ on:
       - .github/workflows/mutation.yml
       - conformance/mutants/**
       - conformance/scripts/mutation.py
-      - conformance/scripts/report_mutation.py
   schedule:
     - cron: "0 6 * * 0"
   workflow_dispatch:
@@ -149,40 +148,3 @@ jobs:
           path: conformance/mutation-report-${{ matrix.adapter }}.json
           if-no-files-found: warn
 
-  report:
-    name: Update the surviving-mutant issue
-    needs: mutate
-    # Only scheduled and manual runs on main open, update or close the issue.
-    if: always() && needs.mutate.result != 'cancelled' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: read
-      id-token: write
-    steps:
-      - name: Secure runner
-        uses: tempoxyz/gh-actions/actions/secure-runner@ae362fbb5b5ff1100269c86935b781a09845144e # 2026-12-01T02-58-01Z-ae362fbb
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Download reports
-        # The reports are data from the mutate jobs; nothing in them runs here.
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        continue-on-error: true
-        with:
-          pattern: mutation-report-*
-          merge-multiple: true
-          path: ${{ runner.temp }}/mutation-reports
-      - name: Mint issue token
-        id: sts
-        uses: tempoxyz/gh-actions/actions/github-sts@ae362fbb5b5ff1100269c86935b781a09845144e # 2026-12-01T02-58-01Z-ae362fbb
-        with:
-          policy: mutation
-      - name: Open, update, or close the surviving-mutant issue
-        env:
-          GH_TOKEN: ${{ steps.sts.outputs.token }}
-          GH_REPO: ${{ github.repository }}
-          REPORTS: ${{ runner.temp }}/mutation-reports
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: python3 conformance/scripts/report_mutation.py

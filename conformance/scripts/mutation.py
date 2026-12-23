@@ -10,7 +10,8 @@ that fails kills the mutant. A mutant no suite kills survives: the shared
 suites cannot tell that SDK from a broken one, so it becomes a new scenario.
 Mutants that do not build are not counted.
 
-Replay one mutant with --mutant <id> (an id from the report).
+Survivors go to the job summary and the JSON report. Replay one mutant with
+--mutant <id> (an id from the report).
 """
 
 from __future__ import annotations
@@ -382,6 +383,29 @@ def main() -> None:
         args.report.write_text(json.dumps(report, indent=2) + "\n")
     counts = {outcome: sum(1 for r in results if r.outcome == outcome) for outcome in ("killed", "survived", "invalid")}
     print(f"tested {len(results)}: {counts}", flush=True)
+    summary = os.environ.get("GITHUB_STEP_SUMMARY")
+    if summary:
+        with open(summary, "a", encoding="utf-8") as out:
+            out.write(summarize(args.adapter, targets["repository"], args.version, args.seed, results))
+
+
+def summarize(adapter: str, repository: str, version: str, seed: int, results: list[Result]) -> str:
+    """The run as Markdown: counts, then each surviving mutant with a link to its SDK line."""
+    counts = {outcome: sum(1 for r in results if r.outcome == outcome) for outcome in ("killed", "survived", "invalid")}
+    tag = f"mppx@{version}" if repository == "wevm/mppx" else f"v{version.removeprefix('v')}"
+    lines = [
+        f"## Mutation: {adapter} ({repository} {version}, seed {seed})",
+        "",
+        f"Tested {len(results)} mutants: {counts['killed']} killed, {counts['survived']} survived, "
+        f"{counts['invalid']} did not build.",
+        "",
+    ]
+    for result in results:
+        if result.outcome == "survived":
+            url = f"https://github.com/{repository}/blob/{tag}/{result.file}#L{result.line}"
+            source = result.source.replace(chr(96), "'")
+            lines.append(f"- [{result.id}]({url}): {result.original} → {result.mutated} in {chr(96)}{source}{chr(96)}")
+    return "\n".join(lines) + "\n"
 
 
 if __name__ == "__main__":
