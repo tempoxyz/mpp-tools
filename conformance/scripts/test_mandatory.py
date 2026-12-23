@@ -136,8 +136,16 @@ class MandatoryTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "review presence answer"):
                 self.extract_body(body)
 
+    def test_unrecognized_presence_headings_require_review(self) -> None:
+        for heading in ("Mandatory", "Presence", "Requirement", "Req."):
+            xml = f"<texttable><ttcol>Field</ttcol><ttcol>{heading}</ttcol><c>id</c><c>Yes</c></texttable>"
+            with self.subTest(heading=heading), self.assertRaisesRegex(ValueError, "review table heading"):
+                self.extract_body(xml)
+
     def test_unrecognized_layout_is_not_silently_omitted(self) -> None:
         for table in (
+            "<texttable><ttcol>Field</ttcol><tbody><tr><td>Clients MUST sign</td></tr></tbody></texttable>",
+            "<texttable><ttcol>Field</ttcol><c>id</c><c><tr><td>Clients MUST sign</td></tr></c></texttable>",
             "<table><tbody><tr><td>Clients MUST sign</td></tr></tbody></table>",
             "<texttable><ttcol>Field</ttcol><ttcol>Required</ttcol><c>id</c></texttable>",
             "<texttable><ttcol>Required.</ttcol><c>Yes</c></texttable>",

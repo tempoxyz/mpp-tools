@@ -21,6 +21,51 @@ from pydantic import BaseModel, ConfigDict, Field
 
 DRAFTS = frozenset({"core", "intent-charge", "tempo-charge", "tempo-session", "stripe-charge", "transport-mcp"})
 MANDATORY = {"MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT"}
+# Only these headings in the six drafts describe data rather than presence.
+# Review new headings before treating their cells as ordinary prose.
+DATA_HEADINGS = frozenset(
+    [
+        "Action",
+        "Applicable Methods",
+        "Bytes 25-31",
+        "Caller",
+        "Chain ID",
+        "Channel backend",
+        "Code",
+        "Condition",
+        "Contract Address",
+        "Description",
+        "Encoding",
+        "Example",
+        "Example Methods",
+        "Field",
+        "Field Name",
+        "Format",
+        "Function",
+        "HTTP",
+        "Intent",
+        "Length",
+        "Method Identifier",
+        "Name",
+        "Network",
+        "Offset",
+        "Parameter",
+        "Proof Type",
+        "Proof fields",
+        "Property",
+        "Reference",
+        "Response",
+        "Slot",
+        "Status",
+        "Stripe parameter",
+        "Title",
+        "Type",
+        "Type URI",
+        "Value",
+        "Version",
+        "When",
+    ]
+)
 LEDGER = Path(__file__).resolve().parents[1] / "mandatory.json"
 
 
@@ -310,17 +355,21 @@ def rule_context(
         headers = table.findall("ttcol")
         cells = table.findall("c")
         width = len(headers)
-        nested = any(node is not table and node.tag in gap.BLOCK_TAGS for node in table.iter())
-        if table.tag != "texttable" or not width or len(cells) % width or nested:
+        # Do not let findall or inline_text silently skip wrapped rows or block children.
+        inline = {"spanx", "strong", "bcp14", "xref"}
+        if (
+            table.tag != "texttable"
+            or not width
+            or not cells
+            or len(cells) % width
+            or list(table) != headers + cells
+            or any(node is not cell and node.tag not in inline for cell in table for node in cell.iter())
+        ):
             raise ValueError(f"{relative}:{pi_line}: unsupported table layout")
         names = [gap.normalize(gap.inline_text(h)[0]) for h in headers]
         heading_text = " | ".join(names)
         presence = [i for i, name in enumerate(names) if name.casefold().strip(" ?:") == "required"]
-        if len(presence) > 1 or any(
-            gap.keywords_in(gap.inline_text(h)[1]) or re.search(r"\brequired\b", names[i], re.I)
-            for i, h in enumerate(headers)
-            if i not in presence
-        ):
+        if len(presence) > 1 or any(name not in DATA_HEADINGS for i, name in enumerate(names) if i not in presence):
             raise ValueError(f"{relative}:{pi_line}: review table heading: {heading_text}")
         context = block_context(table)
         count = 0

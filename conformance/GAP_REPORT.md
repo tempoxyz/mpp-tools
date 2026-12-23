@@ -54,7 +54,7 @@ can invalidate a key. Check the affected assertions before replacing it.
 The pinned renderer produces flat XML `texttable` rows. In a Required column the audit
 recognizes `Yes`, `REQUIRED` and `REQUIRED for v2` as mandatory, and `No` and `OPTIONAL`
 as nonmandatory. It also checks the row for explicit keywords. An unsupported table
-layout or unknown presence answer stops the audit for review.
+layout, new column heading or unknown presence answer stops the audit for review.
 
 This is a manual check, separate from CI. It ignores the gap report's exclusion list.
 Exit 1 means open rules or warnings; exit 2 means an invalid input, such as a stale key.
