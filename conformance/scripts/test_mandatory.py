@@ -721,6 +721,17 @@ class MandatoryTests(unittest.TestCase):
 
             self.assertNotEqual(key("one"), key("two"))
 
+    def test_answer_can_start_in_column_zero_with_a_trailing_field(self) -> None:
+        for headings in ("<th>Notes</th><th>REQUIRED</th>", "<th>REQUIRED</th><th>Notes</th>"):
+            with self.subTest(headings=headings):
+                body = (
+                    f"<table><thead><tr>{headings}<th>Field</th></tr></thead><tbody>"
+                    '<tr><td colspan="3">Options</td></tr>'
+                    '<tr><td colspan="2">only if signed</td><td>proof</td></tr>'
+                    '<tr><td colspan="2">no</td><td>memo</td></tr></tbody></table>'
+                )
+                self.assertEqual([r.text for r in self.extract_body(body)], ["only if signed | proof"])
+
     def test_presence_value_crossing_either_heading_edge(self) -> None:
         for headers in ("<th>REQUIRED</th><th>Notes</th>", "<th>Notes</th><th>REQUIRED</th>"):
             body = (
@@ -885,6 +896,11 @@ class MandatoryTests(unittest.TestCase):
     def test_negative_presence_does_not_reintroduce_required(self) -> None:
         for value in (
             "NOT REQUIRED",
+            "not strictly REQUIRED",
+            "not currently required",
+            "not explicitly mandatory",
+            "no longer strictly required",
+            "never actually REQUIRED",
             "no for <tt>except</tt>",
             "no (e.g., <tt>yes</tt>)",
             "<tt>false</tt> if the literal is <tt>unless</tt>",

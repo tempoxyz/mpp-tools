@@ -374,7 +374,10 @@ def rule_context(
     # In a presence answer these words describe an absence or a past rule,
     # not an additional obligation. Keep unrelated keywords in the same cell.
     inactive_presence = re.compile(
-        r"\b(?:not|never|formerly|previously|no longer|no more)\s+(?:required|mandatory)\b", re.I
+        r"\b(?:not|never|formerly|previously|no longer|no more)\s+"
+        r"(?:(?:strictly|currently|explicitly|actually|presently|otherwise|normally|generally|usually|ordinarily|necessarily|yet)\s+)*"
+        r"(?:required|mandatory)\b",
+        re.I,
     )
 
     def presence_label(cell: ET.Element) -> bool:
@@ -607,21 +610,17 @@ def rule_context(
                 affirmative.update(cell for cell, span in positives.items() if overlaps_label(*span))
                 negative.update(cell for cell, span in negatives.items() if overlaps_label(*span))
 
-                # Adjacent labels can jointly cover a merged condition. Never
-                # bridge a gap or include a divider spanning unrelated columns.
-                covered: list[tuple[int, int]] = []
-                for left, right in sorted(bounds(h) for h in labels):
-                    if covered and left <= covered[-1][1]:
-                        start, end = covered[-1]
-                        covered[-1] = (start, max(end, right))
-                    else:
-                        covered.append((left, right))
-                for cell, (left, right) in other.items():
-                    index = bisect_right(covered, left, key=lambda span: span[0]) - 1
-                    # A field's answer can share a cell with the notes column.
-                    # A full-width divider has no separate field to qualify.
-                    if (index >= 0 and right <= covered[index][1]) or (left > 0 and overlaps_label(left, right)):
-                        affirmative.add(cell)
+                # A merged answer can start at column zero if the field
+                # comes last. A leading field spanning into REQUIRED is
+                # still the row label, not a second answer.
+                leading_field = any(
+                    starts[h] == 0
+                    and gap.normalize(read_cell(h)[1]).casefold() in {"field", "parameter", "name", "property"}
+                    for h in headings
+                )
+                affirmative.update(
+                    cell for cell, span in other.items() if (span[0] or not leading_field) and overlaps_label(*span)
+                )
         heading_text = gap.normalize(" | ".join(read_cell(c)[0] for c in headings))
         heading_prose = " ".join(read_cell(cell)[1] for cell in headings if cell not in labels)
         # A heading can be much longer than the rows it qualifies. Only
