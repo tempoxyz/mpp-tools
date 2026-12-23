@@ -726,6 +726,13 @@ def requirements_from_xml(
     prefixes: dict[ET.Element, bytes] = {}
     sibling_prose: dict[ET.Element, bytes] = {}
 
+    def prose_sibling(item: ET.Element) -> bool:
+        return (
+            is_element(item)
+            and item.tag not in TABLE_TAGS
+            and item.tag not in ("section", "references", "displayreference")
+        )
+
     def prefix(child: ET.Element) -> bytes:
         """Index each sibling list once, preserving mixed text around inline elements."""
         if child not in prefixes:
@@ -756,7 +763,7 @@ def requirements_from_xml(
                 if is_element(item) and item.tag not in ("section", "references", "displayreference"):
                     token = b"\0element:" + markup(item).encode()
                     with_tables.update(token)
-                    if item.tag not in TABLE_TAGS:
+                    if prose_sibling(item):
                         prose.update(token)
                 text = "".join(runs.get(item, []))
                 if text.strip():
@@ -866,8 +873,8 @@ def requirements_from_xml(
             return normalize(read_cell(cell)[1]).rstrip("?: ").strip() == "REQUIRED"
 
         if table.tag == "texttable":
-            headings = list(table.iter("ttcol"))
-            cells = list(table.iter("c"))
+            headings = table.findall("ttcol") if include_tables else list(table.iter("ttcol"))
+            cells = table.findall("c") if include_tables else list(table.iter("c"))
             width = max(1, len(headings))
             rows = [headings] + [cells[i : i + width] for i in range(0, len(cells), width)]
             read_cell = inline_text
@@ -892,14 +899,16 @@ def requirements_from_xml(
                 # A plain data cell called "name" is not evidence of a heading.
                 # Only infer an unmarked header for the conventional Field caption.
                 caption = normalize(read_cell(first[0])[1]) if first else ""
-                marked = any(cell.tag == "th" for cell in first)
-                if (
-                    len(first) > 1
-                    and (
-                        caption == "Field"
-                        or (marked and caption.casefold() in {"field", "parameter", "name", "property"})
-                    )
-                    and any(presence_label(cell) for cell in first[1:])
+                columns = {index for index, cell in enumerate(first) if index and presence_label(cell)}
+                marked = any(first[index].tag == "th" for index in columns)
+                boolean_answers = any(
+                    index in columns and normalize(read_cell(cell)[1]).casefold() in {"yes", "no", "true", "false"}
+                    for row in rows
+                    if row is not first
+                    for index, cell in enumerate(row)
+                )
+                if (caption == "Field" and boolean_answers) or (
+                    marked and caption.casefold() in {"field", "parameter", "name", "property"}
                 ):
                     headings = first
 
@@ -1268,22 +1277,54 @@ def requirements_from_xml(
             for name, item in anchors.items()
             if name in set_of_targets
         }
-        # Propagate dependencies through nested destinations without scanning
-        # every descendant again for each enclosing anchor.
+        # Serialize shared link sets as graph nodes rather than copying every
+        # qualifier's links into each descendant. NUL cannot occur in an XML ID.
         edges: dict[str, set[str]] = {name: set() for name in content}
-        owners: dict[ET.Element, str] = {}
+
+        def bundle(deps: set[str]) -> str:
+            if not deps:
+                return ""
+            if len(deps) == 1:
+                return next(iter(deps))
+            key = "\0" + hashlib.sha256(json.dumps(sorted(deps)).encode()).hexdigest()
+            edges[key] = deps
+            content[key] = key
+            return key
+
+        # Track the links inside each subtree, even when its enclosing
+        # paragraph has no anchor of its own.
+        inside: dict[ET.Element, str] = {}
+        for item in reversed(list(root.iter())):
+            deps = {inside[child] for child in item if inside[child]}
+            if item in links:
+                deps.add(links[item])
+            inside[item] = bundle(deps)
+
+        # Mirror block_context's parent boundaries and prefix's prose filter.
+        # All children share the same sibling prose. Only anonymous tables
+        # also depend on earlier tables in that group.
+        scopes: dict[ET.Element, str] = {}
         for item in root.iter():
-            parent = parents.get(item)
-            owner = owners.get(parent) if parent is not None else None
-            name = item.get("anchor", "")
-            if name in content:
-                if owner:
-                    edges[owner].add(name)
-                owner = name
-            if owner:
-                owners[item] = owner
-                if item in links:
-                    edges[owner].add(links[item])
+            if item not in sibling_prose:
+                continue
+            prose_links = {inside[child] for child in item if inside[child] and prose_sibling(child)}
+            if inherited_scope := scopes.get(item):
+                prose_links.add(inherited_scope)
+            shared = bundle(prose_links)
+            previous = shared
+            for child in item:
+                anonymous = child.tag in TABLE_TAGS and not child.get("anchor")
+                if ancestors.get(child):
+                    scopes[child] = previous if anonymous else shared
+                if child.tag in TABLE_TAGS and inside[child]:
+                    previous = bundle({previous, inside[child]} - {""})
+
+        for name in set_of_targets:
+            item = anchors[name]
+            if inside[item]:
+                edges[name].add(inside[item])
+            if item.tag not in ("reference", "referencegroup") and scopes.get(item):
+                edges[name].add(scopes[item])
         digests = linked_digests(content, edges)
         local_targets = {ref: digests[name] for ref, name in links.items()}
         # The first pass used unresolved links in both markup and its surrounding

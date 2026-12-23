@@ -182,47 +182,47 @@
     ],
     "vectors/tempo-subscription-terms.json#day": [
       "tempo-subscription#request-fields:96178f72",
-      "intent-subscription#required-fields:39558b49"
+      "intent-subscription#required-fields:05800381"
     ],
     "vectors/tempo-subscription-terms.json#week": [
       "tempo-subscription#request-fields:96178f72",
-      "intent-subscription#required-fields:39558b49"
+      "intent-subscription#required-fields:05800381"
     ],
     "vectors/tempo-subscription-terms.json#zero": [
       "tempo-subscription#request-fields:96178f72",
-      "intent-subscription#required-fields:39558b49"
+      "intent-subscription#required-fields:05800381"
     ],
     "vectors/tempo-subscription-terms.json#negative": [
       "tempo-subscription#request-fields:96178f72",
-      "intent-subscription#required-fields:39558b49"
+      "intent-subscription#required-fields:05800381"
     ],
     "vectors/tempo-subscription-terms.json#plus": [
       "tempo-subscription#request-fields:96178f72",
-      "intent-subscription#required-fields:39558b49"
+      "intent-subscription#required-fields:05800381"
     ],
     "vectors/tempo-subscription-terms.json#decimal": [
       "tempo-subscription#request-fields:96178f72",
-      "intent-subscription#required-fields:39558b49"
+      "intent-subscription#required-fields:05800381"
     ],
     "vectors/tempo-subscription-terms.json#exponent": [
       "tempo-subscription#request-fields:96178f72",
-      "intent-subscription#required-fields:39558b49"
+      "intent-subscription#required-fields:05800381"
     ],
     "vectors/tempo-subscription-terms.json#leading_zero": [
       "tempo-subscription#request-fields:96178f72",
-      "intent-subscription#required-fields:39558b49"
+      "intent-subscription#required-fields:05800381"
     ],
     "vectors/tempo-subscription-terms.json#leading_space": [
       "tempo-subscription#request-fields:96178f72",
-      "intent-subscription#required-fields:39558b49"
+      "intent-subscription#required-fields:05800381"
     ],
     "vectors/tempo-subscription-terms.json#trailing_space": [
       "tempo-subscription#request-fields:96178f72",
-      "intent-subscription#required-fields:39558b49"
+      "intent-subscription#required-fields:05800381"
     ],
     "vectors/tempo-subscription-terms.json#empty": [
       "tempo-subscription#request-fields:96178f72",
-      "intent-subscription#required-fields:39558b49"
+      "intent-subscription#required-fields:05800381"
     ],
     "vectors/tempo-subscription-renewal.json#due": [
       "intent-subscription#renewal:9b4c7f5b",
@@ -373,15 +373,15 @@
       "evm-charge#chain-identification:49b46baa"
     ],
     "vectors/tempo-charge-request.json#tempo_request_with_splits_is_jcs": [
-      "tempo-charge#shared-fields:table:bf66b217a28a",
-      "tempo-charge#shared-fields:table:721fe37b1fff",
-      "tempo-charge#shared-fields:table:bb1cbc557a5a",
-      "tempo-charge#split-entry-schema:table:b6d79714b407",
-      "tempo-charge#split-entry-schema:table:14f7d6f79908"
+      "tempo-charge#shared-fields:table:837346665ae2",
+      "tempo-charge#shared-fields:table:88fb403241a0",
+      "tempo-charge#shared-fields:table:5b002032fdf1",
+      "tempo-charge#split-entry-schema:table:c47e658a8e3d",
+      "tempo-charge#split-entry-schema:table:ca11b15955b6"
     ],
     "vectors/tempo-charge-client.json#default_modes_paid_with_signed_transaction": [
-      "tempo-charge#transaction-payload-typetransaction:table:d03f4c105eec",
-      "tempo-charge#transaction-payload-typetransaction:table:9c4206237825"
+      "tempo-charge#transaction-payload-typetransaction:table:5ce8c35f2347",
+      "tempo-charge#transaction-payload-typetransaction:table:5c50fb1cc7ee"
     ],
     "vectors/tempo-charge-client.json#push_only_paid_with_hash_and_attribution_memo": [
       "tempo-charge#hash-payload-typehash:table:69e245b2f256",

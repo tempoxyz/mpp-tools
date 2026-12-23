@@ -499,6 +499,36 @@ class MandatoryTests(unittest.TestCase):
             [r.text for r in self.extract_body(body)], ["Clients MUST send", "proof", "Servers MUST check."]
         )
 
+    def test_qualifier_links_invalidate_downstream_claims(self) -> None:
+        for qualifier in ('<xref target="terms2"/>', '<eref target="#terms2">terms</eref>'):
+            body = (
+                '<section anchor="use"><t>Clients MUST apply <xref target="limit"/>.</t></section>'
+                f'<section anchor="scope"><t>Subject to {qualifier}.</t>'
+                '<section anchor="limit"><t>One request.</t></section></section>'
+                '<section anchor="terms2"><t>{}</t></section>'
+            )
+            with self.subTest(qualifier=qualifier):
+                self.assertNotEqual(
+                    self.extract_body(body.format("one"))[0].key, self.extract_body(body.format("two"))[0].key
+                )
+
+    def test_legacy_rows_do_not_absorb_nested_cells(self) -> None:
+        body = (
+            "<texttable><ttcol>Field</ttcol><ttcol>Rule</ttcol>"
+            "<c>outer<texttable><ttcol>Nested</ttcol><c>proof REQUIRED</c></texttable></c>"
+            "<c>REQUIRED</c><c>memo</c><c>optional</c></texttable>"
+        )
+        self.assertCountEqual([r.text for r in self.extract_body(body)], ["outer | REQUIRED", "proof REQUIRED"])
+
+    def test_field_named_field_is_not_a_boolean_header(self) -> None:
+        for tag in ("td", "th"):
+            body = (
+                f"<table><tbody><tr><{tag}>Field</{tag}><td>REQUIRED</td></tr>"
+                "<tr><td>memo</td><td>optional</td></tr></tbody></table>"
+            )
+            with self.subTest(tag=tag):
+                self.assertEqual([r.text for r in self.extract_body(body)], ["Field | REQUIRED"])
+
     def test_transitive_links_include_cycles_and_their_exits(self) -> None:
         body = (
             '<section anchor="use"><t>Clients MUST use <xref target="policy"/>.</t></section>'
