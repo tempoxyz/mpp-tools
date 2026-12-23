@@ -218,6 +218,14 @@
       "comparison": "exact",
       "description": "Build the credential the SDK's client Tempo charge sends for a positive-amount challenge, as a fixed payer, against a local Tempo dev node the runner starts and names in rpcUrl. The runner compares its decoded view (type, source, chain ID, fee token, fee payer marker, TIP-20 calls, and whether it settled), not the raw bytes. An optional staged capability; it needs docker or TEMPO_RPC_URL."
     },
+    "tempo.charge.race_node": {
+      "category": "server",
+      "inputRef": "protocol.schema.json#/$defs/TempoChargeRaceNodeInput",
+      "successRef": "protocol.schema.json#/$defs/TempoChargeRaceNodeOutput",
+      "errorTypes": ["verification_error", "unsupported_operation"],
+      "comparison": "exact",
+      "description": "Present one Tempo charge credential, paid by the fixed payer on the local Tempo dev node at rpcUrl, to two instances of the SDK's server-side Tempo charge that share one in-memory store, at once or one after the other. scripts/charge_race.py requires one 200 with a receipt, one 402 and one payment. An optional capability; it needs docker or TEMPO_RPC_URL."
+    },
     "tempo.charge.http_node": {
       "category": "flow",
       "inputRef": "protocol.schema.json#/$defs/TempoChargeHttpNodeInput",
@@ -332,11 +340,11 @@
     },
     "tempo.session.top_up_node": {
       "category": "vector",
-      "inputRef": "protocol.schema.json#/$defs/SponsoredNodeInput",
+      "inputRef": "protocol.schema.json#/$defs/SessionTopUpNodeInput",
       "successRef": "protocol.schema.json#/$defs/SessionTopUpNodeOutput",
       "errorTypes": ["verification_error"],
       "comparison": "exact",
-      "description": "Open a channel on a loopback dev node, reject an unknown Challenge ID, then accept a valid top-up."
+      "description": "Open a channel on a loopback dev node, reject an unknown Challenge ID, then accept a valid top-up, or observe automatic SSE funding with stream=true."
     },
     "tempo.session.open_node": {
       "category": "vector",

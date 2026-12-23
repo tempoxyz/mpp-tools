@@ -177,6 +177,10 @@ gap-report:
 charge-lifecycle:
 	$(RUNNER_PYTHON) scripts/charge_lifecycle.py $(LIFECYCLE_ARGS)
 
+.PHONY: charge-race
+charge-race:
+	$(RUNNER_PYTHON) scripts/charge_race.py $(RACE_ARGS)
+
 # Credentials created and transactions broadcast by each client's real Tempo
 # charge, against a local Tempo dev node in docker (or TEMPO_RPC_URL).
 .PHONY: charge-effects
@@ -250,6 +254,7 @@ help:
 	@echo "  update-flow-golden  Regenerate flow golden results"
 	@echo "  gap-report       Report spec requirements vectors and flows cover (SPECS_PATH=../mpp-specs)"
 	@echo "  charge-lifecycle  Check HTTP charge exchanges (LIFECYCLE_ARGS='--seed 0 --max-examples 25')"
+	@echo "  charge-race      Present one Tempo charge credential to two servers sharing a store (docker; RACE_ARGS='--adapters python')"
 	@echo "  charge-effects   Count credentials and broadcasts of real Tempo charges (docker; EFFECTS_ARGS='--adapters python')"
 	@echo "  abnf-fuzz        Fuzz adapters with cases from the spec ABNF (SPECS_PATH=../mpp-specs, ABNF_FUZZ_ARGS='--seed 0 --cases 200')"
 	@echo "  test-<adapter>   Run vectors for one adapter: $(ADAPTERS)"

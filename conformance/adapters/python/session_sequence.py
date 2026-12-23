@@ -22,6 +22,21 @@ from mpp.store import MemoryStore
 from pydantic import ValidationError
 
 
+def _session_problem(response: Response) -> str:
+    if (
+        response.status != 402
+        or response.headers.get("payment-receipt") is not None
+        or (response.headers.get("content-type") or "").split(";")[0] != "application/problem+json"
+    ):
+        raise ValueError("Expected HTTP payment problem without a Receipt")
+    problem = json.loads(response.body)
+    if problem.get("status") != response.status or not all(
+        isinstance(problem.get(key), str) and problem[key].strip() for key in ("type", "title")
+    ):
+        raise ValueError("Expected Problem Details for the refused session action")
+    return problem["type"]
+
+
 def _high_s_twin(good: str) -> str:
     order = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141
     s, v = int(good[66:130], 16), int(good[130:], 16)
@@ -60,6 +75,7 @@ async def session_sequence(data: dict) -> dict:
 
         interleave = None
 
+        # pympp before the AtomicStore interface writes channels through compare_and_set.
         async def compare_and_set(self, key, expected, value):
             # Force a stale compare-and-set after the competing operation commits.
             if self.interleave is not None and key == channel_id.lower():
@@ -74,6 +90,29 @@ async def session_sequence(data: dict) -> dict:
             if self.lose_ack and committed and value is not None:
                 raise LostAck
             return committed
+
+        # pympp with mppx's AtomicStore interface writes channels through update.
+        if hasattr(MemoryStore, "update"):
+
+            async def update(self, key, fn):
+                # update is atomic, so the competing operation commits first and fn sees its write.
+                if self.interleave is not None and key == channel_id.lower():
+                    run, self.interleave = self.interleave, None
+                    await run()
+                wrote = False
+
+                def apply(current):
+                    nonlocal wrote
+                    change = fn(current)
+                    wrote = change.op == "set" and change.value is not None
+                    if self.fail_write and wrote:
+                        raise WriteFailure
+                    return change
+
+                result = await super().update(key, apply)
+                if self.lose_ack and wrote:
+                    raise LostAck
+                return result
 
     memory = SessionMemory()
     store = channel_store.from_store(memory)
@@ -135,7 +174,9 @@ async def session_sequence(data: dict) -> dict:
             committed["accepted"] = receipt.accepted_cumulative
 
         async def debit():
-            result = await channel_store.deduct_from_channel(store, channel_id, int(step["amount"]))
+            # Both operations must hit the same lowercase key in SessionMemory.
+            upper = "0x" + channel_id[2:].upper()
+            result = await channel_store.deduct_from_channel(store, upper, int(step["amount"]))
             committed["charged"] = result.ok and not result.replayed
 
         memory.interleave, outer = (voucher, debit) if step["action"] == "voucherDuringCharge" else (debit, voucher)
@@ -491,19 +532,7 @@ async def _invalid_payloads(escrow: str | None) -> str:
             if result.status != 402:
                 raise ValueError("Expected refusal")
             response = result.challenge
-            if (
-                response.status != 402
-                or response.headers.get("payment-receipt") is not None
-                or (response.headers.get("content-type") or "").split(";")[0] != "application/problem+json"
-            ):
-                raise ValueError("Expected HTTP payment problem")
-            problem = json.loads(response.body)
-            if (
-                problem.get("status") != 402
-                or problem.get("type") != "https://paymentauth.org/problems/invalid-payload"
-                or not isinstance(problem.get("title"), str)
-                or not problem["title"].strip()
-            ):
+            if _session_problem(response) != "https://paymentauth.org/problems/invalid-payload":
                 raise ValueError("Expected invalid payload problem")
             challenge = parse_www_authenticate(response.headers.get("www-authenticate") or "")
             if (
@@ -604,22 +633,28 @@ async def session_open(data: dict, key: str) -> dict:
 def _check_wire_payload(payload: dict, action: str, amount: str) -> None:
     """Require v2 wire fields before a successful route can mask missing values."""
 
-    def encoded(value):
-        return isinstance(value, str) and re.fullmatch(r"0x(?:[a-fA-F0-9]{2})+", value)
+    def encoded(value, *sizes: int) -> bool:
+        return (
+            isinstance(value, str)
+            and re.fullmatch(r"0x(?:[a-fA-F0-9]{2})+", value) is not None
+            and (not sizes or (len(value) - 2) // 2 in sizes)
+        )
 
-    if (
-        payload["action"] != action
-        or not re.fullmatch(r"0x[a-fA-F0-9]{64}", payload["channelId"])
-        or not isinstance(payload["descriptor"], dict)
-    ):
+    descriptor = payload["descriptor"]
+    if payload["action"] != action or not encoded(payload["channelId"], 32) or not isinstance(descriptor, dict):
         raise ValueError("Invalid v2 session identity")
+    for field in ("payer", "payee", "token", "operator", "authorizedSigner"):
+        if not encoded(descriptor.get(field), 20):
+            raise ValueError("Invalid descriptor address")
+    if not encoded(descriptor.get("salt"), 32) or not encoded(descriptor.get("expiringNonceHash"), 32):
+        raise ValueError("Invalid descriptor hash")
     if action in ("open", "topUp") and (payload["type"] != "transaction" or not encoded(payload["transaction"])):
         raise ValueError("Invalid session transaction")
     if action == "topUp":
         if payload["additionalDeposit"] != amount:
             raise ValueError("Unexpected top-up amount")
-    elif payload["cumulativeAmount"] != amount or not encoded(payload["signature"]):
-        raise ValueError("Unexpected voucher amount or missing signature")
+    elif payload["cumulativeAmount"] != amount or not encoded(payload["signature"], 64, 65):
+        raise ValueError("Unexpected voucher amount or invalid signature")
 
 
 def _altered_channels(payload: dict) -> list[dict]:
@@ -640,7 +675,8 @@ def _altered_channels(payload: dict) -> list[dict]:
 @asynccontextmanager
 async def _funded_session(data: dict, key: str, *, check_open: bool = False):
     async with _dev_session(data, key) as (buyer, client, url):
-        recipient = TempoAccount(Account.create())
+        payee = Account.create()
+        recipient = TempoAccount(payee)
         method = server_session(
             account=recipient,
             recipient=recipient.address,
@@ -672,12 +708,9 @@ async def _funded_session(data: dict, key: str, *, check_open: bool = False):
         if check_open:
             for mutation in _altered_channels(payload):
                 refused = await route(request(replace(decoded, payload=mutation).to_authorization()))
-                if (
-                    refused.status != 402
-                    or refused.challenge.status != 402
-                    or "Payment-Receipt" in refused.challenge.headers
-                ):
-                    raise ValueError("Expected open refusal without a Receipt")
+                if refused.status != 402:
+                    raise ValueError("Expected session refusal")
+                _session_problem(refused.challenge)
                 state = await _chain.get_channel_state(url, payload["channelId"], client=client)
                 if state.deposit != 0:
                     raise ValueError("Refused open funded the channel")
@@ -723,11 +756,66 @@ async def _funded_session(data: dict, key: str, *, check_open: bool = False):
                 or snapshot["requiredCumulative"] != "17"
             ):
                 raise ValueError("Unexpected recovery terms or snapshot")
+
+            opened = protocol.ChannelDescriptor.from_wire(payload["descriptor"])
+            chain = await _chain.get_channel(url, opened, client=client)
+            signer = chain.descriptor.authorized_signer
+            if signer == "0x" + "00" * 20:
+                signer = chain.descriptor.payer
+            if chain.state.deposit != 100 or signer.lower() != Account.from_key(key).address.lower():
+                raise ValueError("Unexpected on-chain voucher signer")
+
+            async def voucher(amount: str, offer: Challenge):
+                context = SessionContext(
+                    action="voucher",
+                    channel_id=payload["channelId"],
+                    descriptor=opened,
+                    cumulative_amount_raw=amount,
+                )
+                signed = await buyer.create_credential(CredentialParams(challenge=offer, context=context))
+                _check_wire_payload(Credential.from_authorization(signed).payload, "voucher", amount)
+                return signed
+
+            offer = await challenge()
+            signed = await voucher("50", offer)
+            good = Credential.from_authorization(signed)
+            # Keep the descriptor and amount fixed. The payee cannot sign for the payer.
+            signature = _voucher.sign_voucher(
+                payee, channel_id=payload["channelId"], cumulative_amount=50, chain_id=1337
+            )
+            wrong = replace(good, payload={**good.payload, "signature": signature})
+            refused = await route(request(wrong.to_authorization()))
+            if refused.status != 402:
+                raise ValueError("Expected wrong signer rejection")
+            _session_problem(refused.challenge)
+            paid = await route(request(signed))
+            if paid.status != 200:
+                raise ValueError("Expected voucher acceptance")
+            reply = paid.with_receipt(Response(body=b"paid content"))
+            current = protocol.deserialize_session_receipt(reply.headers["Payment-Receipt"])
+            if (
+                reply.status != 200
+                or current.status != "success"
+                or current.channel_id != payload["channelId"]
+                or current.challenge_id != offer.id
+                or current.accepted_cumulative != "50"
+                or current.spent != "20"
+                or current.units != 2
+            ):
+                raise ValueError("Unexpected voucher receipt")
+            # 49 still covers another item. Reject it because it is below 50.
+            stale = await route(request(await voucher("49", await challenge())))
+            if stale.status != 402:
+                raise ValueError("Expected stale voucher rejection")
+            _session_problem(stale.challenge)
         yield buyer, client, url, payload, route, request, challenge, first
 
 
 async def session_top_up(data: dict, key: str) -> dict:
     """Check the top-up management response and read back each deposit on the dev chain."""
+    import rlp
+    from eth_utils import keccak
+
     async with _funded_session(data, key) as (buyer, client, url, payload, route, request, challenge, first):
         cid = payload["channelId"]
 
@@ -752,30 +840,44 @@ async def session_top_up(data: dict, key: str) -> dict:
         # Keep the signed transaction fixed, then retry the original after all refusals.
         for mutation in _altered_channels(decoded.payload):
             refused = await route(request(replace(decoded, payload=mutation).to_authorization()))
-            if (
-                refused.status != 402
-                or refused.challenge.status != 402
-                or "Payment-Receipt" in refused.challenge.headers
-            ):
-                raise ValueError("Expected top-up refusal without a Receipt")
+            if refused.status != 402:
+                raise ValueError("Expected session refusal")
+            _session_problem(refused.challenge)
             if await deposit() != deposits[0]:
                 raise ValueError("Refused top-up changed the deposit")
         unknown = replace(decoded, challenge=replace(decoded.challenge, id="unknown")).to_authorization()
         refusal = await route(request(unknown))
-        if refusal.status != 402 or refusal.challenge.status != 402 or "Payment-Receipt" in refusal.challenge.headers:
-            raise ValueError("Expected HTTP refusal without receipt")
+        if refusal.status != 402:
+            raise ValueError("Expected session refusal")
+        _session_problem(refusal.challenge)
         replacement = parse_www_authenticate(refusal.challenge.headers["www-authenticate"])
         deposits.append(await deposit())
         result = await route(request(top))
         if result.status != 200:
             raise ValueError("Expected top-up acceptance")
         response = result.with_receipt(Response(body="protected content"))
-        if response.body:
-            raise ValueError("Unexpected content on a management response")
+        if response.status != 204 or response.body:
+            raise ValueError("Expected an empty top-up response")
         receipt = protocol.deserialize_session_receipt(response.headers["Payment-Receipt"])
         if receipt.status != "success" or receipt.channel_id != cid or receipt.challenge_id != fresh.id:
             raise ValueError("Unexpected top-up receipt")
         deposits.append(await deposit())
+        # Look up the exact bytes from each Credential, not a server-provided transaction ID.
+        for wire in (payload, decoded.payload):
+            raw = bytes.fromhex(wire["transaction"].removeprefix("0x"))
+            fields = rlp.decode(raw[1:])
+            tx_hash = "0x" + keccak(raw).hex()
+            mined = await _chain._rpc(url, "eth_getTransactionReceipt", [tx_hash], client)
+            if (
+                raw[0] != 0x76
+                or "0x" + fields[10].hex() != first.request["currency"]
+                or fields[11] != b""
+                or mined["status"] != "0x1"
+                or mined["transactionHash"] != tx_hash
+                or mined["from"].lower() != Account.from_key(key).address.lower()
+                or int(mined["gasUsed"], 16) * int(mined["effectiveGasPrice"], 16) <= 0
+            ):
+                raise ValueError("Expected the client-paid transaction to execute unchanged")
         # Inspect a new sponsored offer locally. Never submit its signed envelope.
         offer = await challenge()
         offer.request["methodDetails"]["feePayer"] = True
@@ -1068,12 +1170,9 @@ async def session_access(data: dict, key: str) -> dict:
             raise ValueError("Wrong close channel")
         for mutation in _altered_channels(decoded.payload):
             refused = await route(request(replace(decoded, payload=mutation).to_authorization()))
-            if (
-                refused.status != 402
-                or refused.challenge.status != 402
-                or "Payment-Receipt" in refused.challenge.headers
-            ):
-                raise ValueError("Expected close refusal without a Receipt")
+            if refused.status != 402:
+                raise ValueError("Expected session refusal")
+            _session_problem(refused.challenge)
             if await _chain.get_channel_state(url, cid, client=client) != active:
                 raise ValueError("Refused close changed the channel")
         accepted = await route(request(close))
