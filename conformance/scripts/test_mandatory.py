@@ -438,6 +438,14 @@ class MandatoryTests(unittest.TestCase):
             rules = self.extract_body(body)
             self.assertEqual([r.text for r in rules if "REQUIRED" in r.keywords], ["id | yes"])
 
+    def test_unmarked_caption_with_code_booleans(self) -> None:
+        body = (
+            "<table><tbody><tr><td>Field</td><td>REQUIRED</td></tr>"
+            "<tr><td>proof</td><td><tt>yes</tt></td></tr>"
+            "<tr><td>memo</td><td><tt>no</tt></td></tr></tbody></table>"
+        )
+        self.assertEqual([r.text for r in self.extract_body(body)], ["proof | `yes`"])
+
     def test_body_caption_uses_logical_columns(self) -> None:
         for caption, field, expected in (
             ('<td colspan="2">Field</td><td>REQUIRED</td>', "<td>proof</td><td>string</td>", "proof | string | yes"),

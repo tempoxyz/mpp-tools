@@ -869,6 +869,11 @@ def requirements_from_xml(
     def count_table(table: ET.Element, section: str) -> int:
         """Keep field names from code spans in the key but ignore keywords inside code."""
 
+        def presence_value(cell: ET.Element) -> str:
+            # Inline code changes presentation, not a yes/no value.
+            # Keep the original markup in the row text and identity.
+            return normalize(read_cell(cell)[0].replace("`", "")).casefold()
+
         def presence_label(cell: ET.Element) -> bool:
             return normalize(read_cell(cell)[1]).rstrip("?: ").strip() == "REQUIRED"
 
@@ -912,8 +917,7 @@ def requirements_from_xml(
                     starts = column_starts(physical_rows)
                     overlaps = interval_lookup(bounds(cell) for cell in captions)
                     boolean_answers = any(
-                        overlaps(*bounds(cell))
-                        and normalize(read_cell(cell)[1]).casefold() in {"yes", "no", "true", "false"}
+                        overlaps(*bounds(cell)) and presence_value(cell) in {"yes", "no", "true", "false"}
                         for row in rows
                         if row is not first
                         for cell in row
@@ -939,11 +943,6 @@ def requirements_from_xml(
             if candidates:
                 positive_tokens = {"yes", "true", "required", "mandatory"}
                 presence = positive_tokens | {"no", "false", "optional"}
-
-                def presence_value(cell: ET.Element) -> str:
-                    # Inline code changes presentation, not a yes/no value.
-                    # Keep the original markup in the row text and identity.
-                    return normalize(read_cell(cell)[0].replace("`", "")).casefold()
 
                 if table.tag == "texttable":
                     starts = {cell: index for row in rows for index, cell in enumerate(row)}
@@ -2417,12 +2416,14 @@ def answering_case(
         offset = flow_case.redirect_to_port_offset
         if offset and offset != 1:
             return None
-        # With the server's HTTP base, WHATWG resolves "http:/path" and
-        # "http:path" on the same listener. A scheme alone does not prove
-        # that the runner stopped before reaching an adapter.
-        if split.scheme == "http" and not split.netloc and uncertain is not None:
-            uncertain.append("cannot determine adapter participation for this redirect")
-        if cases_by_path is None or split.scheme or split.netloc:
+        # A scheme or authority cannot establish that no adapter ran:
+        # "http:path" resolves against the base and the server can rewrite
+        # an absolute loopback URL to its dynamically bound second port.
+        if split.scheme or split.netloc:
+            if uncertain is not None:
+                uncertain.append("cannot determine adapter participation for this redirect")
+            return None
+        if cases_by_path is None:
             return None
         # compliance-server.ts resolves the target with WHATWG new URL, which differs from
         # urljoin on some inputs: "///x" is another host, "\\" counts as "/", empty

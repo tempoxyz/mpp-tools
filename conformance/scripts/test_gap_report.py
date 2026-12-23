@@ -503,17 +503,25 @@ class ReportTests(unittest.TestCase):
     def test_unmodeled_redirect_is_not_reference_server_evidence(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             flows = Path(directory) / "flows.json"
-            cases = [
+            cases: list[dict[str, object]] = [
                 {"name": "start", "path": "/start", "redirect_to": "/via", "requirements": ["req-core-001"]},
                 {"name": "via", "path": "/via", "redirect_to": "/a%20b"},
                 {"name": "landing", "path": "/a%20b"},
             ]
             vectors = Path(directory) / "vectors"
             vectors.mkdir()
-            for target in ("/a%20b", "http:/landing", "http:landing"):
+            for target in (
+                "/a%20b",
+                "http:/landing",
+                "http:landing",
+                "http://127.0.0.1/landing",
+                "//localhost/landing",
+            ):
                 with self.subTest(target=target):
                     cases[1]["redirect_to"] = target
-                    cases[2]["path"] = "/a%20b" if target.startswith("/") else "/landing"
+                    if "//" in target:
+                        cases[1]["redirect_to_port_offset"] = 1
+                    cases[2]["path"] = "/a%20b" if target == "/a%20b" else "/landing"
                     flows.write_text(json.dumps({"version": "1.0.0", "cases": cases}), encoding="utf-8")
                     (claim,) = load_claims(vectors, flows)
                     self.assertIn("redirect", claim.runner_error or "")
