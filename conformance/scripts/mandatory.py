@@ -519,13 +519,24 @@ def rule_context(
                             value,
                         )
                         alternate = re.search(r"(?<!\bnot)\s(?:yes|true|required|mandatory) (?:for|when|if) ", value)
+                        # Restore a quoted answer only at a branch boundary, not
+                        # in an explanation such as "no (e.g., `yes`)".
+                        coded_branch = re.search(
+                            r"(?:[;/]|\b(?:but|or|and|otherwise)\b)\s*`(?:yes|true|required|mandatory)`(?:$|\s+(?:for|when|if)\b)",
+                            read_cell(cell)[0],
+                            re.I,
+                        )
                         exception = re.search(r"\b(?:unless|except)\b", value)
                         # Distinct paragraphs can supply opposite branches without punctuation.
                         positive_paragraph = any(
                             re.match(r"^(yes|true|required|mandatory)\b", presence_value(part))
                             for part in paragraphs[1:]
                         )
-                        value = "yes" if exception or later_positive or alternate or positive_paragraph else match[1]
+                        value = (
+                            "yes"
+                            if exception or later_positive or alternate or coded_branch or positive_paragraph
+                            else match[1]
+                        )
                     if value in presence:
                         values.append(bounds(cell))
                         if value in positive_tokens:

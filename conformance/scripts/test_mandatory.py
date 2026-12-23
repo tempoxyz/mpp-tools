@@ -803,6 +803,18 @@ class MandatoryTests(unittest.TestCase):
                     [["first", "yes"], ["second", "yes"]],
                 )
 
+    def test_code_answer_in_conditional_branch(self) -> None:
+        for answer in ("yes", "true", "required", "mandatory"):
+            with self.subTest(answer=answer):
+                body = (
+                    "<table><thead><tr><th>Field</th><th>REQUIRED</th></tr></thead>"
+                    f"<tbody><tr><td>proof</td><td>No for guests; <tt>{answer}</tt> for members</td></tr>"
+                    "<tr><td>memo</td><td>no</td></tr></tbody></table>"
+                )
+                self.assertEqual(
+                    [r.text for r in self.extract_body(body)], [f"proof | No for guests; `{answer}` for members"]
+                )
+
     def test_negative_presence_does_not_reintroduce_required(self) -> None:
         for value in (
             "NOT REQUIRED",
