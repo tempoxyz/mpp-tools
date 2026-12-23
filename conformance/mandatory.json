@@ -147,6 +147,7 @@
       "tempo-session#channel-state:f2faf254"
     ],
     "vectors/tempo-session-top-up.json#top_up_once": [
+      "tempo-session#topup-verification:dd65de9b",
       "tempo-session#channel-descriptor:8ac63671",
       "tempo-session#topup:0dc6b5d4",
       "tempo-session#client-requirements:63fd8bff",
@@ -440,6 +441,7 @@
       "tempo-session#contract-functions:237cb5f2"
     ],
     "vectors/tempo-session-top-up.json#server_funded_fees": [
+      "tempo-session#topup-verification:dd65de9b",
       "tempo-session#server-requirements:183826de",
       "tempo-session#server-requirements:f0611db0"
     ],
