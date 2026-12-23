@@ -90,7 +90,12 @@
       "tempo-session#per-request-processing:a902c3ae",
       "tempo-session#crash-safety:9b12570b",
       "tempo-session#crash-safety:e55f1c76",
-      "tempo-session#cost-calculation:46e3e826"
+      "tempo-session#cost-calculation:46e3e826",
+      "tempo-session#server-accounting:70e3095d",
+      "tempo-session#accounting-state:6f55c126"
+    ],
+    "vectors/tempo-session.json#snapshot_final_unit": [
+      "tempo-session#session-snapshot:f6031b68"
     ]
   }
 }

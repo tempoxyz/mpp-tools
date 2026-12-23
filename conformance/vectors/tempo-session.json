@@ -2203,6 +2203,99 @@
           ]
         }
       }
+    },
+    {
+      "name": "snapshot_final_unit",
+      "description": "Refuse inconsistent channel identity before RPC or signing, then recover the last available unit of a 28-digit deposit.",
+      "tags": [
+        "tempo",
+        "session"
+      ],
+      "adapters": [
+        "typescript",
+        "python"
+      ],
+      "input": {
+        "deposit": "9999999999999999999999999999",
+        "steps": [
+          {
+            "action": "voucher",
+            "amount": "9999999999999999999999999998"
+          },
+          {
+            "action": "charge",
+            "amount": "9999999999999999999999999998"
+          },
+          {
+            "action": "recover",
+            "change": "channelId"
+          },
+          {
+            "action": "recover",
+            "change": "salt"
+          },
+          {
+            "action": "recover",
+            "change": "chainId"
+          },
+          {
+            "action": "recover",
+            "change": "escrow"
+          },
+          {
+            "action": "recover"
+          }
+        ]
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "results": [
+            {
+              "outcome": "accepted:9999999999999999999999999998",
+              "highest": "9999999999999999999999999998",
+              "spent": "0",
+              "units": 0
+            },
+            {
+              "outcome": "charged:1",
+              "highest": "9999999999999999999999999998",
+              "spent": "9999999999999999999999999998",
+              "units": 1
+            },
+            {
+              "outcome": "refused",
+              "highest": "9999999999999999999999999998",
+              "spent": "9999999999999999999999999998",
+              "units": 1
+            },
+            {
+              "outcome": "refused",
+              "highest": "9999999999999999999999999998",
+              "spent": "9999999999999999999999999998",
+              "units": 1
+            },
+            {
+              "outcome": "refused",
+              "highest": "9999999999999999999999999998",
+              "spent": "9999999999999999999999999998",
+              "units": 1
+            },
+            {
+              "outcome": "refused",
+              "highest": "9999999999999999999999999998",
+              "spent": "9999999999999999999999999998",
+              "units": 1
+            },
+            {
+              "outcome": "recovered:9999999999999999999999999999",
+              "highest": "9999999999999999999999999998",
+              "spent": "9999999999999999999999999998",
+              "units": 1
+            }
+          ]
+        }
+      }
     }
   ]
 }
