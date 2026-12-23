@@ -1,14 +1,14 @@
 {
   "vectors": {
     "vectors/authorization.json#basic_credential": [
-      "core#credential-header:table:7f7d7ab5f677",
-      "core#credential-header:table:e3e3cb59ad5d"
+      "core#credential-header:table:3e8ee8cbf6b6",
+      "core#credential-header:table:783454d73271"
     ],
     "vectors/authorization.json#error_missing_challenge": [
-      "core#credential-header:table:7f7d7ab5f677"
+      "core#credential-header:table:3e8ee8cbf6b6"
     ],
     "vectors/authorization.json#error_missing_payload": [
-      "core#credential-header:table:e3e3cb59ad5d"
+      "core#credential-header:table:783454d73271"
     ],
     "vectors/tempo-session-settle.json#settle_signature_controls": [
       "tempo-session#signature-verification:05d68970",
@@ -222,7 +222,7 @@
       "tempo-session#cooperative-close:612c7379",
       "tempo-session#cooperative-close:af669f67",
       "tempo-session#channel-descriptor:f23a0b88",
-      "tempo-session#payload-actions:table:439ecde6aa09",
+      "tempo-session#payload-actions:table:a74ac1336032",
       "tempo-session#open-payload:table:9d29f050db96",
       "tempo-session#open-payload:table:3d8acbdcf2da",
       "tempo-session#open-payload:table:e0b16b22236a",

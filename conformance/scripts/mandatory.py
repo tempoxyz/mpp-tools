@@ -313,6 +313,12 @@ def rule_context(
     # Renderer line markers locate sections, not individual tables.
     source = gap.SourceLines((specs / relative).read_text(encoding="utf-8")) if specs else None
 
+    @cache
+    def table_group(parent: ET.Element) -> str:
+        # A field can delegate to a sibling table on either side without an explicit link.
+        tables = [markup(item) for item in parent if item.tag in gap.TABLE_TAGS]
+        return hashlib.sha256("".join(tables).encode()).hexdigest() if len(tables) > 1 else ""
+
     def count_table(table: ET.Element, section: str, pi_line: int) -> int:
         """Only field tables carry mandatory rows in the six drafts."""
         headers = table.findall("ttcol")
@@ -344,7 +350,7 @@ def rule_context(
                 if presence or MANDATORY.intersection(gap.keywords_in(prose)):
                     raise error
             return 0
-        context = block_context(table)
+        context = block_context(table) + table_group(parents[table])
         count = 0
         for position, start in enumerate(range(0, len(cells), 4), 1):
             elements = cells[start : start + 4]
