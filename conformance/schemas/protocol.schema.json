@@ -1191,7 +1191,8 @@
     },
     "SessionTopUpNodeInput": {
       "type": "object", "required": ["rpcUrl"], "additionalProperties": false,
-      "properties": { "rpcUrl": { "type": "string" }, "stream": { "type": "boolean" } }
+      "properties": { "rpcUrl": { "type": "string" }, "stream": { "type": "boolean" }, "feePayer": { "type": "boolean" } },
+      "not": { "required": ["stream", "feePayer"], "properties": { "stream": { "const": true }, "feePayer": { "const": true } } }
     },
     "SessionTopUpNodeOutput": {
       "oneOf": [
