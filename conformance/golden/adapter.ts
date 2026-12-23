@@ -2346,7 +2346,7 @@ async function runAdapterRequest(request: { op: string; input: unknown }): Promi
 	if (request.op === 'tempo.session.top_up_node') {
 		try {
 			const { sessionTopUp } = await import('./session.ts')
-			return adapterSuccess(await sessionTopUp(request.input as { rpcUrl: string }, tempoClientPrivateKey))
+			return adapterSuccess(await sessionTopUp(request.input as Parameters<typeof sessionTopUp>[0], tempoClientPrivateKey))
 		} catch {
 			return adapterError('Cannot verify session top-up', 'verification_error')
 		}

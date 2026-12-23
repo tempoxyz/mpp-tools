@@ -434,7 +434,7 @@ Optional local node vectors:
 |---|---|---|
 | `tempo.session.access_node` | loopback `rpcUrl` on chain 1337 | simulated settle, close, top-up and close-request outcomes for payer, payee and unrelated caller, with no operator; withdrawals before, at and after the close deadline using per-call time overrides |
 | `tempo.session.settle_node` | loopback `rpcUrl` on chain 1337, optional `action` (`settle` by default or `close`) | simulated outcomes for the valid voucher, high-s twin, other signer, other chain and other contract; then payer and delegate with a zero signer and with the delegate authorized |
-| `tempo.session.top_up_node` | loopback `rpcUrl` on chain 1337 | deposits after opening, refusal and top-up; management status, replacement Challenge freshness and sponsored top-up sender matches (canonical, wrong domain, absent placeholder, nonempty fee token); deposit after cancelling a pending close with a separate top-up |
+| `tempo.session.top_up_node` | loopback `rpcUrl` on chain 1337 | deposits after opening, refusal and top-up; management status, replacement Challenge freshness and sponsored top-up sender matches (canonical, wrong domain, absent placeholder, nonempty fee token); deposit after cancelling a pending close with a separate top-up. With `stream: true` (TypeScript), return the ordered session actions, SSE items and final receipt totals instead. |
 | `tempo.session.open_node` | loopback `rpcUrl` on chain 1337, optional operator and feePayer | descriptor and signed open call operators, channel ID binding and fee token, without broadcast |
 | `tempo.charge.sponsored_node` | runner-supplied loopback `rpcUrl` on chain 1337 | `refused` and `rounds` with sponsor match, transfer count and amounts in recipient order |
 

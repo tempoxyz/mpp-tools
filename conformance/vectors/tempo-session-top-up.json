@@ -32,6 +32,17 @@
           "freshChallenge": true
         }
       }
+    },
+    {
+      "name": "stream_crosses_deposit",
+      "description": "Deliver three 10-unit items. Voucher directly at the 20-unit deposit, then top up before authorizing 30. Check the final accepted amount, spend and item count.",
+      "tags": ["tempo", "session", "sse"],
+      "adapters": ["typescript"],
+      "input": { "stream": true },
+      "expected": {
+        "ok": true,
+        "value": ["open:10", "first", "deposit:20", "voucher:20", "second", "topUp:10", "deposit:30", "voucher:30", "third", "receipt:30:30:3"]
+      }
     }
   ]
 }

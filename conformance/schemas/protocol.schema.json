@@ -1146,7 +1146,17 @@
       "type": "array", "minItems": 9, "maxItems": 9,
       "items": { "enum": ["accepted", "invalidSignature"] }
     },
+    "SessionTopUpNodeInput": {
+      "type": "object", "required": ["rpcUrl"], "additionalProperties": false,
+      "properties": { "rpcUrl": { "type": "string" }, "stream": { "type": "boolean" } }
+    },
     "SessionTopUpNodeOutput": {
+      "oneOf": [
+        { "$ref": "#/$defs/SessionManualTopUpOutput" },
+        { "type": "array", "items": { "type": "string" } }
+      ]
+    },
+    "SessionManualTopUpOutput": {
       "type": "object", "required": ["deposits", "status", "freshChallenge", "senderMatches", "reopenedDeposit"], "additionalProperties": false,
       "properties": {
         "deposits": { "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "string" } },
