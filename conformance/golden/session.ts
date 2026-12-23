@@ -323,7 +323,9 @@ async function runSequence(input: SequenceInput, memory: Store.AtomicStore,
 				const saved = await readCommitted!(channelId)
 				const proof = saved?.highestVoucher
 				if (!proof || proof.channelId !== channelId || BigInt(proof.cumulativeAmount) !== amount ||
-					saved.highestVoucherAmount !== amount || saved.spent !== spent || saved.units !== units)
+					saved.highestVoucherAmount !== amount || saved.spent !== spent || saved.units !== units ||
+					saved.channelId !== channelId || saved.deposit !== deposit ||
+					saved.settledOnChain !== 0n || saved.closeRequestedAt !== 0n)
 					throw new Error('Unexpected persisted stream state')
 				const digest = hashTypedData({
 					domain: Voucher.getVoucherDomain(escrowContract, chainId), types: Voucher.voucherTypes,
