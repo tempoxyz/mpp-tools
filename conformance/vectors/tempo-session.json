@@ -2159,6 +2159,50 @@
           ]
         }
       }
+    },
+    {
+      "name": "stream_persist_before_delivery",
+      "description": "Read the signed voucher and debit from a fresh SQLite connection before delivery of each item, including after a pause.",
+      "tags": [
+        "tempo",
+        "session"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "deposit": "18014398509481986",
+        "steps": [
+          {
+            "action": "voucher",
+            "amount": "9007199254740993"
+          },
+          {
+            "action": "stream",
+            "amount": "9007199254740993"
+          }
+        ],
+        "delegated": true
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "results": [
+            {
+              "outcome": "accepted:9007199254740993",
+              "highest": "9007199254740993",
+              "spent": "0",
+              "units": 0
+            },
+            {
+              "outcome": "first;need:9007199254740993:18014398509481986;second;receipt:18014398509481986:2",
+              "highest": "18014398509481986",
+              "spent": "18014398509481986",
+              "units": 2
+            }
+          ]
+        }
+      }
     }
   ]
 }
