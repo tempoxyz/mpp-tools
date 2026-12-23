@@ -467,7 +467,10 @@ For session top-ups, use a local dev node to open with 100 base units.
 Answer a new Challenge with a top-up of 17. Change only the echoed Challenge
 ID and require an HTTP 402 with a fresh Challenge, no Receipt and no change
 in deposit. Retry the original Credential. Check the 204 Receipt references
-the channel and Challenge and the response has no content.
+the channel and Challenge and the response has no content. For TypeScript,
+trace the server's escrow read after broadcast separately from the control
+client. The active server record must retain a deposit of 100 after refusal
+and show 117 after acceptance, with 10 spent and nothing settled throughout.
 
 For session opens, compare the operator in the descriptor and the second
 ABI word of the signed open call. The two must match the requested operator
