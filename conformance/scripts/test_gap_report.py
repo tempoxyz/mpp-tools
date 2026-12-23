@@ -3002,6 +3002,19 @@ class PairClaimTests(unittest.TestCase):
         # One client operation short: pair_runner does not pick it as a client.
         self.assertFalse(claim_applies(client, "go", PAIR_CLIENT[:-1]))
 
+    def test_expected_exception_can_skip_a_later_claimed_step(self) -> None:
+        scenario = pair_scenario(
+            expectedFailures=[
+                {"client": "go", "server": "*", "steps": ["unpaid"], "reason": "stops before pay"},
+                {"client": "rust", "server": "*", "steps": ["unpaid"], "fields": ["body"], "reason": "still pays"},
+            ],
+            requirements={"client": [{"ids": ["req-core-036"], "steps": ["pay"]}]},
+        )
+        (claim,) = pair_claims([scenario])
+        self.assertFalse(claim_applies(claim, "go", PAIR_CLIENT))
+        self.assertTrue(claim_applies(claim, "rust", PAIR_CLIENT))
+        self.assertTrue(claim_applies(claim, "python", PAIR_CLIENT))
+
     def test_expected_failure_excludes_only_the_adapter_on_its_side(self) -> None:
         scenario = pair_scenario(
             expectedFailures=[

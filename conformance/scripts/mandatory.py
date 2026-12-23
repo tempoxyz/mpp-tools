@@ -538,13 +538,9 @@ def rule_context(
                         covered.append((left, right))
                 for cell, (left, right) in other.items():
                     index = bisect_right(covered, left, key=lambda span: span[0]) - 1
-                    # A field's condition can share a cell with the notes column.
+                    # A field's answer can share a cell with the notes column.
                     # A full-width divider has no separate field to qualify.
-                    if (index >= 0 and right <= covered[index][1]) or (
-                        left > 0
-                        and overlaps_label(left, right)
-                        and re.search(r"\b(if|when|unless|except|only|for)\b", presence_value(cell))
-                    ):
+                    if (index >= 0 and right <= covered[index][1]) or (left > 0 and overlaps_label(left, right)):
                         affirmative.add(cell)
         heading_prose = " ".join(read_cell(cell)[1] for cell in headings if cell not in labels)
         # A heading can be much longer than the rows it qualifies. Only

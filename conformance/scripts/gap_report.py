@@ -1481,14 +1481,19 @@ def load_pair_claims(scenarios_path: Path = PAIR_SCENARIOS_PATH, snapshots_path:
             ("client", claimed.client),
             ("server", claimed.server),
         )
+        positions = {step.name: index for index, step in enumerate(scenario.steps)}
         for side, entries in sides:
             for entry in entries or []:
                 covering: tuple[PairExpectedFailure, ...] = ()
                 if not scenario_error:
+                    # Only a whole-step exception can stop the runner before
+                    # the last snapshot this claim needs. Field differences cannot.
+                    last = max(positions[step] for step in entry.steps)
                     covering = tuple(
                         failure
                         for failure in scenario.expected_failures or []
-                        if set(failure.steps) & set(entry.steps) and fields_overlap(entry.fields, failure.fields)
+                        if (failure.fields is None and any(positions[step] <= last for step in failure.steps))
+                        or (set(failure.steps) & set(entry.steps) and fields_overlap(entry.fields, failure.fields))
                     )
                 claims.append(
                     Claim(

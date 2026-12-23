@@ -638,10 +638,15 @@ class MandatoryTests(unittest.TestCase):
                 f"<table><thead><tr><th>Field</th>{headers}</tr></thead><tbody>"
                 '<tr><td>amount</td><td colspan="2">yes</td></tr>'
                 '<tr><td>note</td><td colspan="2">no</td></tr>'
+                '<tr><td>token</td><td colspan="2">Always</td></tr>'
+                '<tr><td>signature</td><td colspan="2">In all requests</td></tr>'
                 '<tr><td>proof</td><td colspan="2">only if signed</td></tr>'
                 "<tr><td>extra</td><td>no</td><td>no</td></tr></tbody></table>"
             )
-            self.assertEqual([r.text for r in self.extract_body(body)], ["amount | yes", "proof | only if signed"])
+            self.assertEqual(
+                [r.text for r in self.extract_body(body)],
+                ["amount | yes", "token | Always", "signature | In all requests", "proof | only if signed"],
+            )
 
     def test_rows_inherit_heading_and_span_keywords(self) -> None:
         body = (
