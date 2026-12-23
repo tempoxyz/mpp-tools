@@ -128,6 +128,7 @@ class MandatoryTests(unittest.TestCase):
     def test_unsupported_tables_stop_at_the_source(self) -> None:
         for old, new in (
             ("Field", "Role"),
+            ("<texttable>", '<texttable title="Clients MUST sign">'),
             ("<ttcol>Field", "Clients MUST sign<ttcol>Field"),
             ("</c></texttable>", "</c>Clients MUST sign</texttable>"),
             ("Required", "Presence"),
@@ -140,6 +141,18 @@ class MandatoryTests(unittest.TestCase):
         ):
             with self.subTest(new=new), self.assertRaisesRegex(ValueError, "line 42: unsupported mandatory table"):
                 self.extract_body("<?line 42?>" + self.TABLE.replace(old, new))
+
+    def test_changed_presence_column_is_not_a_reference_table(self) -> None:
+        table = self.TABLE.replace("Required", "Required?").replace("Yes", "Required for v2")
+        with self.assertRaisesRegex(ValueError, "unsupported mandatory table"):
+            self.extract_body(table)
+
+    def test_link_to_list_depends_on_its_field_table(self) -> None:
+        body = (
+            '<t>Clients MUST use <xref target="fields"/>.</t></section><section anchor="details">'
+            '<t><list anchor="fields"><t>Use the fields below.</t></list></t>' + self.TABLE
+        )
+        self.assertNotEqual(self.extract_body(body)[0].key, self.extract_body(body.replace("proof", "id"))[0].key)
 
     def test_table_change_rejects_old_ledger_key(self) -> None:
         body = self.TABLE

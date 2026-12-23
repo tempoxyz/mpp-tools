@@ -322,6 +322,7 @@ def rule_context(
         cells = table.findall("c")
         if (
             table.tag != "texttable"
+            or table.get("title")
             or not headers
             or not cells
             or len(cells) % len(headers)
@@ -333,14 +334,13 @@ def rule_context(
             raise error
         if names != RULE_COLUMNS:
             # Ignore reference tables only when there is no mandatory language or presence marker.
+            if any(re.search(r"\brequired\b", name, re.I) for name in names):
+                raise error
             for cell in table:
                 text, prose = gap.inline_text(cell)
-                if MANDATORY.intersection(gap.keywords_in(prose)) or gap.normalize(text).lower() in {
-                    "required",
-                    "yes",
-                    "no",
-                    "m",
-                }:
+                if MANDATORY.intersection(gap.keywords_in(prose)) or re.match(
+                    r"^(?:required$|yes$|no$|m$)", gap.normalize(text), re.I
+                ):
                     raise error
             return 0
         context = block_context(table)
@@ -400,7 +400,7 @@ def rule_context(
     # table. Include the same enclosing scope as a direct prose rule.
     for name in set_of_targets:
         item = anchors[name]
-        if item.tag in gap.RULE_TAGS:
+        if item.tag in gap.BLOCK_TAGS:
             anchors[name] = prose_scope(item)
     content = {
         name: markup(item) if item.tag in ("reference", "referencegroup") else block_context(item)
