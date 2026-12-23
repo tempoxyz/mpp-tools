@@ -6,7 +6,8 @@
       "challenge",
       "authorize:100",
       "token:100:usd",
-      "retry"
+      "retry",
+      "settle"
     ]
   }
 }

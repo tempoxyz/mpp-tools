@@ -1,14 +1,14 @@
 {
   "version": "1.0.0",
-  "spec_ref": "draft-tempo-session-00: Access Control",
-  "description": "Simulate calls on a funded channel with no operator. Only the caller changes within each row.",
+  "spec_ref": "draft-tempo-session-00: Access Control and Session Snapshot",
+  "description": "Simulate calls on a funded channel with no operator. For captureBounds, the payee requests 13 against 12 authorized, 100 against 100, then 100 and 101 against 101 on a deposit of 100. For settleBounds, present 0, 1, 100, 101 and the uint96 maximum with zero settled. Other rows vary only the caller.",
   "commands": {
     "operation": "tempo.session.access_node"
   },
   "scenarios": [
     {
       "name": "channel_caller_roles",
-      "description": "Try payer, payee and an unrelated account in that order. Require the specific access error, not just a failed call. Request close and simulate withdrawal one second before, at and one second after the grace deadline.",
+      "description": "After spending 10 from 100, check that a new price of 7 requires a cumulative 17 in the recovery challenge. Try payer, payee and an unrelated account in that order. Require the specific access error, not just a failed call. Request close and simulate withdrawal one second before, at and one second after the grace deadline.",
       "tags": [
         "tempo",
         "session"
@@ -21,6 +21,19 @@
       "expected": {
         "ok": true,
         "value": {
+          "captureBounds": [
+            "CaptureAmountInvalid",
+            "accepted",
+            "accepted",
+            "AmountExceedsDeposit"
+          ],
+          "settleBounds": [
+            "AmountNotIncreasing",
+            "accepted",
+            "accepted",
+            "AmountExceedsDeposit",
+            "AmountExceedsDeposit"
+          ],
           "settle": [
             "notPayeeOrOperator",
             "accepted",

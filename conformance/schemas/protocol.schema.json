@@ -27,6 +27,7 @@
         "tempo.fee_payer.cosign",
         "tempo.charge.validate_transaction",
         "tempo.subscription.activation",
+        "tempo.session.need_voucher",
         "tempo.subscription.terms",
         "tempo.receipt.verify",
         "tempo.session.access_node",
@@ -263,7 +264,7 @@
     },
     "SubscriptionReuseInput": {
       "type": "object", "required": ["end"], "additionalProperties": false,
-      "properties": { "end": { "enum": ["canceled", "revoked", "expired"] } }
+      "properties": { "end": { "enum": ["canceled", "revoked", "expired", "rollover"] } }
     },
     "SubscriptionReuseOutput": {
       "type": "object", "required": ["events", "responses"], "additionalProperties": false,
@@ -616,6 +617,7 @@
       "type": "object", "required": ["start"], "additionalProperties": false,
       "properties": {
         "start": { "enum": ["http", "https"] },
+        "relay": { "enum": ["first", "last", "stripped"] },
         "redirect": { "enum": ["http", "https"] },
         "status": { "enum": [301, 302, 303, 307, 308] }
       },
@@ -624,7 +626,7 @@
     "PaymentRedirectOutput": {
       "type": "object", "required": ["outcome", "credentialCalls", "requests"], "additionalProperties": false,
       "properties": {
-        "outcome": { "enum": ["paid", "refused", "downgrade"] },
+        "outcome": { "enum": ["paid", "refused", "downgrade", "unpaid"] },
         "credentialCalls": { "type": "integer", "minimum": 0 },
         "requests": { "type": "array", "items": { "type": "string" } }
       }
@@ -881,16 +883,18 @@
       "required": [
         "payer",
         "payee",
-        "operator",
         "token",
         "salt",
         "authorizedSigner",
-        "expiringNonceHash",
         "escrow",
         "chainId"
       ],
+      "if": { "required": ["sessionProtocol"] },
+      "then": { "not": { "anyOf": [{ "required": ["operator"] }, { "required": ["expiringNonceHash"] }] } },
+      "else": { "required": ["operator", "expiringNonceHash"] },
       "additionalProperties": false,
       "properties": {
+        "sessionProtocol": { "const": "v1" },
         "payer": {
           "$ref": "#/$defs/Address"
         },
@@ -1041,8 +1045,14 @@
       }
     },
     "SubscriptionActivationInput": {
+      "not": { "required": ["settlement", "challengeExpires"] },
       "type": "object", "required": ["subscriptionId"], "additionalProperties": false,
-      "properties": { "subscriptionId": { "type": "string", "maxLength": 128 } }
+      "properties": {
+        "subscriptionId": { "type": "string", "maxLength": 128 },
+        "plan": { "enum": ["daily", "fortnightly"] },
+        "settlement": { "enum": ["before", "equal", "after", "declined", "wrongReference", "wrongId", "wrongTimestamp"] },
+        "challengeExpires": { "type": "string", "format": "date-time" }
+      }
     },
     "SubscriptionActivationOutput": {
       "type": "object", "required": ["activations", "active", "responses"], "additionalProperties": false,
@@ -1058,21 +1068,45 @@
         } }
       }
     },
+    "NeedVoucherInput": {
+      "type": "object", "required": ["block"], "additionalProperties": false,
+      "properties": { "block": { "type": "string", "maxLength": 4096 } }
+    },
+    "NeedVoucherOutput": {
+      "type": "object", "required": ["event"], "additionalProperties": false,
+      "properties": {
+        "event": {
+          "type": ["object", "null"],
+          "required": ["channelId", "acceptedCumulative", "requiredCumulative", "deposit"],
+          "properties": {
+            "channelId": { "type": "string" },
+            "acceptedCumulative": { "type": "string" },
+            "requiredCumulative": { "type": "string" },
+            "deposit": { "type": "string" }
+          }
+        }
+      }
+    },
     "SubscriptionTermsInput": {
       "type": "object", "required": ["periodUnit", "periodCount"], "additionalProperties": false,
+      "not": { "required": ["amount", "change"] },
       "properties": {
+        "amount": { "enum": ["0.000001", "2.750000", "9007199254.740993"] },
         "periodUnit": { "type": "string", "maxLength": 16 },
         "periodCount": { "type": "string", "maxLength": 32 },
-        "change": { "enum": ["amount", "currency", "recipient", "period", "expiry", "chain", "address", "keyType", "challenge"] }
+        "subscriptionExpires": { "type": "string", "maxLength": 64 },
+        "change": { "enum": ["amount", "currency", "recipient", "period", "expiry", "chain", "address", "keyType", "challenge", "noScopes", "wildcard", "approve", "otherTarget", "anyRecipient", "extraRecipient", "extraSelector", "noLimit", "extraLimit", "otherToken", "higherLimit", "lowerLimit", "noPeriod", "longerPeriod", "shorterPeriod", "laterExpiry", "earlierExpiry"] }
       }
     },
     "SubscriptionTermsOutput": {
       "type": "object", "required": ["status"], "additionalProperties": false,
       "properties": {
-        "status": { "enum": ["verified", "rejected", "invalidPeriod"] },
+        "status": { "enum": ["verified", "rejected", "invalidPeriod", "invalidExpiry"] },
+        "amount": { "type": "string", "pattern": "^[1-9][0-9]*$" },
+        "limit": { "type": "string", "pattern": "^[1-9][0-9]*$" },
         "periodSeconds": { "type": "integer", "minimum": 1 }
       },
-      "if": { "properties": { "status": { "const": "invalidPeriod" } } },
+      "if": { "properties": { "status": { "enum": ["invalidPeriod", "invalidExpiry"] } } },
       "then": { "not": { "required": ["periodSeconds"] } },
       "else": { "required": ["periodSeconds"] }
     },
@@ -1095,8 +1129,18 @@
       }
     },
     "SessionAccessNodeOutput": {
-      "type": "object", "required": ["settle", "close", "topUp", "requestClose", "withdrawBefore", "withdrawAt", "withdrawAfter"],
-      "propertyNames": { "enum": ["settle", "close", "topUp", "requestClose", "withdrawBefore", "withdrawAt", "withdrawAfter"] },
+      "type": "object", "required": ["settle", "close", "topUp", "requestClose", "withdrawBefore", "withdrawAt", "withdrawAfter", "captureBounds", "settleBounds"],
+      "propertyNames": { "enum": ["settle", "close", "topUp", "requestClose", "withdrawBefore", "withdrawAt", "withdrawAfter", "captureBounds", "settleBounds"] },
+      "properties": {
+        "settleBounds": {
+          "type": "array", "minItems": 5, "maxItems": 5,
+          "items": { "enum": ["accepted", "AmountNotIncreasing", "AmountExceedsDeposit"] }
+        },
+        "captureBounds": {
+          "type": "array", "minItems": 4, "maxItems": 4,
+          "items": { "enum": ["accepted", "CaptureAmountInvalid", "AmountExceedsDeposit"] }
+        }
+      },
       "additionalProperties": {
         "type": "array", "minItems": 3, "maxItems": 3,
         "items": { "enum": ["accepted", "notPayer", "notPayeeOrOperator", "closeNotReady"] }
@@ -1142,11 +1186,20 @@
       "type": "object", "required": ["deposit", "steps"], "additionalProperties": false,
       "properties": {
         "delegated": { "type": "boolean" },
+        "minVoucherDelta": { "type": "string", "pattern": "^[1-9][0-9]{0,27}$" },
         "deposit": { "type": "string", "pattern": "^[1-9][0-9]{0,27}$" },
         "steps": {
           "type": "array", "minItems": 1, "maxItems": 64,
           "items": {
             "oneOf": [
+              {
+                "type": "object", "required": ["action", "amount", "cumulativeAmount"], "additionalProperties": false,
+                "properties": {
+                  "action": { "enum": ["voucherDuringCharge", "chargeDuringVoucher"] },
+                  "amount": { "type": "string", "pattern": "^[1-9][0-9]{0,27}$" },
+                  "cumulativeAmount": { "type": "string", "pattern": "^[1-9][0-9]{0,27}$" }
+                }
+              },
               {
                 "type": "object", "required": ["action"], "additionalProperties": false,
                 "properties": {

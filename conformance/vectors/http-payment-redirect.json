@@ -1,6 +1,6 @@
 {
   "version": "1.0.0",
-  "spec_ref": "Payment Authentication Scheme: Transport Security (req-core-068, client only)",
+  "spec_ref": "Payment Authentication Scheme: Transport Security (req-core-068, client only) and intermediaries (req-core-086)",
   "description": "Observe exact request order and credential creation with HTTPS enforcement explicitly enabled. No network or TLS handshake.",
   "commands": {
     "operation": "http.payment_redirect"
@@ -769,6 +769,89 @@
           "credentialCalls": 0
         }
       }
+    },
+    {
+      "name": "forwarded_payment_first",
+      "description": "Retry against the original origin with the exact challenge when Payment appears first in a combined authentication field.",
+      "tags": [
+        "http"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "start": "https",
+        "relay": "first"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "outcome": "paid",
+          "requests": [
+            "unpaid https://shop.example/start",
+            "paid https://shop.example/start"
+          ],
+          "credentialCalls": 1
+        }
+      },
+      "requirements": [
+        "req-core-086"
+      ]
+    },
+    {
+      "name": "forwarded_payment_last",
+      "description": "Retry against the original origin with the exact challenge when Payment appears last in a combined authentication field.",
+      "tags": [
+        "http"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "start": "https",
+        "relay": "last"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "outcome": "paid",
+          "requests": [
+            "unpaid https://shop.example/start",
+            "paid https://shop.example/start"
+          ],
+          "credentialCalls": 1
+        }
+      },
+      "requirements": [
+        "req-core-086"
+      ]
+    },
+    {
+      "name": "forwarded_payment_stripped",
+      "description": "Do not create or send a credential if a gateway strips the Payment challenge but retains the 402 status.",
+      "tags": [
+        "http"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "start": "https",
+        "relay": "stripped"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "outcome": "unpaid",
+          "requests": [
+            "unpaid https://shop.example/start"
+          ],
+          "credentialCalls": 0
+        }
+      },
+      "requirements": [
+        "req-core-086"
+      ]
     }
   ]
 }

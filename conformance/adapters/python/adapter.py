@@ -147,10 +147,8 @@ def challenge_to_dict(challenge: Challenge) -> dict:
         result["digest"] = challenge.digest
     opaque = getattr(challenge, "opaque", None)
     if isinstance(opaque, dict):
-        # pympp decodes opaque; canonical values carry its wire form (JCS base64url).
-        opaque = base64url_encode(
-            json.dumps(opaque, separators=(",", ":"), sort_keys=True, ensure_ascii=False)
-        )
+        # Keep the issuer's wire value instead of sorting the decoded map again.
+        opaque = challenge.to_echo().opaque
     if opaque is not None:
         result["opaque"] = opaque
     header = getattr(challenge, "header", None)
@@ -1487,6 +1485,8 @@ async def create_tempo_charge_credential(input_value: dict):
             return adapter_error(str(exc), "generation_error")
 
     credential = Credential.from_authorization(serialized)
+    if credential.challenge != challenge.to_echo():
+        return adapter_error("Incorrect Tempo challenge echo", "generation_error")
     payload = dict(credential.payload)
     signature = payload.get("signature")
     if isinstance(signature, str) and len(signature) == 132:
@@ -1542,6 +1542,8 @@ async def create_tempo_charge_credential_node(input_value: dict):
     except Exception as exc:
         return adapter_error(str(exc), "generation_error")
     credential = Credential.from_authorization(serialized)
+    if credential.challenge != challenge.to_echo():
+        return adapter_error("Incorrect Tempo challenge echo", "generation_error")
     value = {"payload": dict(credential.payload)}
     source = credential.source
     if isinstance(source, str):

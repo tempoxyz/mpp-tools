@@ -1,0 +1,189 @@
+{
+  "version": "2.0.0",
+  "spec_ref": "draft-solana-session-00: Challenge Request, Method Details and Idle Timeout",
+  "description": "Localnet Challenge codecs for fresh and resumed channels. No RPC or on-chain verification.",
+  "commands": {
+    "parse": "challenge.parse",
+    "format": "challenge.format"
+  },
+  "scenarios": [
+    {
+      "name": "open_client",
+      "description": "Advertise the blockhash, slot and timeout options for a new client-signed channel.",
+      "tags": [
+        "happy-path"
+      ],
+      "adapters": [
+        "typescript",
+        "rust",
+        "python",
+        "go"
+      ],
+      "object": {
+        "id": "open_client",
+        "realm": "pay.example",
+        "method": "solana",
+        "intent": "session",
+        "request": {
+          "amount": "100",
+          "minimumDeposit": "10000",
+          "currency": "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU",
+          "recipient": "ChPeiJLFboAgab4nBbZoENAXNYeKWjAMaEkrPtNMxcW5",
+          "methodDetails": {
+            "network": "localnet",
+            "channelProgram": "73sDL7SXhygFVYQZBgmCMigvbAGTAuGeJzktutpdySZs",
+            "decimals": 6,
+            "tokenProgram": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+            "recentBlockhash": "4uQeVj5tqViQh7yWWGStvkEG1Zmhx6uasJtWCJziofM",
+            "recentSlot": "10000000",
+            "gracePeriodSeconds": 900,
+            "feePayer": true,
+            "feePayerKey": "5zTfD9uX5eVokgnKd42Ugx3Dhherth7LTNFXLX3sp1Re",
+            "voucherSigner": "client",
+            "idleTimeoutOptionsSeconds": [
+              60,
+              600
+            ]
+          }
+        }
+      },
+      "wire": "Payment id=\"open_client\", realm=\"pay.example\", method=\"solana\", intent=\"session\", request=\"eyJhbW91bnQiOiIxMDAiLCJjdXJyZW5jeSI6IjR6TU1DOXNydDVSaTVYMTRHQWdYaGFIaWkzR25QQUVFUllQSmdaSkRuY0RVIiwibWV0aG9kRGV0YWlscyI6eyJjaGFubmVsUHJvZ3JhbSI6Ijczc0RMN1NYaHlnRlZZUVpCZ21DTWlndmJBR1RBdUdlSnprdHV0cGR5U1pzIiwiZGVjaW1hbHMiOjYsImZlZVBheWVyIjp0cnVlLCJmZWVQYXllcktleSI6IjV6VGZEOXVYNWVWb2tnbktkNDJVZ3gzRGhoZXJ0aDdMVE5GWExYM3NwMVJlIiwiZ3JhY2VQZXJpb2RTZWNvbmRzIjo5MDAsImlkbGVUaW1lb3V0T3B0aW9uc1NlY29uZHMiOls2MCw2MDBdLCJuZXR3b3JrIjoibG9jYWxuZXQiLCJyZWNlbnRCbG9ja2hhc2giOiI0dVFlVmo1dHFWaVFoN3lXV0dTdHZrRUcxWm1oeDZ1YXNKdFdDSnppb2ZNIiwicmVjZW50U2xvdCI6IjEwMDAwMDAwIiwidG9rZW5Qcm9ncmFtIjoiVG9rZW5rZWdRZmVaeWlOd0FKYk5iR0tQRlhDV3VCdmY5U3M2MjNWUTVEQSIsInZvdWNoZXJTaWduZXIiOiJjbGllbnQifSwibWluaW11bURlcG9zaXQiOiIxMDAwMCIsInJlY2lwaWVudCI6IkNoUGVpSkxGYm9BZ2FiNG5CYlpvRU5BWE5ZZUtXakFNYUVrclB0Tk14Y1c1In0\"",
+      "tests": {
+        "parse": true,
+        "format": "exact",
+        "roundtrip": true
+      }
+    },
+    {
+      "name": "resume_client",
+      "description": "Carry only the negotiated timeout when resuming a client-signed channel.",
+      "tags": [
+        "happy-path"
+      ],
+      "adapters": [
+        "typescript",
+        "rust",
+        "python",
+        "go"
+      ],
+      "object": {
+        "id": "resume_client",
+        "realm": "pay.example",
+        "method": "solana",
+        "intent": "session",
+        "request": {
+          "amount": "100",
+          "currency": "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU",
+          "recipient": "ChPeiJLFboAgab4nBbZoENAXNYeKWjAMaEkrPtNMxcW5",
+          "methodDetails": {
+            "network": "localnet",
+            "channelProgram": "73sDL7SXhygFVYQZBgmCMigvbAGTAuGeJzktutpdySZs",
+            "decimals": 6,
+            "tokenProgram": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+            "feePayer": true,
+            "feePayerKey": "5zTfD9uX5eVokgnKd42Ugx3Dhherth7LTNFXLX3sp1Re",
+            "voucherSigner": "client",
+            "channelId": "Cra8rxJJMX9jv14cxegF55b6Fm6mo5KNor7Gv9yWXXhP",
+            "idleTimeoutSeconds": 600
+          }
+        }
+      },
+      "wire": "Payment id=\"resume_client\", realm=\"pay.example\", method=\"solana\", intent=\"session\", request=\"eyJhbW91bnQiOiIxMDAiLCJjdXJyZW5jeSI6IjR6TU1DOXNydDVSaTVYMTRHQWdYaGFIaWkzR25QQUVFUllQSmdaSkRuY0RVIiwibWV0aG9kRGV0YWlscyI6eyJjaGFubmVsSWQiOiJDcmE4cnhKSk1YOWp2MTRjeGVnRjU1YjZGbTZtbzVLTm9yN0d2OXlXWFhoUCIsImNoYW5uZWxQcm9ncmFtIjoiNzNzREw3U1hoeWdGVllRWkJnbUNNaWd2YkFHVEF1R2VKemt0dXRwZHlTWnMiLCJkZWNpbWFscyI6NiwiZmVlUGF5ZXIiOnRydWUsImZlZVBheWVyS2V5IjoiNXpUZkQ5dVg1ZVZva2duS2Q0MlVneDNEaGhlcnRoN0xUTkZYTFgzc3AxUmUiLCJpZGxlVGltZW91dFNlY29uZHMiOjYwMCwibmV0d29yayI6ImxvY2FsbmV0IiwidG9rZW5Qcm9ncmFtIjoiVG9rZW5rZWdRZmVaeWlOd0FKYk5iR0tQRlhDV3VCdmY5U3M2MjNWUTVEQSIsInZvdWNoZXJTaWduZXIiOiJjbGllbnQifSwicmVjaXBpZW50IjoiQ2hQZWlKTEZib0FnYWI0bkJiWm9FTkFYTlllS1dqQU1hRWtyUHROTXhjVzUifQ\"",
+      "tests": {
+        "parse": true,
+        "format": "exact",
+        "roundtrip": true
+      }
+    },
+    {
+      "name": "open_operator",
+      "description": "Advertise the blockhash, slot and timeout options for a new operator-signed channel.",
+      "tags": [
+        "happy-path"
+      ],
+      "adapters": [
+        "typescript",
+        "rust",
+        "python",
+        "go"
+      ],
+      "object": {
+        "id": "open_operator",
+        "realm": "pay.example",
+        "method": "solana",
+        "intent": "session",
+        "request": {
+          "amount": "100",
+          "minimumDeposit": "10000",
+          "currency": "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU",
+          "recipient": "ChPeiJLFboAgab4nBbZoENAXNYeKWjAMaEkrPtNMxcW5",
+          "methodDetails": {
+            "network": "localnet",
+            "channelProgram": "73sDL7SXhygFVYQZBgmCMigvbAGTAuGeJzktutpdySZs",
+            "decimals": 6,
+            "tokenProgram": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+            "recentBlockhash": "CiDwVBFgWV9E5MvXWoLgnEgn2hK7rJikbvfWavzAQz3",
+            "recentSlot": "10002000",
+            "gracePeriodSeconds": 900,
+            "feePayer": true,
+            "feePayerKey": "5zTfD9uX5eVokgnKd42Ugx3Dhherth7LTNFXLX3sp1Re",
+            "voucherSigner": "operator",
+            "idleTimeoutOptionsSeconds": [
+              60,
+              600
+            ],
+            "operator": "6BaL8Uy6ArtRT1XZiehkZ8LieYXiThqcQCxsf1hTb7oN"
+          }
+        }
+      },
+      "wire": "Payment id=\"open_operator\", realm=\"pay.example\", method=\"solana\", intent=\"session\", request=\"eyJhbW91bnQiOiIxMDAiLCJjdXJyZW5jeSI6IjR6TU1DOXNydDVSaTVYMTRHQWdYaGFIaWkzR25QQUVFUllQSmdaSkRuY0RVIiwibWV0aG9kRGV0YWlscyI6eyJjaGFubmVsUHJvZ3JhbSI6Ijczc0RMN1NYaHlnRlZZUVpCZ21DTWlndmJBR1RBdUdlSnprdHV0cGR5U1pzIiwiZGVjaW1hbHMiOjYsImZlZVBheWVyIjp0cnVlLCJmZWVQYXllcktleSI6IjV6VGZEOXVYNWVWb2tnbktkNDJVZ3gzRGhoZXJ0aDdMVE5GWExYM3NwMVJlIiwiZ3JhY2VQZXJpb2RTZWNvbmRzIjo5MDAsImlkbGVUaW1lb3V0T3B0aW9uc1NlY29uZHMiOls2MCw2MDBdLCJuZXR3b3JrIjoibG9jYWxuZXQiLCJvcGVyYXRvciI6IjZCYUw4VXk2QXJ0UlQxWFppZWhrWjhMaWVZWGlUaHFjUUN4c2YxaFRiN29OIiwicmVjZW50QmxvY2toYXNoIjoiQ2lEd1ZCRmdXVjlFNU12WFdvTGduRWduMmhLN3JKaWtidmZXYXZ6QVF6MyIsInJlY2VudFNsb3QiOiIxMDAwMjAwMCIsInRva2VuUHJvZ3JhbSI6IlRva2Vua2VnUWZlWnlpTndBSmJOYkdLUEZYQ1d1QnZmOVNzNjIzVlE1REEiLCJ2b3VjaGVyU2lnbmVyIjoib3BlcmF0b3IifSwibWluaW11bURlcG9zaXQiOiIxMDAwMCIsInJlY2lwaWVudCI6IkNoUGVpSkxGYm9BZ2FiNG5CYlpvRU5BWE5ZZUtXakFNYUVrclB0Tk14Y1c1In0\"",
+      "tests": {
+        "parse": true,
+        "format": "exact",
+        "roundtrip": true
+      }
+    },
+    {
+      "name": "resume_operator",
+      "description": "Carry only the negotiated timeout when resuming a operator-signed channel.",
+      "tags": [
+        "happy-path"
+      ],
+      "adapters": [
+        "typescript",
+        "rust",
+        "python",
+        "go"
+      ],
+      "object": {
+        "id": "resume_operator",
+        "realm": "pay.example",
+        "method": "solana",
+        "intent": "session",
+        "request": {
+          "amount": "100",
+          "currency": "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU",
+          "recipient": "ChPeiJLFboAgab4nBbZoENAXNYeKWjAMaEkrPtNMxcW5",
+          "methodDetails": {
+            "network": "localnet",
+            "channelProgram": "73sDL7SXhygFVYQZBgmCMigvbAGTAuGeJzktutpdySZs",
+            "decimals": 6,
+            "tokenProgram": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+            "feePayer": true,
+            "feePayerKey": "5zTfD9uX5eVokgnKd42Ugx3Dhherth7LTNFXLX3sp1Re",
+            "voucherSigner": "operator",
+            "operator": "6BaL8Uy6ArtRT1XZiehkZ8LieYXiThqcQCxsf1hTb7oN",
+            "channelId": "FivejNCLTUeQVwNLyCeGNbo7hBE9ogB5wDk3Cub9vw9L",
+            "idleTimeoutSeconds": 600
+          }
+        }
+      },
+      "wire": "Payment id=\"resume_operator\", realm=\"pay.example\", method=\"solana\", intent=\"session\", request=\"eyJhbW91bnQiOiIxMDAiLCJjdXJyZW5jeSI6IjR6TU1DOXNydDVSaTVYMTRHQWdYaGFIaWkzR25QQUVFUllQSmdaSkRuY0RVIiwibWV0aG9kRGV0YWlscyI6eyJjaGFubmVsSWQiOiJGaXZlak5DTFRVZVFWd05MeUNlR05ibzdoQkU5b2dCNXdEazNDdWI5dnc5TCIsImNoYW5uZWxQcm9ncmFtIjoiNzNzREw3U1hoeWdGVllRWkJnbUNNaWd2YkFHVEF1R2VKemt0dXRwZHlTWnMiLCJkZWNpbWFscyI6NiwiZmVlUGF5ZXIiOnRydWUsImZlZVBheWVyS2V5IjoiNXpUZkQ5dVg1ZVZva2duS2Q0MlVneDNEaGhlcnRoN0xUTkZYTFgzc3AxUmUiLCJpZGxlVGltZW91dFNlY29uZHMiOjYwMCwibmV0d29yayI6ImxvY2FsbmV0Iiwib3BlcmF0b3IiOiI2QmFMOFV5NkFydFJUMVhaaWVoa1o4TGllWVhpVGhxY1FDeHNmMWhUYjdvTiIsInRva2VuUHJvZ3JhbSI6IlRva2Vua2VnUWZlWnlpTndBSmJOYkdLUEZYQ1d1QnZmOVNzNjIzVlE1REEiLCJ2b3VjaGVyU2lnbmVyIjoib3BlcmF0b3IifSwicmVjaXBpZW50IjoiQ2hQZWlKTEZib0FnYWI0bkJiWm9FTkFYTlllS1dqQU1hRWtyUHROTXhjVzUifQ\"",
+      "tests": {
+        "parse": true,
+        "format": "exact",
+        "roundtrip": true
+      }
+    }
+  ]
+}

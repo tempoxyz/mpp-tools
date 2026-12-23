@@ -52,6 +52,7 @@ Operation = Literal[
     "tempo.fee_payer.cosign",
     "tempo.charge.validate_transaction",
     "tempo.subscription.activation",
+    "tempo.session.need_voucher",
     "tempo.subscription.terms",
     "tempo.receipt.verify",
     "tempo.session.access_node",

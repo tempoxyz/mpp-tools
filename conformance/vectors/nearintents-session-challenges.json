@@ -1,0 +1,123 @@
+{
+  "version": "2.0.0",
+  "spec_ref": "draft-nearintents-session-00: Request Schema",
+  "description": "Generic codec fixtures only. No deposit is broadcast and no swap or settlement is performed.",
+  "commands": {
+    "parse": "challenge.parse",
+    "format": "challenge.format"
+  },
+  "scenarios": [
+    {
+      "name": "origin_refund",
+      "description": "Keep metering terms separate from the funding quote and preserve the advertised refund options.",
+      "tags": [
+        "happy-path"
+      ],
+      "adapters": [
+        "typescript",
+        "rust",
+        "python",
+        "go"
+      ],
+      "object": {
+        "id": "session_origin_refund",
+        "realm": "api.example.com",
+        "method": "nearintents",
+        "intent": "session",
+        "request": {
+          "amount": "10",
+          "currency": "near:mainnet/nep141:17208628f84f5d6ad33f0da3bbbeb27ffcb398eac501a31bd6ad2011e36133a1",
+          "recipient": "merchant.near",
+          "unitType": "token",
+          "description": "Streaming inference",
+          "methodDetails": {
+            "verifier": "intents.near",
+            "custody": "merchant",
+            "settlementBackend": "near-intents",
+            "funding": {
+              "originNetwork": "eip155:42161",
+              "asset": "eip155:42161/erc20:0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "depositAddress": "0x76b4c56085ED136a8744D52bE956396624a730E8",
+              "amount": "5025000",
+              "minAmountIn": "5010000",
+              "amountOut": "5000000",
+              "depositMemo": null,
+              "slippageTolerance": 100,
+              "timeEstimate": 60,
+              "refundTo": "0x2527D02599Ba641c19Fea793Cd0f9A6e8457c317"
+            },
+            "idleTimeout": 900,
+            "minVoucherDelta": "1000",
+            "refundTypes": [
+              "intents",
+              "origin"
+            ],
+            "minOriginRefund": "1000000"
+          }
+        },
+        "expires": "2026-03-10T21:00:00Z"
+      },
+      "wire": "Payment id=\"session_origin_refund\", realm=\"api.example.com\", method=\"nearintents\", intent=\"session\", request=\"eyJhbW91bnQiOiIxMCIsImN1cnJlbmN5IjoibmVhcjptYWlubmV0L25lcDE0MToxNzIwODYyOGY4NGY1ZDZhZDMzZjBkYTNiYmJlYjI3ZmZjYjM5OGVhYzUwMWEzMWJkNmFkMjAxMWUzNjEzM2ExIiwiZGVzY3JpcHRpb24iOiJTdHJlYW1pbmcgaW5mZXJlbmNlIiwibWV0aG9kRGV0YWlscyI6eyJjdXN0b2R5IjoibWVyY2hhbnQiLCJmdW5kaW5nIjp7ImFtb3VudCI6IjUwMjUwMDAiLCJhbW91bnRPdXQiOiI1MDAwMDAwIiwiYXNzZXQiOiJlaXAxNTU6NDIxNjEvZXJjMjA6MHhhZjg4ZDA2NWU3N2M4Y0MyMjM5MzI3QzVFRGIzQTQzMjI2OGU1ODMxIiwiZGVwb3NpdEFkZHJlc3MiOiIweDc2YjRjNTYwODVFRDEzNmE4NzQ0RDUyYkU5NTYzOTY2MjRhNzMwRTgiLCJkZXBvc2l0TWVtbyI6bnVsbCwibWluQW1vdW50SW4iOiI1MDEwMDAwIiwib3JpZ2luTmV0d29yayI6ImVpcDE1NTo0MjE2MSIsInJlZnVuZFRvIjoiMHgyNTI3RDAyNTk5QmE2NDFjMTlGZWE3OTNDZDBmOUE2ZTg0NTdjMzE3Iiwic2xpcHBhZ2VUb2xlcmFuY2UiOjEwMCwidGltZUVzdGltYXRlIjo2MH0sImlkbGVUaW1lb3V0Ijo5MDAsIm1pbk9yaWdpblJlZnVuZCI6IjEwMDAwMDAiLCJtaW5Wb3VjaGVyRGVsdGEiOiIxMDAwIiwicmVmdW5kVHlwZXMiOlsiaW50ZW50cyIsIm9yaWdpbiJdLCJzZXR0bGVtZW50QmFja2VuZCI6Im5lYXItaW50ZW50cyIsInZlcmlmaWVyIjoiaW50ZW50cy5uZWFyIn0sInJlY2lwaWVudCI6Im1lcmNoYW50Lm5lYXIiLCJ1bml0VHlwZSI6InRva2VuIn0\", expires=\"2026-03-10T21:00:00Z\"",
+      "tests": {
+        "parse": true,
+        "format": "exact",
+        "roundtrip": true
+      }
+    },
+    {
+      "name": "intents_only",
+      "description": "Keep metering terms separate from the funding quote and preserve the advertised refund options.",
+      "tags": [
+        "happy-path"
+      ],
+      "adapters": [
+        "typescript",
+        "rust",
+        "python",
+        "go"
+      ],
+      "object": {
+        "id": "session_intents_only",
+        "realm": "api.example.com",
+        "method": "nearintents",
+        "intent": "session",
+        "request": {
+          "amount": "10",
+          "currency": "near:mainnet/nep141:17208628f84f5d6ad33f0da3bbbeb27ffcb398eac501a31bd6ad2011e36133a1",
+          "recipient": "merchant.near",
+          "unitType": "token",
+          "description": "Streaming inference",
+          "methodDetails": {
+            "verifier": "intents.near",
+            "custody": "merchant",
+            "settlementBackend": "near-intents",
+            "funding": {
+              "originNetwork": "eip155:42161",
+              "asset": "eip155:42161/erc20:0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "depositAddress": "0x76b4c56085ED136a8744D52bE956396624a730E8",
+              "amount": "5025000",
+              "minAmountIn": "5010000",
+              "amountOut": "5000000",
+              "depositMemo": null,
+              "slippageTolerance": 100,
+              "timeEstimate": 60,
+              "refundTo": "0x2527D02599Ba641c19Fea793Cd0f9A6e8457c317"
+            },
+            "idleTimeout": 900,
+            "minVoucherDelta": "1000",
+            "refundTypes": [
+              "intents"
+            ]
+          }
+        },
+        "expires": "2026-03-10T21:00:00Z"
+      },
+      "wire": "Payment id=\"session_intents_only\", realm=\"api.example.com\", method=\"nearintents\", intent=\"session\", request=\"eyJhbW91bnQiOiIxMCIsImN1cnJlbmN5IjoibmVhcjptYWlubmV0L25lcDE0MToxNzIwODYyOGY4NGY1ZDZhZDMzZjBkYTNiYmJlYjI3ZmZjYjM5OGVhYzUwMWEzMWJkNmFkMjAxMWUzNjEzM2ExIiwiZGVzY3JpcHRpb24iOiJTdHJlYW1pbmcgaW5mZXJlbmNlIiwibWV0aG9kRGV0YWlscyI6eyJjdXN0b2R5IjoibWVyY2hhbnQiLCJmdW5kaW5nIjp7ImFtb3VudCI6IjUwMjUwMDAiLCJhbW91bnRPdXQiOiI1MDAwMDAwIiwiYXNzZXQiOiJlaXAxNTU6NDIxNjEvZXJjMjA6MHhhZjg4ZDA2NWU3N2M4Y0MyMjM5MzI3QzVFRGIzQTQzMjI2OGU1ODMxIiwiZGVwb3NpdEFkZHJlc3MiOiIweDc2YjRjNTYwODVFRDEzNmE4NzQ0RDUyYkU5NTYzOTY2MjRhNzMwRTgiLCJkZXBvc2l0TWVtbyI6bnVsbCwibWluQW1vdW50SW4iOiI1MDEwMDAwIiwib3JpZ2luTmV0d29yayI6ImVpcDE1NTo0MjE2MSIsInJlZnVuZFRvIjoiMHgyNTI3RDAyNTk5QmE2NDFjMTlGZWE3OTNDZDBmOUE2ZTg0NTdjMzE3Iiwic2xpcHBhZ2VUb2xlcmFuY2UiOjEwMCwidGltZUVzdGltYXRlIjo2MH0sImlkbGVUaW1lb3V0Ijo5MDAsIm1pblZvdWNoZXJEZWx0YSI6IjEwMDAiLCJyZWZ1bmRUeXBlcyI6WyJpbnRlbnRzIl0sInNldHRsZW1lbnRCYWNrZW5kIjoibmVhci1pbnRlbnRzIiwidmVyaWZpZXIiOiJpbnRlbnRzLm5lYXIifSwicmVjaXBpZW50IjoibWVyY2hhbnQubmVhciIsInVuaXRUeXBlIjoidG9rZW4ifQ\", expires=\"2026-03-10T21:00:00Z\"",
+      "tests": {
+        "parse": true,
+        "format": "exact",
+        "roundtrip": true
+      }
+    }
+  ]
+}

@@ -22,6 +22,7 @@ from diff_fuzz import (
     find_allowlisted,
     load_allowlist,
     normalize_value,
+    opaque_wire,
     outcome,
     parse_allowlist,
     render_finding,
@@ -62,6 +63,13 @@ def divergence(
     if input is None:
         input = {"header": 'Payment\tid="a"'}
     return Divergence(operation, adapter, kind, fields, input, reference, actual)
+
+
+class OpaqueWireTests(unittest.TestCase):
+    def test_jcs_orders_supplementary_key_before_private_use_key(self):
+        # The nightly seed 2327914601 minimized to these two keys.
+        for keys in [("\ue000", "\U00010000"), ("\U00010000", "\ue000")]:
+            self.assertEqual(opaque_wire(dict.fromkeys(keys, "")), "eyLwkICAIjoiIiwi7oCAIjoiIn0")
 
 
 class NormalizeTests(unittest.TestCase):

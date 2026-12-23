@@ -1,0 +1,270 @@
+{
+  "version": "2.0.0",
+  "spec_ref": "draft-evm-session: Server-submitted Open and TopUp",
+  "description": "Generic Credential codecs with synthetic token, escrow and Permit2 addresses on a local chain ID. No transfer or contract call is made.",
+  "commands": {
+    "parse": "credential.parse",
+    "format": "credential.format"
+  },
+  "scenarios": [
+    {
+      "name": "payer_open",
+      "description": "Preserve the open witness for a payer-signed channel.",
+      "tags": [
+        "happy-path",
+        "session"
+      ],
+      "adapters": [
+        "typescript",
+        "python",
+        "rust",
+        "go"
+      ],
+      "object": {
+        "challenge": {
+          "id": "ch_payer_open",
+          "realm": "pay.example",
+          "method": "evm",
+          "intent": "session",
+          "request": {
+            "amount": "1",
+            "currency": "0x2020202020202020202020202020202020202020",
+            "recipient": "0x2222222222222222222222222222222222222222",
+            "methodDetails": {
+              "chainId": 31337,
+              "escrowContract": "0x3333333333333333333333333333333333333333",
+              "feePayer": true,
+              "credentialTypes": [
+                "permit2"
+              ],
+              "permit2Contract": "0x4444444444444444444444444444444444444444"
+            }
+          },
+          "expires": "2030-01-01T00:00:00Z"
+        },
+        "payload": {
+          "action": "open",
+          "type": "permit2",
+          "channelId": "0x4e427e09cce7178f8f971e322e980ff7d3903c6b55e1ee39241ce3963e8b72c8",
+          "authorization": {
+            "from": "0xa89f4f864399a4c3b1cb088820613df0432c0270",
+            "permitted": {
+              "token": "0x2020202020202020202020202020202020202020",
+              "amount": "10000000"
+            },
+            "nonce": "9007199254740993",
+            "deadline": "1893456000",
+            "witness": {
+              "payee": "0x2222222222222222222222222222222222222222",
+              "salt": "0x6666666666666666666666666666666666666666666666666666666666666666",
+              "authorizedSigner": "0x0000000000000000000000000000000000000000"
+            }
+          },
+          "signature": "0xc9c6ea57d700af8cd4448032c0f281ac6a9924b00235887e2e65b35eb5427f934495c98431419483a9776b0697817b6a1d49373caa6ddeffaf7d74ea2556cff41c",
+          "salt": "0x6666666666666666666666666666666666666666666666666666666666666666",
+          "cumulativeAmount": "0",
+          "voucherSignature": "0xeed857a5dcb1019fb5b58beef59fec06b27bcd685b920d5e3738ef73ddd57b6b293596cc78ff9d24baa7b066a7bcd7af7aa5bb39920c3b235f4424098a2e21d51c"
+        }
+      },
+      "wire": "Payment eyJjaGFsbGVuZ2UiOnsiZXhwaXJlcyI6IjIwMzAtMDEtMDFUMDA6MDA6MDBaIiwiaWQiOiJjaF9wYXllcl9vcGVuIiwiaW50ZW50Ijoic2Vzc2lvbiIsIm1ldGhvZCI6ImV2bSIsInJlYWxtIjoicGF5LmV4YW1wbGUiLCJyZXF1ZXN0IjoiZXlKaGJXOTFiblFpT2lJeElpd2lZM1Z5Y21WdVkza2lPaUl3ZURJd01qQXlNREl3TWpBeU1ESXdNakF5TURJd01qQXlNREl3TWpBeU1ESXdNakF5TURJd01qQWlMQ0p0WlhSb2IyUkVaWFJoYVd4eklqcDdJbU5vWVdsdVNXUWlPak14TXpNM0xDSmpjbVZrWlc1MGFXRnNWSGx3WlhNaU9sc2ljR1Z5YldsME1pSmRMQ0psYzJOeWIzZERiMjUwY21GamRDSTZJakI0TXpNek16TXpNek16TXpNek16TXpNek16TXpNek16TXpNek16TXpNek16TXpNek16TXpNek15SXNJbVpsWlZCaGVXVnlJanAwY25WbExDSndaWEp0YVhReVEyOXVkSEpoWTNRaU9pSXdlRFEwTkRRME5EUTBORFEwTkRRME5EUTBORFEwTkRRME5EUTBORFEwTkRRME5EUTBORFEwTkRRaWZTd2ljbVZqYVhCcFpXNTBJam9pTUhneU1qSXlNakl5TWpJeU1qSXlNakl5TWpJeU1qSXlNakl5TWpJeU1qSXlNakl5TWpJeU1qSXlJbjAifSwicGF5bG9hZCI6eyJhY3Rpb24iOiJvcGVuIiwiYXV0aG9yaXphdGlvbiI6eyJkZWFkbGluZSI6IjE4OTM0NTYwMDAiLCJmcm9tIjoiMHhhODlmNGY4NjQzOTlhNGMzYjFjYjA4ODgyMDYxM2RmMDQzMmMwMjcwIiwibm9uY2UiOiI5MDA3MTk5MjU0NzQwOTkzIiwicGVybWl0dGVkIjp7ImFtb3VudCI6IjEwMDAwMDAwIiwidG9rZW4iOiIweDIwMjAyMDIwMjAyMDIwMjAyMDIwMjAyMDIwMjAyMDIwMjAyMDIwMjAifSwid2l0bmVzcyI6eyJhdXRob3JpemVkU2lnbmVyIjoiMHgwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwIiwicGF5ZWUiOiIweDIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIiLCJzYWx0IjoiMHg2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2In19LCJjaGFubmVsSWQiOiIweDRlNDI3ZTA5Y2NlNzE3OGY4Zjk3MWUzMjJlOTgwZmY3ZDM5MDNjNmI1NWUxZWUzOTI0MWNlMzk2M2U4YjcyYzgiLCJjdW11bGF0aXZlQW1vdW50IjoiMCIsInNhbHQiOiIweDY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjYiLCJzaWduYXR1cmUiOiIweGM5YzZlYTU3ZDcwMGFmOGNkNDQ0ODAzMmMwZjI4MWFjNmE5OTI0YjAwMjM1ODg3ZTJlNjViMzVlYjU0MjdmOTM0NDk1Yzk4NDMxNDE5NDgzYTk3NzZiMDY5NzgxN2I2YTFkNDkzNzNjYWE2ZGRlZmZhZjdkNzRlYTI1NTZjZmY0MWMiLCJ0eXBlIjoicGVybWl0MiIsInZvdWNoZXJTaWduYXR1cmUiOiIweGVlZDg1N2E1ZGNiMTAxOWZiNWI1OGJlZWY1OWZlYzA2YjI3YmNkNjg1YjkyMGQ1ZTM3MzhlZjczZGRkNTdiNmIyOTM1OTZjYzc4ZmY5ZDI0YmFhN2IwNjZhN2JjZDdhZjdhYTViYjM5OTIwYzNiMjM1ZjQ0MjQwOThhMmUyMWQ1MWMifX0",
+      "tests": {
+        "parse": true,
+        "format": true,
+        "roundtrip": true
+      }
+    },
+    {
+      "name": "payer_topUp",
+      "description": "Preserve the topUp witness for a payer-signed channel.",
+      "tags": [
+        "happy-path",
+        "session"
+      ],
+      "adapters": [
+        "typescript",
+        "python",
+        "rust",
+        "go"
+      ],
+      "object": {
+        "challenge": {
+          "id": "ch_payer_topUp",
+          "realm": "pay.example",
+          "method": "evm",
+          "intent": "session",
+          "request": {
+            "amount": "1",
+            "currency": "0x2020202020202020202020202020202020202020",
+            "recipient": "0x2222222222222222222222222222222222222222",
+            "methodDetails": {
+              "chainId": 31337,
+              "escrowContract": "0x3333333333333333333333333333333333333333",
+              "feePayer": true,
+              "credentialTypes": [
+                "permit2"
+              ],
+              "permit2Contract": "0x4444444444444444444444444444444444444444",
+              "channelId": "0x4e427e09cce7178f8f971e322e980ff7d3903c6b55e1ee39241ce3963e8b72c8"
+            }
+          },
+          "expires": "2030-01-01T00:00:00Z"
+        },
+        "payload": {
+          "action": "topUp",
+          "type": "permit2",
+          "channelId": "0x4e427e09cce7178f8f971e322e980ff7d3903c6b55e1ee39241ce3963e8b72c8",
+          "authorization": {
+            "from": "0xa89f4f864399a4c3b1cb088820613df0432c0270",
+            "permitted": {
+              "token": "0x2020202020202020202020202020202020202020",
+              "amount": "5000000"
+            },
+            "nonce": "9007199254740994",
+            "deadline": "1893456000",
+            "witness": {
+              "channelId": "0x4e427e09cce7178f8f971e322e980ff7d3903c6b55e1ee39241ce3963e8b72c8"
+            }
+          },
+          "signature": "0xa6d1135e40d217654927be61674019259691b488be55e9f88350e6a2895012ba776b2af57ee8afec1ef5692dfabe5f7dce5220b5d620482e2f63c5fe5d3974721b",
+          "additionalDeposit": "5000000"
+        }
+      },
+      "wire": "Payment eyJjaGFsbGVuZ2UiOnsiZXhwaXJlcyI6IjIwMzAtMDEtMDFUMDA6MDA6MDBaIiwiaWQiOiJjaF9wYXllcl90b3BVcCIsImludGVudCI6InNlc3Npb24iLCJtZXRob2QiOiJldm0iLCJyZWFsbSI6InBheS5leGFtcGxlIiwicmVxdWVzdCI6ImV5SmhiVzkxYm5RaU9pSXhJaXdpWTNWeWNtVnVZM2tpT2lJd2VESXdNakF5TURJd01qQXlNREl3TWpBeU1ESXdNakF5TURJd01qQXlNREl3TWpBeU1ESXdNakFpTENKdFpYUm9iMlJFWlhSaGFXeHpJanA3SW1Ob1lXbHVTV1FpT2pNeE16TTNMQ0pqYUdGdWJtVnNTV1FpT2lJd2VEUmxOREkzWlRBNVkyTmxOekUzT0dZNFpqazNNV1V6TWpKbE9UZ3dabVkzWkRNNU1ETmpObUkxTldVeFpXVXpPVEkwTVdObE16azJNMlU0WWpjeVl6Z2lMQ0pqY21Wa1pXNTBhV0ZzVkhsd1pYTWlPbHNpY0dWeWJXbDBNaUpkTENKbGMyTnliM2REYjI1MGNtRmpkQ0k2SWpCNE16TXpNek16TXpNek16TXpNek16TXpNek16TXpNek16TXpNek16TXpNek16TXpNek16TXpNeUlzSW1abFpWQmhlV1Z5SWpwMGNuVmxMQ0p3WlhKdGFYUXlRMjl1ZEhKaFkzUWlPaUl3ZURRME5EUTBORFEwTkRRME5EUTBORFEwTkRRME5EUTBORFEwTkRRME5EUTBORFEwTkRRME5EUWlmU3dpY21WamFYQnBaVzUwSWpvaU1IZ3lNakl5TWpJeU1qSXlNakl5TWpJeU1qSXlNakl5TWpJeU1qSXlNakl5TWpJeU1qSXlNakl5SW4wIn0sInBheWxvYWQiOnsiYWN0aW9uIjoidG9wVXAiLCJhZGRpdGlvbmFsRGVwb3NpdCI6IjUwMDAwMDAiLCJhdXRob3JpemF0aW9uIjp7ImRlYWRsaW5lIjoiMTg5MzQ1NjAwMCIsImZyb20iOiIweGE4OWY0Zjg2NDM5OWE0YzNiMWNiMDg4ODIwNjEzZGYwNDMyYzAyNzAiLCJub25jZSI6IjkwMDcxOTkyNTQ3NDA5OTQiLCJwZXJtaXR0ZWQiOnsiYW1vdW50IjoiNTAwMDAwMCIsInRva2VuIjoiMHgyMDIwMjAyMDIwMjAyMDIwMjAyMDIwMjAyMDIwMjAyMDIwMjAyMDIwIn0sIndpdG5lc3MiOnsiY2hhbm5lbElkIjoiMHg0ZTQyN2UwOWNjZTcxNzhmOGY5NzFlMzIyZTk4MGZmN2QzOTAzYzZiNTVlMWVlMzkyNDFjZTM5NjNlOGI3MmM4In19LCJjaGFubmVsSWQiOiIweDRlNDI3ZTA5Y2NlNzE3OGY4Zjk3MWUzMjJlOTgwZmY3ZDM5MDNjNmI1NWUxZWUzOTI0MWNlMzk2M2U4YjcyYzgiLCJzaWduYXR1cmUiOiIweGE2ZDExMzVlNDBkMjE3NjU0OTI3YmU2MTY3NDAxOTI1OTY5MWI0ODhiZTU1ZTlmODgzNTBlNmEyODk1MDEyYmE3NzZiMmFmNTdlZThhZmVjMWVmNTY5MmRmYWJlNWY3ZGNlNTIyMGI1ZDYyMDQ4MmUyZjYzYzVmZTVkMzk3NDcyMWIiLCJ0eXBlIjoicGVybWl0MiJ9fQ",
+      "tests": {
+        "parse": true,
+        "format": true,
+        "roundtrip": true
+      }
+    },
+    {
+      "name": "delegated_open",
+      "description": "Preserve the open witness for a delegated channel.",
+      "tags": [
+        "happy-path",
+        "session"
+      ],
+      "adapters": [
+        "typescript",
+        "python",
+        "rust",
+        "go"
+      ],
+      "object": {
+        "challenge": {
+          "id": "ch_delegated_open",
+          "realm": "pay.example",
+          "method": "evm",
+          "intent": "session",
+          "request": {
+            "amount": "1",
+            "currency": "0x2020202020202020202020202020202020202020",
+            "recipient": "0x2222222222222222222222222222222222222222",
+            "methodDetails": {
+              "chainId": 31337,
+              "escrowContract": "0x3333333333333333333333333333333333333333",
+              "feePayer": true,
+              "credentialTypes": [
+                "permit2"
+              ],
+              "permit2Contract": "0x4444444444444444444444444444444444444444"
+            }
+          },
+          "expires": "2030-01-01T00:00:00Z"
+        },
+        "payload": {
+          "action": "open",
+          "type": "permit2",
+          "channelId": "0x651830c785dbc7f91b2dada520df6fe8c8a863de7c20f87c87f783d137288e3c",
+          "authorization": {
+            "from": "0xa89f4f864399a4c3b1cb088820613df0432c0270",
+            "permitted": {
+              "token": "0x2020202020202020202020202020202020202020",
+              "amount": "10000000"
+            },
+            "nonce": "9007199254740995",
+            "deadline": "1893456000",
+            "witness": {
+              "payee": "0x2222222222222222222222222222222222222222",
+              "salt": "0x5555555555555555555555555555555555555555555555555555555555555555",
+              "authorizedSigner": "0x18ba98813cc6997b8bcc3ccd54611f10fe265b5e"
+            }
+          },
+          "signature": "0x826de12d244806bd228ba63525a03911460cda1a224abcd3e18a03584ea7f2372b81da5bca0da26aa544bcb198bf65c10126469ce4322d10476e0087f4e60c491b",
+          "salt": "0x5555555555555555555555555555555555555555555555555555555555555555",
+          "authorizedSigner": "0x18ba98813cc6997b8bcc3ccd54611f10fe265b5e",
+          "cumulativeAmount": "0",
+          "voucherSignature": "0xd956f0d817085f31cdfb52e8a884e5c50ff52afe6845f92b69b8812132e90b03444c1ac49f83b46db52dd80ae9fc1284d15e7c913bc027a154f8c79bdaf65f4d1b"
+        }
+      },
+      "wire": "Payment eyJjaGFsbGVuZ2UiOnsiZXhwaXJlcyI6IjIwMzAtMDEtMDFUMDA6MDA6MDBaIiwiaWQiOiJjaF9kZWxlZ2F0ZWRfb3BlbiIsImludGVudCI6InNlc3Npb24iLCJtZXRob2QiOiJldm0iLCJyZWFsbSI6InBheS5leGFtcGxlIiwicmVxdWVzdCI6ImV5SmhiVzkxYm5RaU9pSXhJaXdpWTNWeWNtVnVZM2tpT2lJd2VESXdNakF5TURJd01qQXlNREl3TWpBeU1ESXdNakF5TURJd01qQXlNREl3TWpBeU1ESXdNakFpTENKdFpYUm9iMlJFWlhSaGFXeHpJanA3SW1Ob1lXbHVTV1FpT2pNeE16TTNMQ0pqY21Wa1pXNTBhV0ZzVkhsd1pYTWlPbHNpY0dWeWJXbDBNaUpkTENKbGMyTnliM2REYjI1MGNtRmpkQ0k2SWpCNE16TXpNek16TXpNek16TXpNek16TXpNek16TXpNek16TXpNek16TXpNek16TXpNek16TXpNeUlzSW1abFpWQmhlV1Z5SWpwMGNuVmxMQ0p3WlhKdGFYUXlRMjl1ZEhKaFkzUWlPaUl3ZURRME5EUTBORFEwTkRRME5EUTBORFEwTkRRME5EUTBORFEwTkRRME5EUTBORFEwTkRRME5EUWlmU3dpY21WamFYQnBaVzUwSWpvaU1IZ3lNakl5TWpJeU1qSXlNakl5TWpJeU1qSXlNakl5TWpJeU1qSXlNakl5TWpJeU1qSXlNakl5SW4wIn0sInBheWxvYWQiOnsiYWN0aW9uIjoib3BlbiIsImF1dGhvcml6YXRpb24iOnsiZGVhZGxpbmUiOiIxODkzNDU2MDAwIiwiZnJvbSI6IjB4YTg5ZjRmODY0Mzk5YTRjM2IxY2IwODg4MjA2MTNkZjA0MzJjMDI3MCIsIm5vbmNlIjoiOTAwNzE5OTI1NDc0MDk5NSIsInBlcm1pdHRlZCI6eyJhbW91bnQiOiIxMDAwMDAwMCIsInRva2VuIjoiMHgyMDIwMjAyMDIwMjAyMDIwMjAyMDIwMjAyMDIwMjAyMDIwMjAyMDIwIn0sIndpdG5lc3MiOnsiYXV0aG9yaXplZFNpZ25lciI6IjB4MThiYTk4ODEzY2M2OTk3YjhiY2MzY2NkNTQ2MTFmMTBmZTI2NWI1ZSIsInBheWVlIjoiMHgyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyIiwic2FsdCI6IjB4NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NSJ9fSwiYXV0aG9yaXplZFNpZ25lciI6IjB4MThiYTk4ODEzY2M2OTk3YjhiY2MzY2NkNTQ2MTFmMTBmZTI2NWI1ZSIsImNoYW5uZWxJZCI6IjB4NjUxODMwYzc4NWRiYzdmOTFiMmRhZGE1MjBkZjZmZThjOGE4NjNkZTdjMjBmODdjODdmNzgzZDEzNzI4OGUzYyIsImN1bXVsYXRpdmVBbW91bnQiOiIwIiwic2FsdCI6IjB4NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NSIsInNpZ25hdHVyZSI6IjB4ODI2ZGUxMmQyNDQ4MDZiZDIyOGJhNjM1MjVhMDM5MTE0NjBjZGExYTIyNGFiY2QzZTE4YTAzNTg0ZWE3ZjIzNzJiODFkYTViY2EwZGEyNmFhNTQ0YmNiMTk4YmY2NWMxMDEyNjQ2OWNlNDMyMmQxMDQ3NmUwMDg3ZjRlNjBjNDkxYiIsInR5cGUiOiJwZXJtaXQyIiwidm91Y2hlclNpZ25hdHVyZSI6IjB4ZDk1NmYwZDgxNzA4NWYzMWNkZmI1MmU4YTg4NGU1YzUwZmY1MmFmZTY4NDVmOTJiNjliODgxMjEzMmU5MGIwMzQ0NGMxYWM0OWY4M2I0NmRiNTJkZDgwYWU5ZmMxMjg0ZDE1ZTdjOTEzYmMwMjdhMTU0ZjhjNzliZGFmNjVmNGQxYiJ9fQ",
+      "tests": {
+        "parse": true,
+        "format": true,
+        "roundtrip": true
+      }
+    },
+    {
+      "name": "delegated_topUp",
+      "description": "Preserve the topUp witness for a delegated channel.",
+      "tags": [
+        "happy-path",
+        "session"
+      ],
+      "adapters": [
+        "typescript",
+        "python",
+        "rust",
+        "go"
+      ],
+      "object": {
+        "challenge": {
+          "id": "ch_delegated_topUp",
+          "realm": "pay.example",
+          "method": "evm",
+          "intent": "session",
+          "request": {
+            "amount": "1",
+            "currency": "0x2020202020202020202020202020202020202020",
+            "recipient": "0x2222222222222222222222222222222222222222",
+            "methodDetails": {
+              "chainId": 31337,
+              "escrowContract": "0x3333333333333333333333333333333333333333",
+              "feePayer": true,
+              "credentialTypes": [
+                "permit2"
+              ],
+              "permit2Contract": "0x4444444444444444444444444444444444444444",
+              "channelId": "0x651830c785dbc7f91b2dada520df6fe8c8a863de7c20f87c87f783d137288e3c"
+            }
+          },
+          "expires": "2030-01-01T00:00:00Z"
+        },
+        "payload": {
+          "action": "topUp",
+          "type": "permit2",
+          "channelId": "0x651830c785dbc7f91b2dada520df6fe8c8a863de7c20f87c87f783d137288e3c",
+          "authorization": {
+            "from": "0xa89f4f864399a4c3b1cb088820613df0432c0270",
+            "permitted": {
+              "token": "0x2020202020202020202020202020202020202020",
+              "amount": "5000000"
+            },
+            "nonce": "9007199254740996",
+            "deadline": "1893456000",
+            "witness": {
+              "channelId": "0x651830c785dbc7f91b2dada520df6fe8c8a863de7c20f87c87f783d137288e3c"
+            }
+          },
+          "signature": "0x2c63cf6b89d1f28288620240c1abf48d954954688bf3c143499c2d111f3ca43324fe12ed0e3c3b191d41ababf8a35985dd3bd0161b5665a07f1839cc294172371b",
+          "additionalDeposit": "5000000"
+        }
+      },
+      "wire": "Payment eyJjaGFsbGVuZ2UiOnsiZXhwaXJlcyI6IjIwMzAtMDEtMDFUMDA6MDA6MDBaIiwiaWQiOiJjaF9kZWxlZ2F0ZWRfdG9wVXAiLCJpbnRlbnQiOiJzZXNzaW9uIiwibWV0aG9kIjoiZXZtIiwicmVhbG0iOiJwYXkuZXhhbXBsZSIsInJlcXVlc3QiOiJleUpoYlc5MWJuUWlPaUl4SWl3aVkzVnljbVZ1WTNraU9pSXdlREl3TWpBeU1ESXdNakF5TURJd01qQXlNREl3TWpBeU1ESXdNakF5TURJd01qQXlNREl3TWpBaUxDSnRaWFJvYjJSRVpYUmhhV3h6SWpwN0ltTm9ZV2x1U1dRaU9qTXhNek0zTENKamFHRnVibVZzU1dRaU9pSXdlRFkxTVRnek1HTTNPRFZrWW1NM1pqa3hZakprWVdSaE5USXdaR1kyWm1VNFl6aGhPRFl6WkdVM1l6SXdaamczWXpnM1pqYzRNMlF4TXpjeU9EaGxNMk1pTENKamNtVmtaVzUwYVdGc1ZIbHdaWE1pT2xzaWNHVnliV2wwTWlKZExDSmxjMk55YjNkRGIyNTBjbUZqZENJNklqQjRNek16TXpNek16TXpNek16TXpNek16TXpNek16TXpNek16TXpNek16TXpNek16TXpNek16TXlJc0ltWmxaVkJoZVdWeUlqcDBjblZsTENKd1pYSnRhWFF5UTI5dWRISmhZM1FpT2lJd2VEUTBORFEwTkRRME5EUTBORFEwTkRRME5EUTBORFEwTkRRME5EUTBORFEwTkRRME5EUTBORFFpZlN3aWNtVmphWEJwWlc1MElqb2lNSGd5TWpJeU1qSXlNakl5TWpJeU1qSXlNakl5TWpJeU1qSXlNakl5TWpJeU1qSXlNakl5TWpJeUluMCJ9LCJwYXlsb2FkIjp7ImFjdGlvbiI6InRvcFVwIiwiYWRkaXRpb25hbERlcG9zaXQiOiI1MDAwMDAwIiwiYXV0aG9yaXphdGlvbiI6eyJkZWFkbGluZSI6IjE4OTM0NTYwMDAiLCJmcm9tIjoiMHhhODlmNGY4NjQzOTlhNGMzYjFjYjA4ODgyMDYxM2RmMDQzMmMwMjcwIiwibm9uY2UiOiI5MDA3MTk5MjU0NzQwOTk2IiwicGVybWl0dGVkIjp7ImFtb3VudCI6IjUwMDAwMDAiLCJ0b2tlbiI6IjB4MjAyMDIwMjAyMDIwMjAyMDIwMjAyMDIwMjAyMDIwMjAyMDIwMjAyMCJ9LCJ3aXRuZXNzIjp7ImNoYW5uZWxJZCI6IjB4NjUxODMwYzc4NWRiYzdmOTFiMmRhZGE1MjBkZjZmZThjOGE4NjNkZTdjMjBmODdjODdmNzgzZDEzNzI4OGUzYyJ9fSwiY2hhbm5lbElkIjoiMHg2NTE4MzBjNzg1ZGJjN2Y5MWIyZGFkYTUyMGRmNmZlOGM4YTg2M2RlN2MyMGY4N2M4N2Y3ODNkMTM3Mjg4ZTNjIiwic2lnbmF0dXJlIjoiMHgyYzYzY2Y2Yjg5ZDFmMjgyODg2MjAyNDBjMWFiZjQ4ZDk1NDk1NDY4OGJmM2MxNDM0OTljMmQxMTFmM2NhNDMzMjRmZTEyZWQwZTNjM2IxOTFkNDFhYmFiZjhhMzU5ODVkZDNiZDAxNjFiNTY2NWEwN2YxODM5Y2MyOTQxNzIzNzFiIiwidHlwZSI6InBlcm1pdDIifX0",
+      "tests": {
+        "parse": true,
+        "format": true,
+        "roundtrip": true
+      }
+    }
+  ]
+}

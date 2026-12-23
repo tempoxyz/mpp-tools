@@ -1799,6 +1799,366 @@
           ]
         }
       }
+    },
+    {
+      "name": "minimum_delta",
+      "description": "Enforce a minimum increment of 7 before and after spending, allow exact retries and reject a pending close without changing state.",
+      "tags": [
+        "tempo",
+        "session"
+      ],
+      "adapters": [
+        "typescript",
+        "python"
+      ],
+      "input": {
+        "deposit": "22",
+        "minVoucherDelta": "7",
+        "steps": [
+          {
+            "action": "voucher",
+            "amount": "6"
+          },
+          {
+            "action": "voucher",
+            "amount": "7"
+          },
+          {
+            "action": "charge",
+            "amount": "3"
+          },
+          {
+            "action": "voucher",
+            "amount": "7"
+          },
+          {
+            "action": "voucher",
+            "amount": "13"
+          },
+          {
+            "action": "closing",
+            "amount": "14"
+          },
+          {
+            "action": "voucher",
+            "amount": "14"
+          },
+          {
+            "action": "voucher",
+            "amount": "22"
+          }
+        ]
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "results": [
+            {
+              "outcome": "DeltaTooSmallError",
+              "highest": "0",
+              "spent": "0",
+              "units": 0
+            },
+            {
+              "outcome": "accepted:7",
+              "highest": "7",
+              "spent": "0",
+              "units": 0
+            },
+            {
+              "outcome": "charged:1",
+              "highest": "7",
+              "spent": "3",
+              "units": 1
+            },
+            {
+              "outcome": "accepted:7",
+              "highest": "7",
+              "spent": "3",
+              "units": 1
+            },
+            {
+              "outcome": "DeltaTooSmallError",
+              "highest": "7",
+              "spent": "3",
+              "units": 1
+            },
+            {
+              "outcome": "ChannelClosedError",
+              "highest": "7",
+              "spent": "3",
+              "units": 1
+            },
+            {
+              "outcome": "accepted:14",
+              "highest": "14",
+              "spent": "3",
+              "units": 1
+            },
+            {
+              "outcome": "accepted:22",
+              "highest": "22",
+              "spent": "3",
+              "units": 1
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "minimum_delta_large",
+      "description": "Enforce a minimum increment of 9007199254740993 before and after spending, allow exact retries and reject a pending close without changing state.",
+      "tags": [
+        "tempo",
+        "session"
+      ],
+      "adapters": [
+        "typescript",
+        "python"
+      ],
+      "input": {
+        "deposit": "27021597764222980",
+        "minVoucherDelta": "9007199254740993",
+        "steps": [
+          {
+            "action": "voucher",
+            "amount": "9007199254740992"
+          },
+          {
+            "action": "voucher",
+            "amount": "9007199254740993"
+          },
+          {
+            "action": "charge",
+            "amount": "3"
+          },
+          {
+            "action": "voucher",
+            "amount": "9007199254740993"
+          },
+          {
+            "action": "voucher",
+            "amount": "18014398509481985"
+          },
+          {
+            "action": "closing",
+            "amount": "18014398509481986"
+          },
+          {
+            "action": "voucher",
+            "amount": "18014398509481986"
+          },
+          {
+            "action": "voucher",
+            "amount": "27021597764222980"
+          }
+        ]
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "results": [
+            {
+              "outcome": "DeltaTooSmallError",
+              "highest": "0",
+              "spent": "0",
+              "units": 0
+            },
+            {
+              "outcome": "accepted:9007199254740993",
+              "highest": "9007199254740993",
+              "spent": "0",
+              "units": 0
+            },
+            {
+              "outcome": "charged:1",
+              "highest": "9007199254740993",
+              "spent": "3",
+              "units": 1
+            },
+            {
+              "outcome": "accepted:9007199254740993",
+              "highest": "9007199254740993",
+              "spent": "3",
+              "units": 1
+            },
+            {
+              "outcome": "DeltaTooSmallError",
+              "highest": "9007199254740993",
+              "spent": "3",
+              "units": 1
+            },
+            {
+              "outcome": "ChannelClosedError",
+              "highest": "9007199254740993",
+              "spent": "3",
+              "units": 1
+            },
+            {
+              "outcome": "accepted:18014398509481986",
+              "highest": "18014398509481986",
+              "spent": "3",
+              "units": 1
+            },
+            {
+              "outcome": "accepted:27021597764222980",
+              "highest": "27021597764222980",
+              "spent": "3",
+              "units": 1
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "voucherDuringCharge",
+      "description": "Commit a voucher during a debit on the same channel. Preserve both updates and spend exactly the remaining balance.",
+      "tags": [
+        "tempo",
+        "session"
+      ],
+      "adapters": [
+        "typescript",
+        "python"
+      ],
+      "input": {
+        "deposit": "100",
+        "steps": [
+          {
+            "action": "voucher",
+            "amount": "40"
+          },
+          {
+            "action": "voucherDuringCharge",
+            "amount": "30",
+            "cumulativeAmount": "70"
+          },
+          {
+            "action": "charge",
+            "amount": "41"
+          },
+          {
+            "action": "charge",
+            "amount": "40"
+          },
+          {
+            "action": "voucher",
+            "amount": "70"
+          }
+        ]
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "results": [
+            {
+              "outcome": "accepted:40",
+              "highest": "40",
+              "spent": "0",
+              "units": 0
+            },
+            {
+              "outcome": "accepted:70;charged:1",
+              "highest": "70",
+              "spent": "30",
+              "units": 1
+            },
+            {
+              "outcome": "charged:0",
+              "highest": "70",
+              "spent": "30",
+              "units": 1
+            },
+            {
+              "outcome": "charged:1",
+              "highest": "70",
+              "spent": "70",
+              "units": 2
+            },
+            {
+              "outcome": "accepted:70",
+              "highest": "70",
+              "spent": "70",
+              "units": 2
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "chargeDuringVoucher",
+      "description": "Commit a debit during voucher acceptance on the same channel. Preserve both updates and spend exactly the remaining balance.",
+      "tags": [
+        "tempo",
+        "session"
+      ],
+      "adapters": [
+        "typescript",
+        "python"
+      ],
+      "input": {
+        "deposit": "100",
+        "steps": [
+          {
+            "action": "voucher",
+            "amount": "40"
+          },
+          {
+            "action": "chargeDuringVoucher",
+            "amount": "30",
+            "cumulativeAmount": "70"
+          },
+          {
+            "action": "charge",
+            "amount": "41"
+          },
+          {
+            "action": "charge",
+            "amount": "40"
+          },
+          {
+            "action": "voucher",
+            "amount": "70"
+          }
+        ]
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "results": [
+            {
+              "outcome": "accepted:40",
+              "highest": "40",
+              "spent": "0",
+              "units": 0
+            },
+            {
+              "outcome": "accepted:70;charged:1",
+              "highest": "70",
+              "spent": "30",
+              "units": 1
+            },
+            {
+              "outcome": "charged:0",
+              "highest": "70",
+              "spent": "30",
+              "units": 1
+            },
+            {
+              "outcome": "charged:1",
+              "highest": "70",
+              "spent": "70",
+              "units": 2
+            },
+            {
+              "outcome": "accepted:70",
+              "highest": "70",
+              "spent": "70",
+              "units": 2
+            }
+          ]
+        }
+      }
     }
   ]
 }

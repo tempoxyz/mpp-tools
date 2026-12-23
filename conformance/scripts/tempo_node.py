@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -378,9 +379,10 @@ def normalize_credential(
     if "source" in value:
         view["source"] = value["source"]
     if kind == "transaction":
-        # Malformed adapter output fails in decode_transaction, which reports why.
         signature = payload.get("signature")
-        transaction = decode_transaction(cast(str, signature), expires if check_valid_before else None)
+        if not isinstance(signature, str) or not re.fullmatch(r"0x(?:[a-fA-F0-9]{2})+", signature):
+            raise ValueError("Expected a 0x-prefixed transaction signature")
+        transaction = decode_transaction(signature, expires if check_valid_before else None)
         compare_fee_token(node, transaction)
         view["transaction"] = transaction
         if transaction["feePayer"] == "none":
@@ -392,6 +394,8 @@ def normalize_credential(
                 view["settled"] = False
     elif kind == "hash":
         tx_hash = payload.get("hash")
+        if not isinstance(tx_hash, str) or not re.fullmatch(r"0x[a-fA-F0-9]{64}", tx_hash):
+            raise ValueError("Expected a 0x-prefixed 32-byte transaction hash")
         raw = node.rpc("eth_getRawTransactionByHash", [tx_hash])
         if not raw:
             raise NodeError(f"node has no transaction {tx_hash}")

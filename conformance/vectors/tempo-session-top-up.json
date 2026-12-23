@@ -8,7 +8,7 @@
   "scenarios": [
     {
       "name": "top_up_once",
-      "description": "Open with 100, refuse an unknown Challenge ID, then retry the valid top-up of 17 without serving content. Inspect a sponsored top-up signature without submitting it. Request close and cancel it with a payer-funded top-up of 19.",
+      "description": "Open with 100, refuse missing or changed channel descriptors, a changed channel ID and an unknown Challenge ID, then retry the valid top-up of 17 without serving content. Inspect a sponsored top-up signature without submitting it. Request close and cancel it with a payer-funded top-up of 19.",
       "tags": [
         "tempo",
         "session"

@@ -487,6 +487,668 @@
           "periodSeconds": 86400
         }
       }
+    },
+    {
+      "name": "day_last_safe",
+      "description": "Verify the largest day count whose elapsed seconds fit the SDK safe integer range.",
+      "tags": [
+        "subscription",
+        "tempo"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "periodUnit": "day",
+        "periodCount": "104249991374"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "status": "verified",
+          "periodSeconds": 9007199254713600
+        }
+      }
+    },
+    {
+      "name": "day_first_unsafe",
+      "description": "Reject the next day count instead of rounding elapsed seconds.",
+      "tags": [
+        "subscription",
+        "tempo"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "periodUnit": "day",
+        "periodCount": "104249991375"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "status": "invalidPeriod"
+        }
+      }
+    },
+    {
+      "name": "week_last_safe",
+      "description": "Verify the largest week count whose elapsed seconds fit the SDK safe integer range.",
+      "tags": [
+        "subscription",
+        "tempo"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "periodUnit": "week",
+        "periodCount": "14892855910"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "status": "verified",
+          "periodSeconds": 9007199254368000
+        }
+      }
+    },
+    {
+      "name": "week_first_unsafe",
+      "description": "Reject the next week count instead of rounding elapsed seconds.",
+      "tags": [
+        "subscription",
+        "tempo"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "periodUnit": "week",
+        "periodCount": "14892855911"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "status": "invalidPeriod"
+        }
+      }
+    },
+    {
+      "name": "week_uint64_overflow",
+      "description": "Reject the first week count whose elapsed seconds exceed uint64.",
+      "tags": [
+        "subscription",
+        "tempo"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "periodUnit": "week",
+        "periodCount": "30500568904944"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "status": "invalidPeriod"
+        }
+      }
+    },
+    {
+      "name": "whole_second",
+      "description": "Verify a grant at an exact second expressed with milliseconds.",
+      "tags": [
+        "subscription",
+        "tempo"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "periodUnit": "day",
+        "periodCount": "1",
+        "subscriptionExpires": "2099-01-01T00:00:00.000Z"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "status": "verified",
+          "periodSeconds": 86400
+        }
+      }
+    },
+    {
+      "name": "fractional_second",
+      "description": "Reject one extra millisecond rather than truncating to seconds.",
+      "tags": [
+        "subscription",
+        "tempo"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "periodUnit": "day",
+        "periodCount": "1",
+        "subscriptionExpires": "2099-01-01T00:00:00.001Z"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "status": "invalidExpiry"
+        }
+      }
+    },
+    {
+      "name": "epoch",
+      "description": "Reject zero as a subscription key expiry.",
+      "tags": [
+        "subscription",
+        "tempo"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "periodUnit": "day",
+        "periodCount": "1",
+        "subscriptionExpires": "1970-01-01T00:00:00Z"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "status": "invalidExpiry"
+        }
+      }
+    },
+    {
+      "name": "before_epoch",
+      "description": "Reject negative Unix seconds for a subscription key.",
+      "tags": [
+        "subscription",
+        "tempo"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "periodUnit": "day",
+        "periodCount": "1",
+        "subscriptionExpires": "1969-12-31T23:59:59Z"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "status": "invalidExpiry"
+        }
+      }
+    },
+    {
+      "name": "scope_noScopes",
+      "description": "Reject a signed grant that omits call restrictions.",
+      "tags": [
+        "subscription",
+        "tempo"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "periodUnit": "day",
+        "periodCount": "1",
+        "change": "noScopes"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "status": "rejected",
+          "periodSeconds": 86400
+        }
+      }
+    },
+    {
+      "name": "scope_wildcard",
+      "description": "Reject a signed grant that allows every selector on the token.",
+      "tags": [
+        "subscription",
+        "tempo"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "periodUnit": "day",
+        "periodCount": "1",
+        "change": "wildcard"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "status": "rejected",
+          "periodSeconds": 86400
+        }
+      }
+    },
+    {
+      "name": "scope_approve",
+      "description": "Reject a signed grant that grants approval instead of a transfer.",
+      "tags": [
+        "subscription",
+        "tempo"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "periodUnit": "day",
+        "periodCount": "1",
+        "change": "approve"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "status": "rejected",
+          "periodSeconds": 86400
+        }
+      }
+    },
+    {
+      "name": "scope_otherTarget",
+      "description": "Reject a signed grant that permits another target as well.",
+      "tags": [
+        "subscription",
+        "tempo"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "periodUnit": "day",
+        "periodCount": "1",
+        "change": "otherTarget"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "status": "rejected",
+          "periodSeconds": 86400
+        }
+      }
+    },
+    {
+      "name": "scope_anyRecipient",
+      "description": "Reject a signed grant that omits the recipient list.",
+      "tags": [
+        "subscription",
+        "tempo"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "periodUnit": "day",
+        "periodCount": "1",
+        "change": "anyRecipient"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "status": "rejected",
+          "periodSeconds": 86400
+        }
+      }
+    },
+    {
+      "name": "scope_extraRecipient",
+      "description": "Reject a signed grant that includes a second recipient.",
+      "tags": [
+        "subscription",
+        "tempo"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "periodUnit": "day",
+        "periodCount": "1",
+        "change": "extraRecipient"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "status": "rejected",
+          "periodSeconds": 86400
+        }
+      }
+    },
+    {
+      "name": "scope_extraSelector",
+      "description": "Reject a signed grant that adds approval alongside the allowed transfer.",
+      "tags": [
+        "subscription",
+        "tempo"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "periodUnit": "day",
+        "periodCount": "1",
+        "change": "extraSelector"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "status": "rejected",
+          "periodSeconds": 86400
+        }
+      }
+    },
+    {
+      "name": "grant_noLimit",
+      "description": "Reject a signed grant that omits the spending limit.",
+      "tags": [
+        "subscription",
+        "tempo"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "periodUnit": "day",
+        "periodCount": "1",
+        "change": "noLimit"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "status": "rejected",
+          "periodSeconds": 86400
+        }
+      }
+    },
+    {
+      "name": "grant_extraLimit",
+      "description": "Reject a signed grant that adds a second token limit.",
+      "tags": [
+        "subscription",
+        "tempo"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "periodUnit": "day",
+        "periodCount": "1",
+        "change": "extraLimit"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "status": "rejected",
+          "periodSeconds": 86400
+        }
+      }
+    },
+    {
+      "name": "grant_otherToken",
+      "description": "Reject a signed grant that limits another token.",
+      "tags": [
+        "subscription",
+        "tempo"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "periodUnit": "day",
+        "periodCount": "1",
+        "change": "otherToken"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "status": "rejected",
+          "periodSeconds": 86400
+        }
+      }
+    },
+    {
+      "name": "grant_higherLimit",
+      "description": "Reject a signed grant that exceeds the requested amount by one base unit.",
+      "tags": [
+        "subscription",
+        "tempo"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "periodUnit": "day",
+        "periodCount": "1",
+        "change": "higherLimit"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "status": "rejected",
+          "periodSeconds": 86400
+        }
+      }
+    },
+    {
+      "name": "grant_lowerLimit",
+      "description": "Reject a signed grant that falls one base unit short.",
+      "tags": [
+        "subscription",
+        "tempo"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "periodUnit": "day",
+        "periodCount": "1",
+        "change": "lowerLimit"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "status": "rejected",
+          "periodSeconds": 86400
+        }
+      }
+    },
+    {
+      "name": "grant_noPeriod",
+      "description": "Reject a signed grant that omits the period.",
+      "tags": [
+        "subscription",
+        "tempo"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "periodUnit": "day",
+        "periodCount": "1",
+        "change": "noPeriod"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "status": "rejected",
+          "periodSeconds": 86400
+        }
+      }
+    },
+    {
+      "name": "grant_longerPeriod",
+      "description": "Reject a signed grant that extends the period by one second.",
+      "tags": [
+        "subscription",
+        "tempo"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "periodUnit": "day",
+        "periodCount": "1",
+        "change": "longerPeriod"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "status": "rejected",
+          "periodSeconds": 86400
+        }
+      }
+    },
+    {
+      "name": "grant_shorterPeriod",
+      "description": "Reject a signed grant that shortens the period by one second.",
+      "tags": [
+        "subscription",
+        "tempo"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "periodUnit": "day",
+        "periodCount": "1",
+        "change": "shorterPeriod"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "status": "rejected",
+          "periodSeconds": 86400
+        }
+      }
+    },
+    {
+      "name": "grant_laterExpiry",
+      "description": "Reject a signed grant that extends the expiry by one second.",
+      "tags": [
+        "subscription",
+        "tempo"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "periodUnit": "day",
+        "periodCount": "1",
+        "change": "laterExpiry"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "status": "rejected",
+          "periodSeconds": 86400
+        }
+      }
+    },
+    {
+      "name": "grant_earlierExpiry",
+      "description": "Reject a signed grant that shortens the expiry by one second.",
+      "tags": [
+        "subscription",
+        "tempo"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "periodUnit": "day",
+        "periodCount": "1",
+        "change": "earlierExpiry"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "status": "rejected",
+          "periodSeconds": 86400
+        }
+      }
+    },
+    {
+      "name": "amount_smallest",
+      "description": "Sign 0.000001 tokens at six decimals as exactly 1 base units in the request and periodic limit.",
+      "tags": [
+        "subscription",
+        "tempo"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "periodUnit": "day",
+        "periodCount": "1",
+        "amount": "0.000001"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "status": "verified",
+          "periodSeconds": 86400,
+          "amount": "1",
+          "limit": "1"
+        }
+      }
+    },
+    {
+      "name": "amount_fractional",
+      "description": "Sign 2.750000 tokens at six decimals as exactly 2750000 base units in the request and periodic limit.",
+      "tags": [
+        "subscription",
+        "tempo"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "periodUnit": "day",
+        "periodCount": "1",
+        "amount": "2.750000"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "status": "verified",
+          "periodSeconds": 86400,
+          "amount": "2750000",
+          "limit": "2750000"
+        }
+      }
+    },
+    {
+      "name": "amount_large",
+      "description": "Sign 9007199254.740993 tokens at six decimals as exactly 9007199254740993 base units in the request and periodic limit.",
+      "tags": [
+        "subscription",
+        "tempo"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "periodUnit": "day",
+        "periodCount": "1",
+        "amount": "9007199254.740993"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "status": "verified",
+          "periodSeconds": 86400,
+          "amount": "9007199254740993",
+          "limit": "9007199254740993"
+        }
+      }
     }
   ]
 }

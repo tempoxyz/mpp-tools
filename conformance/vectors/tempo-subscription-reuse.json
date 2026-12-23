@@ -34,6 +34,12 @@
               "receipt": null
             },
             {
+              "label": "idBeforeRenewal",
+              "status": 402,
+              "period": 0,
+              "receipt": null
+            },
+            {
               "label": "differentPrice",
               "status": 402,
               "period": 0,
@@ -44,6 +50,12 @@
               "status": 200,
               "period": 3,
               "receipt": "c3Vi"
+            },
+            {
+              "label": "idAfterRenewal",
+              "status": 402,
+              "period": 3,
+              "receipt": null
             },
             {
               "label": "retry",
@@ -89,6 +101,12 @@
               "receipt": null
             },
             {
+              "label": "idBeforeRenewal",
+              "status": 402,
+              "period": 0,
+              "receipt": null
+            },
+            {
               "label": "differentPrice",
               "status": 402,
               "period": 0,
@@ -99,6 +117,12 @@
               "status": 200,
               "period": 3,
               "receipt": "c3Vi"
+            },
+            {
+              "label": "idAfterRenewal",
+              "status": 402,
+              "period": 3,
+              "receipt": null
             },
             {
               "label": "retry",
@@ -118,7 +142,7 @@
     },
     {
       "name": "expired",
-      "description": "Reject unrelated account and changed price, renew once before access and refuse reuse when expired.",
+      "description": "Refuse an unrelated caller presenting the ID, then stop owner access at expiry and refuse the next renewal.",
       "tags": [
         "subscription"
       ],
@@ -145,6 +169,12 @@
               "receipt": null
             },
             {
+              "label": "idBeforeRenewal",
+              "status": 402,
+              "period": 0,
+              "receipt": null
+            },
+            {
               "label": "differentPrice",
               "status": 402,
               "period": 0,
@@ -155,6 +185,12 @@
               "status": 200,
               "period": 3,
               "receipt": "c3Vi"
+            },
+            {
+              "label": "idAfterRenewal",
+              "status": 402,
+              "period": 3,
+              "receipt": null
             },
             {
               "label": "retry",
@@ -173,6 +209,95 @@
               "status": 402,
               "period": 3,
               "receipt": null
+            },
+            {
+              "label": "expiredAtRenewal",
+              "status": 402,
+              "period": 3,
+              "receipt": null
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "rollover",
+      "description": "One millisecond before period 4, reuse period 3. At the boundary, renew once before access. A retry at the same instant must not bill again.",
+      "tags": [
+        "subscription"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "end": "rollover"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "events": [
+            "renew:3",
+            "serve:due:3",
+            "serve:retry:3",
+            "serve:beforeRenewal:3",
+            "renew:4",
+            "serve:rollover:4",
+            "serve:repeat:4"
+          ],
+          "responses": [
+            {
+              "label": "unrelated",
+              "status": 402,
+              "period": 0,
+              "receipt": null
+            },
+            {
+              "label": "idBeforeRenewal",
+              "status": 402,
+              "period": 0,
+              "receipt": null
+            },
+            {
+              "label": "differentPrice",
+              "status": 402,
+              "period": 0,
+              "receipt": null
+            },
+            {
+              "label": "due",
+              "status": 200,
+              "period": 3,
+              "receipt": "c3Vi"
+            },
+            {
+              "label": "idAfterRenewal",
+              "status": 402,
+              "period": 3,
+              "receipt": null
+            },
+            {
+              "label": "retry",
+              "status": 200,
+              "period": 3,
+              "receipt": "c3Vi"
+            },
+            {
+              "label": "beforeRenewal",
+              "status": 200,
+              "period": 3,
+              "receipt": "c3Vi"
+            },
+            {
+              "label": "rollover",
+              "status": 200,
+              "period": 4,
+              "receipt": "c3Vi"
+            },
+            {
+              "label": "repeat",
+              "status": 200,
+              "period": 4,
+              "receipt": "c3Vi"
             }
           ]
         }

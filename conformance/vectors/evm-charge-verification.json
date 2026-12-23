@@ -8,7 +8,7 @@
   "scenarios": [
     {
       "name": "refuse_then_settle",
-      "description": "Reject five invalid authorizations before settling the original once.",
+      "description": "Check the issued terms, challenge echo and authorization fields. Reject five invalid authorizations before settling the original once.",
       "tags": [
         "evm"
       ],

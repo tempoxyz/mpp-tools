@@ -192,7 +192,7 @@
       "successRef": "protocol.schema.json#/$defs/SessionChannelId",
       "errorTypes": ["format_error"],
       "comparison": "exact",
-      "description": "Derive the v2 channel ID from the descriptor, escrow and chain ID using the SDK."
+      "description": "Derive the v2 or explicit legacy v1 channel ID from the descriptor, escrow and chain ID using the SDK."
     },
     "tempo.charge.credential": {
       "category": "vector",
@@ -281,6 +281,14 @@
       "errorTypes": ["verification_error"],
       "comparison": "exact",
       "description": "Race a signed subscription activation, replay it and inspect HTTP cache policy and stored state."
+    },
+    "tempo.session.need_voucher": {
+      "category": "vector",
+      "inputRef": "protocol.schema.json#/$defs/NeedVoucherInput",
+      "successRef": "protocol.schema.json#/$defs/NeedVoucherOutput",
+      "errorTypes": ["verification_error"],
+      "comparison": "exact",
+      "description": "Parse one SSE block with the Tempo SDK and return the payment-need-voucher data or null."
     },
     "tempo.subscription.terms": {
       "category": "vector",

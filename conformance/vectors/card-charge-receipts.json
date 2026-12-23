@@ -1,0 +1,65 @@
+{
+  "version": "2.0.0",
+  "spec_ref": "draft-card-charge: Method Details, Credential Schema and Receipt Generation",
+  "description": "Synthetic card charge examples for generic codecs. Offline disposable keys and dummy data only. No key retrieval or payment authorization.",
+  "commands": {
+    "parse": "receipt.parse",
+    "format": "receipt.format"
+  },
+  "scenarios": [
+    {
+      "name": "embedded",
+      "description": "Preserve the receipt for the embedded key example.",
+      "tags": [
+        "happy-path"
+      ],
+      "adapters": [
+        "typescript",
+        "python",
+        "rust",
+        "go"
+      ],
+      "object": {
+        "challengeId": "card_embedded",
+        "method": "card",
+        "status": "success",
+        "reference": "test_auth_embedded",
+        "timestamp": "2026-02-19T12:05:30Z",
+        "externalId": "order_embedded"
+      },
+      "wire": "eyJjaGFsbGVuZ2VJZCI6ImNhcmRfZW1iZWRkZWQiLCJleHRlcm5hbElkIjoib3JkZXJfZW1iZWRkZWQiLCJtZXRob2QiOiJjYXJkIiwicmVmZXJlbmNlIjoidGVzdF9hdXRoX2VtYmVkZGVkIiwic3RhdHVzIjoic3VjY2VzcyIsInRpbWVzdGFtcCI6IjIwMjYtMDItMTlUMTI6MDU6MzBaIn0",
+      "tests": {
+        "parse": true,
+        "format": true,
+        "roundtrip": true
+      }
+    },
+    {
+      "name": "hosted",
+      "description": "Preserve the receipt for the hosted key example.",
+      "tags": [
+        "happy-path"
+      ],
+      "adapters": [
+        "typescript",
+        "python",
+        "rust",
+        "go"
+      ],
+      "object": {
+        "challengeId": "card_hosted",
+        "method": "card",
+        "status": "success",
+        "reference": "test_auth_hosted",
+        "timestamp": "2026-02-19T12:05:30Z",
+        "externalId": "order_hosted"
+      },
+      "wire": "eyJjaGFsbGVuZ2VJZCI6ImNhcmRfaG9zdGVkIiwiZXh0ZXJuYWxJZCI6Im9yZGVyX2hvc3RlZCIsIm1ldGhvZCI6ImNhcmQiLCJyZWZlcmVuY2UiOiJ0ZXN0X2F1dGhfaG9zdGVkIiwic3RhdHVzIjoic3VjY2VzcyIsInRpbWVzdGFtcCI6IjIwMjYtMDItMTlUMTI6MDU6MzBaIn0",
+      "tests": {
+        "parse": true,
+        "format": true,
+        "roundtrip": true
+      }
+    }
+  ]
+}

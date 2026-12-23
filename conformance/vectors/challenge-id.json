@@ -23,6 +23,22 @@
       "expected": "6QDs0BmhrI_v67iWeCMvGqQJEFQ6ErWKlk7zi5xL6t0"
     },
     {
+      "name": "opaque_utf16_key_order",
+      "requirements": ["req-core-029", "req-core-032"],
+      "description": "Bind a JCS opaque map whose keys U+10000 and U+E000 sort differently by UTF-16 and code point.",
+      "tags": ["edge-case"],
+      "adapters": ["typescript", "python", "rust", "go"],
+      "input": {
+        "secretKey": "test-vector-secret-minimum-32-byte-secret",
+        "realm": "api.example.com",
+        "method": "tempo",
+        "intent": "charge",
+        "request": {},
+        "opaque": "eyLwkICAIjoiIiwi7oCAIjoiIn0"
+      },
+      "expected": "hIMSIrfAfA-5aT50QKbl4W--Y3Mek547jXn3KvS1JDY"
+    },
+    {
       "name": "with_expires",
       "requirements": ["req-core-029", "req-core-032"],
       "description": "HMAC with optional expires field",

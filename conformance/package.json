@@ -18,12 +18,12 @@
   },
   "dependencies": {
     "mppx": "0.23.5",
-    "ox": "1.9.3",
-    "viem": "2.58.10"
+    "ox": "1.10.4",
+    "viem": "2.58.13"
   },
   "devDependencies": {
-    "@types/node": "^26.6.11",
-    "tsx": "^4.23.15",
+    "@types/node": "^26.6.12",
+    "tsx": "^4.23.16",
     "typescript": "^7.0.2"
   },
   "overrides": {

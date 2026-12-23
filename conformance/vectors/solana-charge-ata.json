@@ -1,0 +1,116 @@
+{
+  "version": "2.0.0",
+  "spec_ref": "draft-solana-charge: Split Recipient ATA Creation",
+  "description": "Offline v0 split account setup for SPL and Token-2022. Accounts, mints and blockhashes are synthetic; no RPC calls or payments.",
+  "commands": {
+    "parse": "credential.parse",
+    "format": "credential.format"
+  },
+  "scenarios": [
+    {
+      "name": "spl",
+      "description": "Preserve the spl split and its fee-payer-funded idempotent ATA creation before transfer.",
+      "tags": [
+        "happy-path"
+      ],
+      "adapters": [
+        "typescript",
+        "rust",
+        "python",
+        "go"
+      ],
+      "object": {
+        "challenge": {
+          "id": "ch_ata_spl",
+          "realm": "pay.example",
+          "method": "solana",
+          "intent": "charge",
+          "request": {
+            "currency": "417VffE4WsxDXvBwSyLRtKzc3a4RrnSQeuU59ZmEx5NB",
+            "recipient": "GVNrw25X6wQ4bPpVjRdAzwysykXcammR7ShPgoz7yZ6e",
+            "amount": "9007199254740993",
+            "methodDetails": {
+              "network": "localnet",
+              "recentBlockhash": "4uQeVj5tqViQh7yWWGStvkEG1Zmhx6uasJtWCJziofM",
+              "feePayer": false,
+              "splits": [
+                {
+                  "recipient": "P7B9yHZ4A4DNFMC1M6fJaZdyiTwnrX35ZBJ4TLbf31m",
+                  "amount": "3000",
+                  "ataCreationRequired": true
+                }
+              ],
+              "tokenProgram": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+              "decimals": 6
+            }
+          },
+          "expires": "2026-03-10T21:05:00Z"
+        },
+        "source": "DEoFo9pFJbXaZ2M4oXCU3firhn1qScWJVeeVk2j9dnYk",
+        "payload": {
+          "type": "transaction",
+          "transaction": "AZ28H2GcrhOKNrdN5PIzXmku7iaWWKSykpwly6KIR57CwnNwme3PWmnh273XKy8CMRqxoom1lN6q5W9RU0MRrgCAAQAFCbXVGC1JeHa25rHIy5eOizK7TNpbpfowEj210pKj80SlFKpv3yleUnRfHtKe4dWiGrCKA45kIjp9atFcfRn+Gj90nEYQKPpbzGvVutI8wSdsbrVr/YiWogLjsvoqyDAiJ9crCzVFiRex+HieI6koCX/cCdnp1xDOfjYTZKxbP8AdAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFqcKOZbFP15hYWgZxYqfjrmWVnTJIbg1qItyCAf1KZAbd9uHXZaGT2cvhRs7reawctIXtX1s3kTqM9YV+/wCpLJpnYtITxWVNMOkZ020pKDIkGgG92pE/WgulX0KqX0SMlyWPTiSJ8bs9ECkUjg2DC1oTmdr/EIQEjnvY2+n4WQEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAwgGAAMFBwQGAQEGBAIHAQAKDEn0/////x8ABgYEAgcDAAoMuAsAAAAAAAAGAA=="
+        }
+      },
+      "wire": "Payment eyJjaGFsbGVuZ2UiOnsiZXhwaXJlcyI6IjIwMjYtMDMtMTBUMjE6MDU6MDBaIiwiaWQiOiJjaF9hdGFfc3BsIiwiaW50ZW50IjoiY2hhcmdlIiwibWV0aG9kIjoic29sYW5hIiwicmVhbG0iOiJwYXkuZXhhbXBsZSIsInJlcXVlc3QiOiJleUpoYlc5MWJuUWlPaUk1TURBM01UazVNalUwTnpRd09Ua3pJaXdpWTNWeWNtVnVZM2tpT2lJME1UZFdabVpGTkZkemVFUllka0ozVTNsTVVuUkxlbU16WVRSU2NtNVRVV1YxVlRVNVdtMUZlRFZPUWlJc0ltMWxkR2h2WkVSbGRHRnBiSE1pT25zaVpHVmphVzFoYkhNaU9qWXNJbVpsWlZCaGVXVnlJanBtWVd4elpTd2libVYwZDI5eWF5STZJbXh2WTJGc2JtVjBJaXdpY21WalpXNTBRbXh2WTJ0b1lYTm9Jam9pTkhWUlpWWnFOWFJ4Vm1sUmFEZDVWMWRIVTNSMmEwVkhNVnB0YUhnMmRXRnpTblJYUTBwNmFXOW1UU0lzSW5Od2JHbDBjeUk2VzNzaVlXMXZkVzUwSWpvaU16QXdNQ0lzSW1GMFlVTnlaV0YwYVc5dVVtVnhkV2x5WldRaU9uUnlkV1VzSW5KbFkybHdhV1Z1ZENJNklsQTNRamw1U0ZvMFFUUkVUa1pOUXpGTk5tWktZVnBrZVdsVWQyNXlXRE0xV2tKS05GUk1ZbVl6TVcwaWZWMHNJblJ2YTJWdVVISnZaM0poYlNJNklsUnZhMlZ1YTJWblVXWmxXbmxwVG5kQlNtSk9Za2RMVUVaWVExZDFRblptT1ZOek5qSXpWbEUxUkVFaWZTd2ljbVZqYVhCcFpXNTBJam9pUjFaT2NuY3lOVmcyZDFFMFlsQndWbXBTWkVGNmQzbHplV3RZWTJGdGJWSTNVMmhRWjI5Nk4zbGFObVVpZlEifSwicGF5bG9hZCI6eyJ0cmFuc2FjdGlvbiI6IkFaMjhIMkdjcmhPS05yZE41UEl6WG1rdTdpYVdXS1N5a3B3bHk2S0lSNTdDd25Od21lM1BXbW5oMjczWEt5OENNUnF4b29tMWxONnE1VzlSVTBNUnJnQ0FBUUFGQ2JYVkdDMUplSGEyNXJISXk1ZU9peks3VE5wYnBmb3dFajIxMHBLajgwU2xGS3B2M3lsZVVuUmZIdEtlNGRXaUdyQ0tBNDVrSWpwOWF0RmNmUm4rR2o5MG5FWVFLUHBiekd2VnV0STh3U2RzYnJWci9ZaVdvZ0xqc3ZvcXlEQWlKOWNyQ3pWRmlSZXgrSGllSTZrb0NYL2NDZG5wMXhET2ZqWVRaS3hiUDhBZEFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFGcWNLT1piRlAxNWhZV2daeFlxZmpybVdWblRKSWJnMXFJdHlDQWYxS1pBYmQ5dUhYWmFHVDJjdmhSczdyZWF3Y3RJWHRYMXMza1RxTTlZVisvd0NwTEpwbll0SVR4V1ZOTU9rWjAyMHBLRElrR2dHOTJwRS9XZ3VsWDBLcVgwU01seVdQVGlTSjhiczlFQ2tVamcyREMxb1RtZHIvRUlRRWpudlkyK240V1FFQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBd2dHQUFNRkJ3UUdBUUVHQkFJSEFRQUtERW4wLy8vLy94OEFCZ1lFQWdjREFBb011QXNBQUFBQUFBQUdBQT09IiwidHlwZSI6InRyYW5zYWN0aW9uIn0sInNvdXJjZSI6IkRFb0ZvOXBGSmJYYVoyTTRvWENVM2ZpcmhuMXFTY1dKVmVlVmsyajlkbllrIn0",
+      "tests": {
+        "parse": true,
+        "format": true,
+        "roundtrip": true
+      }
+    },
+    {
+      "name": "sponsored_2022",
+      "description": "Preserve the sponsored_2022 split and its fee-payer-funded idempotent ATA creation before transfer.",
+      "tags": [
+        "happy-path"
+      ],
+      "adapters": [
+        "typescript",
+        "rust",
+        "python",
+        "go"
+      ],
+      "object": {
+        "challenge": {
+          "id": "ch_ata_sponsored_2022",
+          "realm": "pay.example",
+          "method": "solana",
+          "intent": "charge",
+          "request": {
+            "currency": "6uJWJSkcpi7RvPA73WMcKL3G2QYCxe36cJbmod2NKbid",
+            "recipient": "9o2ReqR54wYGt4yVmU2yrPvAxFRDCPUWFuRdPz91mssH",
+            "amount": "9007199254740993",
+            "methodDetails": {
+              "network": "localnet",
+              "recentBlockhash": "8opHzTAnfzRpPEx21XtnrVTX28YQuCpAjcn1PczScKh",
+              "feePayer": true,
+              "feePayerKey": "GKBHiZMrXoFin9V5FU2c2eWBA1sctTDHojHoEmWUEERP",
+              "splits": [
+                {
+                  "recipient": "5oNu346ejKJpcMDtqvBYEqsHqDi8wbK91TFRtc5T8P3C",
+                  "amount": "3000",
+                  "ataCreationRequired": true
+                }
+              ],
+              "tokenProgram": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+              "decimals": 6
+            }
+          },
+          "expires": "2026-03-10T21:05:00Z"
+        },
+        "source": "C1rsJzNEvzGR8KaSMBhFeGtHKkwwSY63mfNVuqbuWYK1",
+        "payload": {
+          "type": "transaction",
+          "transaction": "AgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACwmoaQ565yIYB/xg1n8G/lfAN479NpWdCVJn3UrKjG3bjegWQBwjpSK2uheF7waPKPl9j96tVd+p7O1beHPu8EgAIBBQrjh2QxkOrkuxaLhPdyuW3YlcbH49fAvfW2acZOvHoZsqOo8QNbK/sKzOVANLqn7oOLfDSq1uW3eq8hmukNr1x4FppErJ+6ixq3G5ZBn92zth0JUqEpQOnYRC243SKTAegl5UdFJRSZwqvZ78khr+DQPx9MLS0ptLIv/WGKd2M/R0tO/q5oY+gdmd2lNvCpTqoX8jjieHzVBp7NwDYEudjsAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAG3fbh7nWP3hhCXbzkbM3athr8TYO5DSf+vfko2KGL/EdQOWAgO0nNFoWn854ZKCFGs2SQxxvOnBeCVz7nZEEPV7BuDJ2raHJ3g5dUxyXUXIKfTKKGrnx0x17mWpvZVvaMlyWPTiSJ8bs9ECkUjg2DC1oTmdr/EIQEjnvY2+n4WQIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAwkGAAQHCAUGAQEGBAIIAwEKDEn0/////x8ABgYEAggEAQoMuAsAAAAAAAAGAA=="
+        }
+      },
+      "wire": "Payment eyJjaGFsbGVuZ2UiOnsiZXhwaXJlcyI6IjIwMjYtMDMtMTBUMjE6MDU6MDBaIiwiaWQiOiJjaF9hdGFfc3BvbnNvcmVkXzIwMjIiLCJpbnRlbnQiOiJjaGFyZ2UiLCJtZXRob2QiOiJzb2xhbmEiLCJyZWFsbSI6InBheS5leGFtcGxlIiwicmVxdWVzdCI6ImV5SmhiVzkxYm5RaU9pSTVNREEzTVRrNU1qVTBOelF3T1Rreklpd2lZM1Z5Y21WdVkza2lPaUkyZFVwWFNsTnJZM0JwTjFKMlVFRTNNMWROWTB0TU0wY3lVVmxEZUdVek5tTktZbTF2WkRKT1MySnBaQ0lzSW0xbGRHaHZaRVJsZEdGcGJITWlPbnNpWkdWamFXMWhiSE1pT2pZc0ltWmxaVkJoZVdWeUlqcDBjblZsTENKbVpXVlFZWGxsY2t0bGVTSTZJa2RMUWtocFdrMXlXRzlHYVc0NVZqVkdWVEpqTW1WWFFrRXhjMk4wVkVSSWIycEliMFZ0VjFWRlJWSlFJaXdpYm1WMGQyOXlheUk2SW14dlkyRnNibVYwSWl3aWNtVmpaVzUwUW14dlkydG9ZWE5vSWpvaU9HOXdTSHBVUVc1bWVsSndVRVY0TWpGWWRHNXlWbFJZTWpoWlVYVkRjRUZxWTI0eFVHTjZVMk5MYUNJc0luTndiR2wwY3lJNlczc2lZVzF2ZFc1MElqb2lNekF3TUNJc0ltRjBZVU55WldGMGFXOXVVbVZ4ZFdseVpXUWlPblJ5ZFdVc0luSmxZMmx3YVdWdWRDSTZJalZ2VG5Vek5EWmxha3RLY0dOTlJIUnhka0paUlhGelNIRkVhVGgzWWtzNU1WUkdVblJqTlZRNFVETkRJbjFkTENKMGIydGxibEJ5YjJkeVlXMGlPaUpVYjJ0bGJucFJaRUpPWWt4eFVEVldSV2hrYTBGVE5rVlFSa3hETVZCSWJrSnhRMWhGY0ZCNGRVVmlJbjBzSW5KbFkybHdhV1Z1ZENJNklqbHZNbEpsY1ZJMU5IZFpSM1EwZVZadFZUSjVjbEIyUVhoR1VrUkRVRlZYUm5WU1pGQjZPVEZ0YzNOSUluMCJ9LCJwYXlsb2FkIjp7InRyYW5zYWN0aW9uIjoiQWdBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFDd21vYVE1NjV5SVlCL3hnMW44Ry9sZkFONDc5TnBXZENWSm4zVXJLakczYmplZ1dRQndqcFNLMnVoZUY3d2FQS1BsOWo5NnRWZCtwN08xYmVIUHU4RWdBSUJCUXJqaDJReGtPcmt1eGFMaFBkeXVXM1lsY2JINDlmQXZmVzJhY1pPdkhvWnNxT284UU5iSy9zS3pPVkFOTHFuN29PTGZEU3ExdVczZXE4aG11a05yMXg0RnBwRXJKKzZpeHEzRzVaQm45Mnp0aDBKVXFFcFFPbllSQzI0M1NLVEFlZ2w1VWRGSlJTWndxdlo3OGtocitEUVB4OU1MUzBwdExJdi9XR0tkMk0vUjB0Ty9xNW9ZK2dkbWQybE52Q3BUcW9YOGpqaWVIelZCcDdOd0RZRXVkanNBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBRzNmYmg3bldQM2hoQ1hiemtiTTNhdGhyOFRZTzVEU2YrdmZrbzJLR0wvRWRRT1dBZ08wbk5Gb1duODU0WktDRkdzMlNReHh2T25CZUNWejduWkVFUFY3QnVESjJyYUhKM2c1ZFV4eVhVWElLZlRLS0dybngweDE3bVdwdlpWdmFNbHlXUFRpU0o4YnM5RUNrVWpnMkRDMW9UbWRyL0VJUUVqbnZZMituNFdRSUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQXdrR0FBUUhDQVVHQVFFR0JBSUlBd0VLREVuMC8vLy8veDhBQmdZRUFnZ0VBUW9NdUFzQUFBQUFBQUFHQUE9PSIsInR5cGUiOiJ0cmFuc2FjdGlvbiJ9LCJzb3VyY2UiOiJDMXJzSnpORXZ6R1I4S2FTTUJoRmVHdEhLa3d3U1k2M21mTlZ1cWJ1V1lLMSJ9",
+      "tests": {
+        "parse": true,
+        "format": true,
+        "roundtrip": true
+      }
+    }
+  ]
+}

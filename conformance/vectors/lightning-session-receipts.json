@@ -1,0 +1,173 @@
+{
+  "version": "2.0.0",
+  "spec_ref": "draft-lightning-session-00: Challenge Request, Credential and Receipt",
+  "description": "Generic codecs only. Expired synthetic testnet invoices; no payment, session processing or refund.",
+  "commands": {
+    "parse": "receipt.parse",
+    "format": "receipt.format"
+  },
+  "scenarios": [
+    {
+      "name": "open",
+      "description": "Preserve the original session reference and omit refund fields for open.",
+      "tags": [
+        "happy-path"
+      ],
+      "adapters": [
+        "typescript",
+        "rust",
+        "python",
+        "go"
+      ],
+      "object": {
+        "method": "lightning",
+        "challengeId": "ln_open",
+        "reference": "51660a3b64408bfa8cfe315795077c4f2eca5a3268afefe4e5fff8bd923c849c",
+        "status": "success",
+        "timestamp": "2025-01-01T00:01:00Z"
+      },
+      "wire": "eyJjaGFsbGVuZ2VJZCI6ImxuX29wZW4iLCJtZXRob2QiOiJsaWdodG5pbmciLCJyZWZlcmVuY2UiOiI1MTY2MGEzYjY0NDA4YmZhOGNmZTMxNTc5NTA3N2M0ZjJlY2E1YTMyNjhhZmVmZTRlNWZmZjhiZDkyM2M4NDljIiwic3RhdHVzIjoic3VjY2VzcyIsInRpbWVzdGFtcCI6IjIwMjUtMDEtMDFUMDA6MDE6MDBaIn0",
+      "tests": {
+        "parse": true,
+        "format": true,
+        "roundtrip": true
+      }
+    },
+    {
+      "name": "bearer",
+      "description": "Preserve the original session reference and omit refund fields for bearer.",
+      "tags": [
+        "happy-path"
+      ],
+      "adapters": [
+        "typescript",
+        "rust",
+        "python",
+        "go"
+      ],
+      "object": {
+        "method": "lightning",
+        "challengeId": "ln_bearer",
+        "reference": "51660a3b64408bfa8cfe315795077c4f2eca5a3268afefe4e5fff8bd923c849c",
+        "status": "success",
+        "timestamp": "2025-01-01T00:01:00Z"
+      },
+      "wire": "eyJjaGFsbGVuZ2VJZCI6ImxuX2JlYXJlciIsIm1ldGhvZCI6ImxpZ2h0bmluZyIsInJlZmVyZW5jZSI6IjUxNjYwYTNiNjQ0MDhiZmE4Y2ZlMzE1Nzk1MDc3YzRmMmVjYTVhMzI2OGFmZWZlNGU1ZmZmOGJkOTIzYzg0OWMiLCJzdGF0dXMiOiJzdWNjZXNzIiwidGltZXN0YW1wIjoiMjAyNS0wMS0wMVQwMDowMTowMFoifQ",
+      "tests": {
+        "parse": true,
+        "format": true,
+        "roundtrip": true
+      }
+    },
+    {
+      "name": "topUp",
+      "description": "Preserve the original session reference and omit refund fields for topUp.",
+      "tags": [
+        "happy-path"
+      ],
+      "adapters": [
+        "typescript",
+        "rust",
+        "python",
+        "go"
+      ],
+      "object": {
+        "method": "lightning",
+        "challengeId": "ln_topUp",
+        "reference": "51660a3b64408bfa8cfe315795077c4f2eca5a3268afefe4e5fff8bd923c849c",
+        "status": "success",
+        "timestamp": "2025-01-01T00:01:00Z"
+      },
+      "wire": "eyJjaGFsbGVuZ2VJZCI6ImxuX3RvcFVwIiwibWV0aG9kIjoibGlnaHRuaW5nIiwicmVmZXJlbmNlIjoiNTE2NjBhM2I2NDQwOGJmYThjZmUzMTU3OTUwNzdjNGYyZWNhNWEzMjY4YWZlZmU0ZTVmZmY4YmQ5MjNjODQ5YyIsInN0YXR1cyI6InN1Y2Nlc3MiLCJ0aW1lc3RhbXAiOiIyMDI1LTAxLTAxVDAwOjAxOjAwWiJ9",
+      "tests": {
+        "parse": true,
+        "format": true,
+        "roundtrip": true
+      }
+    },
+    {
+      "name": "close_succeeded",
+      "description": "Preserve the original session reference and succeeded refund fields.",
+      "tags": [
+        "happy-path"
+      ],
+      "adapters": [
+        "typescript",
+        "rust",
+        "python",
+        "go"
+      ],
+      "object": {
+        "method": "lightning",
+        "challengeId": "ln_close",
+        "reference": "51660a3b64408bfa8cfe315795077c4f2eca5a3268afefe4e5fff8bd923c849c",
+        "status": "success",
+        "timestamp": "2025-01-01T00:01:00Z",
+        "refundSats": 100,
+        "refundStatus": "succeeded"
+      },
+      "wire": "eyJjaGFsbGVuZ2VJZCI6ImxuX2Nsb3NlIiwibWV0aG9kIjoibGlnaHRuaW5nIiwicmVmZXJlbmNlIjoiNTE2NjBhM2I2NDQwOGJmYThjZmUzMTU3OTUwNzdjNGYyZWNhNWEzMjY4YWZlZmU0ZTVmZmY4YmQ5MjNjODQ5YyIsInJlZnVuZFNhdHMiOjEwMCwicmVmdW5kU3RhdHVzIjoic3VjY2VlZGVkIiwic3RhdHVzIjoic3VjY2VzcyIsInRpbWVzdGFtcCI6IjIwMjUtMDEtMDFUMDA6MDE6MDBaIn0",
+      "tests": {
+        "parse": true,
+        "format": true,
+        "roundtrip": true
+      }
+    },
+    {
+      "name": "close_failed",
+      "description": "Preserve the original session reference and failed refund fields.",
+      "tags": [
+        "happy-path"
+      ],
+      "adapters": [
+        "typescript",
+        "rust",
+        "python",
+        "go"
+      ],
+      "object": {
+        "method": "lightning",
+        "challengeId": "ln_close",
+        "reference": "51660a3b64408bfa8cfe315795077c4f2eca5a3268afefe4e5fff8bd923c849c",
+        "status": "success",
+        "timestamp": "2025-01-01T00:01:00Z",
+        "refundSats": 100,
+        "refundStatus": "failed"
+      },
+      "wire": "eyJjaGFsbGVuZ2VJZCI6ImxuX2Nsb3NlIiwibWV0aG9kIjoibGlnaHRuaW5nIiwicmVmZXJlbmNlIjoiNTE2NjBhM2I2NDQwOGJmYThjZmUzMTU3OTUwNzdjNGYyZWNhNWEzMjY4YWZlZmU0ZTVmZmY4YmQ5MjNjODQ5YyIsInJlZnVuZFNhdHMiOjEwMCwicmVmdW5kU3RhdHVzIjoiZmFpbGVkIiwic3RhdHVzIjoic3VjY2VzcyIsInRpbWVzdGFtcCI6IjIwMjUtMDEtMDFUMDA6MDE6MDBaIn0",
+      "tests": {
+        "parse": true,
+        "format": true,
+        "roundtrip": true
+      }
+    },
+    {
+      "name": "close_skipped",
+      "description": "Preserve the original session reference and skipped refund fields.",
+      "tags": [
+        "happy-path"
+      ],
+      "adapters": [
+        "typescript",
+        "rust",
+        "python",
+        "go"
+      ],
+      "object": {
+        "method": "lightning",
+        "challengeId": "ln_close",
+        "reference": "51660a3b64408bfa8cfe315795077c4f2eca5a3268afefe4e5fff8bd923c849c",
+        "status": "success",
+        "timestamp": "2025-01-01T00:01:00Z",
+        "refundSats": 0,
+        "refundStatus": "skipped"
+      },
+      "wire": "eyJjaGFsbGVuZ2VJZCI6ImxuX2Nsb3NlIiwibWV0aG9kIjoibGlnaHRuaW5nIiwicmVmZXJlbmNlIjoiNTE2NjBhM2I2NDQwOGJmYThjZmUzMTU3OTUwNzdjNGYyZWNhNWEzMjY4YWZlZmU0ZTVmZmY4YmQ5MjNjODQ5YyIsInJlZnVuZFNhdHMiOjAsInJlZnVuZFN0YXR1cyI6InNraXBwZWQiLCJzdGF0dXMiOiJzdWNjZXNzIiwidGltZXN0YW1wIjoiMjAyNS0wMS0wMVQwMDowMTowMFoifQ",
+      "tests": {
+        "parse": true,
+        "format": true,
+        "roundtrip": true
+      }
+    }
+  ]
+}
