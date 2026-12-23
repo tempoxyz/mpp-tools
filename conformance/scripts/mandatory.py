@@ -23,6 +23,7 @@ DRAFTS = frozenset({"core", "intent-charge", "tempo-charge", "tempo-session", "s
 MANDATORY = {"MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT"}
 RULE_COLUMNS = ["Field", "Type", "Required", "Description"]
 PRESENCE = {"Yes": True, "REQUIRED": True, "REQUIRED for v2": True, "No": False, "OPTIONAL": False}
+PRESENCE_MARKERS = {answer.casefold() for answer in PRESENCE} | {"m"}
 LEDGER = Path(__file__).resolve().parents[1] / "mandatory.json"
 
 
@@ -338,9 +339,8 @@ def rule_context(
                 raise error
             for cell in table:
                 text, prose = gap.inline_text(cell)
-                if MANDATORY.intersection(gap.keywords_in(prose)) or re.match(
-                    r"^(?:required$|yes$|no$|m$)", gap.normalize(text), re.I
-                ):
+                marker = gap.normalize(text).casefold()
+                if MANDATORY.intersection(gap.keywords_in(prose)) or marker in PRESENCE_MARKERS:
                     raise error
             return 0
         context = block_context(table)
