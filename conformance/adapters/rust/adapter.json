@@ -34,7 +34,6 @@
     "tempo.proof.typed_data",
     "tempo.session.voucher_digest",
     "tempo.session.channel_id",
-    "tempo.session.lifecycle_node",
     "tempo.charge.credential",
     "tempo.charge.validate_transaction",
     "tempo.charge.credential_node",

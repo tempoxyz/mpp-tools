@@ -16,7 +16,6 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 mod http_server;
-mod session_lifecycle;
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
@@ -566,14 +565,6 @@ fn handle_adapter_request() {
         match run_tempo_charge_credential(&input_value) {
             Ok(value) => print_adapter_success(value),
             Err((error_type, message)) => print_adapter_error(&message, error_type),
-        }
-        return;
-    }
-
-    if op == "tempo.session.lifecycle_node" {
-        match session_lifecycle::run(&input_value, TEMPO_CLIENT_PRIVATE_KEY) {
-            Ok(value) => print_adapter_success(value),
-            Err(_) => print_adapter_error("Cannot run session lifecycle", "verification_error"),
         }
         return;
     }

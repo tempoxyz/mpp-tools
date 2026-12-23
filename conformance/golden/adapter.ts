@@ -2483,14 +2483,6 @@ async function runAdapterRequest(request: { op: string; input: unknown }): Promi
 			return adapterError('Cannot inspect session open', 'verification_error')
 		}
 	}
-	if (request.op === 'tempo.session.lifecycle_node') {
-		try {
-			const { sessionLifecycle } = await import('./session.ts')
-			return adapterSuccess(await sessionLifecycle(request.input as Parameters<typeof sessionLifecycle>[0], tempoClientPrivateKey))
-		} catch {
-			return adapterError('Cannot run session lifecycle', 'verification_error')
-		}
-	}
 	if (request.op === 'tempo.session.sequence') {
 		try {
 			const { sessionSequence } = await import('./session.ts')

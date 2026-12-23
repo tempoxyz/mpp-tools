@@ -243,7 +243,6 @@ class Requirement:
     # it, so it counts as neither tagged nor covered. Such a rule counts as uncovered
     # until its ID is fixed.
     id_problem: str | None = None
-    heading: str = ""
 
     @property
     def key(self) -> str:
@@ -410,7 +409,7 @@ SOURCE_ID_RE = re.compile(r"""(?:(?<![\w&-])#|\bid=["'])(req-[A-Za-z0-9_-]+)""")
 Renderer = Callable[[bytes], str]
 
 
-def parse_xml(document: str, comments: list[str] | None = None, *, keep_references: bool = False) -> ET.Element:
+def parse_xml(document: str, comments: list[str] | None = None) -> ET.Element:
     """Parse kramdown-rfc XML into an element tree, keeping its processing instructions.
 
     kramdown-rfc declares each reference as an external entity in its DOCTYPE and uses
@@ -434,20 +433,7 @@ def parse_xml(document: str, comments: list[str] | None = None, *, keep_referenc
     if comments is not None:
         parser.CommentHandler = comments.append
     parser.SetParamEntityParsing(xml.parsers.expat.XML_PARAM_ENTITY_PARSING_NEVER)
-
-    synthetic: set[ET.Element] = set()
-
-    def external(context: str | None, base: str | None, system: str | None, public: str | None) -> int:
-        # Preserve citation identity for the audit without loading external data.
-        if keep_references and context:
-            # Expat separates the active entity names with form feeds.
-            # Any of them can be cited; their order is unspecified.
-            for anchor in sorted(context.split("\f")):
-                builder.start("reference", {"anchor": anchor, "target": system or "", "public": public or ""})
-                synthetic.add(builder.end("reference"))
-        return 1
-
-    parser.ExternalEntityRefHandler = external
+    parser.ExternalEntityRefHandler = lambda *_: 1
     parser.StartElementHandler = builder.start
     parser.EndElementHandler = builder.end
     parser.CharacterDataHandler = builder.data
@@ -456,14 +442,7 @@ def parse_xml(document: str, comments: list[str] | None = None, *, keep_referenc
         parser.Parse(document.encode("utf-8"), True)
     except xml.parsers.expat.ExpatError as error:
         raise ValueError(f"cannot parse kramdown-rfc output: {error}") from None
-    root = builder.close()
-    if synthetic:
-        # Entity names are fallback citation targets, not explicit XML anchors.
-        explicit = {node.get("anchor") for node in root.iter() if node not in synthetic}
-        for node in synthetic:
-            if node.get("anchor") in explicit:
-                del node.attrib["anchor"]
-    return root
+    return builder.close()
 
 
 def is_element(node: ET.Element) -> bool:
@@ -620,29 +599,18 @@ class SourceLines:
         return fallback
 
 
-@dataclass(frozen=True)
-class RuleContext:
-    """Additional evidence for untagged prose and individual table rows."""
-
-    prose: Callable[[ET.Element], str]
-    table: Callable[[ET.Element, str, int], int]
-
-
-ContextFactory = Callable[[ET.Element, dict[ET.Element, ET.Element], str, str, list[Requirement]], RuleContext]
-
-
 def requirements_from_xml(
-    document: str, markdown: str, relative: str, draft: str, *, context_factory: ContextFactory | None = None
+    document: str, markdown: str, relative: str, draft: str
 ) -> tuple[list[Requirement], list[str], int]:
     """Extract every rule from one draft's kramdown-rfc XML.
 
     Returns the rules, warnings and the number of table rows holding a keyword. Read:
     the abstract, notes, the middle and appendices; never references, headings, code or
-    figure artwork. Mandatory mode includes figure introductions and conclusions. A rule is a paragraph of a <t>, list item or definition list entry with a
+    figures. A rule is a paragraph of a <t>, list item or definition list entry with a
     keyword in its prose. Its ID is the element's anchor; a list item whose text
     kramdown-rfc wrapped in a paragraph passes its anchor to that paragraph. Table rows
-    cannot carry an ID each, so the default report only counts them. The mandatory
-    audit includes them with content-derived keys. A requirement anchor anywhere else (a heading, a list, a table, a span of
+    cannot carry an ID each, so they are counted rather than extracted; schemas cover
+    them. A requirement anchor anywhere else (a heading, a list, a table, a span of
     text) tags nothing, and the report says so.
     """
     source = SourceLines(markdown)
@@ -666,10 +634,8 @@ def requirements_from_xml(
             line = source.anchor_line(anchor, pi_line)
             warnings.append(f"{relative}:{line}: {anchor} goes on {place}, so it tags nothing")
 
-    def count_table(table: ET.Element, section: str) -> int:
+    def count_table(table: ET.Element) -> int:
         """Count a table's rows with a keyword in a cell's prose, header rows included."""
-        if context:
-            return context.table(table, section, pi_line)
         if table.tag == "texttable":
             # kramdown-rfc's default vocabulary: <ttcol> headings, then the cells (<c>)
             # of every row in order, as many per row as there are columns.
@@ -681,7 +647,7 @@ def requirements_from_xml(
             rows = [[" ".join(inline_prose(cell)) for cell in row if is_element(cell)] for row in table.iter("tr")]
         return sum(1 for row in rows if keywords_in(" ".join(row)))
 
-    def add_paragraph(text: str, prose: str, section: str, anchor: str | None, scope: str | None) -> None:
+    def add_paragraph(text: str, prose: str, section: str, anchor: str | None) -> None:
         line = source.locate(text, pi_line)
         for ial in LITERAL_IAL_RE.finditer(prose):
             literal = LITERAL_IAL_ID_RE.search(ial.group())
@@ -697,8 +663,7 @@ def requirements_from_xml(
                 warnings.append(f"{relative}:{line}: {req_id} tags text without a BCP 14 keyword")
             return
         normalized = normalize(text)
-        identity = json.dumps([normalized, scope]) if scope else normalized
-        digest = hashlib.sha256(identity.encode("utf-8")).hexdigest()[:8]
+        digest = hashlib.sha256(normalized.encode("utf-8")).hexdigest()[:8]
         malformed = req_id is not None and not REQ_ID_RE.fullmatch(req_id)
         if malformed:
             warnings.append(
@@ -729,7 +694,6 @@ def requirements_from_xml(
         item kramdown-rfc wraps in paragraphs (<li><t>...</t></li>) has no text of its
         own, so its anchor goes to the paragraph that starts it.
         """
-        scope = context.prose(element) if context else None
         consumed = owner is None
         for item in inline_items(element):
             if isinstance(item, tuple):
@@ -741,7 +705,7 @@ def requirements_from_xml(
                     handled.add(id(owner))
                     anchor = owner.get("anchor")
                     consumed = True
-                add_paragraph(text, prose, section, anchor, scope)
+                add_paragraph(text, prose, section, anchor)
             else:
                 passes = not consumed and element.tag in ("li", "dd") and item.tag == "t"
                 visit(item, section, owner if passes else None)
@@ -774,33 +738,8 @@ def requirements_from_xml(
             walk(child, child.get("anchor") or slugify(section_title(child)))
         elif tag in CODE_TAGS or tag in TABLE_TAGS:
             misplaced(child, ANCHOR_PLACES[tag])
-            has_prose = context is not None and tag in ("figure", "texttable")
-            if has_prose:
-                for preamble in child.findall("preamble"):
-                    read_rule_block(preamble, section, None)
             if tag in TABLE_TAGS:
-                table_rows += count_table(child, section)
-                if context:
-                    # Scan the outer row groups once, including tables inside lists
-                    # or paragraphs, without rewalking descendants for each depth.
-                    for group in child:
-                        if group.tag in ("thead", "tbody", "tfoot", "tr", "c"):
-                            pending = [group]
-                            while pending:
-                                nested = pending.pop()
-                                if nested.tag in TABLE_TAGS:
-                                    table_rows += count_table(nested, section)
-                                elif nested.tag in ("preamble", "postamble") and parents[nested].tag in (
-                                    "figure",
-                                    "texttable",
-                                ):
-                                    # read_rule_block owns the complete subtree.
-                                    read_rule_block(nested, section, None)
-                                    continue
-                                pending.extend(reversed(nested))
-            if has_prose:
-                for postamble in child.findall("postamble"):
-                    read_rule_block(postamble, section, None)
+                table_rows += count_table(child)
         elif tag in RULE_TAGS:
             if child.get("anchor") is not None:
                 if inherited is not None:
@@ -829,9 +768,7 @@ def requirements_from_xml(
                     pi_line = abs(int(match.group(1)))
 
     comments: list[str] = []
-    root = parse_xml(document, comments, keep_references=context_factory is not None)
-    parents = {child: parent for parent in root.iter() for child in parent} if context_factory else {}
-    context = context_factory(root, parents, relative, draft, requirements) if context_factory else None
+    root = parse_xml(document, comments)
     walk(root, "abstract")
     # Requirement anchors the walk never reached as a rule or a block: on a span of text
     # ('*MUST*{: #req-...}' anchors the <em>), a table cell, a reference and the like.
@@ -902,16 +839,12 @@ def section_title(element: ET.Element) -> str:
     return "".join(name.itertext()) if name is not None else ""
 
 
-def extract_requirements(
-    path: Path, relative: str, render: Renderer, *, context_factory: ContextFactory | None = None
-) -> tuple[list[Requirement], list[str], int]:
+def extract_requirements(path: Path, relative: str, render: Renderer) -> tuple[list[Requirement], list[str], int]:
     """Render one draft with kramdown-rfc and extract its rules (requirements_from_xml)."""
     data = path.read_bytes()
     document = render(data)
     markdown = data.decode("utf-8", "replace")
-    return requirements_from_xml(
-        document, markdown, relative, draft_short_name(path.name), context_factory=context_factory
-    )
+    return requirements_from_xml(document, markdown, relative, draft_short_name(path.name))
 
 
 def draft_paths(specs_dir: Path, drafts: frozenset[str] | None = None) -> list[Path]:
@@ -953,11 +886,7 @@ def draft_paths(specs_dir: Path, drafts: frozenset[str] | None = None) -> list[P
 
 
 def extract_all(
-    specs_dir: Path,
-    render: Renderer,
-    drafts: frozenset[str] | None = None,
-    *,
-    context_factory: ContextFactory | None = None,
+    specs_dir: Path, render: Renderer, drafts: frozenset[str] | None = None
 ) -> tuple[list[Requirement], list[str], dict[str, int], dict[str, str]]:
     """Extract requirements from every draft under specs/, flagging duplicate IDs.
 
@@ -995,7 +924,7 @@ def extract_all(
     def extract(item: tuple[Path, str]) -> tuple[list[Requirement], list[str], int]:
         path, relative = item
         try:
-            return extract_requirements(path, relative, render, context_factory=context_factory)
+            return extract_requirements(path, relative, render)
         except (OSError, UnicodeDecodeError, ValueError) as error:
             raise ValueError(f"{relative}: {error}") from None
 
@@ -1247,7 +1176,6 @@ def load_claims(
     flow_cases_path: Path = FLOW_CASES_PATH,
     pair_scenarios_path: Path | None = None,
     server_verification_path: Path | None = None,
-    vector_rules: Mapping[str, list[str]] | None = None,
 ) -> list[Claim]:
     """Read the requirement IDs each vector scenario and flow case claims.
 
@@ -1256,7 +1184,6 @@ def load_claims(
     verification case (load_server_verification_claims). generate passes both.
     """
     claims: list[Claim] = []
-    unused = set(vector_rules or {})
     for path in sorted(vectors_dir.glob("*.json")):
         if path.name == "package.json":
             continue
@@ -1329,15 +1256,9 @@ def load_claims(
                     if not selected or adapter in selected:
                         file_constraints[adapter] = (*file_constraints.get(adapter, ()), expression)
         for scenario in vector.scenarios:
-            source = f"vectors/{path.name}#{scenario.name}"
-            ids = list(scenario.requirements or [])
-            if vector_rules and source in vector_rules:
-                if source not in unused:
-                    raise ValueError(f"{source}: ambiguous scenario name")
-                unused.remove(source)
-                ids.extend(vector_rules[source])
-            if not ids:
+            if not scenario.requirements:
                 continue
+            source = f"vectors/{path.name}#{scenario.name}"
             operations = scenario_operations(vector, scenario)
             unmapped = [
                 command
@@ -1356,7 +1277,7 @@ def load_claims(
             claims.append(
                 Claim(
                     source=source,
-                    requirements=ids,
+                    requirements=scenario.requirements,
                     operation=operations[0] if operations else None,
                     operations=operations[1:],
                     adapters=scenario.adapters,
@@ -1367,8 +1288,6 @@ def load_claims(
                     crashed_adapters=tuple(sorted(crashed)),
                 )
             )
-    if unused:
-        raise ValueError(f"Unknown vector scenarios: {sorted(unused)}")
     flow_cases = load_flow_case_file(flow_cases_path).cases
     # flow_runner looks a challenge_path up among every case's path, server_only ones
     # included, and fails the case before sending anything when none has it.
@@ -1398,15 +1317,11 @@ def load_claims(
                 )
             elif golden is not None and flow_case.name not in golden:
                 flow_error = "it has no golden result, so flow_runner fails it for every adapter"
-            uncertain: list[str] = []
-            mode = flow_mode(flow_case, cases_by_path, uncertain=uncertain)
-            if uncertain and not flow_error:
-                flow_error = uncertain[0]
             claims.append(
                 Claim(
                     source=f"flows/{flow_cases_path.name}#{flow_case.name}",
                     requirements=flow_case.requirements,
-                    flow_mode=mode,
+                    flow_mode=flow_mode(flow_case, cases_by_path),
                     runner_error=flow_error,
                     operations=flow_operations(
                         flow_case,
@@ -1513,19 +1428,14 @@ def load_pair_claims(scenarios_path: Path = PAIR_SCENARIOS_PATH, snapshots_path:
             ("client", claimed.client),
             ("server", claimed.server),
         )
-        positions = {step.name: index for index, step in enumerate(scenario.steps)}
         for side, entries in sides:
             for entry in entries or []:
                 covering: tuple[PairExpectedFailure, ...] = ()
                 if not scenario_error:
-                    # Only a whole-step exception can stop the runner before
-                    # the last snapshot this claim needs. Field differences cannot.
-                    last = max(positions[step] for step in entry.steps)
                     covering = tuple(
                         failure
                         for failure in scenario.expected_failures or []
-                        if (failure.fields is None and any(positions[step] <= last for step in failure.steps))
-                        or (set(failure.steps) & set(entry.steps) and fields_overlap(entry.fields, failure.fields))
+                        if set(failure.steps) & set(entry.steps) and fields_overlap(entry.fields, failure.fields)
                     )
                 claims.append(
                     Claim(
@@ -1651,9 +1561,7 @@ def flow_operations(
 NO_CHALLENGE_FLAGS = ("force_status", "no_payment", "discovery", "json_rpc")
 
 
-def flow_mode(
-    flow_case: FlowCase, cases_by_path: Mapping[str, FlowCase] | None = None, *, uncertain: list[str] | None = None
-) -> FlowMode:
+def flow_mode(flow_case: FlowCase, cases_by_path: Mapping[str, FlowCase] | None = None) -> FlowMode:
     """Classify a flow case the way flow_runner dispatches it.
 
     cases_by_path maps each flow case's path to its case, so a challenge_path resolves
@@ -1664,17 +1572,9 @@ def flow_mode(
     # Same order as flow_runner's dispatch (discovery before JSON-RPC): both send raw
     # HTTP without the adapter; client_flow wins over no_payment; a remaining
     # no_payment case also never calls the adapter.
-    # Both raw handlers use base_url + path, not flow_case_url. A different
-    # pathname can miss the handler entirely or match an unrelated route.
-    if (
-        (flow_case.discovery or flow_case.json_rpc)
-        and uncertain is not None
-        and lookup_path(flow_case.path) != flow_case.path
-    ):
-        uncertain.append("request pathname differs from the declared route")
     # A discovery case sends its own request through perform_request.
     if flow_case.discovery:
-        return "raw_http" if request_sendable(flow_case, direct=True) else "unsent"
+        return "raw_http" if request_sendable(flow_case) else "unsent"
     # A JSON-RPC case posts a JSON payload (perform_json_request) to base_url + path:
     # the payload always encodes, but urllib refuses a path with a control character,
     # space or non-ASCII text, so such a case is never sent.
@@ -1691,15 +1591,18 @@ def flow_mode(
         first = cases_by_path.get(flow_case.challenge_path) or flow_case
     if not request_sendable(first):
         return "unsent"
-    # no_payment skips the adapter, not the initial HTTP request. Trace
-    # redirects even then: the final response may not be from this server.
-    challenge = first_challenge_case(flow_case, cases_by_path, uncertain=uncertain)
-    return "raw_http" if flow_case.no_payment or challenge is None else "ordinary"
+    if flow_case.no_payment:
+        return "raw_http"
+    # The first request goes to challenge_path's case when one is named. The compliance
+    # server answers that case without a challenge when it is a force_status (any status,
+    # 402 included, with no WWW-Authenticate header), no_payment (200), discovery or
+    # json_rpc (both 200) case, so flow_runner stops (unexpected_status or
+    # missing_challenge) before it calls the adapter: it checks the reference server,
+    # not an SDK.
+    return "ordinary" if first_challenge_case(flow_case, cases_by_path) is not None else "raw_http"
 
 
-def first_challenge_case(
-    flow_case: FlowCase, cases_by_path: Mapping[str, FlowCase] | None, *, uncertain: list[str] | None = None
-) -> FlowCase | None:
+def first_challenge_case(flow_case: FlowCase, cases_by_path: Mapping[str, FlowCase] | None) -> FlowCase | None:
     """The case whose 402 challenge answers flow_runner's first request, or None.
 
     That is the challenge_path case when one is named, else flow_case, followed through
@@ -1717,10 +1620,10 @@ def first_challenge_case(
         return None
     # flow_runner appends that case's initial_query to its path (flow_case_url).
     query = (first.initial_query if first is not None else None) or ""
-    return answering_case(first, cases_by_path, method=method, query=query, uncertain=uncertain)
+    return answering_case(first, cases_by_path, method=method, query=query)
 
 
-def request_sendable(case: FlowCase, *, direct: bool = False) -> bool:
+def request_sendable(case: FlowCase) -> bool:
     """Whether flow_runner's perform_request can send this case's request at all.
 
     perform_request encodes the case's body (a string) as UTF-8 for a POST, PUT or
@@ -1742,7 +1645,7 @@ def request_sendable(case: FlowCase, *, direct: bool = False) -> bool:
             return False
     # flow_case_url appends initial_query to path; http.client refuses a request target
     # with a control character or space, and cannot encode one outside ASCII.
-    query = None if direct else case.initial_query
+    query = case.initial_query
     target = f"{case.path}{'' if query is None else query}"
     return all(0x20 < ord(char) < 0x7F for char in target)
 
@@ -1857,8 +1760,6 @@ def answering_case(
     hops: int = 0,
     method: str = "GET",
     query: str = "",
-    *,
-    uncertain: list[str] | None = None,
 ) -> FlowCase | None:
     """The case whose 402 challenge answers flow_runner's first request, or None if none does.
 
@@ -1868,8 +1769,8 @@ def answering_case(
     redirect_to case answers 302, and flow_runner's urllib follows it: it reaches the adapter
     only when the target is another case on the same server that answers a challenge. A
     redirect_to_port_offset 1 lands on the server's second listener (port + 1), which serves
-    the same handler and cases, so it counts like a same-server redirect. Other offsets
-    have no predictable destination. A redirect to another host, to no case, a loop, or any redirect when
+    the same handler and cases, so it counts like a same-server redirect; any other offset has
+    no listener. A redirect to another host, to no case, a loop, or any redirect when
     cases_by_path is unknown does not count. urllib follows the server's 302
     only for GET, HEAD and POST (POST turns into GET), so a PUT, PATCH, DELETE or OPTIONS
     request stops at the 302 before any adapter call.
@@ -1885,8 +1786,6 @@ def answering_case(
         # back to the path itself (a query or fragment in path, or an initial_query that adds
         # path segments, sends it to another pathname, usually a 404).
         if lookup_path(path, query) != path:
-            if uncertain is not None:
-                uncertain.append("request pathname differs from the declared route")
             return None
         # The server's order (compliance-server.ts): discovery, json_rpc and force_status answer
         # first, then redirect_to, and only then no_payment, so a redirect wins over no_payment.
@@ -1913,70 +1812,39 @@ def answering_case(
             if flow_case.bind_request_resource and request is not None:
                 request = {**request, "resource": "/"}
             return flow_case if charge_request_fits(request) else None
-        # A relative Location is resolved against a valid server URL. If urllib
-        # stops at the 302, the landing path and port never select another case.
-        follows = method in {"GET", "HEAD", "POST"}
+        if method not in {"GET", "HEAD", "POST"}:
+            return None
         try:
             split = urllib.parse.urlsplit(target)
         except ValueError:
-            split = None
-        if split is not None:
-            if (
-                not follows
-                and not split.scheme
-                and not split.netloc
-                and not re.match(r"[\x00- ]*[/\\][\t\r\n]*[/\\]", target)
-            ):
-                return None
-            # WHATWG treats percent-encoded dots as dots only in complete dot segments.
-            segments = split.path.split("/")
-            for index, segment in enumerate(segments):
-                dots = segment.lower().replace("%2e", ".")
-                if dots in {".", ".."}:
-                    segments[index] = dots
-            split = split._replace(path="/".join(segments))
-        # Only the two server listeners are predictable. An invalid port
-        # assignment can even leave the original port unchanged. Also reject
-        # destinations where WHATWG URL and urllib may resolve different paths.
-        if (
-            split is None
-            or flow_case.redirect_to_port_offset not in (None, 0, 1)
-            or split.scheme
-            or split.netloc
-            or target.startswith("//")
-            or "//" in split.path
-            or "%" in split.path
-            or ("//" in path and not split.path.startswith("/"))
-            or any(not ("!" <= char <= "~") or char == "\\" for char in re.split(r"[?#]", target, maxsplit=1)[0])
-        ):
-            if uncertain is not None:
-                uncertain.append("cannot determine adapter participation for this redirect")
+            # A target urllib cannot parse (such as "http://[") is never followed.
             return None
-        # The server constructs Location even if urllib will not follow it.
-        if not follows or cases_by_path is None:
+        # compliance-server.ts listens on port and port + 1 with the same handler; only offset 1
+        # reaches a listener. Other offsets get connection refused.
+        offset = flow_case.redirect_to_port_offset
+        if offset and offset != 1:
+            return None
+        if cases_by_path is None or split.scheme or split.netloc:
+            return None
+        # compliance-server.ts resolves the target with WHATWG new URL, which differs from
+        # urljoin on some inputs: "///x" is another host, "\\" counts as "/", empty
+        # segments ("a//b") are kept where urljoin drops them, percent-encoded dot segments
+        # are removed, and tabs, newlines and edge spaces are stripped. Follow only targets
+        # both resolve alike: printable ASCII without those forms; others count as no
+        # challenge, which can only under-count.
+        raw_target = target
+        if (
+            raw_target.startswith("//")
+            or "//" in split.path
+            or any(not ("!" <= char <= "~") or char in "\\%" for char in raw_target)
+        ):
             return None
         # urllib's default HTTPRedirectHandler follows at most max_redirections (10)
         # redirects and raises HTTPError on the next 302, which flow_runner reads as an
         # unexpected status before any adapter call.
         if hops >= urllib.request.HTTPRedirectHandler.max_redirections:
             return None
-        # new URL() encodes these printable characters in Location. urllib
-        # preserves those escapes, so the server looks up the encoded case.
-        location = "".join(f"%{ord(c):02X}" if c in PATH_PERCENT_ENCODE else c for c in split.path)
-        # Python 3.12 treats a final semicolon suffix as URL parameters,
-        # so "..;end" climbs a directory. WHATWG treats it as one segment.
-        # Both inputs are ASCII, so the fullwidth semicolon cannot collide.
-        # Joining bare paths loses the root slash for excess ".." segments.
-        base = "http://localhost" + path.replace(";", "\uff1b")
-        resolved = urllib.parse.urljoin(base, location.replace(";", "\uff1b"))
-        target_path = urllib.parse.urlsplit(resolved).path.replace("\uff1b", ";")
-        # HTTPRedirectHandler round-trips the absolute Location through
-        # urlparse/urlunparse, dropping an empty final parameter delimiter.
-        target_path = urllib.parse.urlparse(target_path).geturl()
-        # A stripped parameter can expose a final "." or "..". The
-        # server normalizes that segment when it parses the new request.
-        if target_path.rsplit("/", 1)[-1] in {".", ".."}:
-            target_path = urllib.parse.urlsplit(urllib.parse.urljoin(base, target_path)).path
+        target_path = urllib.parse.urljoin(path, split.path) if split.path else path
         next_method = "HEAD" if method == "HEAD" else "GET"
         # Follow the redirect: the target is requested with no initial_query. A loop stops
         # at the redirect cap above (or once hops exceeds the number of cases).

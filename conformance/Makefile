@@ -187,10 +187,6 @@ charge-race:
 charge-effects:
 	$(RUNNER_PYTHON) scripts/charge_effects.py $(EFFECTS_ARGS)
 
-.PHONY: session-lifecycle
-session-lifecycle:
-	$(RUNNER_PYTHON) scripts/session_lifecycle.py $(if $(ADAPTER),--adapters "$(ADAPTER)")
-
 abnf-fuzz:
 	@echo "→ Fuzzing adapters with cases generated from the specification's ABNF..."
 	$(RUNNER_PYTHON) scripts/abnf_fuzz.py $(if $(SPECS_PATH),--specs "$(SPECS_PATH)") $(ABNF_FUZZ_ARGS)
@@ -260,7 +256,6 @@ help:
 	@echo "  charge-lifecycle  Check HTTP charge exchanges (LIFECYCLE_ARGS='--seed 0 --max-examples 25')"
 	@echo "  charge-race      Present one Tempo charge credential to two servers sharing a store (docker; RACE_ARGS='--adapters python')"
 	@echo "  charge-effects   Count credentials and broadcasts of real Tempo charges (docker; EFFECTS_ARGS='--adapters python')"
-	@echo "  session-lifecycle  Open, pay, top up and close a Tempo session on a local node (ADAPTER=python)"
 	@echo "  abnf-fuzz        Fuzz adapters with cases from the spec ABNF (SPECS_PATH=../mpp-specs, ABNF_FUZZ_ARGS='--seed 0 --cases 200')"
 	@echo "  test-<adapter>   Run vectors for one adapter: $(ADAPTERS)"
 	@echo "  flow-<adapter>   Run flows for one adapter: $(ADAPTERS)"
