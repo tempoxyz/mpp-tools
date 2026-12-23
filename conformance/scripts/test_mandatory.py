@@ -477,6 +477,27 @@ class MandatoryTests(unittest.TestCase):
             rules = self.extract_body(body)
             self.assertEqual([r.text for r in rules if "REQUIRED" in r.keywords], ["id | yes"])
 
+    def test_presence_caption_prose(self) -> None:
+        table = (
+            "<table><thead><tr><th>Parameter</th><th>REQUIRED (servers MUST log requests)</th></tr></thead>"
+            "<tbody><tr><td>memo</td><td>No</td></tr></tbody></table>"
+        )
+        self.assertIn(("memo | No", ["MUST"]), [(r.text, r.keywords) for r in self.extract_body(table)])
+
+    def test_question_with_only_permissive_answers(self) -> None:
+        table = (
+            "<table><thead><tr><th>Field</th><th>REQUIRED?</th></tr></thead>"
+            "<tbody><tr><td>memo</td><td>Clients MAY send it</td></tr></tbody></table>"
+        )
+        self.assertEqual([r.keywords for r in self.extract_body(table)], [["MAY"]])
+
+    def test_unmarked_parameter_caption(self) -> None:
+        table = (
+            "<table><tbody><tr><td>Parameter</td><td>REQUIRED</td></tr>"
+            "<tr><td>proof</td><td>Yes if signed</td></tr><tr><td>memo</td><td>No</td></tr></tbody></table>"
+        )
+        self.assertEqual([r.text for r in self.extract_body(table)], ["proof | Yes if signed"])
+
     def test_single_presence_heading(self) -> None:
         for body in (
             "<table><thead><tr><th>REQUIRED</th></tr></thead>"

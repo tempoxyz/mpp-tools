@@ -399,6 +399,9 @@ def rule_context(
             "claim",
         }
 
+    def caption_field(cell: ET.Element) -> bool:
+        return field_label(cell) and gap.normalize(cell_text(cell)[1]).istitle()
+
     def count_table(table: ET.Element, section: str, pi_line: int) -> int:
         """Classify each caption's answers separately, but walk rowspans across the whole table."""
 
@@ -462,9 +465,7 @@ def rule_context(
                 # "name" can itself be styled as a row header.
                 if has_layout and (not fields or all(read_cell(c)[1].islower() for c in fields)):
                     continue
-                if not marked_caption(cells) and (
-                    has_layout or not any(gap.normalize(read_cell(c)[1]) == "Field" for c in fields)
-                ):
+                if not marked_caption(cells) and (has_layout or not any(caption_field(c) for c in fields)):
                     continue
                 if index:
                     boundaries.append(index)
@@ -475,14 +476,20 @@ def rule_context(
         all_labels: set[ET.Element] = set()
         affirmative: set[ET.Element] = set()
         negative: set[ET.Element] = set()
-        global_words = gap.keywords_in(" ".join(read_cell(c)[1] for c in headers if not presence_label(c)))
+
+        def heading_prose(cell: ET.Element, label: bool) -> str:
+            prose = read_cell(cell)[1]
+            # Only the first REQUIRED is a column label, not any clause that follows it.
+            return prose.lstrip().removeprefix("REQUIRED") if label else prose
+
+        global_words = gap.keywords_in(" ".join(heading_prose(c, presence_label(c)) for c in headers))
 
         def layout(rows: list[list[ET.Element]], headings: list[ET.Element]) -> tuple[str, set[str]]:
             if not headings and rows:
                 captions = [c for c in rows[0] if presence_label(c)]
                 if marked_caption(rows[0]):
                     headings = rows[0]
-                elif captions and any(gap.normalize(read_cell(c)[1]) == "Field" for c in rows[0]):
+                elif captions and any(caption_field(c) for c in rows[0]):
                     overlaps = interval_lookup(bounds(cell) for cell in captions)
                     if any(
                         overlaps(*bounds(cell))
@@ -608,9 +615,11 @@ def rule_context(
                     for cell, (left, right) in other.items()
                     if (left > 0 or overlaps_label(0, 1) or trailing_field >= right) and overlaps_label(left, right)
                 )
+                # A question is not an obligation, even without a single Boolean answer.
+                labels.update(h for h in candidates if read_cell(h)[1].rstrip().endswith("?"))
             all_labels.update(labels)
             title = gap.normalize(" | ".join(read_cell(c)[0] for c in headings))
-            prose = " ".join(read_cell(cell)[1] for cell in headings if cell not in labels)
+            prose = " ".join(heading_prose(cell, cell in labels) for cell in headings)
             return title, set(gap.keywords_in(prose)).union(global_words)
 
         # A caption changes only the mapping from columns to answers. Only a
@@ -649,10 +658,10 @@ def rule_context(
                 keywords.add("REQUIRED")
             pending = []
             for cell in elements:
-                prose = read_cell(cell)[1]
+                prose = heading_prose(cell, cell in all_labels)
                 if cell in negative:
                     prose = inactive_presence.sub(" ", prose)
-                words = set() if cell in all_labels else set(gap.keywords_in(prose))
+                words = set(gap.keywords_in(prose))
                 if cell in affirmative:
                     keywords.add("REQUIRED")
                 keywords.update(words)
