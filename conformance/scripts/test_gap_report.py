@@ -571,6 +571,19 @@ class ReportTests(unittest.TestCase):
                     (claim,) = load_claims(vectors, flows)
                     self.assertIn("redirect", claim.runner_error or "")
 
+    def test_initial_query_cannot_silently_change_the_route(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            flows = Path(directory) / "flows.json"
+            cases = [
+                {"name": "start", "path": "/start", "initial_query": "/via", "requirements": ["req-core-001"]},
+                {"name": "via", "path": "/start/via", "redirect_to": "https://example.org/"},
+            ]
+            vectors = Path(directory) / "vectors"
+            vectors.mkdir()
+            flows.write_text(json.dumps({"version": "1.0.0", "cases": cases}), encoding="utf-8")
+            (claim,) = load_claims(vectors, flows)
+            self.assertIn("pathname", claim.runner_error or "")
+
     def test_flow_claim_with_missing_challenge_path_covers_nothing(self) -> None:
         # flow_runner fails a case whose challenge_path no case's path matches before it
         # sends anything; a server_only case's path still counts as a match.

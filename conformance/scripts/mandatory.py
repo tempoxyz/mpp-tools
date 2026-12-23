@@ -396,6 +396,7 @@ def rule_context(
             r"^(yes|true|required|mandatory|no|false|optional)(?:$| (?:if|when|for|unless|except)(?: |$)| ?[;,(.:/\u2013\u2014-])",
         )
         starts: dict[ET.Element, int] = {}
+        intro: set[ET.Element] = set()
 
         def bounds(cell: ET.Element) -> tuple[int, int]:
             left = starts[cell]
@@ -417,10 +418,18 @@ def rule_context(
             # Require the field label too: a first data row such as
             # "amount | REQUIRED" must remain a requirement in its own right.
             if not headings:
-                # A single spanning title can precede the column captions.
-                first = next(
-                    (row for row in rows if len(row) > 1 and parents[parents[row[0]]].tag in ("tbody", "table")), []
-                )
+                # Introductory rows can have several columns. Start presence
+                # inference at the caption, but still scan earlier prose for MUSTs.
+                first = []
+                for row in rows:
+                    if len(row) > 1 and parents[parents[row[0]]].tag in ("tbody", "table"):
+                        stub = gap.normalize(read_cell(row[0])[1])
+                        if stub.casefold() in {"field", "parameter", "name", "property"} and any(
+                            presence_label(cell) for cell in row[1:]
+                        ):
+                            first = row
+                            break
+                    intro.update(row)
                 # A plain data cell called "name" is not evidence of a heading.
                 # Only infer an unmarked header for the conventional Field caption.
                 caption = gap.normalize(read_cell(first[0])[1]) if first else ""
@@ -484,7 +493,7 @@ def rule_context(
                 data_rows = {parents[cell] for cell in starts if cell.tag == "td"} - subheadings
                 absent = re.compile(r"^(?:n/a|none|never|not applicable)\b")
                 for cell in starts:
-                    if cell in heading_cells or cell.tag not in ("td", "th", "c"):
+                    if cell in heading_cells or cell in intro or cell.tag not in ("td", "th", "c"):
                         continue
                     # Footer summaries can carry their own normative prose,
                     # but they do not describe the presence of a field.
@@ -497,7 +506,12 @@ def rule_context(
                         value = "no"
                     # Keep the qualifier in the text. A negative with an exception
                     # ("no unless signed") still imposes a conditional obligation.
-                    if match := answer.match(value):
+                    # A standalone answer may be followed by an explanatory paragraph.
+                    paragraphs = cell.findall("t")
+                    match = answer.match(value)
+                    if not match and len(paragraphs) > 1:
+                        match = answer.match(presence_value(paragraphs[0]))
+                    if match:
                         # A later affirmative branch can qualify an initial negative:
                         # "no for guests; yes for members".
                         later_positive = re.search(
@@ -509,7 +523,7 @@ def rule_context(
                         # Distinct paragraphs can supply opposite branches without punctuation.
                         positive_paragraph = any(
                             re.match(r"^(yes|true|required|mandatory)\b", presence_value(part))
-                            for part in cell.findall("t")[1:]
+                            for part in paragraphs[1:]
                         )
                         value = "yes" if exception or later_positive or alternate or positive_paragraph else match[1]
                     if value in presence:

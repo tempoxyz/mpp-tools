@@ -1845,6 +1845,8 @@ def answering_case(
         # back to the path itself (a query or fragment in path, or an initial_query that adds
         # path segments, sends it to another pathname, usually a 404).
         if lookup_path(path, query) != path:
+            if uncertain is not None:
+                uncertain.append("request pathname differs from the declared route")
             return None
         # The server's order (compliance-server.ts): discovery, json_rpc and force_status answer
         # first, then redirect_to, and only then no_payment, so a redirect wins over no_payment.

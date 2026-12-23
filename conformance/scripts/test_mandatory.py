@@ -544,6 +544,16 @@ class MandatoryTests(unittest.TestCase):
             )
             self.assertEqual([r.text for r in self.extract_body(body)], ["proof REQUIRED"])
 
+    def test_intro_and_notes_are_not_presence_answers(self) -> None:
+        for intro in ("", "<tr><td>Group</td><td>Parameters</td></tr>"):
+            with self.subTest(intro=intro):
+                body = (
+                    f"<table><tbody>{intro}<tr><th>Field</th><th>REQUIRED</th></tr>"
+                    "<tr><td>proof</td><td>yes</td></tr>"
+                    "<tr><td>memo</td><td><t>No</t><t>This field is deprecated.</t></td></tr></tbody></table>"
+                )
+                self.assertEqual([r.text for r in self.extract_body(body)], ["proof | yes"])
+
     def test_divider_before_presence_heading(self) -> None:
         body = (
             '<table><tbody><tr><td colspan="2">Parameters</td></tr>'
