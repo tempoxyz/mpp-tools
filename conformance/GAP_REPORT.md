@@ -51,7 +51,7 @@ The output records the spec commit and the tests and adapters behind each claim.
 - **open** means neither. Missing adapter support and skipped scenarios are not exemptions.
 
 Prefer requirement IDs in fixtures. For untagged rules, map the exact vector
-file and scenario to the generated keys in `mandatory.json`. Additional Tempo scenarios can carry their mappings in `mandatory-tempo.json` alongside it. Check the actual
+file and scenario to the generated keys in `mandatory.json`. Cite stable IDs only in the fixture itself. Check the actual
 assertions before adding a mapping. Untagged prose keys include the rendered
 section so a change to a list, definition or inline markup requires review.
 Editing a table, an enclosing heading or

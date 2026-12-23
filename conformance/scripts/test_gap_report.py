@@ -500,6 +500,14 @@ class ReportTests(unittest.TestCase):
                 start = {"name": "start", "path": "/start", "redirect_to": f"/a{character}b"}
                 self.assertEqual(mode_of(start, {"/start": start, path: landing}), "ordinary")
 
+    def test_unsupported_redirect_ports_do_not_establish_server_only_coverage(self) -> None:
+        for offset in (65536, -65536):
+            with self.subTest(offset=offset):
+                start = flow_case({"name": "r", "path": "/r", "redirect_to": "/end", "redirect_to_port_offset": offset})
+                uncertain: list[str] = []
+                first_challenge_case(start, {"/r": start}, uncertain=uncertain)
+                self.assertTrue(uncertain)
+
     def test_relative_redirect_from_empty_segment_is_uncertain(self) -> None:
         start = flow_case({"name": "r", "path": "/a//via", "redirect_to": "landing"})
         landing = flow_case({"name": "f", "path": "/a//landing"})

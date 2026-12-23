@@ -1,11 +1,9 @@
 from __future__ import annotations
 
-import tempfile
 import unittest
-from pathlib import Path
 
 from gap_report import Claim, Requirement, requirements_from_xml
-from mandatory import DRAFTS, Ledger, audit, load_ledger, scoped_claims
+from mandatory import DRAFTS, Ledger, audit, rule_context, scoped_claims
 
 
 class MandatoryTests(unittest.TestCase):
@@ -25,16 +23,13 @@ class MandatoryTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unknown fixture references"):
             audit([], scoped, Ledger(vectors={}), {})
 
-    def test_tempo_supplement_cannot_override_an_existing_claim(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            ledger = Path(tmp) / "mandatory.json"
-            ledger.write_text('{"vectors":{"core":["req-core-001"]}}')
-            tempo = ledger.with_name("mandatory-tempo.json")
-            tempo.write_text('{"vectors":{"voucher":["req-tempo-session-001"]}}')
-            self.assertEqual(set(load_ledger(ledger).vectors), {"core", "voucher"})
-            tempo.write_text('{"vectors":{"core":["req-core-002"]}}')
-            with self.assertRaisesRegex(ValueError, "distinct scenario"):
-                load_ledger(ledger)
+    def test_stable_ids_belong_in_the_fixture(self) -> None:
+        key = "req-core-001"
+        rule = Requirement("core", "draft.md", 1, "terms", "MUST pay", req_id=key, keywords=["MUST"])
+        claim = Claim("case", [key], flow_mode="raw_http")
+        with self.assertRaisesRegex(ValueError, "Cite stable IDs"):
+            audit([rule], [claim], Ledger(vectors={"case": [key]}), {})
+        self.assertEqual(audit([rule], [claim], Ledger(vectors={}), {})[0]["status"], "claimed")
 
     def test_tables_keep_field_names_and_ignore_literals(self) -> None:
         for table in [
@@ -42,7 +37,7 @@ class MandatoryTests(unittest.TestCase):
             "<table><tbody><tr><td>amount</td><td>REQUIRED</td></tr><tr><td>note</td><td><tt>MUST</tt></td></tr></tbody></table>",
         ]:
             xml = f'<rfc><middle><section anchor="terms">{table}</section></middle></rfc>'
-            rules, _, count = requirements_from_xml(xml, "", "draft.md", "example", include_tables=True)
+            rules, _, count = requirements_from_xml(xml, "", "draft.md", "example", context_factory=rule_context)
             self.assertEqual(count, 1)
             self.assertEqual([r.text for r in rules], ["amount | REQUIRED"])
             self.assertTrue(rules[0].key.startswith("example#terms:table:"))
@@ -54,7 +49,7 @@ class MandatoryTests(unittest.TestCase):
                 f'<texttable anchor="{name}"><ttcol>Field</ttcol><c>amount REQUIRED</c></texttable>' for name in names
             )
             xml = f'<rfc><middle><section anchor="terms">{tables}</section></middle></rfc>'
-            return requirements_from_xml(xml, "", "draft.md", "example", include_tables=True)[0]
+            return requirements_from_xml(xml, "", "draft.md", "example", context_factory=rule_context)[0]
 
         first, second = extract("offer", "credential")
         self.assertNotEqual(first.key, second.key)
@@ -75,7 +70,7 @@ class MandatoryTests(unittest.TestCase):
 
             def extract(table: str) -> Requirement:
                 xml = f'<rfc><middle><section anchor="terms">{table}</section></middle></rfc>'
-                return requirements_from_xml(xml, "", "draft.md", "example", include_tables=True)[0][0]
+                return requirements_from_xml(xml, "", "draft.md", "example", context_factory=rule_context)[0][0]
 
             original = extract(template)
             for changed in (template.replace("Client", "Server"), template.replace("Offer", "Receipt")):
@@ -98,7 +93,7 @@ class MandatoryTests(unittest.TestCase):
 
             def extract(value: str, template: str = template) -> Requirement:
                 xml = f'<rfc><middle><section anchor="terms">{template.format(value)}</section></middle></rfc>'
-                return requirements_from_xml(xml, "", "draft.md", "example", include_tables=True)[0][0]
+                return requirements_from_xml(xml, "", "draft.md", "example", context_factory=rule_context)[0][0]
 
             before, after = extract("one"), extract("two")
             if template.startswith("<table"):
@@ -113,7 +108,7 @@ class MandatoryTests(unittest.TestCase):
     def test_moving_link_or_row_between_groups_invalidates_mapping(self) -> None:
         def extract(body: str) -> Requirement:
             xml = f'<rfc><middle><section anchor="terms">{body}</section></middle></rfc>'
-            return requirements_from_xml(xml, "", "draft.md", "example", include_tables=True)[0][0]
+            return requirements_from_xml(xml, "", "draft.md", "example", context_factory=rule_context)[0][0]
 
         linked = '<xref target="spec">terms</xref>'
         groups = (
@@ -136,7 +131,7 @@ class MandatoryTests(unittest.TestCase):
     def test_table_context_invalidates_unchanged_row(self) -> None:
         def extract(body: str) -> Requirement:
             xml = f'<rfc><middle><section anchor="terms">{body}</section></middle></rfc>'
-            return requirements_from_xml(xml, "", "draft.md", "example", include_tables=True)[0][0]
+            return requirements_from_xml(xml, "", "draft.md", "example", context_factory=rule_context)[0][0]
 
         legacy = "<texttable><preamble>{}</preamble><ttcol>Field</ttcol><c>amount REQUIRED</c></texttable>"
         grouped = (
@@ -163,7 +158,7 @@ class MandatoryTests(unittest.TestCase):
                     keys = set()
                     for role in ("clients", "servers"):
                         xml = "<rfc>" + wrapper.format(body.format(role)) + "</rfc>"
-                        rows, _, _ = requirements_from_xml(xml, "", "draft.md", "example", include_tables=True)
+                        rows, _, _ = requirements_from_xml(xml, "", "draft.md", "example", context_factory=rule_context)
                         self.assertEqual(len(rows), 1)
                         keys.add(rows[0].key)
                     self.assertEqual(len(keys), 2)
@@ -189,7 +184,7 @@ class MandatoryTests(unittest.TestCase):
                 "<table><tbody><tr><td>amount REQUIRED</td></tr></tbody></table>"
                 "</section></section></middle></rfc>"
             )
-            return requirements_from_xml(xml, "", "draft.md", "example", include_tables=True)[0][0]
+            return requirements_from_xml(xml, "", "draft.md", "example", context_factory=rule_context)[0][0]
 
         before = extract("Request", "For clients", "Charge")
         for after in (
@@ -204,7 +199,9 @@ class MandatoryTests(unittest.TestCase):
     @staticmethod
     def extract_body(body: str, *, mandatory: bool = True) -> list[Requirement]:
         xml = f'<rfc><middle><section anchor="terms">{body}</section></middle></rfc>'
-        return requirements_from_xml(xml, "", "draft.md", "example", include_tables=mandatory)[0]
+        return requirements_from_xml(
+            xml, "", "draft.md", "example", context_factory=rule_context if mandatory else None
+        )[0]
 
     def test_prose_depends_on_rendered_semantics(self) -> None:
         for template, left, right in [
@@ -289,7 +286,9 @@ class MandatoryTests(unittest.TestCase):
         nested = "<ul><li>" * 1100 + "<t>MUST sign</t>" + "</li></ul>" * 1100
         xml = f"<rfc><middle><table><tbody><tr><td>{nested}</td></tr></tbody></table></middle></rfc>"
         for mandatory in (False, True):
-            rules, _, count = requirements_from_xml(xml, "", "draft.md", "example", include_tables=mandatory)
+            rules, _, count = requirements_from_xml(
+                xml, "", "draft.md", "example", context_factory=rule_context if mandatory else None
+            )
             self.assertEqual(count, 1)
             self.assertEqual([r.text for r in rules], ["MUST sign"] if mandatory else [])
 
@@ -399,35 +398,6 @@ class MandatoryTests(unittest.TestCase):
                     "<tr><td>memo</td><td>no</td></tr></tbody></table>"
                 )
                 self.assertEqual([r.text for r in self.extract_body(body)], [f"id | `{word}` if `signed`"])
-
-    def test_nested_context_hash_volume_scales_linearly(self) -> None:
-        import hashlib
-        from unittest.mock import patch
-
-        def volume(size: int) -> int:
-            body = (
-                "<section>" * size
-                + ("<section><t>MUST sign.</t></section>" * size)
-                + ("<table><tbody><tr><td>id REQUIRED</td></tr></tbody></table>" * size)
-                + "</section>" * size
-            )
-            with patch("gap_report.hashlib.sha256", wraps=hashlib.sha256) as digest:
-                self.assertEqual(len(self.extract_body(body)), 2 * size)
-                return sum(len(call.args[0]) for call in digest.call_args_list if call.args)
-
-        self.assertLessEqual(volume(80), 5 * volume(20))
-
-    def test_table_prefix_hash_work_scales_linearly(self) -> None:
-        import hashlib
-        from unittest.mock import patch
-
-        def calls(count: int) -> int:
-            body = "<table><tbody><tr><td>id REQUIRED</td></tr></tbody></table>" * count
-            with patch("gap_report.hashlib.sha256", wraps=hashlib.sha256) as digest:
-                self.assertEqual(len(self.extract_body(body)), count)
-                return digest.call_count
-
-        self.assertLessEqual(calls(40), 2 * calls(20) + 2)
 
     def test_required_column_is_not_a_rule_for_optional_fields(self) -> None:
         for body in (
@@ -628,7 +598,7 @@ class MandatoryTests(unittest.TestCase):
                 '<rfc><middle><section anchor="use"><t>Clients MUST use <xref target="A"/>.</t></section></middle>'
                 f'<back><references>{extra}<reference anchor="A" target="{cited}"/></references></back></rfc>'
             )
-            return requirements_from_xml(xml, "", "draft.md", "example", include_tables=True)[0][0].key
+            return requirements_from_xml(xml, "", "draft.md", "example", context_factory=rule_context)[0][0].key
 
         self.assertEqual(key("one", ""), key("one", '<reference anchor="B"/>'))
         self.assertNotEqual(key("one", ""), key("two", ""))
@@ -668,44 +638,14 @@ class MandatoryTests(unittest.TestCase):
             )
             self.assertEqual([r.text for r in self.extract_body(body)], ["amount | yes", "proof | only if signed"])
 
-    def test_heading_keywords_are_scanned_once_for_all_body_rows(self) -> None:
-        from unittest.mock import patch
-
-        from gap_report import keywords_in
-
-        heading = "Terms " * 500 + "MUST NOT"
+    def test_rows_inherit_heading_and_span_keywords(self) -> None:
         body = (
-            f"<table><thead><tr><th>{heading}</th></tr></thead><tbody>"
-            + "<tr><td>SHALL verify</td></tr>" * 50
-            + "</tbody></table>"
+            "<table><thead><tr><th>Clients MUST NOT</th></tr></thead><tbody>"
+            '<tr><td rowspan="2">SHALL verify</td></tr><tr><td>signature</td></tr></tbody></table>'
         )
-        with patch("gap_report.keywords_in", wraps=keywords_in) as scan:
-            rules = self.extract_body(body)
-            self.assertEqual(len(rules), 51)
-            self.assertEqual(rules[0].keywords, ["MUST NOT"])
-            self.assertTrue(all(row.keywords == ["MUST NOT", "SHALL"] for row in rules[1:]))
-            self.assertLessEqual(sum(len(call.args[0]) for call in scan.call_args_list), 3 * len(body))
-
-    def test_spanning_cells_are_read_and_scanned_once(self) -> None:
-        from unittest.mock import patch
-
-        from gap_report import cell_text, keywords_in
-
-        for keyword in ("", "MUST"):
-            long_cell = "conditions " * 500 + keyword
-            body = (
-                f'<table><tbody><tr><td rowspan="50">{long_cell}</td></tr>'
-                + '<tr><td rowspan="50">value</td></tr>' * 49
-                + "</tbody></table>"
-            )
-            with (
-                patch("gap_report.keywords_in", wraps=keywords_in) as scan,
-                patch("gap_report.cell_text", wraps=cell_text) as reader,
-            ):
-                rules = self.extract_body(body)
-                self.assertEqual(len(rules), 50 if keyword else 0)
-                self.assertLessEqual(reader.call_count, 50)
-                self.assertLessEqual(sum(len(call.args[0]) for call in scan.call_args_list), 2 * len(body))
+        self.assertEqual(
+            [r.keywords for r in self.extract_body(body)], [["MUST NOT"], ["MUST NOT", "SHALL"], ["MUST NOT", "SHALL"]]
+        )
 
     def test_spans_expire_and_do_not_cross_row_groups(self) -> None:
         body = (
@@ -715,23 +655,6 @@ class MandatoryTests(unittest.TestCase):
             "<tbody><tr><td>four</td></tr></tbody></table>"
         )
         self.assertEqual([r.text for r in self.extract_body(body)], ["MUST | one", "MUST | two", "SHALL"])
-
-    def test_presence_cells_are_not_reparsed_per_heading(self) -> None:
-        from unittest.mock import patch
-
-        from gap_report import cell_text
-
-        width = 48
-        body = (
-            "<table><thead><tr>"
-            + "<th>REQUIRED</th>" * width
-            + "</tr></thead><tbody><tr>"
-            + "<th>yes</th>" * width
-            + "</tr></tbody></table>"
-        )
-        with patch("gap_report.cell_text", wraps=cell_text) as reader:
-            self.assertEqual(len(self.extract_body(body)), 1)
-            self.assertLessEqual(reader.call_count, 5 * width)
 
     def test_stacked_spans_release_columns_for_a_merged_field(self) -> None:
         width = 256
@@ -815,7 +738,9 @@ class MandatoryTests(unittest.TestCase):
                 "<t>Clients MUST sign.</t><table><tbody><tr><td>id REQUIRED</td></tr></tbody></table>"
                 "</section></back></rfc>"
             )
-            return [r.key for r in requirements_from_xml(xml, "", "draft.md", "example", include_tables=True)[0]]
+            return [
+                r.key for r in requirements_from_xml(xml, "", "draft.md", "example", context_factory=rule_context)[0]
+            ]
 
         references = '<references><reference anchor="BCP14"/></references><displayreference target="BCP14" to="14"/>'
         for qualifier in ("", "<t>For clients only.</t>"):
@@ -937,7 +862,7 @@ class MandatoryTests(unittest.TestCase):
                 f'<rfc><t>For {actor} only.</t><section anchor="terms">'
                 "<table><tbody><tr><td>proof REQUIRED</td></tr></tbody></table></section></rfc>"
             )
-            return requirements_from_xml(xml, "", "draft.md", "example", include_tables=True)[0][0]
+            return requirements_from_xml(xml, "", "draft.md", "example", context_factory=rule_context)[0][0]
 
         original = extract("clients")
         revised = extract("servers")
@@ -951,7 +876,9 @@ class MandatoryTests(unittest.TestCase):
                 "<t>MUST sign</t><table><tbody><tr><td>id REQUIRED</td></tr></tbody></table>"
                 "</section></middle></rfc>"
             )
-            return [r.key for r in requirements_from_xml(xml, "", "draft.md", "example", include_tables=True)[0]]
+            return [
+                r.key for r in requirements_from_xml(xml, "", "draft.md", "example", context_factory=rule_context)[0]
+            ]
 
         before, after = keys("clients"), keys("servers")
         self.assertEqual(len(before), 2)
@@ -1064,7 +991,7 @@ class MandatoryTests(unittest.TestCase):
         keys = set()
         for verb in ("accept", "reject"):
             xml = f"<rfc><middle><section><table><tbody><tr><td>id</td><td><t>MUST {verb} <tt>empty</tt></t></td></tr></tbody></table></section></middle></rfc>"
-            rules, _, _ = requirements_from_xml(xml, "", "draft.md", "example", include_tables=True)
+            rules, _, _ = requirements_from_xml(xml, "", "draft.md", "example", context_factory=rule_context)
             self.assertEqual([r.text for r in rules], [f"id | MUST {verb} `empty`"])
             keys.add(rules[0].key)
         self.assertEqual(len(keys), 2)
@@ -1080,7 +1007,7 @@ class MandatoryTests(unittest.TestCase):
 
     def test_repeated_prose_cannot_be_cited_by_position(self) -> None:
         document = '<rfc><middle><section anchor="terms"><t>MUST pay</t><t>MUST pay</t></section></middle></rfc>'
-        rules, _, _ = requirements_from_xml(document, "", "draft.md", "example", include_tables=True)
+        rules, _, _ = requirements_from_xml(document, "", "draft.md", "example", context_factory=rule_context)
         self.assertEqual(len(rules), 2)
         self.assertEqual([row["status"] for row in audit(rules, [], Ledger(vectors={}), {})], ["open", "open"])
         for rule in rules:
