@@ -4183,6 +4183,7 @@
     {
       "name": "plain_split_shared_with_other_challenge_rejected",
       "requirements": ["req-tempo-charge-035"],
+      "adapters": ["typescript", "rust", "python", "go"],
       "description": "A batched receipt pays this challenge and another challenge of this realm with equal primary transfers, each carrying its own attribution memo, and one plain Transfer to the split recipient: the plain split leg cannot be assigned to either challenge, so the receipt is rejected.",
       "tags": [
         "tempo",
