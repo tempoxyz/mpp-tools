@@ -1907,7 +1907,8 @@ def answering_case(
             or target.startswith("//")
             or "//" in split.path
             or ("//" in path and not split.path.startswith("/"))
-            or any(not ("!" <= char <= "~") or char in "\\%" for char in target)
+            or "%" in split.path
+            or any(not ("!" <= char <= "~") or char == "\\" for char in target)
         ):
             if uncertain is not None:
                 uncertain.append("cannot determine adapter participation for this redirect")
@@ -1925,7 +1926,10 @@ def answering_case(
         # Python 3.12 treats a final semicolon suffix as URL parameters,
         # so "..;end" climbs a directory. WHATWG treats it as one segment.
         # Both inputs are ASCII, so the fullwidth semicolon cannot collide.
-        target_path = urllib.parse.urljoin(path, location.replace(";", "\uff1b")).replace("\uff1b", ";")
+        # Joining bare paths loses the root slash for excess ".." segments.
+        base = "http://localhost" + path.replace(";", "\uff1b")
+        resolved = urllib.parse.urljoin(base, location.replace(";", "\uff1b"))
+        target_path = urllib.parse.urlsplit(resolved).path.replace("\uff1b", ";")
         # HTTPRedirectHandler round-trips the absolute Location through
         # urlparse/urlunparse, dropping an empty final parameter delimiter.
         target_path = urllib.parse.urlparse(target_path).geturl()

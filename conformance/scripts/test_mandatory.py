@@ -659,6 +659,31 @@ class MandatoryTests(unittest.TestCase):
         report = audit(self.extract_body(body), [], Ledger(vectors={}), {})
         self.assertEqual(report[1].get("heading"), "Clients MUST send")
 
+    def test_caption_changes_apply_only_to_following_rows(self) -> None:
+        body = (
+            "<table><thead><tr><th>Field</th><th>REQUIRED</th></tr></thead>"
+            "<tbody><tr><td>id</td><td>yes</td></tr>"
+            "<tr><th>REQUIRED</th><th>Field</th></tr>"
+            "<tr><td>yes</td><td>proof</td></tr><tr><td>no</td><td>memo</td></tr></tbody></table>"
+        )
+        self.assertEqual([r.text for r in self.extract_body(body)], ["id | yes", "yes | proof"])
+
+    def test_data_before_an_explicit_body_heading(self) -> None:
+        body = (
+            "<table><tbody><tr><td>name</td><td>REQUIRED</td></tr>"
+            "<tr><th>Field</th><th>REQUIRED</th></tr><tr><td>proof</td><td>yes</td></tr></tbody></table>"
+        )
+        self.assertEqual([r.text for r in self.extract_body(body)], ["name | REQUIRED", "proof | yes"])
+
+    def test_leading_stub_spanning_a_presence_label_is_not_an_answer(self) -> None:
+        for label in ("Header", "Member", "Key", "Claim"):
+            body = (
+                f"<table><thead><tr><th>{label}</th><th>REQUIRED</th><th>Notes</th></tr></thead>"
+                '<tbody><tr><td colspan="2">Authorization</td><td>see 5.1</td></tr>'
+                "<tr><td>proof</td><td>yes</td><td>send</td></tr></tbody></table>"
+            )
+            self.assertEqual([r.text for r in self.extract_body(body)], ["proof | yes | send"])
+
     def test_presence_captions_follow_row_groups(self) -> None:
         for title in ("", '<thead><tr><th colspan="3">Parameters</th></tr></thead>'):
             with self.subTest(title=title):

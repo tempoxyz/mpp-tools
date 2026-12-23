@@ -508,6 +508,16 @@ class ReportTests(unittest.TestCase):
                 first_challenge_case(start, {"/r": start}, uncertain=uncertain)
                 self.assertTrue(uncertain)
 
+    def test_redirect_cannot_climb_above_the_server_root(self) -> None:
+        for target in ("../;landing", "../../;landing", "/../;landing"):
+            with self.subTest(target=target):
+                start = {"name": "start", "path": "/start", "redirect_to": target}
+                self.assertEqual(mode_of(start, {"/;landing": {"name": "paid", "path": "/;landing"}}), "ordinary")
+
+    def test_escaped_query_does_not_change_redirect_path(self) -> None:
+        start = {"name": "start", "path": "/start", "redirect_to": "/paid?tag=a%20b"}
+        self.assertEqual(mode_of(start, {"/paid": {"name": "paid", "path": "/paid"}}), "ordinary")
+
     def test_urllib_drops_empty_redirect_parameters(self) -> None:
         for target in ("/paid;", "paid;?attempt=1", "/paid;#section"):
             with self.subTest(target=target):

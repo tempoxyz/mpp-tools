@@ -383,12 +383,8 @@ def rule_context(
     def presence_label(cell: ET.Element) -> bool:
         return gap.normalize(cell_text(cell)[1]).rstrip("?: ").strip() == "REQUIRED"
 
-    def is_caption(cells: list[ET.Element], *, marked: bool = False) -> bool:
-        return (
-            len(cells) > 1
-            and gap.normalize(cell_text(cells[0])[1]).casefold() in {"field", "parameter", "name", "property"}
-            and any((not marked or cell.tag == "th") and presence_label(cell) for cell in cells[1:])
-        )
+    def field_label(cell: ET.Element) -> bool:
+        return gap.normalize(cell_text(cell)[1]).casefold() in {"field", "parameter", "name", "property"}
 
     def count_table(table: ET.Element, section: str, pi_line: int) -> int:
         """Start a new layout when a later body supplies its own captions."""
@@ -405,20 +401,23 @@ def rule_context(
         )
         physical: list[ET.Element] = []
         start = count = 0
-        # Plain data like "name | REQUIRED" must not replace a known layout.
-        # Only explicit header cells can supersede existing presence headings.
+        # A caption changes the layout from that row onward, not from
+        # the beginning of its tbody. Only marked captions replace a layout.
         has_layout = False
         for group in table:
-            rows = [group] if group.tag == "tr" else group.findall("tr")
-            captions = any(is_caption([c for c in row if gap.is_element(c)], marked=has_layout) for row in rows)
-            if group.tag == "tbody" and physical and captions:
-                count += count_rows(table, section, pi_line, physical[start:], start, global_words)
-                start = len(physical)
-            if captions or (
-                group.tag == "thead" and any(presence_label(c) for row in rows for c in row if gap.is_element(c))
-            ):
-                has_layout = True
-            physical.extend(rows)
+            for row in [group] if group.tag == "tr" else group.findall("tr"):
+                cells = [cell for cell in row if gap.is_element(cell)]
+                labels = [cell for cell in cells if presence_label(cell)]
+                if labels and group.tag == "thead":
+                    has_layout = True
+                elif labels and group.tag in ("tbody", "tr") and any(field_label(c) for c in cells):
+                    explicit = any(c.tag == "th" for c in labels)
+                    if explicit or (not has_layout and any(gap.normalize(cell_text(c)[1]) == "Field" for c in cells)):
+                        if physical:
+                            count += count_rows(table, section, pi_line, physical[start:], start, global_words)
+                            start = len(physical)
+                        has_layout = True
+                physical.append(row)
         return count + count_rows(table, section, pi_line, physical[start:], start, global_words)
 
     def count_rows(
@@ -444,7 +443,6 @@ def rule_context(
             r"^(yes|true|required|mandatory|no|false|optional)(?:$| (?:if|when|for|unless|except)(?: |$)| ?[;,(.:/\u2013\u2014-])",
         )
         starts: dict[ET.Element, int] = {}
-        intro: set[ET.Element] = set()
 
         def bounds(cell: ET.Element) -> tuple[int, int]:
             left = starts[cell]
@@ -463,39 +461,23 @@ def rule_context(
             ]
             rows = [[cell for cell in row if gap.is_element(cell)] for row in physical_rows]
             read_cell = cache(cell_text)
-            # Some v3 fragments put the presence header in the body.
-            # Require the field label too: a first data row such as
-            # "amount | REQUIRED" must remain a requirement in its own right.
-            if not headings:
-                # Introductory rows can have several columns. Start presence
-                # inference at the caption, but still scan earlier prose for MUSTs.
-                first = []
-                for row in rows:
-                    if is_caption(row) and parents[parents[row[0]]].tag in ("tbody", "table"):
-                        first = row
-                        break
-                    intro.update(row)
-                # A plain data cell called "name" is not evidence of a heading.
-                # Only infer an unmarked header for the conventional Field caption.
-                caption = gap.normalize(read_cell(first[0])[1]) if first else ""
-                captions = [cell for cell in first[1:] if presence_label(cell)]
-                marked = any(cell.tag == "th" for cell in captions)
-                boolean_answers = False
-                if captions and caption == "Field" and not marked:
+            # Unmarked Field captions need corroborating Boolean answers.
+            if not headings and rows and any(field_label(c) for c in rows[0]):
+                captions = [c for c in rows[0] if presence_label(c)]
+                if any(c.tag == "th" for c in captions):
+                    headings = rows[0]
+                elif captions and any(gap.normalize(read_cell(c)[1]) == "Field" for c in rows[0]):
                     starts = column_starts(physical_rows)
                     overlaps = interval_lookup(bounds(cell) for cell in captions)
-                    boolean_answers = any(
+                    if any(
                         overlaps(*bounds(cell))
                         and (token := answer.match(presence_value(cell))) is not None
                         and token[1] in {"yes", "no", "true", "false"}
-                        for row in rows
-                        if row and row is not first and row[0] not in intro and parents[parents[row[0]]].tag != "tfoot"
+                        for row in rows[1:]
+                        if row and parents[parents[row[0]]].tag != "tfoot"
                         for cell in row
-                    )
-                if (caption == "Field" and boolean_answers) or (
-                    marked and caption.casefold() in {"field", "parameter", "name", "property"}
-                ):
-                    headings = first
+                    ):
+                        headings = rows[0]
 
         # A preamble, divider, or spanning cell can change the meaning of
         # another row. Fingerprint the entire table once; any edit requires
@@ -544,7 +526,7 @@ def rule_context(
                 data_rows = {parents[cell] for cell in starts if cell.tag == "td"} - subheadings
                 absent = re.compile(r"^(?:n/a|none|never|not applicable)\b")
                 for cell in starts:
-                    if cell in heading_cells or cell in intro or cell in dividers or cell.tag not in ("td", "th", "c"):
+                    if cell in heading_cells or cell in dividers or cell.tag not in ("td", "th", "c"):
                         continue
                     # Footer summaries can carry their own normative prose,
                     # but they do not describe the presence of a field.
@@ -613,13 +595,11 @@ def rule_context(
                 # A merged answer can start at column zero if the field
                 # comes last. A leading field spanning into REQUIRED is
                 # still the row label, not a second answer.
-                leading_field = any(
-                    starts[h] == 0
-                    and gap.normalize(read_cell(h)[1]).casefold() in {"field", "parameter", "name", "property"}
-                    for h in headings
-                )
+                trailing_field = max((starts[h] for h in headings if field_label(h)), default=-1)
                 affirmative.update(
-                    cell for cell, span in other.items() if (span[0] or not leading_field) and overlaps_label(*span)
+                    cell
+                    for cell, (left, right) in other.items()
+                    if (left > 0 or overlaps_label(0, 1) or trailing_field >= right) and overlaps_label(left, right)
                 )
         heading_text = gap.normalize(" | ".join(read_cell(c)[0] for c in headings))
         heading_prose = " ".join(read_cell(cell)[1] for cell in headings if cell not in labels)
