@@ -387,47 +387,8 @@ def rule_context(
         return gap.normalize(cell_text(cell)[1]).casefold() in {"field", "parameter", "name", "property"}
 
     def count_table(table: ET.Element, section: str, pi_line: int) -> int:
-        """Start a new layout when a later body supplies its own captions."""
-        if table.tag == "texttable":
-            return count_rows(table, section, pi_line, [], 0)
-        # A table-wide instruction still applies when a body reorders the columns.
-        global_words = gap.keywords_in(
-            " ".join(
-                cell_text(c)[1]
-                for row in table.findall("./thead/tr")
-                for c in row
-                if gap.is_element(c) and not presence_label(c)
-            )
-        )
-        physical: list[ET.Element] = []
-        start = count = 0
-        # A caption changes the layout from that row onward, not from
-        # the beginning of its tbody. Only marked captions replace a layout.
-        has_layout = False
-        for group in table:
-            for row in [group] if group.tag == "tr" else group.findall("tr"):
-                cells = [cell for cell in row if gap.is_element(cell)]
-                labels = [cell for cell in cells if presence_label(cell)]
-                if labels and group.tag == "thead":
-                    has_layout = True
-                elif labels and group.tag in ("tbody", "tr") and any(field_label(c) for c in cells):
-                    explicit = any(c.tag == "th" for c in labels)
-                    if explicit or (not has_layout and any(gap.normalize(cell_text(c)[1]) == "Field" for c in cells)):
-                        if physical:
-                            count += count_rows(table, section, pi_line, physical[start:], start, global_words)
-                            start = len(physical)
-                        has_layout = True
-                physical.append(row)
-        return count + count_rows(table, section, pi_line, physical[start:], start, global_words)
+        """Classify each caption's answers separately, but walk rowspans across the whole table."""
 
-    def count_rows(
-        table: ET.Element,
-        section: str,
-        pi_line: int,
-        physical_rows: list[ET.Element],
-        offset: int,
-        global_words: Iterable[str] = (),
-    ) -> int:
         def presence_value(cell: ET.Element) -> str:
             # A leading code token can be the answer itself. A literal inside
             # its explanation is not a new exception or affirmative branch.
@@ -448,26 +409,52 @@ def rule_context(
             left = starts[cell]
             return left, left + max(1, int(cell.get("colspan", "1")))
 
+        physical_rows: list[ET.Element] = []
+        boundaries = [0]
         if table.tag == "texttable":
-            headings = table.findall("ttcol")
+            headers = table.findall("ttcol")
             cells = table.findall("c")
-            width = max(1, len(headings))
-            rows = [headings] + [cells[i : i + width] for i in range(0, len(cells), width)]
+            width = max(1, len(headers))
+            rows = [headers] + [cells[i : i + width] for i in range(0, len(cells), width)]
             read_cell = gap.inline_text
+            starts = {cell: index for row in rows for index, cell in enumerate(row)}
         else:
-            # Nested tables have their own row groups and span lifetimes.
-            headings = [
-                cell for row in physical_rows if parents[row].tag == "thead" for cell in row if gap.is_element(cell)
-            ]
+            physical_rows = [row for group in table for row in ([group] if group.tag == "tr" else group.findall("tr"))]
             rows = [[cell for cell in row if gap.is_element(cell)] for row in physical_rows]
             read_cell = cache(cell_text)
-            # Unmarked Field captions need corroborating Boolean answers.
+            starts = column_starts(physical_rows)
+            headers = [
+                c for row, cells in zip(physical_rows, rows, strict=True) if parents[row].tag == "thead" for c in cells
+            ]
+            has_layout = any(presence_label(c) for c in headers)
+            for index, cells in enumerate(rows):
+                if parents[physical_rows[index]].tag not in ("tbody", "table"):
+                    continue
+                # A marked answer beside a data field such as "name" is not a new caption.
+                fields = [c for c in cells if field_label(c)]
+                captions = [c for c in cells if presence_label(c)]
+                if not fields or not captions:
+                    continue
+                marked = any(c.tag == "th" for c in captions) and any(c.tag == "th" for c in fields)
+                if not marked and (has_layout or not any(gap.normalize(read_cell(c)[1]) == "Field" for c in fields)):
+                    continue
+                if index:
+                    boundaries.append(index)
+                has_layout = True
+
+        context = block_context(table)
+        heading_cells: set[ET.Element] = set()
+        all_labels: set[ET.Element] = set()
+        affirmative: set[ET.Element] = set()
+        negative: set[ET.Element] = set()
+        global_words = gap.keywords_in(" ".join(read_cell(c)[1] for c in headers if not presence_label(c)))
+
+        def layout(rows: list[list[ET.Element]], headings: list[ET.Element]) -> tuple[str, set[str]]:
             if not headings and rows and any(field_label(c) for c in rows[0]):
                 captions = [c for c in rows[0] if presence_label(c)]
-                if any(c.tag == "th" for c in captions):
+                if any(c.tag == "th" for c in captions) and any(c.tag == "th" and field_label(c) for c in rows[0]):
                     headings = rows[0]
                 elif captions and any(gap.normalize(read_cell(c)[1]) == "Field" for c in rows[0]):
-                    starts = column_starts(physical_rows)
                     overlaps = interval_lookup(bounds(cell) for cell in captions)
                     if any(
                         overlaps(*bounds(cell))
@@ -478,37 +465,18 @@ def rule_context(
                         for cell in row
                     ):
                         headings = rows[0]
-
-        # A preamble, divider, or spanning cell can change the meaning of
-        # another row. Fingerprint the entire table once; any edit requires
-        # reviewing its mappings. Within that fixed table, distinguish rows
-        # whose inherited cells have identical text but occupy different columns.
-        context = block_context(table)
-        # A REQUIRED column with explicit yes/no values describes presence
-        # per row. A normative heading without such values still applies to all.
-        heading_cells = set(headings)
-        labels: set[ET.Element] = set()
-        affirmative: set[ET.Element] = set()
-        negative: set[ET.Element] = set()
-        if headings:
+            heading_cells.update(headings)
+            labels: set[ET.Element] = set()
             candidates = [h for h in headings if presence_label(h)]
             if candidates:
                 positive_tokens = {"yes", "true", "required", "mandatory"}
                 presence = positive_tokens | {"no", "false", "optional"}
 
-                if table.tag == "texttable":
-                    starts = {cell: index for row in rows for index, cell in enumerate(row)}
-                elif not starts:
-                    starts = column_starts(physical_rows)
-
                 # Index each physical cell once. A yes/no value applies to
                 # every heading it overlaps, including across column spans.
                 # A divider spanning the field and its answer is not a field.
-                dividers = {
-                    row[0]
-                    for row in rows
-                    if len(row) == 1 and int(row[0].get("colspan", "1")) > 1 and starts[row[0]] == 0
-                }
+                width = max(bounds(h)[1] for h in headings)
+                dividers = {row[0] for row in rows if len(row) == 1 and width > 1 and bounds(row[0]) == (0, width)}
                 values: list[tuple[int, int]] = []
                 positives: dict[ET.Element, tuple[int, int]] = {}
                 negatives: dict[ET.Element, tuple[int, int]] = {}
@@ -519,13 +487,11 @@ def rule_context(
                     parents[row[0]]
                     for row in rows
                     if row
-                    and row[0].tag == "td"
                     and gap.normalize(read_cell(row[0])[1]) == "Role"
                     and any(cell.tag == "th" for cell in row[1:])
                 }
-                data_rows = {parents[cell] for cell in starts if cell.tag == "td"} - subheadings
                 absent = re.compile(r"^(?:n/a|none|never|not applicable)\b")
-                for cell in starts:
+                for cell in (c for row in rows for c in row):
                     if cell in heading_cells or cell in dividers or cell.tag not in ("td", "th", "c"):
                         continue
                     # Footer summaries can carry their own normative prose,
@@ -576,14 +542,7 @@ def rule_context(
                             positives[cell] = bounds(cell)
                         else:
                             negatives[cell] = bounds(cell)
-                    elif (
-                        cell.tag != "th"
-                        or parents[cell] in data_rows
-                        or re.search(
-                            r"\b(?:if|when|for|unless|except|conditional|conditions|only|always|all|unconditional|unconditionally)\b",
-                            value,
-                        )
-                    ):
+                    elif parents[cell] not in subheadings and not gap.keywords_in(read_cell(cell)[1]):
                         other[cell] = bounds(cell)
 
                 overlaps_value = interval_lookup(values)
@@ -601,11 +560,18 @@ def rule_context(
                     for cell, (left, right) in other.items()
                     if (left > 0 or overlaps_label(0, 1) or trailing_field >= right) and overlaps_label(left, right)
                 )
-        heading_text = gap.normalize(" | ".join(read_cell(c)[0] for c in headings))
-        heading_prose = " ".join(read_cell(cell)[1] for cell in headings if cell not in labels)
-        # A heading can be much longer than the rows it qualifies. Only
-        # inherit its parsed keywords, not the full text, in each body row.
-        heading_keywords = set(gap.keywords_in(heading_prose)).union(global_words)
+            all_labels.update(labels)
+            title = gap.normalize(" | ".join(read_cell(c)[0] for c in headings))
+            prose = " ".join(read_cell(cell)[1] for cell in headings if cell not in labels)
+            return title, set(gap.keywords_in(prose)).union(global_words)
+
+        # A caption changes only the mapping from columns to answers. Only a
+        # row group boundary resets the active cells and their logical positions.
+        layouts = {
+            start: layout(rows[start:end], headers if start == 0 else [])
+            for start, end in zip(boundaries, [*boundaries[1:], len(rows)], strict=True)
+        }
+        heading_text, heading_keywords = layouts[0]
         # Track active cells in insertion order, but expand them only for
         # emitted rows. Each cell enters and leaves the keyword counts once.
         active: dict[ET.Element, set[str]] = {}
@@ -614,6 +580,8 @@ def rule_context(
         group = None
         count = 0
         for position, elements in enumerate(rows):
+            if position in layouts:
+                heading_text, heading_keywords = layouts[position]
             if table.tag != "texttable":
                 parent = parents[physical_rows[position]]
                 if parent is not group:
@@ -629,7 +597,7 @@ def rule_context(
                 prose = read_cell(cell)[1]
                 if cell in negative:
                     prose = inactive_presence.sub(" ", prose)
-                words = set() if cell in labels else set(gap.keywords_in(prose))
+                words = set() if cell in all_labels else set(gap.keywords_in(prose))
                 if cell in affirmative:
                     words.add("REQUIRED")
                 keywords.update(words)
@@ -651,7 +619,7 @@ def rule_context(
             if keywords:
                 count += 1
                 text = gap.normalize(" | ".join(read_cell(cell)[0] for cell in elements))
-                identity = json.dumps([context, offset + position, [markup(cell) for cell in elements]])
+                identity = json.dumps([context, position, [markup(cell) for cell in elements]])
                 digest = hashlib.sha256(identity.encode()).hexdigest()[:12]
                 requirements.append(
                     gap.Requirement(

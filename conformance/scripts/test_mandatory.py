@@ -662,6 +662,35 @@ class MandatoryTests(unittest.TestCase):
         report = audit(self.extract_body(body), [], Ledger(vectors={}), {})
         self.assertEqual(report[1].get("heading"), "Clients MUST send")
 
+    def test_rowspan_survives_a_new_caption_inside_a_body(self) -> None:
+        body = (
+            '<table><tbody><tr><td rowspan="3">Clients MUST send</td><td>id</td></tr>'
+            "<tr><th>Field</th><th>REQUIRED</th></tr>"
+            "<tr><td>proof</td><td>no</td></tr></tbody></table>"
+        )
+        self.assertEqual(
+            [r.text for r in self.extract_body(body)],
+            ["Clients MUST send | id", "Clients MUST send | Field | REQUIRED", "Clients MUST send | proof | no"],
+        )
+
+    def test_merged_answer_with_inherited_trailing_field(self) -> None:
+        body = (
+            '<table><thead><tr><th colspan="2">REQUIRED</th><th>Field</th></tr></thead>'
+            '<tbody><tr><td>no</td><td>no</td><td rowspan="2">proof</td></tr>'
+            '<tr><td colspan="2">yes</td></tr></tbody></table>'
+        )
+        self.assertEqual([r.text for r in self.extract_body(body)], ["proof | yes"])
+
+    def test_marked_answer_does_not_replace_a_data_field(self) -> None:
+        body = (
+            "<table><thead><tr><th>Field</th><th>REQUIRED</th></tr></thead>"
+            "<tbody><tr><td>id</td><td>yes</td></tr><tr><td>name</td><th>REQUIRED</th></tr>"
+            "<tr><th>proof</th><th>On renewal</th></tr><tr><td>memo</td><td>no</td></tr></tbody></table>"
+        )
+        self.assertEqual(
+            [r.text for r in self.extract_body(body)], ["id | yes", "name | REQUIRED", "proof | On renewal"]
+        )
+
     def test_caption_changes_apply_only_to_following_rows(self) -> None:
         body = (
             "<table><thead><tr><th>Field</th><th>REQUIRED</th></tr></thead>"
