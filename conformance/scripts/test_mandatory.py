@@ -166,6 +166,10 @@ class MandatoryTests(unittest.TestCase):
             )
             self.assertNotEqual(self.extract_body(body)[0].key, self.extract_body(body.replace("proof", "id"))[0].key)
 
+    def test_field_key_depends_on_nested_section(self) -> None:
+        body = self.TABLE + '<section title="Encoding"><t>Use base64.</t></section>'
+        self.assertNotEqual(self.extract_body(body)[0].key, self.extract_body(body.replace("base64", "hex"))[0].key)
+
     def test_field_key_depends_on_following_reference_table(self) -> None:
         body = self.TABLE + "<texttable><ttcol>Encoding</ttcol><c>base64</c></texttable>"
         self.assertNotEqual(self.extract_body(body)[0].key, self.extract_body(body.replace("base64", "hex"))[0].key)

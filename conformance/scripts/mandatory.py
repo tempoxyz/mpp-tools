@@ -315,9 +315,9 @@ def rule_context(
 
     @cache
     def table_group(parent: ET.Element) -> str:
-        # A field can delegate to a sibling table on either side without an explicit link.
-        tables = [markup(item) for item in parent if item.tag in gap.TABLE_TAGS]
-        return hashlib.sha256("".join(tables).encode()).hexdigest() if len(tables) > 1 else ""
+        # Fields can delegate to other tables or subsections without explicit links.
+        parts = [markup(item) for item in parent if item.tag in gap.TABLE_TAGS or item.tag == "section"]
+        return hashlib.sha256("".join(parts).encode()).hexdigest() if len(parts) > 1 else ""
 
     def count_table(table: ET.Element, section: str, pi_line: int) -> int:
         """Only field tables carry mandatory rows in the six drafts."""
