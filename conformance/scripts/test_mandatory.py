@@ -499,6 +499,18 @@ class MandatoryTests(unittest.TestCase):
             [r.text for r in self.extract_body(body)], ["Clients MUST send", "proof", "Servers MUST check."]
         )
 
+    def test_local_target_depends_on_enclosing_qualifier(self) -> None:
+        for link in ('<xref target="limit"/>', '<eref target="#limit">limit</eref>'):
+            body = (
+                f'<section anchor="use"><t>Clients MUST apply {link}.</t></section>'
+                '<section anchor="scope"><t>For {} only.</t>'
+                '<section anchor="limit"><t>One request.</t></section></section>'
+            )
+            with self.subTest(link=link):
+                (before,) = self.extract_body(body.format("clients"))
+                (after,) = self.extract_body(body.format("servers"))
+                self.assertNotEqual(before.key, after.key)
+
     def test_local_xref_binds_target_content(self) -> None:
         for rule in (
             '<t>Clients MUST use <xref target="limit">the limit</xref>.</t>',

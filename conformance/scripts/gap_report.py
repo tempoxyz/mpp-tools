@@ -1207,9 +1207,14 @@ def requirements_from_xml(
             elif ref.tag != "xref":
                 continue
             if target in anchors:
-                links[ref] = markup(anchors[target])
+                links[ref] = block_context(anchors[target])
         local_targets = links
+        # The first pass used unresolved links in both markup and its surrounding
+        # prose. Rebuild all dependent caches with the frozen target contexts.
         fingerprints.clear()
+        prefixes.clear()
+        sibling_prose.clear()
+        ancestors.clear()
     walk(root, "abstract")
     # Requirement anchors the walk never reached as a rule or a block: on a span of text
     # ('*MUST*{: #req-...}' anchors the <em>), a table cell, a reference and the like.
@@ -2288,6 +2293,11 @@ def answering_case(
         offset = flow_case.redirect_to_port_offset
         if offset and offset != 1:
             return None
+        # With the server's HTTP base, WHATWG resolves "http:/path" and
+        # "http:path" on the same listener. A scheme alone does not prove
+        # that the runner stopped before reaching an adapter.
+        if split.scheme == "http" and not split.netloc and uncertain is not None:
+            uncertain.append("cannot determine adapter participation for this redirect")
         if cases_by_path is None or split.scheme or split.netloc:
             return None
         # compliance-server.ts resolves the target with WHATWG new URL, which differs from
