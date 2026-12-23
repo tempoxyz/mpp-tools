@@ -1,0 +1,89 @@
+{
+  "vectors": {
+    "vectors/tempo-proof-credential.json#proof_echoes_challenge_with_order_and_digest": [
+      "tempo-charge#credential-structure:table:1fc5ea45c8a9",
+      "tempo-charge#credential-structure:table:f14c12b396cc"
+    ],
+    "vectors/session-need-voucher.json#missing_channelId": [
+      "tempo-session#insufficient-balance-during-streaming:table:0edbf68a82f3"
+    ],
+    "vectors/session-need-voucher.json#numeric_channelId": [
+      "tempo-session#insufficient-balance-during-streaming:table:0edbf68a82f3"
+    ],
+    "vectors/session-need-voucher.json#missing_acceptedCumulative": [
+      "tempo-session#insufficient-balance-during-streaming:table:c978434de4c3"
+    ],
+    "vectors/session-need-voucher.json#numeric_acceptedCumulative": [
+      "tempo-session#insufficient-balance-during-streaming:table:c978434de4c3"
+    ],
+    "vectors/session-need-voucher.json#missing_requiredCumulative": [
+      "tempo-session#insufficient-balance-during-streaming:table:ea576bfd6893"
+    ],
+    "vectors/session-need-voucher.json#numeric_requiredCumulative": [
+      "tempo-session#insufficient-balance-during-streaming:table:ea576bfd6893"
+    ],
+    "vectors/session-need-voucher.json#missing_deposit": [
+      "tempo-session#insufficient-balance-during-streaming:table:fb7f46a4c7bd"
+    ],
+    "vectors/session-need-voucher.json#numeric_deposit": [
+      "tempo-session#insufficient-balance-during-streaming:table:fb7f46a4c7bd"
+    ],
+    "vectors/session-need-voucher.json#array": [
+      "tempo-session#insufficient-balance-during-streaming:b77a82e8"
+    ],
+    "vectors/tempo-session-voucher-digest.json#signed_reserve": [
+      "tempo-session#wire-format:99c83647",
+      "tempo-session#type-definitions:14fef49a",
+      "tempo-session#domain-separator:215c44ce",
+      "tempo-session#signing-procedure:b8f5f902"
+    ],
+    "vectors/tempo-session-voucher-digest.json#signed_alternate": [
+      "tempo-session#wire-format:99c83647",
+      "tempo-session#type-definitions:14fef49a",
+      "tempo-session#domain-separator:215c44ce",
+      "tempo-session#signing-procedure:b8f5f902"
+    ],
+    "vectors/tempo-session.json#minimum_delta": [
+      "tempo-session#dos-mitigation:0a144bdf",
+      "tempo-session#voucher-verification:17bbb19e"
+    ],
+    "vectors/tempo-session.json#minimum_delta_large": [
+      "tempo-session#dos-mitigation:0a144bdf",
+      "tempo-session#voucher-verification:17bbb19e"
+    ],
+    "vectors/tempo-session.json#voucherDuringCharge": [
+      "tempo-session#concurrency:4863e7ed",
+      "tempo-session#concurrency:82697afa"
+    ],
+    "vectors/tempo-session.json#chargeDuringVoucher": [
+      "tempo-session#concurrency:4863e7ed",
+      "tempo-session#concurrency:82697afa"
+    ],
+    "vectors/tempo-session-v1-channel-id.json#base_descriptor": [
+      "tempo-session#channel-state:b56749d5"
+    ],
+    "vectors/tempo-session-v1-channel-id.json#bind_payer": [
+      "tempo-session#channel-state:b56749d5"
+    ],
+    "vectors/tempo-session-v1-channel-id.json#bind_payee": [
+      "tempo-session#channel-state:b56749d5"
+    ],
+    "vectors/tempo-session-v1-channel-id.json#bind_token": [
+      "tempo-session#channel-state:b56749d5"
+    ],
+    "vectors/tempo-session-v1-channel-id.json#bind_salt": [
+      "tempo-session#channel-state:b56749d5"
+    ],
+    "vectors/tempo-session-v1-channel-id.json#bind_authorizedsigner": [
+      "tempo-session#channel-state:b56749d5"
+    ],
+    "vectors/tempo-session-v1-channel-id.json#bind_escrow": [
+      "tempo-session#channel-state:b56749d5",
+      "tempo-session#channel-state:f2faf254"
+    ],
+    "vectors/tempo-session-v1-channel-id.json#bind_chainid": [
+      "tempo-session#channel-state:b56749d5",
+      "tempo-session#channel-state:f2faf254"
+    ]
+  }
+}

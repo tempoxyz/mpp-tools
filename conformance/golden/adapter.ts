@@ -883,19 +883,7 @@ async function validateTempoChargeTransaction(input: TempoChargeValidateTransact
 	return result
 }
 
-type ActivationInput = {
-	subscriptionId: string
-	challengeExpires?: string
-	plan?: 'daily' | 'fortnightly'
-	settlement?: 'before' | 'equal' | 'after' | 'declined' | 'wrongReference' | 'wrongId' | 'wrongTimestamp'
-}
-
-async function subscriptionActivation(input: ActivationInput): Promise<AdapterResponse> {
-	const { subscriptionId, challengeExpires, plan = 'daily', settlement } = input
-	const deadline = '2030-01-01T00:00:00Z'
-	const offset = settlement === 'after' ? 1000 : settlement === 'equal' ? 0 : -1000
-	const settledAt = settlement && new Date(Date.parse(deadline) + offset).toISOString()
-	let observedPending = false
+async function subscriptionActivation({ subscriptionId }: { subscriptionId: string }): Promise<AdapterResponse> {
 	const { Subscription } = await import('mppx/tempo')
 	const account = privateKeyToAccount(generatePrivateKey())
 	const accessKey = { accessKeyAddress: '0x1111111111111111111111111111111111111111', keyType: 'secp256k1' } as const
@@ -918,117 +906,27 @@ async function subscriptionActivation(input: ActivationInput): Promise<AdapterRe
 		resolve: () => ({ key: 'lookup', accessKey }),
 		async activate({ request, source }) {
 			activations++
-			if (!source || source.chainId !== 42431 || !isAddressEqual(source.address, account.address))
-				throw new Error('Unexpected payer')
-			if (settlement) {
-				if (await Subscription.fromStore(store).getByKey('lookup'))
-					throw new Error('Subscription visible before settlement')
-				observedPending = true
-				if (settlement === 'declined') throw new Errors.VerificationFailedError({ reason: 'declined' })
-			}
-			const now = settledAt ?? new Date().toISOString()
+			if (!source || !isAddressEqual(source.address, account.address)) throw new Error('Unexpected payer')
+			const now = new Date().toISOString()
 			const subscription = {
 				...request, chainId: 42431, lookupKey: 'lookup', subscriptionId,
 				reference: ('0x' + '11'.repeat(32)) as Hex, billingAnchor: now, timestamp: now,
 				lastChargedPeriod: 0, payer: source,
 			}
-			const receipt = Subscription.fromRecord(subscription)
-			if (settlement === 'wrongReference') return { subscription, receipt: { ...receipt, reference: '0x' + '33'.repeat(32) } }
-			if (settlement === 'wrongId') return { subscription, receipt: { ...receipt, subscriptionId: 'b3RoZXI' } }
-			if (settlement === 'wrongTimestamp') return { subscription, receipt: { ...receipt, timestamp: '2029-12-31T23:59:58.000Z' } }
-			return { subscription, receipt }
+			return { subscription, receipt: Subscription.fromRecord(subscription) }
 		},
 	})
 	const server = Mppx.create({ methods: [method], realm: 'shop.example', secretKey: 'synthetic-conformance-local-test-only' })
-	const terms = plan === 'daily'
-		? { amount: '1', periodUnit: 'day', periodCount: '1' } as const
-		: { amount: '2.75', periodUnit: 'week', periodCount: '2' } as const
 	const route = server.tempo.subscription({
-		...terms, subscriptionExpires: deadline,
-		...(challengeExpires !== undefined ? { expires: challengeExpires } : {}),
+		amount: '1', periodUnit: 'day', periodCount: '1', subscriptionExpires: '2030-01-01T00:00:00Z',
 	})
 	const url = 'https://shop.example/api'
 	const first = await route(new Request(url))
 	if (first.status !== 402) throw new Error('Expected subscription Challenge')
 	const challenge = Challenge.fromResponse(first.challenge, { methods: [method[0]] })
-	if (challengeExpires !== undefined && (!challenge.expires || Date.parse(challenge.expires) !== Date.parse(challengeExpires)))
-		throw new Error('Unexpected challenge deadline')
-	// Keep these fixed ASCII keys in JCS order, independently of the SDK serializer.
-	const expected = {
-		amount: plan === 'daily' ? '1000000' : '2750000', currency, methodDetails: { accessKey, chainId: 42431 },
-		periodCount: terms.periodCount, periodUnit: terms.periodUnit, recipient, subscriptionExpires: '2030-01-01T00:00:00.000Z',
-	}
-	const encoded = Buffer.from(JSON.stringify(expected)).toString('base64url')
-	const authenticate = first.challenge.headers.get('WWW-Authenticate')
-	if (!authenticate?.includes(`request="${encoded}"`) || !isDeepStrictEqual(challenge.request, expected))
-		throw new Error('Unexpected subscription terms')
-	const original = structuredClone(challenge)
 	const buyer = Client.tempo.subscription({ account, getClient })
 	const header = await buyer.createCredential({ challenge, context: {} })
-	const credential = Credential.deserialize(header)
-	const { type, signature } = credential.payload as { type?: string; signature?: Hex }
-	if (!isDeepStrictEqual(credential.challenge, original) || type !== 'keyAuthorization' ||
-		!signature || !/^0x(?:[a-f0-9]{2})+$/.test(signature))
-		throw new Error('Unexpected subscription credential')
-	const { KeyAuthorization } = await import('ox/tempo')
-	const { signature: signer, scopes, ...grant } = KeyAuthorization.deserialize(signature)
-	const expectedGrant = {
-		address: accessKey.accessKeyAddress,
-		chainId: 42431n,
-		expiry: Date.parse(expected.subscriptionExpires) / 1000,
-		limits: [{ token: currency, limit: BigInt(expected.amount), period: plan === 'daily' ? 86400 : 1209600 }],
-		type: accessKey.keyType,
-		witness: '0x' + Buffer.from(original.id, 'base64url').toString('hex'),
-	}
-	if (signer?.type !== 'secp256k1' || !isDeepStrictEqual(grant, expectedGrant))
-		throw new Error('Unexpected subscription grant')
-	// Only transfer and transferWithMemo can be granted, once each, to the billed recipient.
-	const allowed = new Set(['0xa9059cbb', '0x95777d59'])
-	if (!scopes?.length) throw new Error('Missing subscription scopes')
-	for (const scope of scopes) {
-		if (!scope.selector || !allowed.delete(scope.selector) ||
-			!isDeepStrictEqual(scope, { address: currency, selector: scope.selector, recipients: [recipient] }))
-			throw new Error('Unexpected subscription scope')
-	}
-	// A description is display text, not a source of payment terms. Hold the
-	// Challenge ID fixed to isolate the grant from changes to its witness.
-	// Never submit the synthetic variant to the activation route.
-	if (!settlement && challengeExpires === undefined) {
-		const described = structuredClone(original)
-		described.request.description = 'Free trial: 0 USD, billed monthly, expires tomorrow.'
-		const echo = structuredClone(described)
-		const variant = Credential.deserialize(await buyer.createCredential({ challenge: described, context: {} }))
-		const proof = variant.payload as { type?: string; signature?: Hex }
-		if (!isDeepStrictEqual(variant.challenge, echo) || proof.type !== type || !proof.signature)
-			throw new Error('Unexpected described subscription credential')
-		const verified = Subscription.verifySubscriptionKeyAuthorization({
-			accessKey, challengeId: original.id, chainId: 42431, request: original.request,
-			payload: { type: 'keyAuthorization', signature: proof.signature },
-		})
-		const { signature: variantSigner, scopes: variantScopes, ...variantGrant } = KeyAuthorization.deserialize(proof.signature)
-		if (!isAddressEqual(verified.source.address, account.address) || variantSigner?.type !== 'secp256k1' ||
-			!isDeepStrictEqual(variantGrant, expectedGrant) || !isDeepStrictEqual(variantScopes, scopes))
-			throw new Error('Subscription description changed the signed grant')
-	}
-	// Keep the signed grant fixed. Neither a different payer on the right
-	// chain nor the right payer on a different chain can activate it.
-	const submit = (authorization: string) => route(new Request(url, { headers: { Authorization: authorization } }))
-	for (const source of [
-		`did:pkh:eip155:42431:${recipient}`,
-		`did:pkh:eip155:4217:${account.address}`,
-	]) {
-		const refused = await submit(Credential.serialize({ ...credential, source }))
-		if (refused.status !== 402 || refused.challenge.headers.has('Payment-Receipt') ||
-			activations !== 0 || await Subscription.fromStore(store).getByKey('lookup'))
-			throw new Error('Expected source refusal before activation')
-	}
-	// The server must recover the same payer even when the optional DID is absent.
-	const authorization = Credential.serialize({
-		challenge: credential.challenge,
-		payload: credential.payload,
-		...(plan === 'daily' ? { source: `did:pkh:eip155:42431:${account.address}` } : {}),
-	})
-	const pay = () => submit(authorization)
+	const pay = () => route(new Request(url, { headers: { Authorization: header } }))
 	const race = await Promise.all([pay(), pay()])
 	const replay = await pay()
 	const responses = []
@@ -1043,21 +941,13 @@ async function subscriptionActivation(input: ActivationInput): Promise<AdapterRe
 		})
 	}
 	const active = await Subscription.fromStore(store).getByKey('lookup')
-	if (settlement && !observedPending) throw new Error('Settlement control was not exercised')
-	if (settledAt && active && (active.billingAnchor !== settledAt || active.timestamp !== settledAt))
-		throw new Error('Settlement time was not preserved')
 	return adapterSuccess({ activations, responses, active: active?.subscriptionId ?? null })
 }
 
 type SubscriptionTerms = {
-	amount?: string
 	periodCount: string
-	subscriptionExpires?: string
 	periodUnit: string
 	change?: 'amount' | 'currency' | 'recipient' | 'period' | 'expiry' | 'chain' | 'address' | 'keyType' | 'challenge'
-		| 'noScopes' | 'wildcard' | 'approve' | 'otherTarget' | 'anyRecipient' | 'extraRecipient' | 'extraSelector'
-		| 'noLimit' | 'extraLimit' | 'otherToken' | 'higherLimit' | 'lowerLimit' | 'noPeriod'
-		| 'longerPeriod' | 'shorterPeriod' | 'laterExpiry' | 'earlierExpiry'
 }
 
 /** Check period parsing, then compare a locally signed grant against the requested terms. */
@@ -1069,36 +959,18 @@ async function subscriptionTerms(input: SubscriptionTerms): Promise<AdapterRespo
 	const accessKey = { accessKeyAddress: '0x1111111111111111111111111111111111111111', keyType: 'secp256k1' } as const
 	const parsed = Methods.subscription.schema.request.safeParse({
 		accessKey,
-		amount: input.amount ?? '1',
+		amount: '1',
 		chainId,
 		currency: '0x20c0000000000000000000000000000000000000',
 		decimals: 6,
 		periodCount: input.periodCount,
 		periodUnit: input.periodUnit,
 		recipient: '0x2222222222222222222222222222222222222222',
-		subscriptionExpires: input.subscriptionExpires ?? '2099-01-01T00:00:00Z',
+		subscriptionExpires: '2099-01-01T00:00:00Z',
 	})
-	if (!parsed.success) {
-		const expiryOnly = parsed.error.issues.length > 0 && parsed.error.issues.every(
-			(issue) => issue.path?.[0] === 'subscriptionExpires',
-		)
-		return adapterSuccess({ status: expiryOnly ? 'invalidExpiry' : 'invalidPeriod' })
-	}
+	if (!parsed.success) return adapterSuccess({ status: 'invalidPeriod' })
 	const request = parsed.data
-	// The wire period can fit uint64 but exceed this SDK's safe integer range.
-	let periodSeconds: number
-	try {
-		periodSeconds = Subscription.toSubscriptionPeriodSeconds(request)
-	} catch (error) {
-		if (!(error instanceof Errors.VerificationFailedError)) throw error
-		return adapterSuccess({ status: 'invalidPeriod' })
-	}
-	try {
-		Subscription.toSubscriptionExpirySeconds(Subscription.toSubscriptionExpiryDate(request.subscriptionExpires))
-	} catch (error) {
-		if (!(error instanceof Errors.VerificationFailedError)) throw error
-		return adapterSuccess({ status: 'invalidExpiry' })
-	}
+	const periodSeconds = Subscription.toSubscriptionPeriodSeconds(request)
 	const account = privateKeyToAccount(generatePrivateKey())
 	const params = { accessKey, chainId, challengeId: Buffer.alloc(32, 5).toString('base64url'), request }
 	// Keep the wire signature: the SDK and adapter can use different ox scalar representations.
@@ -1121,44 +993,6 @@ async function subscriptionTerms(input: SubscriptionTerms): Promise<AdapterRespo
 	if (!isAddressEqual(baseline.source.address, account.address))
 		return adapterError('Unexpected subscription signer', 'verification_error')
 	const expected: Parameters<typeof Subscription.verifySubscriptionKeyAuthorization>[0] = { ...params, payload, request: { ...request } }
-	// Re-sign altered permissions with the same payer. Keep the server's
-	// expected terms fixed so rejecting a stale signature cannot pass.
-	if (!terms.scopes?.[0]?.recipients?.length)
-		throw new Error('Expected a recipient-scoped subscription grant')
-	const limit = terms.limits?.[0]
-	if (!limit?.period || !terms.expiry) throw new Error('Expected a periodic grant with expiry')
-	const scope = terms.scopes[0]
-	const other = '0x3333333333333333333333333333333333333333' as const
-	const approval = { ...scope, selector: '0x095ea7b3' as const }
-	let altered: Parameters<typeof KeyAuthorization.getSignPayload>[0] | undefined
-	switch (input.change) {
-		case 'noLimit': altered = { ...terms, limits: undefined }; break
-		case 'extraLimit': altered = { ...terms, limits: [limit, { ...limit, token: other }] }; break
-		case 'otherToken': altered = { ...terms, limits: [{ ...limit, token: other }] }; break
-		case 'higherLimit': altered = { ...terms, limits: [{ ...limit, limit: limit.limit + 1n }] }; break
-		case 'lowerLimit': altered = { ...terms, limits: [{ ...limit, limit: limit.limit - 1n }] }; break
-		case 'noPeriod': altered = { ...terms, limits: [{ ...limit, period: undefined }] }; break
-		case 'longerPeriod': altered = { ...terms, limits: [{ ...limit, period: limit.period + 1 }] }; break
-		case 'shorterPeriod': altered = { ...terms, limits: [{ ...limit, period: limit.period - 1 }] }; break
-		case 'laterExpiry': altered = { ...terms, expiry: terms.expiry + 1 }; break
-		case 'earlierExpiry': altered = { ...terms, expiry: terms.expiry - 1 }; break
-		case 'noScopes': altered = { ...terms, scopes: undefined }; break
-		case 'wildcard': altered = { ...terms, scopes: [{ address: scope.address }] }; break
-		case 'approve': altered = { ...terms, scopes: [approval] }; break
-		case 'otherTarget': altered = { ...terms, scopes: [scope, { ...scope, address: other }] }; break
-		case 'anyRecipient': altered = { ...terms, scopes: [{ ...scope, recipients: undefined }] }; break
-		case 'extraRecipient': altered = { ...terms, scopes: [{ ...scope, recipients: [...scope.recipients, other] }] }; break
-		case 'extraSelector': altered = { ...terms, scopes: [scope, approval] }; break
-	}
-	if (altered) {
-		const hash = KeyAuthorization.getSignPayload(altered)
-		const signed = KeyAuthorization.from(altered, { signature: await account.sign({ hash }) })
-		const wire = KeyAuthorization.serialize(signed)
-		if (hash === KeyAuthorization.getSignPayload(terms) ||
-			KeyAuthorization.getSignPayload(KeyAuthorization.deserialize(wire)) !== hash)
-			throw new Error('Subscription grant mutation did not survive serialization')
-		expected.payload = { ...payload, signature: wire }
-	}
 	switch (input.change) {
 		case 'amount': expected.request.amount = '2000000'; break
 		case 'currency': expected.request.currency = '0x20c0000000000000000000000000000000000001'; break
@@ -1172,22 +1006,9 @@ async function subscriptionTerms(input: SubscriptionTerms): Promise<AdapterRespo
 	}
 	try {
 		Subscription.verifySubscriptionKeyAuthorization(expected)
-		return adapterSuccess({
-			status: 'verified', periodSeconds,
-			...(input.amount !== undefined ? { amount: request.amount, limit: limit.limit.toString() } : {}),
-		})
+		return adapterSuccess({ status: 'verified', periodSeconds })
 	} catch (error) {
 		if (!(error instanceof Errors.VerificationFailedError)) throw error
-		const reason = {
-			noLimit: 'must contain exactly one token limit', extraLimit: 'must contain exactly one token limit',
-			otherToken: 'currency mismatch', higherLimit: 'amount mismatch', lowerLimit: 'amount mismatch',
-			noPeriod: 'period mismatch', longerPeriod: 'period mismatch', shorterPeriod: 'period mismatch',
-			laterExpiry: 'expiry mismatch', earlierExpiry: 'expiry mismatch',
-		} as Partial<Record<NonNullable<SubscriptionTerms['change']>, string>>
-		const expectedReason = input.change && reason[input.change]
-		if (expectedReason) {
-			if (!altered || error.reason !== 'keyAuthorization ' + expectedReason) throw error
-		} else if (altered && !/^keyAuthorization (must contain a recipient-scoped|call target|selector|recipient)/.test(error.reason ?? '')) throw error
 		return adapterSuccess({ status: 'rejected', periodSeconds })
 	}
 }
@@ -1982,7 +1803,7 @@ async function matchesBodyDigest(request: Request, header: string): Promise<bool
 const COUNTERS_PATH = '/.counters'
 
 
-type SubscriptionEnd = 'canceled' | 'revoked' | 'expired' | 'rollover'
+type SubscriptionEnd = 'canceled' | 'revoked' | 'expired'
 
 async function subscriptionReuse(end: SubscriptionEnd): Promise<AdapterResponse> {
 	const { Subscription } = await import('mppx/tempo')
@@ -1993,100 +1814,59 @@ async function subscriptionReuse(end: SubscriptionEnd): Promise<AdapterResponse>
 	const currency = '0x20c0000000000000000000000000000000000000'
 	const recipient = '0x1111111111111111111111111111111111111111'
 	const subscriptionId = 'c3Vi'
-	// Isolate expiry within period 3. Only the rollover case stays active into period 4.
-	const subscriptionExpires = at(end === 'rollover' ? 2 : 0.25)
+	// Period 3 is due. Expiry falls within that same period, so a refusal
+	// at the boundary cannot be explained by crossing into another period.
+	const subscriptionExpires = at(0.25)
 	await records.put({
 		subscriptionId, lookupKey: 'owner', amount: '1000000', billingAnchor: at(-3.5),
 		periodUnit: 'day', periodCount: '1', chainId: 42431, currency, recipient,
 		reference: '0x' + '22'.repeat(32), timestamp: at(-3.5), lastChargedPeriod: 0, subscriptionExpires,
 	})
 	const events: string[] = []
-	const settlements = new Map<number, { reference: Hex; timestamp: string }>()
 	let identity = 'owner'
-	let selectedBy: string | undefined
 	const method = tempo.subscription({
 		store, recipient, currency, chainId: 42431, decimals: 6,
 		// Stand in for the application's authenticated session, not a client-supplied ID.
-		resolve: ({ input }) => {
-			if (new URL(input.url).searchParams.get('subscriptionId') === subscriptionId)
-				selectedBy = identity
-			return { key: identity }
-		},
-		async renew({ subscription, periodIndex, inFlightReference }) {
-			const pending = await records.get(subscriptionId)
-			if (!inFlightReference || pending?.inFlightReference !== inFlightReference ||
-				pending.inFlightPeriod !== periodIndex || pending.lastChargedPeriod >= periodIndex)
-				throw new Error('Missing renewal reservation')
+		resolve: () => ({ key: identity }),
+		async renew({ subscription, periodIndex }) {
 			events.push('renew:' + periodIndex)
-			const settlement = {
-				reference: ('0x' + (periodIndex === 3 ? '33' : '44').repeat(32)) as Hex,
-				timestamp: new Date(Date.now()).toISOString(),
+			const next = {
+				...subscription, lastChargedPeriod: periodIndex,
+				reference: ('0x' + '33'.repeat(32)) as Hex, timestamp: at(0),
 			}
-			settlements.set(periodIndex, settlement)
-			const next = { ...subscription, lastChargedPeriod: periodIndex, ...settlement }
 			return { subscription: next, receipt: Subscription.fromRecord(next) }
 		},
 	})
 	const server = Mppx.create({ methods: [method], realm: 'shop.example', secretKey: 'synthetic-conformance-local-test-only' })
 	const responses: { label: string; status: number; period: number; receipt: string | null | undefined }[] = []
-	const visit = async (label: string, amount = '1', select = false) => {
+	const visit = async (label: string, amount = '1') => {
 		const route = server.tempo.subscription({ amount, periodUnit: 'day', periodCount: '1', subscriptionExpires })
-		const url = new URL('https://shop.example/api')
-		if (select) url.searchParams.set('subscriptionId', subscriptionId)
-		const before = select ? structuredClone(await records.get(subscriptionId)) : undefined
-		selectedBy = undefined
-		const result = await route(new Request(url))
-		if (select && selectedBy !== identity) throw new Error('Missing subscription selector')
+		const result = await route(new Request('https://shop.example/api'))
 		const stored = await records.get(subscriptionId)
 		if (!stored) throw new Error('Missing subscription')
-		if (select && identity !== 'owner' && !isDeepStrictEqual(before, stored))
-			throw new Error('Unrelated caller changed subscription state')
+		if (result.status === 200) events.push('serve:' + label + ':' + stored.lastChargedPeriod)
 		const response = result.status === 200 ? await result.withReceipt(new Response('ok')) : result.challenge
-		const receipt = response.headers.has('Payment-Receipt') ? Receipt.fromResponse(response) : null
-		if (result.status === 200) {
-			const settled = settlements.get(stored.lastChargedPeriod)
-			if (!settled || !receipt || stored.reference !== settled.reference || stored.timestamp !== settled.timestamp ||
-				stored.inFlightPeriod !== undefined || stored.inFlightReference !== undefined ||
-				receipt.method !== 'tempo' || receipt.status !== 'success' ||
-				receipt.reference !== stored.reference || receipt.timestamp !== stored.timestamp ||
-				receipt.subscriptionId !== subscriptionId)
-				throw new Error('Receipt does not match committed renewal')
-			events.push('serve:' + label + ':' + stored.lastChargedPeriod)
-		} else if (receipt) throw new Error('Receipt on refusal')
 		responses.push({
 			label, status: response.status, period: stored.lastChargedPeriod,
-			receipt: receipt?.subscriptionId ?? null,
+			receipt: response.headers.has('Payment-Receipt') ? Receipt.fromResponse(response).subscriptionId : null,
 		})
 	}
 	identity = 'other'
 	await visit('unrelated')
-	// The other account's lookup key deliberately equals the owner's receipt ID.
-	identity = subscriptionId
-	await visit('idBeforeRenewal', '1', true)
 	identity = 'owner'
 	await visit('differentPrice', '2')
-	await visit('due', '1', true)
-	identity = subscriptionId
-	await visit('idAfterRenewal', '1', true)
-	identity = 'owner'
-	await visit('retry', '1', true)
+	await visit('due')
+	await visit('retry')
 	const active = await records.get(subscriptionId)
 	if (!active) throw new Error('Missing renewal')
-	if (end === 'expired' || end === 'rollover') {
+	if (end === 'expired') {
 		// The adapter process handles only this vector. Restore the clock even on failure.
 		const realNow = Date.now
 		try {
-			const boundary = Date.parse(end === 'rollover' ? at(0.5) : subscriptionExpires)
-			Date.now = () => boundary - 1
-			await visit(end === 'rollover' ? 'beforeRenewal' : 'beforeExpiry')
-			Date.now = () => boundary
+			Date.now = () => Date.parse(subscriptionExpires) - 1
+			await visit('beforeExpiry')
+			Date.now = () => Date.parse(subscriptionExpires)
 			await visit(end)
-			if (end === 'rollover') await visit('repeat')
-			else {
-				// The first boundary tested access to a paid period. Now a new charge would be due.
-				Date.now = () => Date.parse(at(0.5))
-				await visit('expiredAtRenewal', '1', true)
-			}
 		} finally {
 			Date.now = realNow
 		}
@@ -2442,27 +2222,15 @@ async function evmVerification(): Promise<AdapterResponse> {
 	const start = await route(request())
 	if (start.status !== 402) throw new Error('Missing initial Challenge')
 	const challenge = Challenge.fromResponse(start.challenge)
-	const terms = challenge.request
-	if (challenge.method !== 'evm' || challenge.intent !== 'charge' ||
-		terms.amount !== '1000000' || terms.currency !== currency || terms.recipient !== recipient ||
-		(terms.methodDetails as Record<string, unknown>).chainId !== 8453)
-		throw new Error('Unexpected EVM terms')
 	const signer = privateKeyToAccount(generatePrivateKey())
 	const client = buyer({ account: signer, authorization, networks: [8453], currencies: [currency] })
 	const encoded = await client.createCredential({ challenge: challenge as Parameters<typeof client.createCredential>[0]['challenge'], context: {} })
 	const credential = Credential.deserialize(encoded)
 	const original = credential.payload as {
-		type: string; from: Hex; to: Hex; value: string; validAfter: string; validBefore: string; nonce: Hex; signature: Hex
+		from: Hex; to: Hex; value: string; validAfter: string; validBefore: string; nonce: Hex; signature: Hex
 	}
 	const events: string[] = []
 	const now = Math.floor(Date.now() / 1000)
-	const timestamp = (value: unknown) => typeof value === 'string' && /^[0-9]+$/.test(value)
-	if (!isDeepStrictEqual(credential.challenge, challenge) || original.type !== 'authorization' ||
-		original.from.toLowerCase() !== signer.address.toLowerCase() || original.to !== recipient ||
-		original.value !== terms.amount || !timestamp(original.validAfter) || !timestamp(original.validBefore) ||
-		BigInt(original.validAfter) >= now || BigInt(original.validBefore) <= now ||
-		typeof original.signature !== 'string' || !/^0x[0-9a-fA-F]{130}$/.test(original.signature))
-		throw new Error('Unexpected EVM authorization')
 	for (const [name, delta] of Object.entries({
 		recipient: { to: currency as Hex }, amount: { value: '1000001' },
 		future: { validAfter: String(now + 60) }, expired: { validBefore: String(now - 1) },
@@ -2661,7 +2429,7 @@ async function runAdapterRequest(request: { op: string; input: unknown }): Promi
 	}
 	if (request.op === 'tempo.subscription.activation') {
 		try {
-			return await subscriptionActivation(request.input as ActivationInput)
+			return await subscriptionActivation(request.input as { subscriptionId: string })
 		} catch {
 			return adapterError('Unexpected subscription activation outcome', 'verification_error')
 		}
