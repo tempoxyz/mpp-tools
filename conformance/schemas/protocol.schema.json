@@ -1215,14 +1215,17 @@
       "properties": {
         "rpcUrl": { "type": "string" },
         "operator": { "type": "string", "pattern": "^0x[0-9a-fA-F]{40}$" },
-        "feePayer": { "type": "boolean" }
-      }
+        "feePayer": { "type": "boolean" },
+        "verify": { "type": "boolean" }
+      },
+      "not": { "required": ["verify", "feePayer"], "properties": { "verify": { "const": true }, "feePayer": { "const": true } } }
     },
     "SessionOpenNodeOutput": {
       "type": "object", "required": ["operator", "callOperator", "feeToken", "channelBound"], "additionalProperties": false,
       "properties": {
         "operator": { "type": "string" }, "callOperator": { "type": "string" },
-        "feeToken": { "type": "string" }, "channelBound": { "type": "boolean" }
+        "feeToken": { "type": "string" }, "channelBound": { "type": "boolean" },
+        "refusedFields": { "type": "array", "items": { "type": "string" } }
       }
     },
     "SessionSequenceInput": {

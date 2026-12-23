@@ -557,8 +557,8 @@ async function devClient(rpcUrl: string) {
 	return client
 }
 
-/** Read the signed open call locally; only comparable, non-secret fields leave the adapter. */
-export async function sessionOpen(input: { rpcUrl: string; operator?: Hex; feePayer?: boolean }, key: Hex) {
+/** Inspect a signed open and optionally verify it against a local server. */
+export async function sessionOpen(input: { rpcUrl: string; operator?: Hex; feePayer?: boolean; verify?: boolean }, key: Hex) {
 	const client = await devClient(input.rpcUrl)
 	const chainId = client.chain.id
 	const account = privateKeyToAccount(key)
@@ -574,8 +574,9 @@ export async function sessionOpen(input: { rpcUrl: string; operator?: Hex; feePa
 				...(input.feePayer !== undefined ? { feePayer: input.feePayer } : {}) },
 		},
 	} as const
-	const header = await buyer.createCredential({ challenge, context: {} })
-	const payload = Methods.session.schema.credential.payload.parse(Credential.deserialize(header).payload)
+	if (input.verify && input.feePayer) throw new Error('Expected a self-paid open')
+	const verified = input.verify ? await fundedSession(input.rpcUrl, key, 'binding', input.operator) : undefined
+	const payload = verified?.open ?? Methods.session.schema.credential.payload.parse(Credential.deserialize(await buyer.createCredential({ challenge, context: {} })).payload)
 	if (payload.action !== 'open' || !payload.descriptor || !payload.transaction.startsWith(input.feePayer ? '0x78' : '0x76')) throw new Error('Expected client open')
 	const fields = fromRlp(`0x${payload.transaction.slice(4)}`)
 	if (!Array.isArray(fields)) throw new Error('Expected transaction fields')
@@ -603,6 +604,7 @@ export async function sessionOpen(input: { rpcUrl: string; operator?: Hex; feePa
 	return {
 		operator: payload.descriptor.operator.toLowerCase(), callOperator: '0x' + data.slice(98, 138),
 		feeToken, channelBound: payload.channelId === channelId,
+		...(verified ? { refusedFields: verified.refusedFields } : {}),
 	}
 }
 
@@ -642,7 +644,7 @@ function alteredChannels(payload: Record<string, unknown>) {
 	]
 }
 
-async function fundedSession(rpcUrl: string, key: Hex, mode: 'standard' | 'checkOpen' | 'sponsor' = 'standard') {
+async function fundedSession(rpcUrl: string, key: Hex, mode: 'standard' | 'checkOpen' | 'sponsor' | 'binding' = 'standard', operator?: Hex) {
 	const client = await devClient(rpcUrl)
 	const sponsor = mode === 'sponsor'
 	const account = privateKeyToAccount(sponsor ? generatePrivateKey() : key)
@@ -660,7 +662,7 @@ async function fundedSession(rpcUrl: string, key: Hex, mode: 'standard' | 'check
 	const getClient = () => client
 	const method = serverTempo.session({
 		account: recipient, recipient: recipient.address, chainId: client.chain.id,
-		...(sponsor ? { feePayer: recipient } : {}), currency: token, getClient, store: Store.memory(),
+		...(sponsor ? { feePayer: recipient } : {}), ...(operator ? { operator } : {}), currency: token, getClient, store: Store.memory(),
 	})
 	const server = Mppx.create({ methods: [method], realm: 'example.com', secretKey: crypto.randomUUID() })
 	const route = server.tempo.session({ amount: '0.00001', unitType: 'item', suggestedDeposit: '0.0001' })
@@ -680,6 +682,36 @@ async function fundedSession(rpcUrl: string, key: Hex, mode: 'standard' | 'check
 	const open = Methods.session.schema.credential.payload.parse(decoded.payload)
 	if (open.action !== 'open' || !open.descriptor) throw new Error('Expected an open descriptor')
 	checkWirePayload(decoded.payload, 'open', '10')
+	const refusedFields: string[] = []
+	if (mode === 'binding') {
+		const { Channel, Chain, Constants, Protocol, Voucher } = Session.Precompile
+		const chainId = client.chain.id
+		const escrow = Constants.tip20ChannelEscrow
+		if ((first.request.methodDetails?.operator ?? zeroAddress) !== (operator ?? zeroAddress) ||
+			open.descriptor.operator !== (operator ?? zeroAddress)) throw new Error('Unexpected operator')
+		// Recompute the identifier and sign each changed descriptor. A stale
+		// identifier or voucher signature must not explain the refusal.
+		const other = privateKeyToAccount(generatePrivateKey()).address
+		for (const change of [
+			{ payee: other }, { token: '0x20c0000000000000000000000000000000000001' as Hex },
+			{ operator: operator ? zeroAddress : other }, { expiringNonceHash: ('0x' + 'ab'.repeat(32)) as Hex },
+		]) {
+			const descriptor = { ...open.descriptor, ...change }
+			const channelId = Channel.computeId({ ...descriptor, chainId, escrow })
+			if (channelId === open.channelId) throw new Error('Expected a distinct channel')
+			const signature = await Voucher.signVoucher(client, account, {
+				channelId, cumulativeAmount: Protocol.uint96(BigInt(open.cumulativeAmount)),
+			}, escrow, chainId)
+			const payload = { ...decoded.payload, descriptor, channelId, signature }
+			const refusal = await route(request(Credential.serialize({ ...decoded, payload })))
+			if (refusal.status !== 402 || await checkSessionProblem(refusal.challenge) !== 'https://paymentauth.org/problems/verification-failed')
+				throw new Error('Expected descriptor verification failure')
+			if ((await Chain.getChannelState(client, channelId)).deposit !== 0n ||
+				(await Chain.getChannelState(client, open.channelId as Hex)).deposit !== 0n)
+				throw new Error('Refused open funded a channel')
+			refusedFields.push(Object.keys(change)[0]!)
+		}
+	}
 	if (mode === 'checkOpen') {
 		for (const payload of alteredChannels(decoded.payload)) {
 			const refused = await route(request(Credential.serialize({ ...decoded, payload })))
@@ -755,7 +787,7 @@ async function fundedSession(rpcUrl: string, key: Hex, mode: 'standard' | 'check
 		if (stale.status !== 402) throw new Error('Expected stale voucher rejection')
 		await checkSessionProblem(stale.challenge)
 	}
-	return { balance, budget, client, account, recipient, buyer, route, request, challenge, first, open: { ...open, descriptor: open.descriptor } }
+	return { refusedFields, balance, budget, client, account, recipient, buyer, route, request, challenge, first, open: { ...open, descriptor: open.descriptor } }
 }
 
 // Exercise the real session manager and server in process. Only the loopback node sees transactions.
