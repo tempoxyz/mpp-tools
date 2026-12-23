@@ -515,6 +515,25 @@ class ReportTests(unittest.TestCase):
         first_challenge_case(start, {"/a//via": start, "/a//landing": landing}, uncertain=uncertain)
         self.assertTrue(uncertain)
 
+    def test_no_payment_traces_redirects_before_crediting_the_server(self) -> None:
+        for target, ambiguous in (("https://elsewhere.example/end", True), ("http://[", True), ("/end", False)):
+            for indirect in (False, True):
+                with self.subTest(target=target, indirect=indirect):
+                    start = flow_case(
+                        {
+                            "name": "start",
+                            "path": "/start",
+                            "no_payment": True,
+                            "redirect_to": "/via" if indirect else target,
+                        }
+                    )
+                    via = flow_case({"name": "via", "path": "/via", "redirect_to": target})
+                    end = flow_case({"name": "end", "path": "/end"})
+                    uncertain: list[str] = []
+                    mode = flow_mode(start, {"/start": start, "/via": via, "/end": end}, uncertain=uncertain)
+                    self.assertEqual(mode, "raw_http")
+                    self.assertEqual(bool(uncertain), ambiguous)
+
     def test_unmodeled_redirect_is_not_reference_server_evidence(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             flows = Path(directory) / "flows.json"
@@ -531,6 +550,7 @@ class ReportTests(unittest.TestCase):
                 "http:landing",
                 "http://127.0.0.1/landing",
                 "//localhost/landing",
+                "http://[",
             ):
                 with self.subTest(target=target):
                     cases[1]["redirect_to"] = target

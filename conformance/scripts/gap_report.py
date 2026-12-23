@@ -1651,15 +1651,10 @@ def flow_mode(
         first = cases_by_path.get(flow_case.challenge_path) or flow_case
     if not request_sendable(first):
         return "unsent"
-    if flow_case.no_payment:
-        return "raw_http"
-    # The first request goes to challenge_path's case when one is named. The compliance
-    # server answers that case without a challenge when it is a force_status (any status,
-    # 402 included, with no WWW-Authenticate header), no_payment (200), discovery or
-    # json_rpc (both 200) case, so flow_runner stops (unexpected_status or
-    # missing_challenge) before it calls the adapter: it checks the reference server,
-    # not an SDK.
-    return "ordinary" if first_challenge_case(flow_case, cases_by_path, uncertain=uncertain) is not None else "raw_http"
+    # no_payment skips the adapter, not the initial HTTP request. Trace
+    # redirects even then: the final response may not be from this server.
+    challenge = first_challenge_case(flow_case, cases_by_path, uncertain=uncertain)
+    return "raw_http" if flow_case.no_payment or challenge is None else "ordinary"
 
 
 def first_challenge_case(
@@ -1881,13 +1876,13 @@ def answering_case(
         try:
             split = urllib.parse.urlsplit(target)
         except ValueError:
-            # A target urllib cannot parse (such as "http://[") is never followed.
-            return None
+            split = None
         # Only the two server listeners are predictable. An invalid port
         # assignment can even leave the original port unchanged. Also reject
         # destinations where WHATWG URL and urllib may resolve different paths.
         if (
-            flow_case.redirect_to_port_offset not in (None, 0, 1)
+            split is None
+            or flow_case.redirect_to_port_offset not in (None, 0, 1)
             or split.scheme
             or split.netloc
             or target.startswith("//")
