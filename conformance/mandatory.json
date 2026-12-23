@@ -1,5 +1,15 @@
 {
   "vectors": {
+    "vectors/authorization.json#basic_credential": [
+      "core#credential-header:table:7f7d7ab5f677",
+      "core#credential-header:table:e3e3cb59ad5d"
+    ],
+    "vectors/authorization.json#error_missing_challenge": [
+      "core#credential-header:table:7f7d7ab5f677"
+    ],
+    "vectors/authorization.json#error_missing_payload": [
+      "core#credential-header:table:e3e3cb59ad5d"
+    ],
     "vectors/tempo-session-settle.json#settle_signature_controls": [
       "tempo-session#signature-verification:05d68970",
       "tempo-session#signature-verification:960ad233",
