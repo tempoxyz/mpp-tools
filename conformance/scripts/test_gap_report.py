@@ -615,6 +615,25 @@ class ReportTests(unittest.TestCase):
             self.assertEqual(flow_mode(start, {"/start": start}, uncertain=uncertain), "raw_http")
             self.assertEqual(bool(uncertain), ambiguous)
 
+    def test_unfollowed_relative_locations_retain_raw_http_claims(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            vectors = Path(directory) / "vectors"
+            vectors.mkdir()
+            flows = Path(directory) / "flows.json"
+            for target in ("/a//b", "/a b", r"/a\b", "/café"):
+                case = {
+                    "name": "start",
+                    "path": "/start",
+                    "http_method": "PUT",
+                    "no_payment": True,
+                    "redirect_to": target,
+                    "requirements": ["req-core-001"],
+                }
+                flows.write_text(json.dumps({"version": "1.0.0", "cases": [case]}), encoding="utf-8")
+                with self.subTest(target=target):
+                    (claim,) = load_claims(vectors, flows)
+                    self.assertEqual((claim.flow_mode, claim.runner_error), ("raw_http", None))
+
     def test_no_payment_traces_redirects_before_crediting_the_server(self) -> None:
         for target, ambiguous in (("https://elsewhere.example/end", True), ("http://[", True), ("/end", False)):
             for indirect in (False, True):

@@ -1913,8 +1913,21 @@ def answering_case(
             if flow_case.bind_request_resource and request is not None:
                 request = {**request, "resource": "/"}
             return flow_case if charge_request_fits(request) else None
+        # A relative Location is resolved against a valid server URL. If urllib
+        # stops at the 302, the landing path and port never select another case.
+        follows = method in {"GET", "HEAD", "POST"}
         try:
             split = urllib.parse.urlsplit(target)
+        except ValueError:
+            split = None
+        if split is not None:
+            if (
+                not follows
+                and not split.scheme
+                and not split.netloc
+                and not re.match(r"[\x00- ]*[/\\][\t\r\n]*[/\\]", target)
+            ):
+                return None
             # WHATWG treats percent-encoded dots as dots only in complete dot segments.
             segments = split.path.split("/")
             for index, segment in enumerate(segments):
@@ -1922,23 +1935,18 @@ def answering_case(
                 if dots in {".", ".."}:
                     segments[index] = dots
             split = split._replace(path="/".join(segments))
-        except ValueError:
-            split = None
-        # A PUT still needs a valid Location, but the runner never looks up its landing path.
-        follows = method in {"GET", "HEAD", "POST"}
         # Only the two server listeners are predictable. An invalid port
         # assignment can even leave the original port unchanged. Also reject
         # destinations where WHATWG URL and urllib may resolve different paths.
         if (
             split is None
-            or (follows and flow_case.redirect_to_port_offset not in (None, 0, 1))
+            or flow_case.redirect_to_port_offset not in (None, 0, 1)
             or split.scheme
             or split.netloc
             or target.startswith("//")
-            or (
-                follows
-                and ("//" in split.path or "%" in split.path or ("//" in path and not split.path.startswith("/")))
-            )
+            or "//" in split.path
+            or "%" in split.path
+            or ("//" in path and not split.path.startswith("/"))
             or any(not ("!" <= char <= "~") or char == "\\" for char in re.split(r"[?#]", target, maxsplit=1)[0])
         ):
             if uncertain is not None:
