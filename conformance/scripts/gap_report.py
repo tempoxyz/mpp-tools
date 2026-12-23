@@ -810,7 +810,7 @@ def requirements_from_xml(
     # In a presence answer these words describe an absence or a past rule,
     # not an additional obligation. Keep unrelated keywords in the same cell.
     inactive_presence = re.compile(
-        r"\b(?:not|never|formerly|previously|once|no longer|no more)\s+(?:required|mandatory)\b", re.I
+        r"\b(?:not|never|formerly|previously|no longer|no more)\s+(?:required|mandatory)\b", re.I
     )
 
     def count_table(table: ET.Element, section: str) -> int:
@@ -840,9 +840,16 @@ def requirements_from_xml(
             # "amount | REQUIRED" must remain a requirement in its own right.
             if include_tables and not headings:
                 first = next((row for row in rows if row and parents[parents[row[0]]].tag in ("tbody", "table")), [])
+                # A plain data cell called "name" is not evidence of a heading.
+                # Only infer an unmarked header for the conventional Field caption.
+                caption = normalize(read_cell(first[0])[1]) if first else ""
+                marked = any(cell.tag == "th" for cell in first)
                 if (
                     len(first) > 1
-                    and normalize(read_cell(first[0])[1]).casefold() in {"field", "parameter", "name", "property"}
+                    and (
+                        caption == "Field"
+                        or (marked and caption.casefold() in {"field", "parameter", "name", "property"})
+                    )
                     and any(presence_label(cell) for cell in first[1:])
                 ):
                     headings = first
@@ -892,7 +899,7 @@ def requirements_from_xml(
                     for row in rows
                     if row
                     and row[0].tag == "td"
-                    and presence_value(row[0]) == "role"
+                    and normalize(read_cell(row[0])[1]) == "Role"
                     and any(cell.tag == "th" for cell in row[1:])
                 }
                 data_rows = {parents[cell] for cell in starts if cell.tag == "td"} - subheadings
@@ -916,7 +923,7 @@ def requirements_from_xml(
                         # A later affirmative branch can qualify an initial negative:
                         # "no for guests; yes for members".
                         later_positive = re.search(
-                            r"(?:[;(,.:/\u2013\u2014-]|\b(?:but|or|and|otherwise)\b)\s*(?:yes|true|required|mandatory)(?:$|\s|[;),.:/\u2013\u2014-])",
+                            r"(?:[;(,.:/\u2013\u2014-]|\b(?:but|or|and|otherwise|once)\b)\s*(?:yes|true|required|mandatory)(?:$|\s|[;),.:/\u2013\u2014-])",
                             value,
                         )
                         alternate = re.search(r"(?<!\bnot)\s(?:yes|true|required|mandatory) (?:for|when|if) ", value)
@@ -936,7 +943,7 @@ def requirements_from_xml(
                     elif (
                         cell.tag != "th"
                         or parents[cell] in data_rows
-                        or re.search(r"\b(?:if|when|for|unless|except|conditional|conditions)\b", value)
+                        or re.search(r"\b(?:if|when|for|unless|except|conditional|conditions|only)\b", value)
                     ):
                         other[cell] = bounds(cell)
 

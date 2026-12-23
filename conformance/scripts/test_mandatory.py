@@ -664,6 +664,28 @@ class MandatoryTests(unittest.TestCase):
                 rows = self.extract_body(body)
                 self.assertEqual([r.keywords for r in rows], [["REQUIRED"], ["MUST"]])
 
+    def test_headerless_data_is_not_a_presence_caption(self) -> None:
+        for field in ("name", "parameter", "property", "field", "Name"):
+            with self.subTest(field=field):
+                body = (
+                    f"<table><tbody><tr><td>{field}</td><td>REQUIRED</td></tr>"
+                    "<tr><td>memo</td><td>optional</td></tr></tbody></table>"
+                )
+                self.assertEqual([r.text for r in self.extract_body(body)], [f"{field} | REQUIRED"])
+
+    def test_role_field_and_temporal_condition(self) -> None:
+        for field, condition in (
+            ("role", "signed requests only"),
+            ("proof", "No for guests; once REQUIRED by the server, send it with every retry."),
+        ):
+            with self.subTest(field=field):
+                body = (
+                    "<table><thead><tr><th>Field</th><th>REQUIRED</th></tr></thead><tbody>"
+                    f"<tr><td>{field}</td><th>{condition}</th></tr>"
+                    "<tr><td>memo</td><td>no</td></tr></tbody></table>"
+                )
+                self.assertEqual([r.text for r in self.extract_body(body)], [f"{field} | {condition}"])
+
     def test_body_headers_and_conditional_name_field(self) -> None:
         for label in ("Parameter", "Name", "Property"):
             with self.subTest(label=label):
