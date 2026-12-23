@@ -652,6 +652,7 @@ def requirements_from_xml(
             warnings.append(f"{relative}:{line}: {anchor} goes on {place}, so it tags nothing")
 
     fingerprints: dict[ET.Element, str] = {}
+    local_targets: dict[str, str] = {}
 
     def markup(node: ET.Element) -> str:
         """Hash children before their parent, coalescing text across source markers."""
@@ -673,6 +674,8 @@ def requirements_from_xml(
                 if item.tail:
                     run.append(item.tail)
             parts.append("".join(run))
+            if current.tag == "xref" and (digest := local_targets.get(current.get("target", ""))):
+                parts.append(digest)
             encoded = json.dumps([current.tag, current.attrib, parts], sort_keys=True).encode()
             fingerprints[current] = hashlib.sha256(encoded).hexdigest()
         return fingerprints[node]
@@ -964,7 +967,13 @@ def requirements_from_xml(
                         covered.append((left, right))
                 for cell, (left, right) in other.items():
                     index = bisect_right(covered, left, key=lambda span: span[0]) - 1
-                    if index >= 0 and right <= covered[index][1]:
+                    # A field's condition can share a cell with the notes column.
+                    # A full-width divider has no separate field to qualify.
+                    if (index >= 0 and right <= covered[index][1]) or (
+                        left > 0
+                        and overlaps_label(left, right)
+                        and re.search(r"\b(if|when|unless|except|only|for)\b", presence_value(cell))
+                    ):
                         affirmative.add(cell)
         heading_prose = (
             " ".join(read_cell(cell)[1] for cell in headings if cell not in labels) if include_tables else ""
@@ -1177,6 +1186,14 @@ def requirements_from_xml(
     comments: list[str] = []
     root = parse_xml(document, comments)
     parents = {child: parent for parent in root.iter() for child in parent} if include_tables else {}
+    if include_tables:
+        # Freeze direct target content before resolving links. Even mutual references
+        # cost at most two tree passes and never recurse through the link graph.
+        targets = {ref.get("target") for ref in root.iter("xref")}
+        local_targets = {
+            anchor: markup(item) for item in root.iter() if (anchor := item.get("anchor")) and anchor in targets
+        }
+        fingerprints.clear()
     walk(root, "abstract")
     # Requirement anchors the walk never reached as a rule or a block: on a span of text
     # ('*MUST*{: #req-...}' anchors the <em>), a table cell, a reference and the like.
@@ -1738,11 +1755,15 @@ def load_claims(
                 )
             elif golden is not None and flow_case.name not in golden:
                 flow_error = "it has no golden result, so flow_runner fails it for every adapter"
+            uncertain: list[str] = []
+            mode = flow_mode(flow_case, cases_by_path, uncertain=uncertain)
+            if uncertain and not flow_error:
+                flow_error = uncertain[0]
             claims.append(
                 Claim(
                     source=f"flows/{flow_cases_path.name}#{flow_case.name}",
                     requirements=flow_case.requirements,
-                    flow_mode=flow_mode(flow_case, cases_by_path),
+                    flow_mode=mode,
                     runner_error=flow_error,
                     operations=flow_operations(
                         flow_case,
@@ -1982,7 +2003,9 @@ def flow_operations(
 NO_CHALLENGE_FLAGS = ("force_status", "no_payment", "discovery", "json_rpc")
 
 
-def flow_mode(flow_case: FlowCase, cases_by_path: Mapping[str, FlowCase] | None = None) -> FlowMode:
+def flow_mode(
+    flow_case: FlowCase, cases_by_path: Mapping[str, FlowCase] | None = None, *, uncertain: list[str] | None = None
+) -> FlowMode:
     """Classify a flow case the way flow_runner dispatches it.
 
     cases_by_path maps each flow case's path to its case, so a challenge_path resolves
@@ -2020,10 +2043,12 @@ def flow_mode(flow_case: FlowCase, cases_by_path: Mapping[str, FlowCase] | None 
     # json_rpc (both 200) case, so flow_runner stops (unexpected_status or
     # missing_challenge) before it calls the adapter: it checks the reference server,
     # not an SDK.
-    return "ordinary" if first_challenge_case(flow_case, cases_by_path) is not None else "raw_http"
+    return "ordinary" if first_challenge_case(flow_case, cases_by_path, uncertain=uncertain) is not None else "raw_http"
 
 
-def first_challenge_case(flow_case: FlowCase, cases_by_path: Mapping[str, FlowCase] | None) -> FlowCase | None:
+def first_challenge_case(
+    flow_case: FlowCase, cases_by_path: Mapping[str, FlowCase] | None, *, uncertain: list[str] | None = None
+) -> FlowCase | None:
     """The case whose 402 challenge answers flow_runner's first request, or None.
 
     That is the challenge_path case when one is named, else flow_case, followed through
@@ -2041,7 +2066,7 @@ def first_challenge_case(flow_case: FlowCase, cases_by_path: Mapping[str, FlowCa
         return None
     # flow_runner appends that case's initial_query to its path (flow_case_url).
     query = (first.initial_query if first is not None else None) or ""
-    return answering_case(first, cases_by_path, method=method, query=query)
+    return answering_case(first, cases_by_path, method=method, query=query, uncertain=uncertain)
 
 
 def request_sendable(case: FlowCase) -> bool:
@@ -2181,6 +2206,8 @@ def answering_case(
     hops: int = 0,
     method: str = "GET",
     query: str = "",
+    *,
+    uncertain: list[str] | None = None,
 ) -> FlowCase | None:
     """The case whose 402 challenge answers flow_runner's first request, or None if none does.
 
@@ -2259,6 +2286,9 @@ def answering_case(
             or "//" in split.path
             or any(not ("!" <= char <= "~") or char in "\\%" for char in raw_target)
         ):
+            # Unknown is not evidence of a server-only flow.
+            if uncertain is not None:
+                uncertain.append("cannot determine adapter participation for this redirect")
             return None
         # urllib's default HTTPRedirectHandler follows at most max_redirections (10)
         # redirects and raises HTTPError on the next 302, which flow_runner reads as an

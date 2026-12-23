@@ -490,6 +490,20 @@ class ReportTests(unittest.TestCase):
         self.assertTrue(claim_applies(client, "go", ["http.payment_request"]))
         self.assertFalse(claim_applies(server, "go", ["http.payment_request", "http.server"]))
 
+    def test_unmodeled_redirect_is_not_reference_server_evidence(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            flows = Path(directory) / "flows.json"
+            cases = [
+                {"name": "start", "path": "/start", "redirect_to": "/via", "requirements": ["req-core-001"]},
+                {"name": "via", "path": "/via", "redirect_to": "/a%20b"},
+                {"name": "landing", "path": "/a%20b"},
+            ]
+            flows.write_text(json.dumps({"version": "1.0.0", "cases": cases}), encoding="utf-8")
+            vectors = Path(directory) / "vectors"
+            vectors.mkdir()
+            (claim,) = load_claims(vectors, flows)
+            self.assertIn("redirect", claim.runner_error or "")
+
     def test_flow_claim_with_missing_challenge_path_covers_nothing(self) -> None:
         # flow_runner fails a case whose challenge_path no case's path matches before it
         # sends anything; a server_only case's path still counts as a match.

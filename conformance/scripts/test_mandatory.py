@@ -460,15 +460,28 @@ class MandatoryTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unknown fixture references"):
             audit(revised, [Claim("case", [original.key], flow_mode="raw_http")], Ledger(vectors={}), {})
 
+    def test_local_xref_binds_target_content(self) -> None:
+        for rule in (
+            '<t>Clients MUST use <xref target="limit">the limit</xref>.</t>',
+            '<table><tbody><tr><td>amount</td><td>REQUIRED <xref target="limit"/></td></tr></tbody></table>',
+        ):
+
+            def key(value: str, rule: str = rule) -> str:
+                body = f'<section anchor="use">{rule}</section><section anchor="limit"><t>{value} <xref target="use"/></t></section>'
+                return self.extract_body(body)[0].key
+
+            self.assertNotEqual(key("one"), key("two"))
+
     def test_presence_value_crossing_either_heading_edge(self) -> None:
         for headers in ("<th>REQUIRED</th><th>Notes</th>", "<th>Notes</th><th>REQUIRED</th>"):
             body = (
                 f"<table><thead><tr><th>Field</th>{headers}</tr></thead><tbody>"
                 '<tr><td>amount</td><td colspan="2">yes</td></tr>'
                 '<tr><td>note</td><td colspan="2">no</td></tr>'
+                '<tr><td>proof</td><td colspan="2">only if signed</td></tr>'
                 "<tr><td>extra</td><td>no</td><td>no</td></tr></tbody></table>"
             )
-            self.assertEqual([r.text for r in self.extract_body(body)], ["amount | yes"])
+            self.assertEqual([r.text for r in self.extract_body(body)], ["amount | yes", "proof | only if signed"])
 
     def test_heading_keywords_are_scanned_once_for_all_body_rows(self) -> None:
         from unittest.mock import patch
