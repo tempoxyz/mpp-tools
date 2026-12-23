@@ -437,6 +437,7 @@ def rule_context(
 
         physical_rows: list[ET.Element] = []
         boundaries = [0]
+        body_headers: dict[int, list[ET.Element]] = {}
         if table.tag == "texttable":
             headers = table.findall("ttcol")
             cells = table.findall("c")
@@ -453,9 +454,23 @@ def rule_context(
                 c for row, cells in zip(physical_rows, rows, strict=True) if parents[row].tag == "thead" for c in cells
             ]
             has_layout = any(presence_label(c) for c in headers)
+            # A body caption can put Field beside a group title and REQUIRED
+            # on the next line. Keep the stub until its rowspan ends.
+            stub: ET.Element | None = None
+            stub_end = 0
             for index, cells in enumerate(rows):
                 if parents[physical_rows[index]].tag not in ("tbody", "table"):
                     continue
+                if stub is not None and (
+                    index >= stub_end or parents[parents[stub]] is not parents[physical_rows[index]]
+                ):
+                    stub = None
+                if stub is not None and any(c.tag == "th" and presence_label(c) for c in cells):
+                    cells = [stub, *cells]
+                for cell in rows[index]:
+                    if cell.tag == "th" and caption_field(cell) and int(cell.get("rowspan", "1")) > 1:
+                        stub = cell
+                        stub_end = index + int(cell.get("rowspan", "1"))
                 # A marked answer beside a data field such as "name" is not a new caption.
                 fields = [c for c in cells if field_label(c)]
                 captions = [c for c in cells if presence_label(c)]
@@ -467,6 +482,8 @@ def rule_context(
                     continue
                 if not marked_caption(cells) and (has_layout or not any(caption_field(c) for c in fields)):
                     continue
+                if cells is not rows[index]:
+                    body_headers[index] = cells
                 if index:
                     boundaries.append(index)
                 has_layout = True
@@ -631,7 +648,7 @@ def rule_context(
         # A caption changes only the mapping from columns to answers. Only a
         # row group boundary resets the active cells and their logical positions.
         layouts = {
-            start: layout(rows[start:end], headers if start == 0 else [])
+            start: layout(rows[start:end], headers if start == 0 else body_headers.get(start, []))
             for start, end in zip(boundaries, [*boundaries[1:], len(rows)], strict=True)
         }
         heading_text, heading_keywords = layouts[0]

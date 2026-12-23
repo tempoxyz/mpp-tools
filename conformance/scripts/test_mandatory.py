@@ -810,6 +810,22 @@ class MandatoryTests(unittest.TestCase):
             )
             self.assertEqual([r.text for r in self.extract_body(body)], ["proof | yes | send"])
 
+    def test_body_caption_inherits_field_from_spanning_header(self) -> None:
+        for intro in ("", "<tr><td>Other</td><td>Details</td></tr>"):
+            body = (
+                f'<table><tbody>{intro}<tr><th rowspan="2">Field</th><th>Clients</th></tr>'
+                "<tr><th>REQUIRED</th></tr>"
+                "<tr><td>proof</td><td>yes</td></tr><tr><td>memo</td><td>no</td></tr></tbody></table>"
+            )
+            self.assertEqual([r.text for r in self.extract_body(body)], ["proof | yes"])
+
+    def test_spanning_caption_stops_at_group_boundary(self) -> None:
+        body = (
+            '<table><tbody><tr><th rowspan="2">Field</th><th>Clients</th></tr></tbody>'
+            "<tbody><tr><th>REQUIRED</th></tr><tr><td>proof</td><td>yes</td></tr></tbody></table>"
+        )
+        self.assertEqual([r.text for r in self.extract_body(body)], ["REQUIRED"])
+
     def test_presence_captions_follow_row_groups(self) -> None:
         for title in ("", '<thead><tr><th colspan="3">Parameters</th></tr></thead>'):
             with self.subTest(title=title):
