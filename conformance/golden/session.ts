@@ -963,10 +963,11 @@ export async function sessionTopUp({ rpcUrl, stream, feePayer }: { rpcUrl: strin
 	const read = async () => String((await Session.Precompile.Chain.getChannelState(client, open.channelId as Hex)).deposit)
 	const deposits = [await read()]
 	const next = await challenge()
-	const top = await buyer.createCredential({
+	const signTopUp = (additionalDepositRaw: string) => buyer.createCredential({
 		challenge: next,
-		context: { action: 'topUp', channelId: open.channelId as Hex, descriptor: open.descriptor, additionalDepositRaw: '17' },
+		context: { action: 'topUp', channelId: open.channelId as Hex, descriptor: open.descriptor, additionalDepositRaw },
 	})
+	const top = await signTopUp('17')
 	const decoded = Credential.deserialize<Record<string, unknown>>(top)
 	if (next.id === first.id || !isDeepStrictEqual(decoded.challenge, next))
 		throw new Error('Expected a fresh top-up Challenge echo')
@@ -975,7 +976,15 @@ export async function sessionTopUp({ rpcUrl, stream, feePayer }: { rpcUrl: strin
 	await checkAmountOverflow(decoded, header => route(request(header)))
 	// Vary the channel against a fixed transaction, then try a signed open instead of a top-up.
 	const candidates = alteredChannels(decoded.payload)
-	if (feePayer) candidates.push({ ...decoded.payload, transaction: open.transaction })
+	if (feePayer) {
+		// Keep the correct selector and channel but sign a different deposit.
+		const other = await signTopUp('18')
+		const { payload } = Credential.deserialize<Record<string, unknown>>(other)
+		checkWirePayload(payload, 'topUp', '18')
+		if (payload.channelId !== open.channelId || payload.transaction === decoded.payload.transaction)
+			throw new Error('Expected a different signed top-up on the same channel')
+		candidates.push({ ...decoded.payload, transaction: open.transaction }, { ...decoded.payload, transaction: payload.transaction })
+	}
 	for (const payload of candidates) {
 		const refused = await route(request(Credential.serialize({ ...decoded, payload })))
 		if (refused.status !== 402) throw new Error('Expected session refusal')
