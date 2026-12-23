@@ -669,7 +669,8 @@ def _altered_channels(payload: dict) -> list[dict]:
 @asynccontextmanager
 async def _funded_session(data: dict, key: str, *, check_open: bool = False):
     async with _dev_session(data, key) as (buyer, client, url):
-        recipient = TempoAccount(Account.create())
+        payee = Account.create()
+        recipient = TempoAccount(payee)
         method = server_session(
             account=recipient,
             recipient=recipient.address,
@@ -772,9 +773,9 @@ async def _funded_session(data: dict, key: str, *, check_open: bool = False):
             offer = await challenge()
             signed = await voucher("50", offer)
             good = Credential.from_authorization(signed)
-            # Keep the descriptor and amount fixed. An unrelated key cannot sign for the payer.
+            # Keep the descriptor and amount fixed. The payee cannot sign for the payer.
             signature = _voucher.sign_voucher(
-                Account.create(), channel_id=payload["channelId"], cumulative_amount=50, chain_id=1337
+                payee, channel_id=payload["channelId"], cumulative_amount=50, chain_id=1337
             )
             wrong = replace(good, payload={**good.payload, "signature": signature})
             refused = await route(request(wrong.to_authorization()))
