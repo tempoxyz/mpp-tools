@@ -298,7 +298,7 @@ def describe(outcome: Outcome) -> str:
 
 
 def main() -> None:
-    """Run every mode and scenario against each adapter and print a table."""
+    """Run every mode and scenario against each adapter and print a table; exit 1 unless every case passes."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--adapters", default="typescript,python,go,rust")
     parser.add_argument("--mode", choices=MODES, action="append")
@@ -321,12 +321,14 @@ def main() -> None:
                     parser.error(f"unknown adapter: {name}")
                 if "tempo.charge.http_node" not in config.capabilities:
                     print(f"{name}: unsupported (no tempo.charge.http_node)")
+                    failed = True
                     continue
                 client = stack.enter_context(AdapterSession(config))
                 for mode, scenario in cases:
                     outcome = run(client, rpc_url, counter, mode, scenario)
                     result = verdict(outcome, expected(mode, scenario))
-                    failed = failed or result == "fail"
+                    # Unsupported never passes: a requested adapter must report both counts.
+                    failed = failed or result != "pass"
                     print(f"{name} {mode} {scenario}: {result} {describe(outcome)}", flush=True)
     finally:
         node.stop()
