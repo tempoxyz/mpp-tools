@@ -340,7 +340,9 @@ def rule_context(
         ):
             raise error
         if names != RULE_COLUMNS:
-            # Ignore reference tables only when there is no mandatory language or presence marker.
+            # A field table with room for a presence column must match the complete schema.
+            if len(names) >= len(RULE_COLUMNS) and "Field" in names:
+                raise error
             if any(re.search(r"\brequired\b", name, re.I) for name in names):
                 raise error
             for cell in table:

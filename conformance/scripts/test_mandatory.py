@@ -143,10 +143,9 @@ class MandatoryTests(unittest.TestCase):
                 self.extract_body("<?line 42?>" + self.TABLE.replace(old, new))
 
     def test_changed_presence_column_is_not_a_reference_table(self) -> None:
-        table = self.TABLE.replace("Required", "Presence")
-        for answer in ("Required for v2", "Required when signed"):
-            with self.subTest(answer=answer), self.assertRaisesRegex(ValueError, "unsupported mandatory table"):
-                self.extract_body(table.replace("Yes", answer))
+        for heading, answer in (("Presence", "Y"), ("Mandatory", "Mandatory"), ("Flag", "Required for v2")):
+            with self.subTest(heading=heading), self.assertRaisesRegex(ValueError, "unsupported mandatory table"):
+                self.extract_body(self.TABLE.replace("Required", heading).replace("Yes", answer))
 
     def test_link_to_list_depends_on_its_field_table(self) -> None:
         body = (
