@@ -1459,7 +1459,7 @@ fn run_tempo_charge_race_node(input: &Value) -> Result<Value, (&'static str, Str
         supported_modes: Some(&modes),
         ..Default::default()
     };
-    let store: Arc<dyn mpp::store::Store> = new_tempo_store();
+    let store = new_tempo_store();
     let instance = || {
         mpp::server::Mpp::create(
             mpp::server::tempo(mpp::server::TempoConfig { recipient })
