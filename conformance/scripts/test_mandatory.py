@@ -362,6 +362,17 @@ class MandatoryTests(unittest.TestCase):
         )
         self.assertEqual([r.keywords for r in self.extract_body(body)], [["REQUIRED"], ["MAY"]])
 
+    def test_advice_after_an_exception_is_not_its_condition(self) -> None:
+        body = (
+            "<table><thead><tr><th>Field</th><th>REQUIRED</th></tr></thead>"
+            "<tbody><tr><td>id</td><td>yes</td></tr>"
+            "<tr><td>memo</td><td>No, except clients SHOULD include a memo</td></tr>"
+            "<tr><td>proof</td><td>No unless signed, in which case clients MAY cache it</td></tr>"
+            "</tbody></table>"
+        )
+        rows = self.extract_body(body)
+        self.assertEqual([r.text.split(" | ")[0] for r in rows if "REQUIRED" in r.keywords], ["id", "proof"])
+
     def test_unknown_presence_only_affects_its_own_row(self) -> None:
         for note, required in (
             ("no (this field is optional)", False),
@@ -801,6 +812,22 @@ class MandatoryTests(unittest.TestCase):
         self.assertEqual(key("one", "two"), key("one", "three"))
         self.assertNotEqual(key("one", "two"), key("three", "two"))
 
+    def test_aliased_external_reference_binds_each_citation(self) -> None:
+        for name in ("policy", "link"):
+            xml = (
+                '<?xml version="1.0"?><!DOCTYPE rfc [<!ENTITY policy SYSTEM "{}"><!ENTITY link "&policy;">]>'
+                f'<rfc><middle><section anchor="use"><t>Clients MUST use <xref target="{name}"/>.</t></section></middle>'
+                "<back><references>&link;</references></back></rfc>"
+            )
+            with self.subTest(name=name):
+                keys = {
+                    requirements_from_xml(xml.format(url), "", "draft.md", "example", context_factory=rule_context)[0][
+                        0
+                    ].key
+                    for url in ("one", "two")
+                }
+                self.assertEqual(len(keys), 2)
+
     def test_citation_binds_only_the_cited_entry(self) -> None:
         def key(cited: str, extra: str) -> str:
             xml = (
@@ -1085,7 +1112,7 @@ class MandatoryTests(unittest.TestCase):
         )
 
     def test_punctuated_presence_labels(self) -> None:
-        for label in ("REQUIRED?", "REQUIRED:", "REQUIRED ?"):
+        for label in ("REQUIRED?", "REQUIRED:", "REQUIRED ?", "REQUIRED (v2)", "REQUIRED for requests"):
             for body in (
                 f"<texttable><ttcol>Field</ttcol><ttcol>{label}</ttcol>"
                 "<c>id</c><c>yes</c><c>memo</c><c>No</c></texttable>",

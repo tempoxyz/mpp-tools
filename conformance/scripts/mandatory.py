@@ -384,7 +384,8 @@ def rule_context(
     )
 
     def presence_label(cell: ET.Element) -> bool:
-        return gap.normalize(cell_text(cell)[1]).rstrip("?: ").strip() == "REQUIRED"
+        label = gap.normalize(cell_text(cell)[1]).rstrip("?: ").strip()
+        return bool(re.fullmatch(r"REQUIRED(?: ?\(.+\)| (?:for|when|if|in|on) .+)?", label))
 
     def field_label(cell: ET.Element) -> bool:
         return gap.normalize(cell_text(cell)[1]).casefold() in {
@@ -563,7 +564,9 @@ def rule_context(
                             read_cell(cell)[0],
                             re.I,
                         )
-                        exception = re.search(r"\b(?:unless|except)\b(?![^;.]*\bmay\b)", value)
+                        exception = re.search(
+                            r"\b(?:unless|except)\b(?![^,;.]*\b(?:may|should|optional|recommended)\b)", value
+                        )
                         # Distinct paragraphs can supply opposite branches without punctuation.
                         positive_paragraph = any(
                             (branch := answer.match(presence_value(part))) and branch[1] in positive_tokens
@@ -807,7 +810,7 @@ def main() -> int:
 
 def run(args: argparse.Namespace) -> int:
     ledger = Ledger.model_validate_json(LEDGER.read_bytes())
-    renderer = gap.checked_renderer(args.specs, args.kramdown_rfc)
+    renderer = gap.checked_renderer(args.specs, args.kramdown_rfc, DRAFTS)
     rules, warnings, _, paths = gap.extract_all(args.specs, renderer, drafts=DRAFTS, context_factory=rule_context)
     if missing := DRAFTS - paths.keys():
         raise ValueError(f"Missing mandatory drafts: {sorted(missing)}")

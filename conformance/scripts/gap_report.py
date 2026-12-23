@@ -438,8 +438,11 @@ def parse_xml(document: str, comments: list[str] | None = None, *, keep_referenc
     def external(context: str | None, base: str | None, system: str | None, public: str | None) -> int:
         # Preserve citation identity for the audit without loading external data.
         if keep_references and context:
-            builder.start("reference", {"anchor": context, "target": system or "", "public": public or ""})
-            builder.end("reference")
+            # Expat separates the active entity names with form feeds.
+            # Any of them can be cited; their order is unspecified.
+            for anchor in sorted(context.split("\f")):
+                builder.start("reference", {"anchor": anchor, "target": system or "", "public": public or ""})
+                builder.end("reference")
         return 1
 
     parser.ExternalEntityRefHandler = external
