@@ -749,6 +749,58 @@ async def _funded_session(data: dict, key: str, *, check_open: bool = False):
                 or snapshot["requiredCumulative"] != "17"
             ):
                 raise ValueError("Unexpected recovery terms or snapshot")
+
+            opened = protocol.ChannelDescriptor.from_wire(payload["descriptor"])
+            chain = await _chain.get_channel(url, opened, client=client)
+            signer = chain.descriptor.authorized_signer
+            if signer == "0x" + "00" * 20:
+                signer = chain.descriptor.payer
+            if chain.state.deposit != 100 or signer.lower() != Account.from_key(key).address.lower():
+                raise ValueError("Unexpected on-chain voucher signer")
+
+            async def voucher(amount: str, offer: Challenge):
+                context = SessionContext(
+                    action="voucher",
+                    channel_id=payload["channelId"],
+                    descriptor=opened,
+                    cumulative_amount_raw=amount,
+                )
+                signed = await buyer.create_credential(CredentialParams(challenge=offer, context=context))
+                _check_wire_payload(Credential.from_authorization(signed).payload, "voucher", amount)
+                return signed
+
+            offer = await challenge()
+            signed = await voucher("50", offer)
+            good = Credential.from_authorization(signed)
+            # Keep the descriptor and amount fixed. An unrelated key cannot sign for the payer.
+            signature = _voucher.sign_voucher(
+                Account.create(), channel_id=payload["channelId"], cumulative_amount=50, chain_id=1337
+            )
+            wrong = replace(good, payload={**good.payload, "signature": signature})
+            refused = await route(request(wrong.to_authorization()))
+            if refused.status != 402:
+                raise ValueError("Expected wrong signer rejection")
+            _session_problem(refused.challenge)
+            paid = await route(request(signed))
+            if paid.status != 200:
+                raise ValueError("Expected voucher acceptance")
+            reply = paid.with_receipt(Response(body=b"paid content"))
+            current = protocol.deserialize_session_receipt(reply.headers["Payment-Receipt"])
+            if (
+                reply.status != 200
+                or current.status != "success"
+                or current.channel_id != payload["channelId"]
+                or current.challenge_id != offer.id
+                or current.accepted_cumulative != "50"
+                or current.spent != "20"
+                or current.units != 2
+            ):
+                raise ValueError("Unexpected voucher receipt")
+            # 49 still covers another item. Reject it because it is below 50.
+            stale = await route(request(await voucher("49", await challenge())))
+            if stale.status != 402:
+                raise ValueError("Expected stale voucher rejection")
+            _session_problem(stale.challenge)
         yield buyer, client, url, payload, route, request, challenge, first
 
 

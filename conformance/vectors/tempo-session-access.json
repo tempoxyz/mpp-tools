@@ -8,7 +8,7 @@
   "scenarios": [
     {
       "name": "channel_caller_roles",
-      "description": "After spending 10 from 100, check that a new price of 7 requires a cumulative 17 in the recovery challenge. Try payer, payee and an unrelated account in that order. Require the specific access error, not just a failed call. Request close and simulate withdrawal one second before, at and one second after the grace deadline.",
+      "description": "After spending 10 from 100, check that a new price of 7 requires a cumulative 17 in the recovery challenge. Reject a voucher signed by another account, accept the on-chain signer's 50, then reject 49 with sufficient balance. Try payer, payee and an unrelated account in that order. Require the specific access error, not just a failed call. Request close and simulate withdrawal one second before, at and one second after the grace deadline.",
       "tags": [
         "tempo",
         "session"

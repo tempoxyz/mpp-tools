@@ -702,6 +702,41 @@ async function fundedSession(rpcUrl: string, key: Hex, checkOpen = false) {
 			snapshot.spent !== '10' || snapshot.acceptedCumulative !== '10' || snapshot.settled !== '0' ||
 			snapshot.deposit !== '100' || snapshot.requiredCumulative !== '17')
 			throw new Error('Unexpected recovery terms or snapshot')
+		const offer = await challenge()
+		const channelId = open.channelId as Hex
+		const chain = await Session.Precompile.Chain.getChannel(client, open.descriptor)
+		const signer = chain.descriptor.authorizedSigner === zeroAddress ? chain.descriptor.payer : chain.descriptor.authorizedSigner
+		if (chain.state.deposit !== 100n || signer.toLowerCase() !== account.address.toLowerCase())
+			throw new Error('Unexpected on-chain voucher signer')
+		const voucher = async (amount: string, challenge = offer) => {
+			const header = await buyer.createCredential({
+				challenge,
+				context: { action: 'voucher', channelId, descriptor: open.descriptor, cumulativeAmountRaw: amount },
+			})
+			const credential = Credential.deserialize<Record<string, unknown>>(header)
+			checkWirePayload(credential.payload, 'voucher', amount)
+			return credential
+		}
+		const good = await voucher('50')
+		// Keep the descriptor and amount fixed. The payee cannot sign for the payer.
+		const { Voucher, Protocol, Constants } = Session.Precompile
+		const signature = await Voucher.signVoucher(client, recipient,
+			{ channelId, cumulativeAmount: Protocol.uint96(50n) }, Constants.tip20ChannelEscrow, client.chain.id)
+		const wrong = await route(request(Credential.serialize({ ...good, payload: { ...good.payload, signature } })))
+		if (wrong.status !== 402) throw new Error('Expected wrong signer rejection')
+		await checkSessionProblem(wrong.challenge)
+		const paid = await route(request(Credential.serialize(good)))
+		if (paid.status !== 200) throw new Error('Expected voucher acceptance')
+		const reply = await paid.withReceipt(new Response('paid content'))
+		const current = Protocol.deserializeSessionReceipt(reply.headers.get('Payment-Receipt') ?? '')
+		if (reply.status !== 200 || current.status !== 'success' || current.channelId !== channelId ||
+			current.challengeId !== offer.id || current.acceptedCumulative !== '50' ||
+			current.spent !== '20' || current.units !== 2)
+			throw new Error('Unexpected voucher receipt')
+		// 49 still covers another item. Reject it because it is below 50.
+		const stale = await route(request(Credential.serialize(await voucher('49', await challenge()))))
+		if (stale.status !== 402) throw new Error('Expected stale voucher rejection')
+		await checkSessionProblem(stale.challenge)
 	}
 	return { client, account, recipient, buyer, route, request, challenge, first, open: { ...open, descriptor: open.descriptor } }
 }
