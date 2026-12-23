@@ -1554,6 +1554,68 @@ async def create_tempo_charge_credential_node(input_value: dict):
     return adapter_success(value)
 
 
+async def tempo_charge_race_node(input_value: dict):
+    """Two pympp servers behind a load balancer share one MemoryStore: each has its
+    own Tempo charge methods and Mpp engine with the same secret key and realm.
+    Instance A issues the challenge, pympp's client Tempo charge pays it as the
+    fixed payer on the local node at ``rpcUrl`` (in push mode it broadcasts the
+    payment), and both routes get the same credential. POST, without a body digest,
+    so neither route recovers a settled payment's receipt for a credential sent
+    again (pympp does that for GET and HEAD, as mppx does)."""
+    from mpp.methods.tempo import TempoAccount
+    from mpp.methods.tempo import client as tempo_client
+    from mpp.methods.tempo import server as tempo_server
+    from mpp.runtime import CredentialParams
+    from mpp.server import Mpp, Request, Response
+    from mpp.store import MemoryStore
+
+    store = MemoryStore()
+
+    def instance():
+        methods = tempo_server.charge(
+            recipient=input_value["recipient"],
+            chain_id=1337,
+            rpc_url=input_value["rpcUrl"],
+            currencies=["0x20c0000000000000000000000000000000000000"],
+            store=store,
+            supported_modes=[input_value["mode"]],
+        )
+        server = Mpp(
+            methods=methods,
+            realm="shop.example",
+            secret_key="synthetic-conformance-local-test-only",
+        )
+        return server["tempo/charge"](amount="0.001")
+
+    a, b = instance(), instance()
+    url = "https://shop.example/paid"
+
+    async def present(route, credential: str) -> dict:
+        result = await route(Request("POST", url, headers={"Authorization": credential}))
+        if result.status == 200:
+            response = result.with_receipt(Response(200, body="ok"))
+        else:
+            response = result.challenge
+        return {"status": response.status, "receipt": "payment-receipt" in response.headers}
+
+    try:
+        issued = await a(Request("POST", url))
+        if issued.status != 402:
+            return adapter_error("Expected a challenge", "verification_error")
+        challenge = Challenge.from_www_authenticate(issued.challenge.headers["www-authenticate"])
+        method = tempo_client.charge(
+            account=TempoAccount.from_key(TEMPO_CHARGE_PAYER_KEY), rpc_url=input_value["rpcUrl"]
+        )
+        credential = await method.create_credential(CredentialParams(challenge=challenge))
+        if input_value["order"] == "concurrent":
+            results = list(await asyncio.gather(present(a, credential), present(b, credential)))
+        else:
+            results = [await present(a, credential), await present(b, credential)]
+    except Exception as exc:
+        return adapter_error(str(exc), "verification_error")
+    return adapter_success({"results": sorted(results, key=lambda result: result["status"])})
+
+
 def run_adapter_request(request: dict, legacy=run_legacy_subprocess):
     op = request.get("op")
     input_value = request.get("input")
@@ -1610,6 +1672,8 @@ def run_adapter_request(request: dict, legacy=run_legacy_subprocess):
         return asyncio.run(create_tempo_charge_credential(input_value))
     if op == "tempo.charge.credential_node":
         return asyncio.run(create_tempo_charge_credential_node(input_value))
+    if op == "tempo.charge.race_node":
+        return asyncio.run(tempo_charge_race_node(input_value))
     if op == "http.payment_request":
         calls: list[None] = []
         try:

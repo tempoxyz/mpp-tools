@@ -573,6 +573,10 @@ func handleAdapterRequest() {
 		printJSON(runTempoChargeCredentialNode(request.Input))
 		return
 	}
+	if request.Op == "tempo.charge.race_node" {
+		printJSON(runTempoChargeRaceNode(request.Input))
+		return
+	}
 
 	command, ok := legacyCommandForOperation(request.Op)
 	if !ok {

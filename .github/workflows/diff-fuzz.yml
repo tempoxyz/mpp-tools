@@ -101,12 +101,19 @@ jobs:
           fi
           uv run --locked python scripts/charge_lifecycle.py "$@"
 
+      - name: Check two servers sharing one charge store
+        id: race
+        continue-on-error: true
+        timeout-minutes: 10
+        run: uv run --locked python scripts/charge_race.py
+
       - name: Report charge checks
         env:
           BINDING: ${{ steps.binding.outcome }}
           LIFECYCLE: ${{ steps.lifecycle.outcome }}
+          RACE: ${{ steps.race.outcome }}
         run: |
-          echo "Charge checks (advisory): server binding $BINDING, client lifecycle $LIFECYCLE." >> "$GITHUB_STEP_SUMMARY"
+          echo "Charge checks (advisory): server binding $BINDING, client lifecycle $LIFECYCLE, shared store race $RACE." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Run differential fuzzing
         env:
