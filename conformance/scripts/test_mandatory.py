@@ -313,6 +313,9 @@ class MandatoryTests(unittest.TestCase):
             "<tt>no</tt> for guests",
             "optional for clients",
             "N/A for guests",
+            "N/A in this version",
+            "No in this version",
+            "optional under legacy rules",
             "not applicable (read-only)",
             "<tt>N/A</tt> when unsigned",
             "N/A: legacy only",
@@ -693,6 +696,14 @@ class MandatoryTests(unittest.TestCase):
         self.assertEqual(
             [r.text for r in self.extract_body(body)], ["id | yes", "name | REQUIRED", "proof | On renewal"]
         )
+
+    def test_header_styled_field_name_is_still_data(self) -> None:
+        body = (
+            "<table><thead><tr><th>Field</th><th>REQUIRED</th></tr></thead>"
+            "<tbody><tr><th>name</th><th>REQUIRED</th></tr>"
+            "<tr><td>memo</td><td>no</td></tr></tbody></table>"
+        )
+        self.assertEqual([r.text for r in self.extract_body(body)], ["name | REQUIRED"])
 
     def test_caption_changes_apply_only_to_following_rows(self) -> None:
         body = (

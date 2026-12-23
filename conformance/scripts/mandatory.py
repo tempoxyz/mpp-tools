@@ -447,6 +447,10 @@ def rule_context(
                 captions = [c for c in cells if presence_label(c)]
                 if not fields or not captions:
                     continue
+                # Under an existing heading a lowercase wire name such as
+                # "name" can itself be styled as a row header.
+                if has_layout and all(read_cell(c)[1].islower() for c in fields):
+                    continue
                 marked = any(c.tag == "th" for c in captions) and any(c.tag == "th" for c in fields)
                 if not marked and (has_layout or not any(gap.normalize(read_cell(c)[1]) == "Field" for c in fields)):
                     continue
@@ -519,7 +523,9 @@ def rule_context(
                     # ("no unless signed") still imposes a conditional obligation.
                     # A standalone answer may be followed by an explanatory paragraph.
                     paragraphs = cell.findall("t")
-                    match = answer.match(value)
+                    # Negative answers can take arbitrary qualifiers, e.g.
+                    # "N/A in this version". Still inspect later branches.
+                    match = re.match(r"^(no|false|optional)\b", value) or answer.match(value)
                     if not match and len(paragraphs) > 1:
                         match = answer.match(presence_value(paragraphs[0]))
                     if match:
