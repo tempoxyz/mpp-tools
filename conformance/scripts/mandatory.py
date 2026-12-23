@@ -716,11 +716,11 @@ def rule_context(
     # A citation depends on its own entry, not neighboring bibliography
     # entries. Local rules also depend on their enclosing qualifiers.
     set_of_targets = set(links.values())
-    # An anchored paragraph can delegate its content to the following
+    # An anchored prose rule can delegate its content to the following
     # table. Include the same enclosing scope as a direct prose rule.
     for name in set_of_targets:
         item = anchors[name]
-        if item.tag == "t":
+        if item.tag in gap.RULE_TAGS:
             anchors[name] = prose_scope(item)
     content = {
         name: markup(item) if item.tag in ("reference", "referencegroup") else block_context(item)

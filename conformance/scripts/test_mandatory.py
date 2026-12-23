@@ -852,14 +852,22 @@ class MandatoryTests(unittest.TestCase):
                 self.assertNotEqual(before.key, after.key)
 
     def test_xref_to_prose_delegating_to_a_table(self) -> None:
-        body = (
-            '<section anchor="use"><t>Clients MUST apply <xref target="limit"/>.</t></section>'
-            '<section anchor="limits"><t anchor="limit">Use the following limits.</t>'
-            "<table><tbody><tr><td>retry</td><td>{}</td></tr></tbody></table></section>"
-        )
-        (before,) = self.extract_body(body.format("one"))
-        (after,) = self.extract_body(body.format("two"))
-        self.assertNotEqual(before.key, after.key)
+        for target in (
+            '<t anchor="limit">Use the following limits.</t>',
+            '<ul><li anchor="limit">Use the following limits.</li></ul>',
+            '<ol><li anchor="limit"><t>Use the following limits.</t></li></ol>',
+            '<dl><dt>Retries</dt><dd anchor="limit">Use the following limits.</dd></dl>',
+            '<dl><dt anchor="limit">Retries</dt><dd>Use the following limits.</dd></dl>',
+        ):
+            with self.subTest(target=target):
+                body = (
+                    '<section anchor="use"><t>Clients MUST apply <xref target="limit"/>.</t></section>'
+                    f'<section anchor="limits">{target}'
+                    "<table><tbody><tr><td>retry</td><td>{}</td></tr></tbody></table></section>"
+                )
+                (before,) = self.extract_body(body.format("one"))
+                (after,) = self.extract_body(body.format("two"))
+                self.assertNotEqual(before.key, after.key)
 
     def test_local_xref_binds_target_content(self) -> None:
         for rule in (
