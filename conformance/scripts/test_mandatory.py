@@ -409,6 +409,19 @@ class MandatoryTests(unittest.TestCase):
             rules = self.extract_body(body)
             self.assertEqual([r.text for r in rules if "REQUIRED" in r.keywords], ["id | yes"])
 
+    def test_body_caption_uses_logical_columns(self) -> None:
+        for caption, field, expected in (
+            ('<td colspan="2">Field</td><td>REQUIRED</td>', "<td>proof</td><td>string</td>", "proof | string | yes"),
+            ('<td>Field</td><td colspan="2">REQUIRED</td>', '<td colspan="2">proof</td>', "proof | yes"),
+        ):
+            optional = field.replace("proof", "memo")
+            body = (
+                f"<table><tbody><tr>{caption}</tr><tr>{field}<td>yes</td></tr>"
+                f"<tr>{optional}<td>no</td></tr></tbody></table>"
+            )
+            with self.subTest(caption=caption):
+                self.assertEqual([r.text for r in self.extract_body(body)], [expected])
+
     def test_presence_header_in_body_without_thead(self) -> None:
         for tag in ("th", "td"):
             body = (

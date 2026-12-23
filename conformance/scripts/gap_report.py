@@ -872,6 +872,12 @@ def requirements_from_xml(
         def presence_label(cell: ET.Element) -> bool:
             return normalize(read_cell(cell)[1]).rstrip("?: ").strip() == "REQUIRED"
 
+        starts: dict[ET.Element, int] = {}
+
+        def bounds(cell: ET.Element) -> tuple[int, int]:
+            left = starts[cell]
+            return left, left + max(1, int(cell.get("colspan", "1")))
+
         if table.tag == "texttable":
             headings = table.findall("ttcol") if include_tables else list(table.iter("ttcol"))
             cells = table.findall("c") if include_tables else list(table.iter("c"))
@@ -899,14 +905,19 @@ def requirements_from_xml(
                 # A plain data cell called "name" is not evidence of a heading.
                 # Only infer an unmarked header for the conventional Field caption.
                 caption = normalize(read_cell(first[0])[1]) if first else ""
-                columns = {index for index, cell in enumerate(first) if index and presence_label(cell)}
-                marked = any(first[index].tag == "th" for index in columns)
-                boolean_answers = any(
-                    index in columns and normalize(read_cell(cell)[1]).casefold() in {"yes", "no", "true", "false"}
-                    for row in rows
-                    if row is not first
-                    for index, cell in enumerate(row)
-                )
+                captions = [cell for cell in first[1:] if presence_label(cell)]
+                marked = any(cell.tag == "th" for cell in captions)
+                boolean_answers = False
+                if captions and caption == "Field" and not marked:
+                    starts = column_starts(physical_rows)
+                    overlaps = interval_lookup(bounds(cell) for cell in captions)
+                    boolean_answers = any(
+                        overlaps(*bounds(cell))
+                        and normalize(read_cell(cell)[1]).casefold() in {"yes", "no", "true", "false"}
+                        for row in rows
+                        if row is not first
+                        for cell in row
+                    )
                 if (caption == "Field" and boolean_answers) or (
                     marked and caption.casefold() in {"field", "parameter", "name", "property"}
                 ):
@@ -934,15 +945,10 @@ def requirements_from_xml(
                     # Keep the original markup in the row text and identity.
                     return normalize(read_cell(cell)[0].replace("`", "")).casefold()
 
-                starts = (
-                    {cell: index for row in rows for index, cell in enumerate(row)}
-                    if table.tag == "texttable"
-                    else column_starts(physical_rows)
-                )
-
-                def bounds(cell: ET.Element) -> tuple[int, int]:
-                    left = starts[cell]
-                    return left, left + max(1, int(cell.get("colspan", "1")))
+                if table.tag == "texttable":
+                    starts = {cell: index for row in rows for index, cell in enumerate(row)}
+                elif not starts:
+                    starts = column_starts(physical_rows)
 
                 # Index each physical cell once. A yes/no value applies to
                 # every heading it overlaps, including across column spans.
