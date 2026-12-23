@@ -101,27 +101,19 @@ jobs:
           fi
           uv run --locked python scripts/charge_lifecycle.py "$@"
 
-<<<<<<< 561fd20755af7c9cc2549a4d193b06411cddbfbc
       - name: Check session lifecycle
         id: session
         continue-on-error: true
         timeout-minutes: 10
         run: uv run --locked python scripts/session_lifecycle.py
 
-=======
->>>>>>> 164f99ba2f808e7d3e3716ee6cd8d266199a6048
       - name: Report charge checks
         env:
           BINDING: ${{ steps.binding.outcome }}
           LIFECYCLE: ${{ steps.lifecycle.outcome }}
-<<<<<<< 561fd20755af7c9cc2549a4d193b06411cddbfbc
           SESSION: ${{ steps.session.outcome }}
         run: |
           echo "Charge checks (advisory): server binding $BINDING, client lifecycle $LIFECYCLE, session lifecycle $SESSION." >> "$GITHUB_STEP_SUMMARY"
-=======
-        run: |
-          echo "Charge checks (advisory): server binding $BINDING, client lifecycle $LIFECYCLE." >> "$GITHUB_STEP_SUMMARY"
->>>>>>> 164f99ba2f808e7d3e3716ee6cd8d266199a6048
 
       - name: Run differential fuzzing
         env:

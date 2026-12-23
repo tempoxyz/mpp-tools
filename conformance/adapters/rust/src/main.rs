@@ -577,7 +577,6 @@ fn handle_adapter_request() {
         }
         return;
     }
-<<<<<<< 561fd20755af7c9cc2549a4d193b06411cddbfbc
 
     if op == "tempo.charge.credential_node" {
         match run_tempo_charge_credential_node(&input_value) {
@@ -586,8 +585,6 @@ fn handle_adapter_request() {
         }
         return;
     }
-=======
->>>>>>> 164f99ba2f808e7d3e3716ee6cd8d266199a6048
 
     if op == "tempo.charge.validate_transaction" {
         match run_tempo_charge_validate_transaction(&input_value) {
