@@ -340,7 +340,8 @@ def rule_context(
             for cell in table:
                 text, prose = gap.inline_text(cell)
                 marker = gap.normalize(text).casefold()
-                if MANDATORY.intersection(gap.keywords_in(prose)) or marker in PRESENCE_MARKERS:
+                presence = marker in PRESENCE_MARKERS or marker.startswith("required ")
+                if presence or MANDATORY.intersection(gap.keywords_in(prose)):
                     raise error
             return 0
         context = block_context(table)
