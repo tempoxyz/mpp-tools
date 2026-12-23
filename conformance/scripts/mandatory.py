@@ -382,7 +382,9 @@ def rule_context(
             # A leading code token can be the answer itself. A literal inside
             # its explanation is not a new exception or affirmative branch.
             text, prose = read_cell(cell)
-            leading = re.match(r"\s*`(yes|no|true|false|required|mandatory|optional)`", text, re.I)
+            leading = re.match(
+                r"\s*`(yes|no|true|false|required|mandatory|optional|n/a|none|never|not applicable)`", text, re.I
+            )
             if leading:
                 prose = leading[1] + " " + prose
             return gap.normalize(prose).casefold() or ("literal" if text.strip() else "")
@@ -480,7 +482,7 @@ def rule_context(
                     and any(cell.tag == "th" for cell in row[1:])
                 }
                 data_rows = {parents[cell] for cell in starts if cell.tag == "td"} - subheadings
-                absent = {"", "-", "—", "\u2013", "n/a", "none", "never", "not applicable", "not required"}
+                absent = re.compile(r"^(?:n/a|none|never|not applicable)\b")
                 for cell in starts:
                     if cell in heading_cells or cell.tag not in ("td", "th", "c"):
                         continue
@@ -489,7 +491,9 @@ def rule_context(
                     if cell.tag != "c" and parents[parents[cell]].tag == "tfoot":
                         continue
                     value = inactive_presence.sub("no", presence_value(cell))
-                    if value in absent:
+                    # Keep later branches so "N/A for guests; yes for members" still counts.
+                    value = absent.sub("no", value)
+                    if value in {"", "-", "—", "\u2013"}:
                         value = "no"
                     # Keep the qualifier in the text. A negative with an exception
                     # ("no unless signed") still imposes a conditional obligation.

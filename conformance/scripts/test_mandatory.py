@@ -307,7 +307,17 @@ class MandatoryTests(unittest.TestCase):
             self.assertEqual([r.text for r in self.extract_body(body)], ["id | yes if signed"])
 
     def test_qualified_negative_does_not_promote_optional_rows(self) -> None:
-        for negative in ("no if signed", "false when signed", "<tt>no</tt> for guests", "optional for clients"):
+        for negative in (
+            "no if signed",
+            "false when signed",
+            "<tt>no</tt> for guests",
+            "optional for clients",
+            "N/A for guests",
+            "not applicable (read-only)",
+            "<tt>N/A</tt> when unsigned",
+            "N/A: legacy only",
+            "None for anonymous users",
+        ):
             with self.subTest(negative=negative):
                 for body in (
                     "<table><thead><tr><th>Field</th><th>REQUIRED</th></tr></thead>"
@@ -357,6 +367,8 @@ class MandatoryTests(unittest.TestCase):
     def test_later_affirmative_branch_is_a_conditional_requirement(self) -> None:
         for clause in (
             "no for guests; yes for members",
+            "N/A for guests; yes for members",
+            "not applicable unless signed",
             "optional when public, required when private",
             "false if anonymous but true if signed",
             "No, except for signed requests",
