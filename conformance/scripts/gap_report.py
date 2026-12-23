@@ -1890,8 +1890,6 @@ def answering_case(
             if flow_case.bind_request_resource and request is not None:
                 request = {**request, "resource": "/"}
             return flow_case if charge_request_fits(request) else None
-        if method not in {"GET", "HEAD", "POST"}:
-            return None
         try:
             split = urllib.parse.urlsplit(target)
         except ValueError:
@@ -1913,7 +1911,8 @@ def answering_case(
             if uncertain is not None:
                 uncertain.append("cannot determine adapter participation for this redirect")
             return None
-        if cases_by_path is None:
+        # The server constructs Location even if urllib will not follow it.
+        if method not in {"GET", "HEAD", "POST"} or cases_by_path is None:
             return None
         # urllib's default HTTPRedirectHandler follows at most max_redirections (10)
         # redirects and raises HTTPError on the next 302, which flow_runner reads as an

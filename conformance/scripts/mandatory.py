@@ -410,7 +410,9 @@ def rule_context(
             )
             if leading:
                 prose = leading[1] + " " + prose
-            elif (literal := re.match(r"\s*`([^`]+)`", text)) and inactive_presence.fullmatch(literal[1].strip()):
+            elif (literal := re.match(r"\s*`([^`]+)`", text)) and (
+                literal[1].strip() in {"-", "\u2013", "—"} or inactive_presence.fullmatch(literal[1].strip())
+            ):
                 prose = "no " + prose
             return gap.normalize(prose).casefold() or ("literal" if text.strip() else "")
 
@@ -539,7 +541,7 @@ def rule_context(
                         # A later affirmative branch can qualify an initial negative:
                         # "no for guests; yes for members".
                         later_positive = re.search(
-                            r"(?:[;(,.:/\u2013\u2014-]|\b(?:but|or|and|otherwise|once)\b)\s*(?:yes|true|required|mandatory)(?:$|\s+(?:for|when|if|unless|except)\b|[;),.:/\u2013\u2014-])",
+                            r"(?:[;(,.:/\u2013\u2014-]|\b(?:but|or|and|otherwise|once)\b)\s*(?:yes|true|required|mandatory)(?:$|\s*\(|\s+(?:for|when|if|unless|except)\b|[;),.:/\u2013\u2014-])",
                             value,
                         )
                         condition_first = re.search(
@@ -550,7 +552,7 @@ def rule_context(
                         # Restore a quoted answer only at a branch boundary, not
                         # in an explanation such as "no (e.g., `yes`)".
                         coded_branch = re.search(
-                            r"(?:[;/]|\b(?:but|or|and|otherwise)\b)\s*`(?:yes|true|required|mandatory)`(?:$|\s+(?:for|when|if)\b)",
+                            r"(?:[;/]|\b(?:but|or|and|otherwise)\b)\s*`(?:yes|true|required|mandatory)`(?:$|\s*\(|\s+(?:for|when|if)\b)",
                             read_cell(cell)[0],
                             re.I,
                         )

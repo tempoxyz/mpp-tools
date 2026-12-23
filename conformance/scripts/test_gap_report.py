@@ -548,6 +548,13 @@ class ReportTests(unittest.TestCase):
         first_challenge_case(start, {"/a//via": start, "/a//landing": landing}, uncertain=uncertain)
         self.assertTrue(uncertain)
 
+    def test_unfollowed_redirect_still_needs_a_valid_location(self) -> None:
+        for target, ambiguous in (("http://[", True), ("/end", False)):
+            start = flow_case({"name": "start", "path": "/start", "http_method": "PUT", "redirect_to": target})
+            uncertain: list[str] = []
+            self.assertEqual(flow_mode(start, {"/start": start}, uncertain=uncertain), "raw_http")
+            self.assertEqual(bool(uncertain), ambiguous)
+
     def test_no_payment_traces_redirects_before_crediting_the_server(self) -> None:
         for target, ambiguous in (("https://elsewhere.example/end", True), ("http://[", True), ("/end", False)):
             for indirect in (False, True):

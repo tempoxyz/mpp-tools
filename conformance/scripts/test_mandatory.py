@@ -317,6 +317,9 @@ class MandatoryTests(unittest.TestCase):
             "<tt>not required</tt>",
             "<tt>NOT STRICTLY REQUIRED</tt>",
             "<tt>not mandatory</tt>",
+            "<tt>-</tt>",
+            "<tt>\u2013</tt>",
+            "<tt>—</tt>",
             "No in this version",
             "optional under legacy rules",
             "not applicable (read-only)",
@@ -384,6 +387,8 @@ class MandatoryTests(unittest.TestCase):
     def test_later_affirmative_branch_is_a_conditional_requirement(self) -> None:
         for clause in (
             "no for guests; yes for members",
+            "no for guests; yes (if signed)",
+            "no, but yes(when renewed)",
             "no for guests; for members it is required",
             "optional when signed; if unsigned it is mandatory",
             "N/A for guests; yes for members",
