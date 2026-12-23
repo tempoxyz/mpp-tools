@@ -328,6 +328,21 @@ class ExtractTests(unittest.TestCase):
             keys.add(rule.key)
         self.assertEqual(len(keys), 2)
 
+    def test_nested_figure_counts_only_its_prose_in_context_mode(self) -> None:
+        figure = (
+            "<figure><preamble>Clients MUST pay.</preamble><artwork>MUST ignore</artwork>"
+            "<postamble>Servers SHALL verify.</postamble></figure>"
+        )
+        for table in (
+            f"<texttable><ttcol>Field</ttcol><c>{figure}</c></texttable>",
+            f"<table><tbody><tr><td>{figure}</td></tr></tbody></table>",
+        ):
+            rules, _, _ = requirements_from_xml(
+                table, "", "x.md", "x", context_factory=lambda *_: gap_report.RuleContext(lambda _: "", lambda *_: 0)
+            )
+            self.assertEqual([rule.text for rule in rules], ["Clients MUST pay.", "Servers SHALL verify."])
+            self.assertFalse(requirements_from_xml(table, "", "x.md", "x")[0])
+
     def test_external_alias_does_not_duplicate_a_local_anchor(self) -> None:
         document = (
             '<?xml version="1.0"?><!DOCTYPE rfc [<!ENTITY policy SYSTEM "external"><!ENTITY link "&policy;">]>'

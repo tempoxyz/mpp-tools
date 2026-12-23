@@ -790,7 +790,10 @@ def requirements_from_xml(
                                 nested = pending.pop()
                                 if nested.tag in TABLE_TAGS:
                                     table_rows += count_table(nested, section)
-                                elif nested.tag in ("preamble", "postamble") and parents[nested].tag == "texttable":
+                                elif nested.tag in ("preamble", "postamble") and parents[nested].tag in (
+                                    "figure",
+                                    "texttable",
+                                ):
                                     # read_rule_block owns the complete subtree.
                                     read_rule_block(nested, section, None)
                                     continue
