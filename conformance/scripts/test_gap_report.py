@@ -508,6 +508,16 @@ class ReportTests(unittest.TestCase):
                 first_challenge_case(start, {"/r": start}, uncertain=uncertain)
                 self.assertTrue(uncertain)
 
+    def test_redirect_semicolon_is_part_of_the_path(self) -> None:
+        for target in ("/a/..;end", "..;end", ";end"):
+            with self.subTest(target=target):
+                start = {"name": "start", "path": "/a/start", "redirect_to": target}
+                path = target if target.startswith("/") else "/a/" + target
+                cases = {"/a/start": start, "/;end": {"name": "decoy", "path": "/;end"}}
+                self.assertEqual(mode_of(start, cases), "raw_http")
+                cases[path] = {"name": "landing", "path": path}
+                self.assertEqual(mode_of(start, cases), "ordinary")
+
     def test_relative_redirect_from_empty_segment_is_uncertain(self) -> None:
         start = flow_case({"name": "r", "path": "/a//via", "redirect_to": "landing"})
         landing = flow_case({"name": "f", "path": "/a//landing"})

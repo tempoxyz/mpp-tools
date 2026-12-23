@@ -1903,7 +1903,10 @@ def answering_case(
         # new URL() encodes these printable characters in Location. urllib
         # preserves those escapes, so the server looks up the encoded case.
         location = "".join(f"%{ord(c):02X}" if c in PATH_PERCENT_ENCODE else c for c in split.path)
-        target_path = urllib.parse.urljoin(path, location) if location else path
+        # Python 3.12 treats a final semicolon suffix as URL parameters,
+        # so "..;end" climbs a directory. WHATWG treats it as one segment.
+        # Both inputs are ASCII, so the fullwidth semicolon cannot collide.
+        target_path = urllib.parse.urljoin(path, location.replace(";", "\uff1b")).replace("\uff1b", ";")
         next_method = "HEAD" if method == "HEAD" else "GET"
         # Follow the redirect: the target is requested with no initial_query. A loop stops
         # at the redirect cap above (or once hops exceeds the number of cases).
