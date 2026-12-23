@@ -1933,6 +1933,10 @@ def answering_case(
         # HTTPRedirectHandler round-trips the absolute Location through
         # urlparse/urlunparse, dropping an empty final parameter delimiter.
         target_path = urllib.parse.urlparse(target_path).geturl()
+        # A stripped parameter can expose a final "." or "..". The
+        # server normalizes that segment when it parses the new request.
+        if target_path.rsplit("/", 1)[-1] in {".", ".."}:
+            target_path = urllib.parse.urlsplit(urllib.parse.urljoin(base, target_path)).path
         next_method = "HEAD" if method == "HEAD" else "GET"
         # Follow the redirect: the target is requested with no initial_query. A loop stops
         # at the redirect cap above (or once hops exceeds the number of cases).

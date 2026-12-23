@@ -548,7 +548,7 @@ def rule_context(
                         # A later affirmative branch can qualify an initial negative:
                         # "no for guests; yes for members".
                         later_positive = re.search(
-                            r"(?:[;(,.:/\u2013\u2014-]|\b(?:but|or|and|otherwise|once)\b)\s*(?:yes|true|required|mandatory)(?:$|\s|[;),.:/\u2013\u2014-])",
+                            r"(?:[;(,.:/\u2013\u2014-]|\b(?:but|or|and|otherwise|once)\b)\s*(?:yes|true|required|mandatory)(?:$|\s+(?:for|when|if|unless|except)\b|[;),.:/\u2013\u2014-])",
                             value,
                         )
                         alternate = re.search(r"(?<!\bnot)\s(?:yes|true|required|mandatory) (?:for|when|if) ", value)
@@ -562,7 +562,7 @@ def rule_context(
                         exception = re.search(r"\b(?:unless|except)\b", value)
                         # Distinct paragraphs can supply opposite branches without punctuation.
                         positive_paragraph = any(
-                            re.match(r"^(yes|true|required|mandatory)\b", presence_value(part))
+                            (branch := answer.match(presence_value(part))) and branch[1] in positive_tokens
                             for part in paragraphs[1:]
                         )
                         value = (

@@ -518,6 +518,12 @@ class ReportTests(unittest.TestCase):
         start = {"name": "start", "path": "/start", "redirect_to": "/paid?tag=a%20b"}
         self.assertEqual(mode_of(start, {"/paid": {"name": "paid", "path": "/paid"}}), "ordinary")
 
+    def test_redirect_empty_parameter_can_expose_a_dot_segment(self) -> None:
+        for target, landing in (("..;", "/"), (".;", "/a/"), ("../..;?x=1", "/")):
+            with self.subTest(target=target):
+                start = {"name": "start", "path": "/a/start", "redirect_to": target}
+                self.assertEqual(mode_of(start, {landing: {"name": "paid", "path": landing}}), "ordinary")
+
     def test_urllib_drops_empty_redirect_parameters(self) -> None:
         for target in ("/paid;", "paid;?attempt=1", "/paid;#section"):
             with self.subTest(target=target):

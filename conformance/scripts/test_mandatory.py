@@ -332,6 +332,9 @@ class MandatoryTests(unittest.TestCase):
     def test_unknown_presence_only_affects_its_own_row(self) -> None:
         for note, required in (
             ("no (this field is optional)", False),
+            ("No. Required fields are listed separately.", False),
+            ("No; mandatory fields appear below.", False),
+            ("No. Required for signed requests.", True),
             ("false (for guests)", False),
             ("no (unless signed)", True),
             ("no (yes for members)", True),
