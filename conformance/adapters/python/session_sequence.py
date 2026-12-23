@@ -174,7 +174,9 @@ async def session_sequence(data: dict) -> dict:
             committed["accepted"] = receipt.accepted_cumulative
 
         async def debit():
-            result = await channel_store.deduct_from_channel(store, channel_id, int(step["amount"]))
+            # Both operations must hit the same lowercase key in SessionMemory.
+            upper = "0x" + channel_id[2:].upper()
+            result = await channel_store.deduct_from_channel(store, upper, int(step["amount"]))
             committed["charged"] = result.ok and not result.replayed
 
         memory.interleave, outer = (voucher, debit) if step["action"] == "voucherDuringCharge" else (debit, voucher)

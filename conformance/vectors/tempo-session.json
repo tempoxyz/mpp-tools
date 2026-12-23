@@ -2012,7 +2012,7 @@
     },
     {
       "name": "voucherDuringCharge",
-      "description": "Commit a voucher during a debit on the same channel. Preserve both updates and spend exactly the remaining balance.",
+      "description": "Commit a voucher during a debit using uppercase hex for the debit and lowercase for the voucher on the same channel. Preserve both updates and spend exactly the remaining balance.",
       "tags": [
         "tempo",
         "session"
@@ -2087,7 +2087,7 @@
     },
     {
       "name": "chargeDuringVoucher",
-      "description": "Commit a debit during voucher acceptance on the same channel. Preserve both updates and spend exactly the remaining balance.",
+      "description": "Commit a debit during voucher acceptance using uppercase hex for the debit and lowercase for the voucher on the same channel. Preserve both updates and spend exactly the remaining balance.",
       "tags": [
         "tempo",
         "session"
