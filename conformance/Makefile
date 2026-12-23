@@ -177,6 +177,13 @@ gap-report:
 charge-lifecycle:
 	$(RUNNER_PYTHON) scripts/charge_lifecycle.py $(LIFECYCLE_ARGS)
 
+<<<<<<< 561fd20755af7c9cc2549a4d193b06411cddbfbc
+.PHONY: session-lifecycle
+session-lifecycle:
+	$(RUNNER_PYTHON) scripts/session_lifecycle.py $(if $(ADAPTER),--adapters "$(ADAPTER)")
+
+=======
+>>>>>>> 164f99ba2f808e7d3e3716ee6cd8d266199a6048
 abnf-fuzz:
 	@echo "→ Fuzzing adapters with cases generated from the specification's ABNF..."
 	$(RUNNER_PYTHON) scripts/abnf_fuzz.py $(if $(SPECS_PATH),--specs "$(SPECS_PATH)") $(ABNF_FUZZ_ARGS)
@@ -244,6 +251,10 @@ help:
 	@echo "  update-flow-golden  Regenerate flow golden results"
 	@echo "  gap-report       Report spec requirements vectors and flows cover (SPECS_PATH=../mpp-specs)"
 	@echo "  charge-lifecycle  Check HTTP charge exchanges (LIFECYCLE_ARGS='--seed 0 --max-examples 25')"
+<<<<<<< 561fd20755af7c9cc2549a4d193b06411cddbfbc
+	@echo "  session-lifecycle  Open, pay, top up and close a Tempo session on a local node (ADAPTER=python)"
+=======
+>>>>>>> 164f99ba2f808e7d3e3716ee6cd8d266199a6048
 	@echo "  abnf-fuzz        Fuzz adapters with cases from the spec ABNF (SPECS_PATH=../mpp-specs, ABNF_FUZZ_ARGS='--seed 0 --cases 200')"
 	@echo "  test-<adapter>   Run vectors for one adapter: $(ADAPTERS)"
 	@echo "  flow-<adapter>   Run flows for one adapter: $(ADAPTERS)"

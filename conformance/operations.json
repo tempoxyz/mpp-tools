@@ -330,6 +330,14 @@
       "comparison": "exact",
       "description": "Open a channel on a loopback dev node, reject an unknown Challenge ID, then accept a valid top-up."
     },
+    "tempo.session.lifecycle_node": {
+      "category": "vector",
+      "inputRef": "protocol.schema.json#/$defs/SessionLifecycleNodeInput",
+      "successRef": "protocol.schema.json#/$defs/SessionLifecycleNodeOutput",
+      "errorTypes": ["verification_error"],
+      "comparison": "exact",
+      "description": "Run the SDK's session client against its own session server on a loopback dev node: open with the deposit, pay each request with a voucher, top up when the deposit runs out, then close. scripts/session_lifecycle.py checks the result and on-chain balances."
+    },
     "tempo.session.open_node": {
       "category": "vector",
       "inputRef": "protocol.schema.json#/$defs/SessionOpenNodeInput",

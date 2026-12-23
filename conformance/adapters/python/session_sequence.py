@@ -1113,3 +1113,76 @@ async def session_access(data: dict, key: str) -> dict:
         ):
             raise ValueError("Expected capture of spent units only and return of unused funds")
         return results
+
+
+# The fixed payee of tempo.session.lifecycle_node: the dev chain's second funded account.
+LIFECYCLE_PAYEE_KEY = "0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d"
+
+
+async def session_lifecycle(data: dict, key: str) -> dict:
+    """Drive one channel through the SDK's session manager against its own session server.
+
+    The manager opens with the deposit, pays each request with a voucher, tops up
+    automatically and closes; its transport hands each request to the server's route.
+    """
+    from decimal import Decimal
+
+    from mpp.methods.tempo.session.client import session_manager
+
+    def units(raw: str) -> str:
+        return str(Decimal(int(raw)).scaleb(-6))
+
+    async with _dev_session(data, key) as (_, client, url):
+        payee = TempoAccount.from_key(LIFECYCLE_PAYEE_KEY)
+        method = server_session(
+            account=payee,
+            recipient=payee.address,
+            chain_id=1337,
+            currency="0x20c0000000000000000000000000000000000000",
+            rpc_url=url,
+            http_client=client,
+            store=MemoryStore(),
+        )
+        server = Mpp(methods=[method], realm="127.0.0.1", secret_key=secrets.token_hex(32))
+        route = server["tempo/session"](
+            amount=units(data["price"]), unitType="request", suggestedDeposit=units(data["deposit"])
+        )
+        top_ups = 0
+
+        class Server(httpx.AsyncBaseTransport):
+            async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+                nonlocal top_ups
+                body = await request.aread()
+                result = await route(Request(request.method, str(request.url), request.headers, body or None))
+                if result.status == 402:
+                    response = result.challenge
+                else:
+                    authorization = request.headers.get("authorization")
+                    if authorization and Credential.from_authorization(authorization).payload.get("action") == "topUp":
+                        top_ups += 1
+                    response = result.with_receipt(Response(body=b"paid"))
+                return httpx.Response(response.status, headers=response.headers, content=response.body or b"")
+
+        voucher_amounts: list[str] = []
+        async with session_manager(
+            account=TempoAccount.from_key(key),
+            top_up_amount=units(data["topUp"]),
+            allowed_chain_ids=[1337],
+            rpc_url=url,
+            http_client=client,
+            transport=Server(),
+        ) as manager:
+            for _ in range(data["requests"]):
+                response = await manager.fetch("http://127.0.0.1/paid")
+                if response.status_code != 200 or response.receipt is None or response.receipt.status != "success":
+                    break
+                voucher_amounts.append(response.receipt.accepted_cumulative)
+            channel_id = manager.channel_id
+            receipt = await manager.close()
+        state = await _chain.get_channel_state(url, channel_id, client=client) if channel_id else None
+        return {
+            "accepted": len(voucher_amounts),
+            "topUps": top_ups,
+            "voucherAmounts": voucher_amounts,
+            "closed": receipt is not None and receipt.status == "success" and state is not None and state.deposit == 0,
+        }
