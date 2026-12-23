@@ -10,6 +10,17 @@ import { readContract, simulateContract } from 'viem/actions'
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
 import { tempo as tempoChain, tempoModerato } from 'viem/chains'
 
+async function checkSessionProblem(response: Response) {
+	if (response.status !== 402 || response.headers.has('Payment-Receipt') ||
+		response.headers.get('content-type')?.split(';')[0] !== 'application/problem+json')
+		throw new Error('Expected HTTP payment problem without a Receipt')
+	const problem = await response.json()
+	if (problem.status !== response.status || typeof problem.type !== 'string' || !problem.type.trim() ||
+		typeof problem.title !== 'string' || !problem.title.trim())
+		throw new Error('Expected Problem Details for the refused session action')
+	return problem.type
+}
+
 function highSTwin(good: Hex): Hex {
 	const order = 0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141n
 	const s = BigInt('0x' + good.slice(66, 130))
@@ -177,12 +188,7 @@ async function runSequence(input: SequenceInput, memory: Store.AtomicStore,
 				const result = await route(new Request(url, { headers: { authorization } }))
 				if (result.status !== 402) throw new Error('Expected refusal')
 				const response = result.challenge
-				if (response.status !== 402 || response.headers.has('Payment-Receipt') ||
-					response.headers.get('content-type')?.split(';')[0] !== 'application/problem+json')
-					throw new Error('Expected HTTP payment problem')
-				const problem = await response.json()
-				if (problem.status !== 402 || problem.type !== 'https://paymentauth.org/problems/invalid-payload' ||
-					typeof problem.title !== 'string' || !problem.title.trim())
+				if (await checkSessionProblem(response) !== 'https://paymentauth.org/problems/invalid-payload')
 					throw new Error('Expected invalid payload problem')
 				challenge = Challenge.fromResponse(response)
 				if (seen.has(challenge.id) || challenge.realm !== 'example.com' || challenge.method !== 'tempo' ||
@@ -657,8 +663,8 @@ async function fundedSession(rpcUrl: string, key: Hex, checkOpen = false) {
 	if (checkOpen) {
 		for (const payload of alteredChannels(decoded.payload)) {
 			const refused = await route(request(Credential.serialize({ ...decoded, payload })))
-			if (refused.status !== 402 || refused.challenge.status !== 402 || refused.challenge.headers.has('Payment-Receipt'))
-				throw new Error('Expected open refusal without a Receipt')
+			if (refused.status !== 402) throw new Error('Expected session refusal')
+			await checkSessionProblem(refused.challenge)
 			const state = await Session.Precompile.Chain.getChannelState(client, open.channelId as Hex)
 			if (state.deposit !== 0n) throw new Error('Refused open funded the channel')
 		}
@@ -715,20 +721,20 @@ export async function sessionTopUp({ rpcUrl }: { rpcUrl: string }, key: Hex) {
 	// Keep the signed transaction fixed. Refusal must not spend it or fund the channel.
 	for (const payload of alteredChannels(decoded.payload)) {
 		const refused = await route(request(Credential.serialize({ ...decoded, payload })))
-		if (refused.status !== 402 || refused.challenge.status !== 402 || refused.challenge.headers.has('Payment-Receipt'))
-			throw new Error('Expected top-up refusal without a Receipt')
+		if (refused.status !== 402) throw new Error('Expected session refusal')
+		await checkSessionProblem(refused.challenge)
 		if (await read() !== deposits[0]) throw new Error('Refused top-up changed the deposit')
 	}
 	const unknown = Credential.serialize({ ...decoded, challenge: { ...decoded.challenge, id: 'unknown' } })
 	const refusal = await route(request(unknown))
-	if (refusal.status !== 402 || refusal.challenge.status !== 402 || refusal.challenge.headers.has('Payment-Receipt'))
-		throw new Error('Expected HTTP refusal without receipt')
+	if (refusal.status !== 402) throw new Error('Expected session refusal')
+	await checkSessionProblem(refusal.challenge)
 	const replacement = Challenge.fromResponse(refusal.challenge)
 	deposits.push(await read())
 	const result = await route(request(top))
 	if (result.status !== 200) throw new Error('Expected top-up acceptance')
 	const response = await result.withReceipt(new Response('protected content'))
-	if (await response.text() !== '') throw new Error('Unexpected content on a management response')
+	if (response.status !== 204 || await response.text() !== '') throw new Error('Expected an empty top-up response')
 	const receipt = Session.Precompile.Protocol.deserializeSessionReceipt(response.headers.get('Payment-Receipt') ?? '')
 	if (receipt.status !== 'success' || receipt.channelId !== open.channelId || receipt.challengeId !== next.id)
 		throw new Error('Unexpected top-up receipt')
@@ -964,8 +970,8 @@ async function checkCooperativeClose(rpcUrl: string, key: Hex) {
 	if (decoded.payload.channelId !== channelId) throw new Error('Wrong close channel')
 	for (const payload of alteredChannels(decoded.payload)) {
 		const refused = await route(request(Credential.serialize({ ...decoded, payload })))
-		if (refused.status !== 402 || refused.challenge.status !== 402 || refused.challenge.headers.has('Payment-Receipt'))
-			throw new Error('Expected close refusal without a Receipt')
+		if (refused.status !== 402) throw new Error('Expected session refusal')
+		await checkSessionProblem(refused.challenge)
 		if (!isDeepStrictEqual(await Chain.getChannelState(client, channelId), active))
 			throw new Error('Refused close changed the channel')
 	}
