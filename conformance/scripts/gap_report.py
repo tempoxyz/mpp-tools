@@ -616,6 +616,49 @@ def interval_lookup(spans: Iterable[tuple[int, int]]) -> Callable[[int, int], bo
     return overlaps
 
 
+def linked_digests(content: dict[str, str], edges: dict[str, set[str]]) -> dict[str, str]:
+    """Hash each mutually referencing group once, after the groups it cites."""
+    # Iterative Kosaraju: neither link cycles nor long chains recurse.
+    reverse: dict[str, list[str]] = {name: [] for name in content}
+    for name, targets in edges.items():
+        for target in targets:
+            reverse[target].append(name)
+    seen: set[str] = set()
+    order: list[str] = []
+    for start in content:
+        stack = [(start, False)]
+        while stack:
+            name, done = stack.pop()
+            if done:
+                order.append(name)
+            elif name not in seen:
+                seen.add(name)
+                stack.append((name, True))
+                stack.extend((node, False) for node in reverse[name])
+
+    result: dict[str, str] = {}
+    for start in reversed(order):
+        if start in result:
+            continue
+        group: set[str] = set()
+        dependencies: set[str] = set()
+        pending = [start]
+        while pending:
+            name = pending.pop()
+            if name in result:
+                dependencies.add(name)
+            elif name not in group:
+                group.add(name)
+                pending.extend(edges[name])
+        if len(group) == 1 and not dependencies:
+            result[start] = content[start]
+            continue
+        parts = [sorted((name, content[name]) for name in group), sorted((name, result[name]) for name in dependencies)]
+        digest = hashlib.sha256(json.dumps(parts).encode()).hexdigest()
+        result.update(dict.fromkeys(group, digest))
+    return result
+
+
 def requirements_from_xml(
     document: str, markdown: str, relative: str, draft: str, *, include_tables: bool = False
 ) -> tuple[list[Requirement], list[str], int]:
@@ -1196,9 +1239,15 @@ def requirements_from_xml(
     root = parse_xml(document, comments)
     parents = {child: parent for parent in root.iter() for child in parent} if include_tables else {}
     if include_tables:
-        # Freeze direct target content before resolving links. Even mutual references
-        # cost at most two tree passes and never recurse through the link graph.
-        anchors = {anchor: item for item in root.iter() if (anchor := item.get("anchor"))}
+        # Collect only resolved local links. An ambiguous destination cannot
+        # safely carry forward a claim made against either copy.
+        anchors: dict[str, ET.Element] = {}
+        duplicates: set[str] = set()
+        for item in root.iter():
+            if anchor := item.get("anchor"):
+                if anchor in anchors:
+                    duplicates.add(anchor)
+                anchors[anchor] = item
         links: dict[ET.Element, str] = {}
         for ref in root.iter():
             target = ref.get("target", "")
@@ -1206,9 +1255,37 @@ def requirements_from_xml(
                 target = urllib.parse.unquote(target[1:])
             elif ref.tag != "xref":
                 continue
+            if target in duplicates:
+                raise ValueError(f"{relative}: duplicate local link target {target}")
             if target in anchors:
-                links[ref] = block_context(anchors[target])
-        local_targets = links
+                links[ref] = target
+
+        # A citation depends on its own entry, not neighboring bibliography
+        # entries. Local rules also depend on their enclosing qualifiers.
+        set_of_targets = set(links.values())
+        content = {
+            name: markup(item) if item.tag in ("reference", "referencegroup") else block_context(item)
+            for name, item in anchors.items()
+            if name in set_of_targets
+        }
+        # Propagate dependencies through nested destinations without scanning
+        # every descendant again for each enclosing anchor.
+        edges: dict[str, set[str]] = {name: set() for name in content}
+        owners: dict[ET.Element, str] = {}
+        for item in root.iter():
+            parent = parents.get(item)
+            owner = owners.get(parent) if parent is not None else None
+            name = item.get("anchor", "")
+            if name in content:
+                if owner:
+                    edges[owner].add(name)
+                owner = name
+            if owner:
+                owners[item] = owner
+                if item in links:
+                    edges[owner].add(links[item])
+        digests = linked_digests(content, edges)
+        local_targets = {ref: digests[name] for ref, name in links.items()}
         # The first pass used unresolved links in both markup and its surrounding
         # prose. Rebuild all dependent caches with the frozen target contexts.
         fingerprints.clear()

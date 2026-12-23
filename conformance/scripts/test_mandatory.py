@@ -499,6 +499,34 @@ class MandatoryTests(unittest.TestCase):
             [r.text for r in self.extract_body(body)], ["Clients MUST send", "proof", "Servers MUST check."]
         )
 
+    def test_transitive_links_include_cycles_and_their_exits(self) -> None:
+        body = (
+            '<section anchor="use"><t>Clients MUST use <xref target="policy"/>.</t></section>'
+            '<section anchor="policy"><t>See <eref target="#terms2">terms</eref>.</t></section>'
+            '<section anchor="terms2"><t>See <xref target="policy"/> and <xref target="limit"/>.</t></section>'
+            '<section anchor="limit"><t>{}</t></section>'
+        )
+        self.assertNotEqual(self.extract_body(body.format("one"))[0].key, self.extract_body(body.format("two"))[0].key)
+
+    def test_linked_anchor_must_be_unique(self) -> None:
+        body = (
+            '<t>Clients MUST use <xref target="policy"/>.</t>'
+            '<section anchor="policy"><t>New</t></section><section anchor="policy"><t>Old</t></section>'
+        )
+        with self.assertRaisesRegex(ValueError, "duplicate.*policy"):
+            self.extract_body(body)
+
+    def test_citation_binds_only_the_cited_entry(self) -> None:
+        def key(cited: str, extra: str) -> str:
+            xml = (
+                '<rfc><middle><section anchor="use"><t>Clients MUST use <xref target="A"/>.</t></section></middle>'
+                f'<back><references>{extra}<reference anchor="A" target="{cited}"/></references></back></rfc>'
+            )
+            return requirements_from_xml(xml, "", "draft.md", "example", include_tables=True)[0][0].key
+
+        self.assertEqual(key("one", ""), key("one", '<reference anchor="B"/>'))
+        self.assertNotEqual(key("one", ""), key("two", ""))
+
     def test_local_target_depends_on_enclosing_qualifier(self) -> None:
         for link in ('<xref target="limit"/>', '<eref target="#limit">limit</eref>'):
             body = (
