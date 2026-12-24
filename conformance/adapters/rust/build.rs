@@ -34,8 +34,12 @@ fn main() {
         .expect("the adapter depends on mpp");
     let charge = Path::new(manifest).with_file_name("src/protocol/traits/charge.rs");
     println!("cargo::rerun-if-changed={}", charge.display());
-    let source = std::fs::read_to_string(&charge)
-        .unwrap_or_else(|error| panic!("reading {}: {error}", charge.display()));
+    let source = match std::fs::read_to_string(&charge) {
+        Ok(source) => source,
+        // Every release with the hook has this file.
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return,
+        Err(error) => panic!("reading {}: {error}", charge.display()),
+    };
     if source
         .lines()
         .any(|line| line.starts_with("    fn verify("))
