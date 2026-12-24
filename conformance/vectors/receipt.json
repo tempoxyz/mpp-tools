@@ -26,6 +26,73 @@
       }
     },
     {
+      "name": "receipt_zero_fraction_normalized",
+      "adapters": ["go", "python"],
+      "description": "The Go and Python adapters omit a zero fraction when parsing an exact second. Keep the instant unchanged.",
+      "tags": ["happy-path"],
+      "object": {
+        "method": "tempo",
+        "reference": "0xabcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890ab",
+        "status": "success",
+        "timestamp": "2026-01-29T12:00:30Z"
+      },
+      "wire": "eyJtZXRob2QiOiJ0ZW1wbyIsInJlZmVyZW5jZSI6IjB4YWJjZGVmMTIzNDU2Nzg5MGFiY2RlZjEyMzQ1Njc4OTBhYmNkZWYxMjM0NTY3ODkwYWJjZGVmMTIzNDU2Nzg5MGFiIiwic3RhdHVzIjoic3VjY2VzcyIsInRpbWVzdGFtcCI6IjIwMjYtMDEtMjlUMTI6MDA6MzAuMDAwWiJ9",
+      "tests": { "parse": true }
+    },
+    {
+      "name": "receipt_fractional_second_precision",
+      "requirements": [
+        "req-core-041"
+      ],
+      "description": "Preserve the first millisecond after a whole second when parsing, formatting and round-tripping a Receipt.",
+      "tags": [
+        "happy-path"
+      ],
+      "object": {
+        "method": "tempo",
+        "reference": "0xabcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890ab",
+        "status": "success",
+        "timestamp": "2026-01-29T12:00:30.001Z"
+      },
+      "wire": "eyJtZXRob2QiOiJ0ZW1wbyIsInJlZmVyZW5jZSI6IjB4YWJjZGVmMTIzNDU2Nzg5MGFiY2RlZjEyMzQ1Njc4OTBhYmNkZWYxMjM0NTY3ODkwYWJjZGVmMTIzNDU2Nzg5MGFiIiwic3RhdHVzIjoic3VjY2VzcyIsInRpbWVzdGFtcCI6IjIwMjYtMDEtMjlUMTI6MDA6MzAuMDAxWiJ9",
+      "tests": {
+        "parse": true,
+        "format": true,
+        "roundtrip": true
+      },
+      "adapters": [
+        "go",
+        "java",
+        "rust",
+        "typescript"
+      ]
+    },
+    {
+      "name": "receipt_fractional_second_precision_python",
+      "requirements": [
+        "req-core-041"
+      ],
+      "description": "Python renders that same millisecond with six fractional digits. Keep the instant, not the spelling.",
+      "tags": [
+        "happy-path"
+      ],
+      "object": {
+        "method": "tempo",
+        "reference": "0xabcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890ab",
+        "status": "success",
+        "timestamp": "2026-01-29T12:00:30.001000Z"
+      },
+      "wire": "eyJtZXRob2QiOiJ0ZW1wbyIsInJlZmVyZW5jZSI6IjB4YWJjZGVmMTIzNDU2Nzg5MGFiY2RlZjEyMzQ1Njc4OTBhYmNkZWYxMjM0NTY3ODkwYWJjZGVmMTIzNDU2Nzg5MGFiIiwic3RhdHVzIjoic3VjY2VzcyIsInRpbWVzdGFtcCI6IjIwMjYtMDEtMjlUMTI6MDA6MzAuMDAxWiJ9",
+      "tests": {
+        "parse": true,
+        "format": true,
+        "roundtrip": true
+      },
+      "adapters": [
+        "python"
+      ]
+    },
+    {
       "name": "success_receipt_extension_fields",
       "requirements": ["req-core-042"],
       "description": "Method-defined top-level receipt fields (subscriptionId, originTxHash, fundingCurrency) survive parse, format and roundtrip unchanged",

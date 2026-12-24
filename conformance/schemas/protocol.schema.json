@@ -1154,7 +1154,8 @@
       "additionalProperties": false,
       "properties": {
         "credential": { "$ref": "#/$defs/Credential" },
-        "receipt": { "$ref": "#/$defs/JsonObject" }
+        "receipt": { "$ref": "#/$defs/JsonObject" },
+        "includePayer": { "type": "boolean", "description": "Also return the payer identified by standalone charge validation." }
       }
     },
     "TempoReceiptVerificationOutput": {
@@ -1163,7 +1164,8 @@
       "additionalProperties": false,
       "properties": {
         "status": { "type": "string", "const": "success" },
-        "reference": { "type": "string", "minLength": 1 }
+        "reference": { "type": "string", "minLength": 1 },
+        "payer": { "type": "string", "pattern": "^0x[0-9a-f]{40}$" }
       }
     },
     "SessionAccessNodeInput": {
