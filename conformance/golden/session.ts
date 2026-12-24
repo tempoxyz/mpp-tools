@@ -981,13 +981,15 @@ async function fundedSession(rpcUrl: string, key: Hex, mode: 'standard' | 'check
 }
 
 // Exercise the real session manager and server in process. Only the loopback node sees transactions.
-async function streamTopUp(rpcUrl: string, key: Hex) {
+async function streamTopUp(rpcUrl: string, key: Hex, check?: 'interrupt' | 'account') {
+	const store = Store.memory()
+	const channels = ChannelStore.fromStore(store)
 	const client = await devClient(rpcUrl)
 	const account = privateKeyToAccount(key)
 	const payee = privateKeyToAccount(generatePrivateKey())
 	const method = serverTempo.session({
 		account: payee, recipient: payee.address, chainId: client.chain.id,
-		currencies: ['0x20c0000000000000000000000000000000000000'], getClient: () => client, store: Store.memory(), sse: true,
+		currencies: ['0x20c0000000000000000000000000000000000000'], getClient: () => client, store, sse: true,
 	})
 	const server = Mppx.create({ methods: [method], realm: 'example.com', secretKey: crypto.randomUUID() })
 	const route = server.tempo.session({ amount: '0.00001', unitType: 'item', suggestedDeposit: '0.00002' })
@@ -1002,7 +1004,14 @@ async function streamTopUp(rpcUrl: string, key: Hex) {
 				if (probe.status !== 402) throw new Error('Expected a session challenge')
 				return probe.challenge
 			}
-			const payload = Methods.session.schema.credential.payload.parse(Credential.deserialize(header).payload)
+			const credential = Credential.deserialize(header)
+			const payload = Methods.session.schema.credential.payload.parse(credential.payload)
+			const checkHeader = (response: Response, phase: string) => {
+				const receipt = Session.Precompile.Protocol.deserializeSessionReceipt(response.headers.get('Payment-Receipt') ?? '')
+				if (receipt.status !== 'success' || receipt.channelId !== payload.channelId ||
+					receipt.challengeId !== credential.challenge.id) throw new Error('Unbound session Receipt')
+				events.push([phase, receipt.acceptedCumulative, receipt.spent, receipt.units].join(':'))
+			}
 			const amount = payload.action === 'topUp' ? payload.additionalDeposit : payload.cumulativeAmount
 			if (payload.action === 'voucher') {
 				// Confirm the deposit before the server sees the voucher.
@@ -1014,14 +1023,26 @@ async function streamTopUp(rpcUrl: string, key: Hex) {
 			if (result.status !== 200) throw new Error('Unexpected stream refusal')
 			if (payload.action !== 'open') {
 				if (request.method !== 'POST') throw new Error('Expected a management POST')
-				return result.withReceipt(new Response())
+				const response = await result.withReceipt(new Response())
+				if (check) checkHeader(response, 'control')
+				return response
 			}
-			return result.withReceipt(async function* (stream) {
+			const response = await result.withReceipt(async function* (stream) {
+				let units = 0
 				for (const item of ['first', 'second', 'third']) {
 					await stream.charge()
+					units++
+					if (check) {
+						const saved = await channels.getChannel(payload.channelId as Hex)
+						const cost = BigInt(units) * 10n
+						if (!saved || saved.spent !== cost || saved.units !== units ||
+							saved.highestVoucher?.cumulativeAmount !== cost) throw new Error('Missing charge before delivery')
+					}
 					yield item
 				}
 			})
+			if (check) checkHeader(response, 'initial')
+			return response
 		},
 	})
 	const items = await buyer.sse('https://example.com/paid', {
@@ -1032,14 +1053,17 @@ async function streamTopUp(rpcUrl: string, key: Hex) {
 			events.push('receipt:' + receipt.acceptedCumulative + ':' + receipt.spent + ':' + receipt.units)
 		},
 	})
-	for await (const item of items) events.push(item)
+	for await (const item of items) {
+		events.push(item)
+		if (check === 'interrupt') break
+	}
 	return events
 }
 
 /** Exercise the management response and check the actual deposit after refusal and acceptance. */
-export async function sessionTopUp({ rpcUrl, stream, feePayer }: { rpcUrl: string; stream?: boolean; feePayer?: boolean }, key: Hex) {
+export async function sessionTopUp({ rpcUrl, stream, feePayer, receiptCheck }: { rpcUrl: string; receiptCheck?: 'account' | 'interrupt'; stream?: boolean; feePayer?: boolean }, key: Hex) {
 	if (stream && feePayer) throw new Error('Use one top-up mode')
-	if (stream) return streamTopUp(rpcUrl, key)
+	if (stream) return streamTopUp(rpcUrl, key, receiptCheck)
 	const reads = new Set<string>()
 	const { channels, signatureCount, client, account, recipient, balance, budget, buyer, route, request, challenge, first, open } =
 		await fundedSession(rpcUrl, key, feePayer ? 'sponsor' : 'standard', undefined, reads)

@@ -737,8 +737,53 @@ async function createTempoChargeCredentialNode(input: TempoChargeCredentialNodeI
 type TempoChargeRaceNodeInput = {
 	rpcUrl: string
 	mode: 'push' | 'pull'
-	order: 'concurrent' | 'sequential' | 'hash-after-settlement'
+	order: 'concurrent' | 'sequential' | 'hash-after-settlement' | 'included' | 'recover' | 'shared-memo'
 	recipient: Hex
+}
+
+// A server-specified memo can recur on later sponsored Challenges.
+async function sharedMemo(input: TempoChargeRaceNodeInput): Promise<AdapterResponse> {
+	const currency = '0x20c0000000000000000000000000000000000000'
+	const memo = ('0x' + '11'.repeat(32)) as Hex
+	const request = { amount: '1000', currency, recipient: input.recipient,
+		methodDetails: { chainId: 1337, feePayer: true, memo, supportedModes: ['pull'] } }
+	const node = createClient({ chain: { ...tempoChain, id: 1337 }, transport: http(input.rpcUrl, {
+		retryCount: 0, fetchOptions: { redirect: 'error' },
+	}) })
+	if (await node.request({ method: 'eth_chainId' }) !== '0x539') throw new Error('Expected dev chain')
+	const getClient = () => node
+	const store = Store.memory()
+	const buyer = Client.tempo.charge({ account: privateKeyToAccount(tempoClientPrivateKey), getClient })
+	const feePayer = privateKeyToAccount(generatePrivateKey())
+	await sendTransactionSync(node, {
+		account: privateKeyToAccount(tempoClientPrivateKey), chain: node.chain, type: 'tempo',
+		feeToken: currency, throwOnReceiptRevert: true,
+		calls: [{ to: currency, data: encodeFunctionData({ abi: erc20Abi, functionName: 'transfer', args: [feePayer.address, 10_000_000n] }) }],
+	})
+	const [seller] = tempo.charge({ getClient, store, feePayer, allowedFeeTokens: [currency] })
+	const now = Date.now()
+	const hashes = new Set<string>()
+	const settlements = []
+	const later = 3_600_000
+	for (const ttl of [120_000, later]) {
+		const offer = Challenge.from({ id: 'order-' + ttl, realm: 'shop.example', method: 'tempo', intent: 'charge',
+			expires: new Date(now + ttl).toISOString(), request })
+		const header = await buyer.createCredential({ challenge: offer } as never)
+		const proof = Credential.deserialize(header)
+		const receipt = await seller.broadcast({ credential: proof, request } as never)
+		const hash = receipt.reference as Hex
+		const tx = await node.request({ method: 'eth_getTransactionReceipt', params: [hash] })
+		if (tx?.status !== '0x1' || !tx.logs.some(log => log.address.toLowerCase() === currency &&
+			[...log.topics, log.data].includes(memo))) throw new Error('Missing memo transfer')
+		hashes.add(hash)
+		settlements.push(receipt.status)
+	}
+	if (hashes.size !== 2) throw new Error('Expected two distinct transfers')
+	for (const hash of hashes) {
+		const claim = await store.get('mppx:charge:' + hash.toLowerCase()) as { expires: number } | null
+		if (!claim || !(claim.expires >= now + later)) throw new Error('Transfer record expires too soon')
+	}
+	return adapterSuccess({ results: settlements })
 }
 
 // Two mppx servers behind a load balancer: separate tempo.charge methods and
@@ -750,12 +795,14 @@ type TempoChargeRaceNodeInput = {
 // receipt for a credential sent again (mppx does that for GET and HEAD).
 async function chargeRaceNode(input: TempoChargeRaceNodeInput): Promise<AdapterResponse> {
 	const getClient = ({ chainId }: { chainId?: number }) =>
-		createClient({ chain: { ...tempoChain, id: chainId ?? 1337 }, transport: http(input.rpcUrl, { retryCount: 0 }) })
+		createClient({ chain: { ...tempoChain, id: chainId ?? 1337 }, transport: http(input.rpcUrl, { retryCount: 0, fetchOptions: { redirect: 'error' } }) })
 	const store = Store.memory()
 	const byHash = input.order === 'hash-after-settlement'
-	const instance = (record = store) => {
+	const instance = (record = store, rpc: (args: { chainId?: number }) => import('viem').Client = getClient) => {
 		const charge = tempo.charge({
-			getClient, store: record, chainId: 1337, currencies: ['0x20c0000000000000000000000000000000000000'],
+			getClient: rpc, store: record, chainId: 1337,
+			...(input.order === 'recover' ? { confirmationTimeoutMs: 3000 } : {}),
+			currencies: ['0x20c0000000000000000000000000000000000000'],
 			recipient: input.recipient, decimals: 6, supportedModes: byHash ? ['pull', 'push'] : [input.mode],
 		})
 		const server = Mppx.create({ methods: [charge], realm: 'shop.example', secretKey: 'synthetic-conformance-local-test-only' })
@@ -763,12 +810,24 @@ async function chargeRaceNode(input: TempoChargeRaceNodeInput): Promise<AdapterR
 	}
 	const [a, b] = [instance(), instance()]
 	const url = 'https://shop.example/paid'
-	const present = async (route: typeof a, authorization?: string) => {
+	const present = async (route: typeof a, authorization?: string, problem?: string, reference?: Hex) => {
 		const result = await route(new Request(url, { method: 'POST', ...(authorization ? { headers: { Authorization: authorization } } : {}) }))
 		const response = result.status === 200 ? await result.withReceipt(new Response('ok')) : result.challenge
+		if (reference && Receipt.fromResponse(response).reference.toLowerCase() !== reference)
+			throw new Error('Unexpected payment reference')
+		const actual = problem ? (await response.json()).type : undefined
+		if (problem && actual !== 'https://paymentauth.org/problems/' + problem)
+			throw new Error('Unexpected transfer problem')
 		return { status: response.status, receipt: response.headers.has('Payment-Receipt') }
 	}
 	try {
+		if (['included', 'recover', 'shared-memo'].includes(input.order)) {
+			const url = new URL(input.rpcUrl)
+			if (input.mode !== 'pull' || url.protocol !== 'http:' || !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname))
+				throw new Error('Expected a local pull payment')
+			if (input.order === 'shared-memo') return await sharedMemo(input)
+			if (await getClient({ chainId: 1337 }).request({ method: 'eth_chainId' }) !== '0x539') throw new Error('Expected dev chain')
+		}
 		const issued = await a(new Request(url, { method: 'POST' }))
 		if (issued.status !== 402) return adapterError('Expected a challenge', 'verification_error')
 		const challenge = Challenge.fromResponse(issued.challenge)
@@ -777,6 +836,76 @@ async function chargeRaceNode(input: TempoChargeRaceNodeInput): Promise<AdapterR
 			createCredential(parameters: { challenge: unknown }): Promise<string>
 		}
 		const credential = await method.createCredential({ challenge })
+		if (input.order === 'included' || input.order === 'recover') {
+			const payload = Credential.deserialize<{ type: string; signature: Hex }>(credential).payload
+			if (payload.type !== 'transaction') throw new Error('Expected signed transaction')
+			const hash = keccak256(payload.signature)
+			const node = getClient({ chainId: 1337 })
+			const pending = 'mppx:charge:broadcast:' + hash
+			let fault: 'reject' | 'disconnect' | undefined
+			let sends = 0
+			let lookedUp = false
+			let recorded = false
+			// Intercept only the seller's client. The independent node read below must
+			// see a real mined transaction, even when the seller loses its response.
+			const observed = createClient({ chain: node.chain, transport: custom({
+				async request(args) {
+					if (args.method === 'eth_getTransactionReceipt' && args.params?.[0] === hash) {
+						lookedUp = true
+						if (fault === 'disconnect' && sends) return null
+					}
+					if (args.method === 'eth_sendRawTransactionSync' || args.method === 'eth_sendRawTransaction') {
+						sends++
+						const marker = await store.get(pending) as { challengeId: string } | null
+						recorded = lookedUp && marker?.challengeId === challenge.id
+						if (fault === 'reject') throw Object.assign(new Error('invalid params'), { code: -32602 })
+						const result = await node.request(args as never)
+						if (fault === 'disconnect') throw new DOMException('Lost response', 'TimeoutError')
+						return result
+					}
+					return node.request(args as never)
+				},
+			}, { retryCount: 0 }) })
+			const seller = instance(store, () => observed)
+			if (input.order === 'recover') {
+				fault = 'reject'
+				// A permanent RPC rejection must not leave permission to recover.
+				const [rejecting] = tempo.charge({ getClient: () => observed, store })
+				const refused = await rejecting.broadcast({
+					credential: Credential.deserialize(credential), request: challenge.request,
+				} as never).then(() => false, () => true)
+				if (!recorded || sends !== 1 || !refused || await store.get(pending))
+					throw new Error('Expected rejection to release pending record')
+				fault = 'disconnect'
+				sends = 0
+				recorded = lookedUp = false
+			}
+			const first = await present(seller, credential, fault ? 'payment-outcome-unknown' : undefined, fault ? undefined : hash)
+			if (!recorded || sends !== 1) throw new Error('Expected receipt lookup and record before broadcast')
+			const mined = await node.request({ method: 'eth_getTransactionReceipt', params: [hash] })
+			if (mined?.status !== '0x1' || mined.transactionHash !== hash) throw new Error('Expected mined payment')
+			fault = undefined
+			lookedUp = false
+			const fresh = await present(instance(Store.memory(), () => observed), credential, 'invalid-challenge')
+			if (!lookedUp || sends !== 1 || fresh.status !== 402 || fresh.receipt) throw new Error('Expected refusal before broadcast')
+			if (input.order === 'included') return adapterSuccess({ results: [first, fresh], problem: 'invalid-challenge' })
+			const accepted = 'mppx:charge:' + hash
+			if (!await store.get(pending) || await store.get(accepted)) throw new Error('Expected pending payment only')
+			// Retain a copy of the pending marker to exercise a recovery racing
+			// with an existing transfer claim, independently of the POST replay.
+			const conflict = Store.memory()
+			await conflict.put(pending, await store.get(pending))
+			const recovered = await present(instance(store, () => observed), credential, undefined, hash)
+			if (await store.get(pending)) throw new Error('Expected recovery to consume pending record')
+			await conflict.put(accepted, await store.get(accepted))
+			const conflictResult = await present(instance(conflict, () => observed), credential)
+			if (conflictResult.status !== 402 || conflictResult.receipt) throw new Error('Counted transfer settled twice')
+			if (sends !== 1 || !await store.get(accepted)) throw new Error('Expected recovery without rebroadcast')
+			const duplicate = await present(seller, credential)
+			if (sends !== 1 || duplicate.status !== 402 || duplicate.receipt) throw new Error('Expected only one settlement')
+			return adapterSuccess({ results: [first, recovered] })
+		}
+
 		if (byHash) {
 			const paid = Credential.deserialize(credential)
 			const payload = paid.payload as { type: 'transaction'; signature: Hex } | { type: 'hash'; hash: Hex }
@@ -800,8 +929,8 @@ async function chargeRaceNode(input: TempoChargeRaceNodeInput): Promise<AdapterR
 			? await Promise.all([present(a, credential), present(b, credential)])
 			: [await present(a, credential), await present(b, credential)]
 		return adapterSuccess({ results: results.sort((x, y) => x.status - y.status) })
-	} catch (err) {
-		return adapterError(err instanceof Error ? err.message : String(err), 'verification_error')
+	} catch {
+		return adapterError('Unexpected charge settlement outcome', 'verification_error')
 	}
 }
 
