@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -18,6 +19,8 @@ from harness import (
 )
 from models import ServerVerificationCase, ServerVerificationFile
 from pydantic import JsonValue
+from sdk_version import installed_version
+from version_constraints import matches_constraint
 
 SCRIPT_DIR = Path(__file__).parent
 CONFORMANCE_DIR = SCRIPT_DIR.parent
@@ -82,15 +85,43 @@ def guard_no_results(results: list[RunResult], adapter: str) -> None:
         )
 
 
-def run_adapter(adapter: AdapterConfig, cases: list[ServerVerificationCase]) -> list[RunResult]:
+def version_skip(case: ServerVerificationCase, adapter: str, resolve_version: Callable[[], str]) -> str | None:
+    """Why case does not apply to adapter's installed SDK version, or None when it applies."""
+    expression = next((value for name, value in (case.sdk_versions or {}).items() if name == adapter), None)
+    if expression is None:
+        return None
+    version = resolve_version()
+    if matches_constraint(version, expression):
+        return None
+    return f"{adapter}@{version} does not satisfy {expression}"
+
+
+def run_adapter(
+    adapter: AdapterConfig,
+    cases: list[ServerVerificationCase],
+    version_resolver: Callable[[str], str] = installed_version,
+) -> tuple[list[RunResult], list[str]]:
+    """Run every case that applies to adapter; returns the results and the skipped cases' reasons."""
     build_error = build_adapter(adapter)
     if build_error:
         raise RuntimeError(build_error)
 
     client = AdapterClient(adapter)
     results: list[RunResult] = []
+    skips: list[str] = []
+    versions: dict[str, str] = {}
+
+    def resolve_version() -> str:
+        if adapter.name not in versions:
+            versions[adapter.name] = version_resolver(adapter.name)
+        return versions[adapter.name]
+
     for case in cases:
         name = case.name
+        skip = version_skip(case, adapter.name, resolve_version)
+        if skip is not None:
+            skips.append(f"{name}: {skip}")
+            continue
         try:
             response = client.call(
                 "server.verify",
@@ -123,7 +154,7 @@ def run_adapter(adapter: AdapterConfig, cases: list[ServerVerificationCase]) -> 
 
         diff = compute_diff(case.expected, response["value"])
         results.append(RunResult(adapter=adapter.name, name=name, passed=diff == "", error=diff or None))
-    return results
+    return results, skips
 
 
 def main() -> int:
@@ -148,10 +179,13 @@ def main() -> int:
             continue
         print(f"Running {adapter_name} server verification...", end="", flush=True)
         try:
-            adapter_results = run_adapter(adapter, cases)
+            adapter_results, skips = run_adapter(adapter, cases)
             results.extend(adapter_results)
             failed = sum(1 for result in adapter_results if not result.passed)
-            print(" ok" if failed == 0 else " failed")
+            print(" ok" if failed == 0 else " failed", end="")
+            print(f" ({len(skips)} skipped by sdkVersions)" if skips else "")
+            for skip in skips:
+                print(f"  skipped {skip}")
         except Exception as exc:
             print(" failed")
             results.append(RunResult(adapter=adapter_name, name="adapter-run", passed=False, error=str(exc)))

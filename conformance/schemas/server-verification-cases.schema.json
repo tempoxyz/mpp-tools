@@ -43,6 +43,13 @@
         },
         "requirements": {
           "$ref": "#/$defs/Requirements"
+        },
+        "sdkVersions": {
+          "description": "npm-style SemVer constraints per adapter; an adapter whose installed SDK version does not satisfy its constraint skips the case.",
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": { "$ref": "protocol.schema.json#/$defs/AdapterName" },
+          "additionalProperties": { "type": "string", "minLength": 1 }
         }
       }
     },

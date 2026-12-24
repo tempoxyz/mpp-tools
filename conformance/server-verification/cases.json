@@ -249,6 +249,100 @@
       }
     },
     {
+      "name": "checksummed_recipient_echo_verified",
+      "description": "Server verification binds a hex recipient case-insensitively: a Challenge issued with the checksummed address verifies against a route that now carries it in lowercase.",
+      "sdkVersions": {
+        "go": ">0.14.1",
+        "python": ">0.33.2"
+      },
+      "input": {
+        "realm": "api.example.com",
+        "secretKey": "server-verification-secret-32-bytes-minimum",
+        "method": "tempo",
+        "intent": "charge",
+        "request": {
+          "amount": "100",
+          "currency": "0x20c000000000000000000000b9537d11c60e8b50",
+          "recipient": "0x742d35cc6634c0532925a3b844bc454e4438f44e"
+        },
+        "expires": "2099-01-01T00:00:00Z",
+        "credential": {
+          "challenge": {
+            "id": "tXpbpc2JdTrHZQl65TID92UfuGoXVzYhpzm0xrtxBSg",
+            "realm": "api.example.com",
+            "method": "tempo",
+            "intent": "charge",
+            "request": {
+              "amount": "100",
+              "currency": "0x20c000000000000000000000b9537d11c60e8b50",
+              "recipient": "0x742d35Cc6634C0532925a3b844Bc454e4438f44e"
+            },
+            "expires": "2099-01-01T00:00:00Z"
+          },
+          "payload": {
+            "type": "hash",
+            "hash": "0xabc123"
+          }
+        }
+      },
+      "expected": {
+        "ok": true,
+        "receipt": {
+          "status": "success",
+          "timestamp": "2026-01-29T12:00:00Z",
+          "reference": "conformance-receipt",
+          "method": "tempo"
+        }
+      }
+    },
+    {
+      "name": "checksummed_currency_echo_verified",
+      "description": "Server verification binds a hex currency case-insensitively: a Challenge issued with the checksummed token address verifies against a route that now carries it in lowercase.",
+      "sdkVersions": {
+        "go": ">0.14.1",
+        "python": ">0.33.2"
+      },
+      "input": {
+        "realm": "api.example.com",
+        "secretKey": "server-verification-secret-32-bytes-minimum",
+        "method": "tempo",
+        "intent": "charge",
+        "request": {
+          "amount": "100",
+          "currency": "0x20c000000000000000000000b9537d11c60e8b50",
+          "recipient": "0x742d35cc6634c0532925a3b844bc454e4438f44e"
+        },
+        "expires": "2099-01-01T00:00:00Z",
+        "credential": {
+          "challenge": {
+            "id": "03dVW8eq5L0UwpLWbonhX3SqseaPtIiVR4oGPF5OF6A",
+            "realm": "api.example.com",
+            "method": "tempo",
+            "intent": "charge",
+            "request": {
+              "amount": "100",
+              "currency": "0x20C000000000000000000000b9537d11c60E8b50",
+              "recipient": "0x742d35cc6634c0532925a3b844bc454e4438f44e"
+            },
+            "expires": "2099-01-01T00:00:00Z"
+          },
+          "payload": {
+            "type": "hash",
+            "hash": "0xabc123"
+          }
+        }
+      },
+      "expected": {
+        "ok": true,
+        "receipt": {
+          "status": "success",
+          "timestamp": "2026-01-29T12:00:00Z",
+          "reference": "conformance-receipt",
+          "method": "tempo"
+        }
+      }
+    },
+    {
       "name": "method_mismatch_rejected",
       "description": "Server verification rejects a credential whose echoed method does not match the route method.",
       "requirements": [

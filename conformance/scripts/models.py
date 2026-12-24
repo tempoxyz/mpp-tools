@@ -540,6 +540,7 @@ class ServerVerificationCase(Model):
     input: JsonObject
     expected: JsonObject
     requirements: list[str] | None = None
+    sdk_versions: dict[AdapterName, str] | None = Field(default=None, alias="sdkVersions")
 
 
 class ServerVerificationFile(Model):
