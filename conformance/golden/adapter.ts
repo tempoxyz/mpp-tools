@@ -583,7 +583,25 @@ async function sponsoredSplits({ rpcUrl }: { rpcUrl: string }): Promise<AdapterR
 	const feePayer = privateKeyToAccount(generatePrivateKey())
 	const getClient = () => client
 	const buyer = Client.tempo.charge({ account, getClient })
-	const seller = tempo.charge({ feePayer, feeToken: currency, getClient, store: Store.memory() })
+	const balanceCall = encodeFunctionData({ abi: erc20Abi, functionName: 'balanceOf', args: [feePayer.address] })
+	// Only the seller’s RPC reads count, not the fixture’s balance assertions.
+	let checkedBalance = false
+	let submitted = false
+	const sponsorClient = createClient({
+		chain: client.chain,
+		transport: http(rpcUrl, {
+			retryCount: 0, fetchOptions: { redirect: 'error' },
+			async onFetchRequest(request) {
+				const { method, params } = await request.clone().json()
+				if (method === 'eth_sendRawTransaction' || method === 'eth_sendRawTransactionSync') submitted = true
+				if (!submitted && method === 'eth_call' && params[0].to?.toLowerCase() === currency && params[0].data === balanceCall)
+					checkedBalance = true
+			},
+		}),
+	})
+	const sponsor = { feePayer, allowedFeeTokens: [currency], getClient: () => sponsorClient } as const
+	const seller = tempo.charge({ ...sponsor, store: Store.memory() })
+	let singleLimit = 0n
 	const recipient = '0x742d35cc6634c0532925a3b844bc9e7595f8fe00'
 	const balance = async (address: Hex) => {
 		const value = await client.request({
@@ -610,6 +628,8 @@ async function sponsoredSplits({ rpcUrl }: { rpcUrl: string }): Promise<AdapterR
 		const signed = await (Array.isArray(buyer) ? buyer[0] : buyer).createCredential({ challenge } as never)
 		const credential = Credential.deserialize(signed)
 		const method = (Array.isArray(seller) ? seller[0] : seller) as { broadcast(options: { credential: unknown; request: unknown }): Promise<Receipt.Receipt> }
+		checkedBalance = false
+		submitted = false
 		if (step === 'unfunded') {
 			if (await balance(feePayer.address) !== 0n) throw new Error('Expected empty sponsor')
 			const before = await balance(recipient)
@@ -621,7 +641,7 @@ async function sponsoredSplits({ rpcUrl }: { rpcUrl: string }): Promise<AdapterR
 					&& /insufficient funds for gas/i.test(error.details))) throw error
 				refused = true
 			}
-			if (!refused || await balance(recipient) !== before) throw new Error('Expected refusal without payment')
+			if (!checkedBalance || !refused || await balance(recipient) !== before) throw new Error('Expected refusal without payment')
 			// Start a new payment after funding. Never replay a submitted transaction.
 			await sendTransactionSync(client, {
 				account, chain: client.chain, type: 'tempo', feeToken: currency, throwOnReceiptRevert: true,
@@ -632,10 +652,29 @@ async function sponsoredSplits({ rpcUrl }: { rpcUrl: string }): Promise<AdapterR
 			})
 			continue
 		}
+		if (count === 10) {
+			// Hold the signed payment fixed and vary only the seller's gas budget.
+			const [limited] = tempo.charge({ ...sponsor, store: Store.memory(), feePayerPolicy: { maxGas: singleLimit } })
+			let overBudget = false
+			try {
+				await limited.broadcast({ credential, request } as never)
+			} catch (error) {
+				overBudget = error instanceof Error && 'reason' in error &&
+					error.reason === 'fee-sponsored transaction gas exceeds sponsor policy'
+			}
+			if (!overBudget || submitted) throw new Error('Expected sponsor gas refusal before submission')
+			checkedBalance = false
+		}
 		const funds = await balance(feePayer.address)
 		const receipt = await method.broadcast({ credential, request })
 		const tx = await client.request({ method: 'eth_getTransactionReceipt', params: [receipt.reference as Hex] })
 		if (!tx || tx.status !== '0x1' || receipt.status !== 'success') throw new Error('Settlement failed')
+		if (!checkedBalance) throw new Error('Expected sponsor balance check')
+		const mined = await client.request({ method: 'eth_getTransactionByHash', params: [receipt.reference as Hex] })
+		if (!mined) throw new Error('Missing sponsored transaction')
+		if (!count) singleLimit = BigInt(mined.gas)
+		else if (BigInt(mined.gas) <= singleLimit) throw new Error('Expected a larger split gas budget')
+		if (count === 10 && BigInt(tx.gasUsed) <= singleLimit) throw new Error('Expected ten splits to exceed the single-transfer limit')
 		// Dev pathUSD uses six decimals; gas prices use eighteen. Round up to the next token unit.
 		const fee = (BigInt(tx.gasUsed) * BigInt(tx.effectiveGasPrice) + 10n ** 12n - 1n) / 10n ** 12n
 		if (fee <= 0n || funds < fee || await balance(feePayer.address) !== funds - fee)
