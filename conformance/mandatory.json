@@ -444,24 +444,41 @@
       "tempo-session#contract-functions:237cb5f2"
     ],
     "vectors/tempo-session-top-up.json#server_funded_fees": [
+      "tempo-session#open-verification:742c81a9",
       "tempo-session#open-verification:c30ce07d",
       "tempo-session#topup-verification:cc1c9907",
       "tempo-session#topup-verification:dd65de9b",
       "tempo-session#server-requirements:183826de",
       "tempo-session#server-requirements:f0611db0"
     ],
+    "vectors/tempo-session-open.json#open_readback_empty": [
+      "tempo-session#open-verification:742c81a9"
+    ],
+    "vectors/tempo-session-open.json#open_readback_closing": [
+      "tempo-session#open-verification:742c81a9"
+    ],
+    "vectors/tempo-session-open.json#open_readback_settled": [
+      "tempo-session#open-verification:742c81a9"
+    ],
+    "vectors/tempo-session-open.json#open_readback_insufficient": [
+      "tempo-session#open-verification:742c81a9"
+    ],
     "vectors/tempo-session-open.json#missing_open_event": [
+      "tempo-session#open-verification:742c81a9",
       "tempo-session#open-verification:c30ce07d"
     ],
     "vectors/tempo-session-open.json#verify_default_operator": [
+      "tempo-session#open-verification:742c81a9",
       "tempo-session#open-verification:c30ce07d",
       "tempo-session#channel-descriptor:c5c59566"
     ],
     "vectors/tempo-session-open.json#verify_explicit_operator": [
+      "tempo-session#open-verification:742c81a9",
       "tempo-session#open-verification:c30ce07d",
       "tempo-session#channel-descriptor:c5c59566"
     ],
     "vectors/tempo-session-settle.json#voucher_signer_roles": [
+      "tempo-session#open-verification:742c81a9",
       "tempo-session#voucher-verification:5c671e91"
     ]
   },

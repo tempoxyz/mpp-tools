@@ -636,24 +636,45 @@ async function devClient(rpcUrl: string, reads?: Set<string>) {
 }
 
 /** Inspect a signed open and optionally verify it against a local server. */
-export async function sessionOpen(input: { rpcUrl: string; operator?: Hex; feePayer?: boolean; verify?: boolean; omitOpenEvent?: boolean }, key: Hex) {
+export async function sessionOpen(input: { rpcUrl: string; operator?: Hex; feePayer?: boolean; verify?: boolean; omitOpenEvent?: boolean; readback?: 'empty' | 'closing' | 'settled' | 'insufficient' }, key: Hex) {
 	const client = await devClient(input.rpcUrl)
 	const chainId = client.chain.id
 	const account = privateKeyToAccount(key)
 	const buyer = tempo.session({ account, allowedChainIds: [chainId], getClient: () => client, autoSwap: false })
 	const escrow = Session.Precompile.Constants.tip20ChannelEscrow
-	if (input.omitOpenEvent) {
-		// Only the server sees the altered receipt. The buyer and control reads use the real node.
+	if (input.omitOpenEvent || input.readback) {
+		// Only the server sees the altered RPC result. The buyer and control reads use the real node.
 		const opened = toEventSelector('ChannelOpened(bytes32,address,address,address,address,address,bytes32,bytes32,uint96)')
-		let removed: Hex | undefined
+		const selector = toFunctionSelector('getChannel((address,address,address,address,bytes32,address,bytes32))')
+		// Leave less than one item without exceeding the opening voucher.
+		const deposit = input.readback === 'insufficient' ? 19n : 100n
+		const memory = Store.memory()
+		let altered = false
+		let channelId: Hex
 		const serverClient = createClient({ chain: client.chain, transport: custom({
 			async request(args: EIP1193Parameters<PublicRpcSchema>) {
-				if (args.method !== 'eth_getTransactionReceipt') return client.request(args)
+				if (input.readback && args.method === 'eth_call' && args.params[0].to?.toLowerCase() === escrow.toLowerCase() &&
+					args.params[0].data?.startsWith(selector)) {
+					const raw = await client.request(args)
+					// getChannel returns seven descriptor words, then settled, deposit and closeRequestedAt.
+					const descriptor = args.params[0].data.slice(10)
+					const state = (settled: bigint, deposit: bigint, closing: number) =>
+						encodeAbiParameters([{ type: 'uint96' }, { type: 'uint96' }, { type: 'uint32' }], [settled, deposit, closing]).slice(2)
+					if (descriptor.length !== 7 * 64 || raw !== '0x' + descriptor + state(0n, deposit, 0))
+						throw new Error('Unexpected open readback')
+					altered = true
+					const changes = {
+						empty: state(0n, 0n, 0), closing: state(0n, 100n, 1),
+						settled: state(11n, 100n, 0), insufficient: state(10n, deposit, 0),
+					}
+					return '0x' + descriptor + changes[input.readback]
+				}
+				if (!input.omitOpenEvent || args.method !== 'eth_getTransactionReceipt') return client.request(args)
 				const receipt = await client.request(args)
 				if (!receipt || receipt.status !== '0x1') return receipt
 				const logs = receipt.logs.filter(log => {
 					if (log.address.toLowerCase() !== escrow.toLowerCase() || log.topics[0] !== opened) return true
-					removed = log.topics[1]
+					altered = log.topics[1] === channelId
 					return false
 				})
 				return { ...receipt, logs }
@@ -662,18 +683,21 @@ export async function sessionOpen(input: { rpcUrl: string; operator?: Hex; feePa
 		const payee = privateKeyToAccount(generatePrivateKey())
 		const method = serverTempo.session({
 			account: payee, recipient: payee.address, chainId, currencies: ['0x20c0000000000000000000000000000000000000'],
-			getClient: () => serverClient, store: Store.memory(),
+			getClient: () => serverClient, store: memory,
 		})
 		const server = Mppx.create({ methods: [method], realm: 'example.com', secretKey: crypto.randomUUID() })
-		const route = server.tempo.session({ amount: '0.00001', unitType: 'item', suggestedDeposit: '0.0001' })
+		const route = server.tempo.session({ amount: '0.00001', unitType: 'item', suggestedDeposit: formatUnits(deposit, 6) })
 		const url = 'https://example.com/paid'
 		const offer = await route(new Request(url))
 		if (offer.status !== 402) throw new Error('Expected open challenge')
 		const challenge = Challenge.fromResponse(offer.challenge, { methods: [method[0]] })
 		const authorization = await buyer.createCredential({ challenge, context: {} })
-		const { channelId } = Credential.deserialize<{ channelId: Hex }>(authorization).payload
+		const payload = Credential.deserialize<{ channelId: Hex; cumulativeAmount: string }>(authorization).payload
+		if (payload.cumulativeAmount !== '10') throw new Error('Unexpected opening voucher amount')
+		channelId = payload.channelId
 		const result = await route(new Request(url, { headers: { authorization } }))
-		if (!removed || removed !== channelId || result.status !== 402) throw new Error('Expected refusal without ChannelOpened')
+		if (!altered || result.status !== 402 || await ChannelStore.fromStore(memory).getChannel(channelId))
+			throw new Error('Expected refusal without channel initialization')
 		const state = await Session.Precompile.Chain.getChannelState(client, channelId)
 		return { deposit: String(state.deposit), problem: await checkSessionProblem(result.challenge) }
 	}
@@ -814,6 +838,19 @@ async function fundedSession(rpcUrl: string, key: Hex, mode: 'standard' | 'check
 		const escrow = Constants.tip20ChannelEscrow
 		if ((first.request.methodDetails?.operator ?? zeroAddress) !== (operator ?? zeroAddress) ||
 			open.descriptor.operator !== (operator ?? zeroAddress)) throw new Error('Unexpected operator')
+		const wrongSigner = await Voucher.signVoucher(client, recipient, {
+			channelId: open.channelId as Hex, cumulativeAmount: Protocol.uint96(10n),
+		}, escrow, chainId)
+		const wrongChannel = await Voucher.signVoucher(client, account, {
+			channelId: ('0x' + 'ab'.repeat(32)) as Hex, cumulativeAmount: Protocol.uint96(10n),
+		}, escrow, chainId)
+		for (const signature of [wrongSigner, wrongChannel, highSTwin(open.signature as Hex)]) {
+			const refusal = await route(request(Credential.serialize({ ...decoded, payload: { ...decoded.payload, signature } })))
+			if (refusal.status !== 402 || await checkSessionProblem(refusal.challenge) !== 'https://paymentauth.org/problems/session/invalid-signature')
+				throw new Error('Expected initial voucher refusal')
+			if ((await Chain.getChannelState(client, open.channelId as Hex)).deposit !== 0n)
+				throw new Error('Invalid initial voucher funded a channel')
+		}
 		// Recompute the identifier and sign each changed descriptor. A stale
 		// identifier or voucher signature must not explain the refusal.
 		const other = privateKeyToAccount(generatePrivateKey()).address
@@ -874,6 +911,15 @@ async function fundedSession(rpcUrl: string, key: Hex, mode: 'standard' | 'check
 		receipt.channelId !== open.channelId || receipt.reference !== open.channelId ||
 		receipt.spent !== '10' || receipt.acceptedCumulative !== '10' || receipt.units !== 1)
 		throw new Error('Unexpected paid open response')
+	if (mode === 'binding') {
+		const mined = await client.request({ method: 'eth_getTransactionReceipt', params: [keccak256(open.transaction as Hex)] })
+		if (mined?.status !== '0x1' || mined.from.toLowerCase() !== account.address.toLowerCase())
+			throw new Error('Expected the original self-paid transaction')
+		const saved = await ChannelStore.fromStore(memory).getChannel(open.channelId as Hex)
+		if (!saved || saved.deposit !== 100n || saved.highestVoucherAmount !== 10n || saved.spent !== 10n ||
+			saved.highestVoucher?.signature !== open.signature || saved.finalized || saved.closeRequestedAt !== 0n)
+			throw new Error('Expected initialized channel and opening voucher')
+	}
 	if (mode === 'checkOpen') {
 		const resume = server.tempo.session({ amount: '0.000007', unitType: 'item', channelId: open.channelId as Hex })
 		const result = await resume(request())

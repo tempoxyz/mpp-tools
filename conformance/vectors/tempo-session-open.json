@@ -152,7 +152,7 @@
     },
     {
       "name": "verify_default_operator",
-      "description": "Reject a different payee, token, operator or expiring nonce hash with a fresh channel ID and voucher signature, then accept the original open.",
+      "description": "Reject a different payee, token, operator or expiring nonce hash with a fresh channel ID and voucher signature, reject invalid opening vouchers, then verify the original transaction and stored state.",
       "tags": [
         "tempo",
         "session",
@@ -182,7 +182,7 @@
     },
     {
       "name": "verify_explicit_operator",
-      "description": "Reject a different payee, token, operator or expiring nonce hash with a fresh channel ID and voucher signature, then accept the original open.",
+      "description": "Reject a different payee, token, operator or expiring nonce hash with a fresh channel ID and voucher signature, reject invalid opening vouchers, then verify the original transaction and stored state.",
       "tags": [
         "tempo",
         "session",
@@ -222,6 +222,38 @@
         "ok": true,
         "value": { "deposit": "100", "problem": "https://paymentauth.org/problems/verification-failed" }
       }
+    },
+    {
+      "name": "open_readback_empty",
+      "description": "Mine a valid open but report a zero deposit to the server. Require refusal without initializing the channel.",
+      "tags": ["tempo", "session", "negative"],
+      "adapters": ["typescript"],
+      "input": {"readback": "empty"},
+      "expected": {"ok": true, "value": {"deposit": "100", "problem": "https://paymentauth.org/problems/verification-failed"}}
+    },
+    {
+      "name": "open_readback_closing",
+      "description": "Mine a valid open but report a pending close to the server. Require refusal without initializing the channel.",
+      "tags": ["tempo", "session", "negative"],
+      "adapters": ["typescript"],
+      "input": {"readback": "closing"},
+      "expected": {"ok": true, "value": {"deposit": "100", "problem": "https://paymentauth.org/problems/verification-failed"}}
+    },
+    {
+      "name": "open_readback_settled",
+      "description": "Mine a valid open but report an amount settled above the initial voucher to the server. Require refusal without initializing the channel.",
+      "tags": ["tempo", "session", "negative"],
+      "adapters": ["typescript"],
+      "input": {"readback": "settled"},
+      "expected": {"ok": true, "value": {"deposit": "100", "problem": "https://paymentauth.org/problems/verification-failed"}}
+    },
+    {
+      "name": "open_readback_insufficient",
+      "description": "Deposit 19 and report 10 settled, equal to the initial voucher. The remaining 9 cannot cover a 10-unit item. Require refusal without initializing the channel.",
+      "tags": ["tempo", "session", "negative"],
+      "adapters": ["typescript"],
+      "input": {"readback": "insufficient"},
+      "expected": {"ok": true, "value": {"deposit": "19", "problem": "https://paymentauth.org/problems/verification-failed"}}
     }
   ]
 }
