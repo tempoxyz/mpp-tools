@@ -646,6 +646,8 @@ export async function sessionOpen(input: { rpcUrl: string; operator?: Hex; feePa
 		// Only the server sees the altered RPC result. The buyer and control reads use the real node.
 		const opened = toEventSelector('ChannelOpened(bytes32,address,address,address,address,address,bytes32,bytes32,uint96)')
 		const selector = toFunctionSelector('getChannel((address,address,address,address,bytes32,address,bytes32))')
+		// Leave less than one item without exceeding the opening voucher.
+		const deposit = input.readback === 'insufficient' ? 19n : 100n
 		const memory = Store.memory()
 		let altered = false
 		let channelId: Hex
@@ -658,12 +660,12 @@ export async function sessionOpen(input: { rpcUrl: string; operator?: Hex; feePa
 					const descriptor = args.params[0].data.slice(10)
 					const state = (settled: bigint, deposit: bigint, closing: number) =>
 						encodeAbiParameters([{ type: 'uint96' }, { type: 'uint96' }, { type: 'uint32' }], [settled, deposit, closing]).slice(2)
-					if (descriptor.length !== 7 * 64 || raw !== '0x' + descriptor + state(0n, 100n, 0))
+					if (descriptor.length !== 7 * 64 || raw !== '0x' + descriptor + state(0n, deposit, 0))
 						throw new Error('Unexpected open readback')
 					altered = true
 					const changes = {
 						empty: state(0n, 0n, 0), closing: state(0n, 100n, 1),
-						settled: state(11n, 100n, 0), insufficient: state(91n, 100n, 0),
+						settled: state(11n, 100n, 0), insufficient: state(10n, deposit, 0),
 					}
 					return '0x' + descriptor + changes[input.readback]
 				}
@@ -684,13 +686,15 @@ export async function sessionOpen(input: { rpcUrl: string; operator?: Hex; feePa
 			getClient: () => serverClient, store: memory,
 		})
 		const server = Mppx.create({ methods: [method], realm: 'example.com', secretKey: crypto.randomUUID() })
-		const route = server.tempo.session({ amount: '0.00001', unitType: 'item', suggestedDeposit: '0.0001' })
+		const route = server.tempo.session({ amount: '0.00001', unitType: 'item', suggestedDeposit: formatUnits(deposit, 6) })
 		const url = 'https://example.com/paid'
 		const offer = await route(new Request(url))
 		if (offer.status !== 402) throw new Error('Expected open challenge')
 		const challenge = Challenge.fromResponse(offer.challenge, { methods: [method[0]] })
 		const authorization = await buyer.createCredential({ challenge, context: {} })
-		channelId = Credential.deserialize<{ channelId: Hex }>(authorization).payload.channelId
+		const payload = Credential.deserialize<{ channelId: Hex; cumulativeAmount: string }>(authorization).payload
+		if (payload.cumulativeAmount !== '10') throw new Error('Unexpected opening voucher amount')
+		channelId = payload.channelId
 		const result = await route(new Request(url, { headers: { authorization } }))
 		if (!altered || result.status !== 402 || await ChannelStore.fromStore(memory).getChannel(channelId))
 			throw new Error('Expected refusal without channel initialization')

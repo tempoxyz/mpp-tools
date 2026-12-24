@@ -249,11 +249,11 @@
     },
     {
       "name": "open_readback_insufficient",
-      "description": "Mine a valid open but report less than one item left after settlement to the server. Require refusal without initializing the channel.",
+      "description": "Deposit 19 and report 10 settled, equal to the initial voucher. The remaining 9 cannot cover a 10-unit item. Require refusal without initializing the channel.",
       "tags": ["tempo", "session", "negative"],
       "adapters": ["typescript"],
       "input": {"readback": "insufficient"},
-      "expected": {"ok": true, "value": {"deposit": "100", "problem": "https://paymentauth.org/problems/verification-failed"}}
+      "expected": {"ok": true, "value": {"deposit": "19", "problem": "https://paymentauth.org/problems/verification-failed"}}
     }
   ]
 }
