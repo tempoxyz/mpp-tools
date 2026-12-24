@@ -54,8 +54,9 @@ can invalidate a key. Check the affected assertions before replacing it.
 The audit reads one mandatory table format: `Field | Type | Required | Description`.
 It counts `Yes`, `REQUIRED` and `REQUIRED for v2`. Rows marked `No` or `OPTIONAL` still
 count if they contain a mandatory keyword. Only direct section-level field tables are supported.
-Reference tables must use known column labels and have no mandatory language or
-presence markers. Unknown columns or wrapped field tables stop the audit with a file and line.
+Only the exact ordered reference headers in the six drafts are skipped, and only
+when their cells contain no mandatory language. Any other layout stops the audit
+with a file and line. The reader never guesses the layout from cell values.
 
 This is a manual check, separate from CI. It ignores the gap report's exclusion list.
 Exit 1 means open rules or warnings; exit 2 means an invalid input, such as a stale key.

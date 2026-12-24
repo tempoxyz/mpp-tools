@@ -124,13 +124,26 @@ class MandatoryTests(unittest.TestCase):
                 rows = audit(rules, [], Ledger(vectors={}), {})
                 self.assertEqual(len(rows), int(answer not in {"No", "OPTIONAL"}))
         link = '<eref target="https://example.com/status">402</eref>'
-        self.assertEqual(self.extract_body(f"<texttable><ttcol>Code</ttcol><c>{link}</c></texttable>"), [])
+        self.assertEqual(self.extract_body(self.REFERENCE.replace("402", link)), [])
 
-    def test_reference_caption_and_qualified_presence(self) -> None:
-        ref = '<texttable title="HTTP status codes"><ttcol>Code</ttcol><c>402</c></texttable>'
+    REFERENCE = (
+        "<texttable><ttcol>Code</ttcol><ttcol>HTTP</ttcol><ttcol>Description</ttcol>"
+        "<c>402</c><c>402</c><c>Payment requested</c></texttable>"
+    )
+
+    def test_reference_caption(self) -> None:
+        ref = self.REFERENCE.replace("<texttable>", '<texttable title="HTTP status codes">')
         self.assertEqual(self.extract_body(ref), [])
         with self.assertRaisesRegex(ValueError, "unsupported mandatory table"):
             self.extract_body(ref.replace("HTTP status codes", "Clients MUST pay"))
+
+    def test_unknown_header_tuple_is_never_reference_data(self) -> None:
+        for value in ("Required.", "Yes, always", "<tt>required</tt>", "anything"):
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, "line 42: unsupported mandatory table"):
+                self.extract_body(
+                    "<?line 42?><texttable><ttcol>Field</ttcol><ttcol>Status</ttcol>"
+                    f"<c>proof</c><c>{value}</c></texttable>"
+                )
 
     def test_qualified_presence_is_not_reference_data(self) -> None:
         table = self.TABLE.replace("<ttcol>Type</ttcol>", "").replace("<c>string</c>", "")
@@ -197,7 +210,7 @@ class MandatoryTests(unittest.TestCase):
         self.assertNotEqual(self.extract_body(body)[0].key, self.extract_body(body.replace("base64", "hex"))[0].key)
 
     def test_field_key_depends_on_following_reference_table(self) -> None:
-        body = self.TABLE + "<texttable><ttcol>Encoding</ttcol><c>base64</c></texttable>"
+        body = self.TABLE + self.REFERENCE.replace("Payment requested", "base64")
         self.assertNotEqual(self.extract_body(body)[0].key, self.extract_body(body.replace("base64", "hex"))[0].key)
 
     def test_table_change_rejects_old_ledger_key(self) -> None:

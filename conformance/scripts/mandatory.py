@@ -21,20 +21,40 @@ from pydantic import BaseModel, ConfigDict, Field
 
 DRAFTS = frozenset({"core", "intent-charge", "tempo-charge", "tempo-session", "stripe-charge", "transport-mcp"})
 MANDATORY = {"MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT"}
-RULE_COLUMNS = ["Field", "Type", "Required", "Description"]
-# Only labels from the six drafts' non-rule tables may be skipped. Never
-# infer that an unknown column is informational from its current values.
-# fmt: off
-REFERENCE_COLUMNS = {
-    "Action", "Applicable Methods", "Bytes 25-31", "Caller", "Chain ID", "Channel backend", "Code",
-    "Condition", "Contract Address", "Description", "Encoding", "Example", "Example Methods", "Field", "Field Name",
-    "Format", "Function", "HTTP", "Intent", "Length", "Method Identifier", "Name", "Network", "Offset",
-    "Parameter", "Proof Type", "Proof fields", "Property", "Reference", "Response", "Slot", "Status",
-    "Stripe parameter", "Title", "Type", "Type URI", "Value", "Version", "When",
-}
-# fmt: on
+RULE_COLUMNS = ("Field", "Type", "Required", "Description")
 PRESENCE = {"Yes": True, "REQUIRED": True, "REQUIRED for v2": True, "No": False, "OPTIONAL": False}
-PRESENCE_MARKERS = {answer.casefold() for answer in PRESENCE} | {"mandatory", "m", "y", "true"}
+# Complete ordered headers of the non-rule tables in the six drafts.
+# Never infer a table's meaning from individual labels or example values.
+REFERENCE_HEADERS = {
+    ("Action", "Description"),
+    ("Code", "HTTP", "Description"),
+    ("Code", "Name", "Description"),
+    ("Condition", "Code", "Description"),
+    ("Condition", "Status", "Response"),
+    ("Field", "Encoding", "Example"),
+    ("Field", "Type", "Description"),
+    ("Field", "Type", "Value"),
+    ("Field Name", "Status", "Reference"),
+    ("Format", "Example", "Description"),
+    ("Function", "Caller", "Description"),
+    ("Intent", "Applicable Methods", "Description", "Reference"),
+    ("Intent", "Description", "Reference"),
+    ("Method Identifier", "Description", "Reference"),
+    ("Network", "Chain ID", "Contract Address"),
+    ("Offset", "Length", "Value"),
+    ("Parameter", "Type", "Description"),
+    ("Proof Type", "Description", "Example Methods"),
+    ("Property", "Value"),
+    ("Slot", "Field", "Value"),
+    ("Status", "When"),
+    ("Stripe parameter", "Description"),
+    ("Type", "Length", "Example"),
+    ("Type URI", "Description"),
+    ("Type URI", "Title", "Status", "Reference"),
+    ("Value", "Channel backend", "Description"),
+    ("Version", "Bytes 25-31", "Status"),
+    ("Version", "Proof fields", "Description"),
+}
 LEDGER = Path(__file__).resolve().parents[1] / "mandatory.json"
 
 
@@ -333,7 +353,7 @@ def rule_context(
     def count_table(table: ET.Element, section: str, pi_line: int) -> int:
         """Only field tables carry mandatory rows in the six drafts."""
         headers = table.findall("ttcol")
-        names = [gap.normalize(gap.inline_text(h)[0]) for h in headers]
+        names = tuple(gap.normalize(gap.inline_text(h)[0]) for h in headers)
         if source:
             pi_line = source.locate(" ".join(names), pi_line)
         error = ValueError(f"line {pi_line}: unsupported mandatory table; expected {' | '.join(RULE_COLUMNS)}")
@@ -350,20 +370,11 @@ def rule_context(
             or any(n is not c and n.tag not in gap.SPAN_TAGS for c in table for n in c.iter())
         ):
             raise error
-        if names != RULE_COLUMNS:
-            # A field table with room for a presence column must match the complete schema.
-            if len(names) >= len(RULE_COLUMNS) and "Field" in names:
+        if names in REFERENCE_HEADERS:
+            if any(MANDATORY.intersection(gap.keywords_in(gap.inline_text(cell)[1])) for cell in cells):
                 raise error
-            if not REFERENCE_COLUMNS.issuperset(names):
-                raise error
-            for cell in table:
-                text, prose = gap.inline_text(cell)
-                marker = gap.normalize(text).casefold()
-                presence = marker in PRESENCE_MARKERS or marker.startswith(("required ", "yes "))
-                if presence or MANDATORY.intersection(gap.keywords_in(prose)):
-                    raise error
             return 0
-        if table.get("title") or parents.get(table) is not prose_scope(table):
+        if names != RULE_COLUMNS or table.get("title") or parents.get(table) is not prose_scope(table):
             raise error
         context = block_context(table) + table_group(parents[table])
         count = 0
