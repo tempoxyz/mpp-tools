@@ -18,3 +18,6 @@ hmac = "0.13"
 http = "1"
 sha2 = "0.11"
 tokio = { version = "1", features = ["rt"] }
+
+[build-dependencies]
+serde_json = "1"
