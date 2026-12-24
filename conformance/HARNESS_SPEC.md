@@ -281,8 +281,10 @@ metadata. Replace the returned Receipt’s Challenge ID with a boolean
 comparison to the fulfilled Challenge. For `tools/call`, first send a valid
 Credential in `params._meta` without an ID. Require a Challenge without
 verification or tool execution. Retry with ID 3 and root `_meta` only.
-Check a free tool ignores the Credential that its paid control accepts.
-For `resources/read` and `prompts/get`, use `params._meta` with a null ID
+In the in-memory MCP server, register a free tool and gate only the paid
+tool. Check the same Credential reaches both, with verification and a
+Receipt only for the paid call.
+For `resources/read` and `prompts/get`, use `params._meta` with a string ID
 and ID zero respectively; both are requests.
 
 `mcp.payment.race` is an optional server vector. Before racing, try an unknown

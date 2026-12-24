@@ -8,7 +8,7 @@
   "scenarios": [
     {
       "name": "tools_call",
-      "description": "Check a free tool ignores a valid Credential, refuse an ID-less paid notification before verification, then accept a root-level Credential on tools/call.",
+      "description": "Check an MCP server with an ungated tool and a paid control using the same valid Credential, refuse an ID-less paid notification before verification, then accept a root-level Credential on tools/call.",
       "tags": [
         "mcp"
       ],
@@ -80,7 +80,7 @@
     },
     {
       "name": "resources_read",
-      "description": "Fulfill the returned Challenge with a Credential in params._meta on resources/read with a null ID.",
+      "description": "Fulfill the returned Challenge with a Credential in params._meta on resources/read with a string ID.",
       "tags": [
         "mcp"
       ],
@@ -128,7 +128,7 @@
           ],
           "response": {
             "jsonrpc": "2.0",
-            "id": null,
+            "id": "read",
             "result": {
               "contents": [],
               "_meta": {

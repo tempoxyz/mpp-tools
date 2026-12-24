@@ -2187,6 +2187,9 @@ async function checkFreeTool() {
 	const route = server.tempo.charge({ amount: '1', currency: 'USD' })
 	const [a, b] = InMemoryTransport.createLinkedPair()
 	const client = new Client({ name: 'buyer', version: '1' })
+	// The merchant gates only the paid handler. Exercise the same payment-aware
+	// client and MCP dispatch for both calls, with no automatic second payment.
+	McpClient.wrap(client, { methods: [], requireHttps: false })
 	const tools = new McpServer({ name: 'seller', version: '1' })
 	let received: unknown
 	tools.registerTool('free', {}, async extra => {
@@ -2272,23 +2275,22 @@ async function mcpSequence({ method }: { method: string }): Promise<AdapterRespo
 		const request = Object.fromEntries(Object.entries(challenge.request).reverse())
 		const credential = { challenge: { ...challenge, request }, payload: { approved } }
 		const _meta = { 'org.paymentauth/credential': credential }
-		// A JSON-RPC null or zero ID is still present. The SDK type omits null.
-		const id = !approved ? 2 : method === 'tools/call' ? 3 : method === 'resources/read' ? null : 0
+		const id = !approved ? 2 : method === 'tools/call' ? 3 : method === 'resources/read' ? 'read' : 0
 		if (approved && method === 'tools/call') {
 			const notification = await route({ ...input, params: { ...params, _meta } })
 			if (notification.status !== 402 || notification.challenge.error?.code !== -32042 ||
 				!notification.challenge.error.data?.challenges[0]?.id ||
 				JSON.stringify(notification.challenge).includes('"org.paymentauth/receipt"') ||
 				!isDeepStrictEqual(verified, [false])) throw new Error('Expected unprocessed notification')
-			attempt = await route({ jsonrpc: '2.0', method, id: 3, _meta })
+			attempt = await route({ ...input, id, _meta })
 		} else {
-			attempt = await route({ ...input, id, params: { ...params, _meta } } as Parameters<typeof route>[0])
+			attempt = await route({ ...input, id, params: { ...params, _meta } })
 		}
 		if (!approved) continue
 		if (attempt.status !== 200) throw new Error('Expected successful retry')
 		const content = method === 'tools/call' ? { content: [] } : method === 'resources/read' ? { contents: [] } : { messages: [] }
 		const response = await attempt.withReceipt({
-			jsonrpc: '2.0', id: id as number, result: { ...content, _meta: { trace: 'kept' } },
+			jsonrpc: '2.0', id, result: { ...content, _meta: { trace: 'kept' } },
 		})
 		const receipt = response.result?._meta?.['org.paymentauth/receipt']
 		if (!receipt) throw new Error('Missing receipt')
