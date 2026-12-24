@@ -9,7 +9,7 @@
     {
       "name": "growing_recipient_set",
       "requirements": ["req-tempo-charge-026", "req-tempo-charge-041", "req-tempo-charge-044"],
-      "description": "Require a fresh sponsor balance read, refusal when empty, and a larger gas limit for 3, 6 and 10 splits than for a single transfer. Verify mined fees and payouts.",
+      "description": "Check sponsor balance queries and refusal when empty. A single-transfer gas budget must refuse ten splits before submission. The default sponsor must settle the same payment. Verify mined fees and payouts.",
       "tags": [
         "tempo",
         "fee-payer"

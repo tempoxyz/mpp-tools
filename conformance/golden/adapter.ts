@@ -598,7 +598,8 @@ async function sponsoredSplits({ rpcUrl }: { rpcUrl: string }): Promise<AdapterR
 			},
 		}),
 	})
-	const seller = tempo.charge({ feePayer, allowedFeeTokens: [currency], getClient: () => sponsorClient, store: Store.memory() })
+	const sponsor = { feePayer, allowedFeeTokens: [currency], getClient: () => sponsorClient } as const
+	const seller = tempo.charge({ ...sponsor, store: Store.memory() })
 	let singleLimit = 0n
 	const recipient = '0x742d35cc6634c0532925a3b844bc9e7595f8fe00'
 	const balance = async (address: Hex) => {
@@ -650,13 +651,26 @@ async function sponsoredSplits({ rpcUrl }: { rpcUrl: string }): Promise<AdapterR
 			})
 			continue
 		}
+		if (count === 10) {
+			// Hold the signed payment fixed and vary only the seller's gas budget.
+			const [limited] = tempo.charge({ ...sponsor, store: Store.memory(), feePayerPolicy: { maxGas: singleLimit } })
+			let overBudget = false
+			try {
+				await limited.broadcast({ credential, request } as never)
+			} catch (error) {
+				overBudget = error instanceof Error && 'reason' in error &&
+					error.reason === 'fee-sponsored transaction gas exceeds sponsor policy'
+			}
+			if (!overBudget || submitted) throw new Error('Expected sponsor gas refusal before submission')
+			checkedBalance = false
+		}
 		const funds = await balance(feePayer.address)
 		const receipt = await method.broadcast({ credential, request })
 		const tx = await client.request({ method: 'eth_getTransactionReceipt', params: [receipt.reference as Hex] })
 		if (!tx || tx.status !== '0x1' || receipt.status !== 'success') throw new Error('Settlement failed')
 		if (!checkedBalance) throw new Error('Expected sponsor balance check')
 		const mined = await client.request({ method: 'eth_getTransactionByHash', params: [receipt.reference as Hex] })
-		if (!mined || BigInt(mined.gas) < BigInt(tx.gasUsed)) throw new Error('Insufficient gas budget')
+		if (!mined) throw new Error('Missing sponsored transaction')
 		if (!count) singleLimit = BigInt(mined.gas)
 		else if (BigInt(mined.gas) <= singleLimit) throw new Error('Expected a larger split gas budget')
 		if (count === 10 && BigInt(tx.gasUsed) <= singleLimit) throw new Error('Expected ten splits to exceed the single-transfer limit')
