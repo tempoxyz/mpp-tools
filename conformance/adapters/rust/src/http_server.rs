@@ -257,8 +257,8 @@ impl ChargeMethod for ConformanceChargeMethod {
         std::future::ready(self.settle(credential, request))
     }
 
-    /// mpp releases before the hook was removed require it (see build.rs).
-    #[cfg(mpp_charge_verify)]
+    /// Required by mpp before 0.30.
+    #[cfg(feature = "legacy-verify")]
     fn verify(
         &self,
         credential: &PaymentCredential,
