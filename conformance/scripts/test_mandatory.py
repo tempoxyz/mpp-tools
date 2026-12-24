@@ -155,12 +155,17 @@ class MandatoryTests(unittest.TestCase):
 
     def test_nested_prose_depends_on_enclosing_field_table(self) -> None:
         section = '<section title="Encoding"><t>Clients MUST encode this field.</t></section>'
+
+        def key(xml: str) -> str:
+            return next(rule.key for rule in self.extract_body(xml) if "MUST encode" in rule.text)
+
         for body in (self.TABLE + section, section + self.TABLE):
-
-            def key(xml: str) -> str:
-                return next(rule.key for rule in self.extract_body(xml) if "MUST encode" in rule.text)
-
             self.assertNotEqual(key(body), key(body.replace("proof", "id")))
+        with self.subTest(change="table position"):
+            self.assertNotEqual(key(self.TABLE + section), key(section + self.TABLE))
+        with self.subTest(change="sibling qualifier"):
+            body = self.TABLE + section + '<section title="Encoding profile"><t>Use base64.</t></section>'
+            self.assertNotEqual(key(body), key(body.replace("base64", "hex")))
 
     def test_field_key_depends_on_nested_section(self) -> None:
         body = (

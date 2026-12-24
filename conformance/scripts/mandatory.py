@@ -144,6 +144,9 @@ def rule_context(
             and item.tag not in ("section", "references", "displayreference")
         )
 
+    def has_tables(parent: ET.Element) -> bool:
+        return any(item.tag in gap.TABLE_TAGS for item in parent)
+
     def prefix(child: ET.Element) -> bytes:
         """Index each sibling list once, preserving mixed text around inline elements."""
         if child not in prefixes:
@@ -184,11 +187,11 @@ def rule_context(
             # Qualifiers may follow a table or its enclosing block. Keep
             # the final prose digest as well as the positional prefix.
             sibling_prose[parent] = prose.digest()
-            # A subsection can qualify fields anywhere in the parent section.
-            if any(item.tag in gap.TABLE_TAGS for item in parent):
+            # Bind subsections to field order and sibling qualifiers together.
+            if has_tables(parent):
                 for item in parent:
                     if item.tag == "section":
-                        prefixes[item] += with_tables.digest()
+                        prefixes[item] += markup(parent).encode()
         return prefixes[child]
 
     ancestors: dict[ET.Element, bytes] = {}
@@ -365,8 +368,7 @@ def rule_context(
         inside[item] = bundle(deps)
 
     # Mirror block_context's parent boundaries and prefix's prose filter.
-    # All children share the same sibling prose. Only anonymous tables
-    # also depend on earlier tables in that group.
+    # A subsection under a table-bearing parent inherits all its links.
     scopes: dict[ET.Element, str] = {}
     for item in root.iter():
         if item not in sibling_prose:
@@ -375,7 +377,7 @@ def rule_context(
         if inherited_scope := scopes.get(item):
             prose_links.add(inherited_scope)
         shared = bundle(prose_links)
-        section_scope = bundle(prose_links | {inside[c] for c in item if c.tag in gap.TABLE_TAGS and inside[c]})
+        section_scope = bundle({shared, inside[item]} - {""}) if has_tables(item) else shared
         previous = shared
         for child in item:
             anonymous = child.tag in gap.TABLE_TAGS and not child.get("anchor")
