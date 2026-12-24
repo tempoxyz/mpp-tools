@@ -17,11 +17,12 @@
     "build:all": "make install"
   },
   "dependencies": {
-    "mppx": "0.24.0",
+    "mppx": "0.24.1",
     "ox": "1.10.4",
     "viem": "2.58.13"
   },
   "devDependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2",
     "@types/node": "^26.6.12",
     "tsx": "^4.23.16",
     "typescript": "^7.0.2"

@@ -27,6 +27,8 @@
       "tempo-session#signature-verification:22f227ac"
     ],
     "vectors/mcp-payment-sequence.json#tools_call": [
+      "transport-mcp#metadata-placement:75ccfc7c",
+      "transport-mcp#server-behavior:e1794089",
       "transport-mcp#signaling-payment-required:bc7b749e",
       "transport-mcp#challenge-structure:62df78bd",
       "transport-mcp#challenge-structure:333d4c5b",
@@ -53,6 +55,8 @@
       "transport-mcp#replay-protection:be05827f"
     ],
     "vectors/mcp-payment-sequence.json#resources_read": [
+      "transport-mcp#metadata-placement:75ccfc7c",
+      "transport-mcp#server-behavior:e1794089",
       "transport-mcp#signaling-payment-required:bc7b749e",
       "transport-mcp#challenge-structure:62df78bd",
       "transport-mcp#challenge-structure:333d4c5b",
@@ -79,6 +83,7 @@
       "transport-mcp#replay-protection:be05827f"
     ],
     "vectors/mcp-payment-sequence.json#prompts_get": [
+      "transport-mcp#server-behavior:e1794089",
       "transport-mcp#signaling-payment-required:bc7b749e",
       "transport-mcp#challenge-structure:62df78bd",
       "transport-mcp#challenge-structure:333d4c5b",

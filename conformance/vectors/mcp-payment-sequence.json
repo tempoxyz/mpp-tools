@@ -8,7 +8,7 @@
   "scenarios": [
     {
       "name": "tools_call",
-      "description": "Decline a proof, then fulfill the returned Challenge for tools/call.",
+      "description": "Check a free tool ignores a valid Credential, refuse an ID-less paid notification before verification, then accept a root-level Credential on tools/call.",
       "tags": [
         "mcp"
       ],
@@ -80,7 +80,7 @@
     },
     {
       "name": "resources_read",
-      "description": "Decline a proof, then fulfill the returned Challenge for resources/read.",
+      "description": "Fulfill the returned Challenge with a Credential in params._meta on resources/read with a null ID.",
       "tags": [
         "mcp"
       ],
@@ -128,7 +128,7 @@
           ],
           "response": {
             "jsonrpc": "2.0",
-            "id": 3,
+            "id": null,
             "result": {
               "contents": [],
               "_meta": {
@@ -152,7 +152,7 @@
     },
     {
       "name": "prompts_get",
-      "description": "Decline a proof, then fulfill the returned Challenge for prompts/get.",
+      "description": "Fulfill the returned Challenge with a Credential in params._meta on prompts/get with ID zero.",
       "tags": [
         "mcp"
       ],
@@ -200,7 +200,7 @@
           ],
           "response": {
             "jsonrpc": "2.0",
-            "id": 3,
+            "id": 0,
             "result": {
               "messages": [],
               "_meta": {

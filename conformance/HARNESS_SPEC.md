@@ -278,7 +278,12 @@ Request a paid operation, submit a declined proof, then use the Challenge
 returned by that refusal for a successful attempt. Compare the RPC IDs and
 codes, absence of Receipts on errors, verification calls, and the result
 metadata. Replace the returned Receipt’s Challenge ID with a boolean
-comparison to the fulfilled Challenge.
+comparison to the fulfilled Challenge. For `tools/call`, first send a valid
+Credential in `params._meta` without an ID. Require a Challenge without
+verification or tool execution. Retry with ID 3 and root `_meta` only.
+Check a free tool ignores the Credential that its paid control accepts.
+For `resources/read` and `prompts/get`, use `params._meta` with a null ID
+and ID zero respectively; both are requests.
 
 `mcp.payment.race` is an optional server vector. Before racing, try an unknown
 ID and a correctly signed but expired Challenge. Return the problem type
