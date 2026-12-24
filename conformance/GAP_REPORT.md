@@ -29,3 +29,34 @@ make gap-report GAP_DRAFTS=                 # every draft on mpp-specs main
   The pair runner checks each adapter against the TypeScript reference, so a server claim counts for an adapter that declares `http.server`, against the TypeScript client, and a client claim for one that declares the pair client operations, against the TypeScript server. An `expectedFailures` entry for that pair that covers a claimed step, or a claimed field of it, keeps the claim from counting for that adapter (an entry with `sdkVersions` only while the installed versions match). Client claims go on `pay` steps, or on `request` steps whose credential the client builds. Claim only what the SDK on that side decides, never what the runner's own requests, the stand-in charge method or the fixed scenario data decide.
 - An adapter manifest claims drafts with `"profile": ["core", "tempo-charge"]`. The report shows coverage per claimed draft, counting only claims the runners run against that adapter: vector scenarios that match its capabilities (every operation the scenario's tests call), `adapters` and `sdkVersions` (evaluated with `vector_runner.py`'s version logic, which skips a whole file for an adapter whose version it cannot resolve or whose constraint does not parse), and every flow case except `server_only` ones and the discovery, JSON-RPC and `no_payment` cases that send raw HTTP without the adapter, with `client_flow` cases only for adapters that advertise `http.payment_request`.
 - The report flags requirement IDs no spec defines, duplicate IDs and IDs with another draft's prefix (rules carrying them never count as covered), claims no SDK can pass (their file has an invalid scenario, they call a command with no adapter operation, their pair scenario has no snapshot, or an expected failure covers them for every adapter), and adapters whose pinned SDK version it cannot resolve. It reads those versions from the adapters' lockfiles (`package-lock.json`, `Cargo.lock`, `uv.lock`, `go.mod`, `Gemfile.lock`, `build.gradle`), the files the conformance jobs install from, so it needs no SDK toolchain.
+
+## Audit mandatory requirements
+
+From `conformance/`, using the renderer above:
+
+```bash
+uv run --locked python scripts/mandatory.py --specs ../mpp-specs --json mandatory-report.json
+```
+
+The audit requires six drafts: HTTP Payment Authentication, charge intent, Tempo charge,
+Tempo session, Stripe charge and MCP transport. It ignores all other drafts. Each row
+represents a mandatory paragraph, list item or table row. If it contains several
+obligations, check that the cited tests exercise each one.
+
+- **Claimed** means a runnable test cites the rule, not that it passed on every SDK.
+- **Exempt** requires a written reason why that specific rule cannot be tested.
+- **Open** means neither. Missing SDK support is not an exemption.
+
+Cite stable IDs in the fixture. For rules without IDs, map the vector file and scenario
+to the generated keys in `mandatory.json`. A change to the surrounding section or table
+can invalidate a key. Check the affected assertions before replacing it.
+
+The audit reads one mandatory table format: `Field | Type | Required | Description`.
+It counts `Yes`, `REQUIRED` and `REQUIRED for v2`. Rows marked `No` or `OPTIONAL` still
+count if they contain a mandatory keyword. Only direct section-level field tables are supported.
+Only the exact ordered reference headers in the six drafts are skipped, and only
+when their cells contain no mandatory language. Any other layout stops the audit
+with a file and line. The reader never guesses the layout from cell values.
+
+This is a manual check, separate from CI. It ignores the gap report's exclusion list.
+Exit 1 means open rules or warnings; exit 2 means an invalid input, such as a stale key.

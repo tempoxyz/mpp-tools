@@ -1,14 +1,14 @@
 {
   "vectors": {
     "vectors/authorization.json#basic_credential": [
-      "core#credential-header:table:7f7d7ab5f677",
-      "core#credential-header:table:e3e3cb59ad5d"
+      "core#credential-header:table:62d66d0f7833",
+      "core#credential-header:table:3ba8d36369f9"
     ],
     "vectors/authorization.json#error_missing_challenge": [
-      "core#credential-header:table:7f7d7ab5f677"
+      "core#credential-header:table:62d66d0f7833"
     ],
     "vectors/authorization.json#error_missing_payload": [
-      "core#credential-header:table:e3e3cb59ad5d"
+      "core#credential-header:table:3ba8d36369f9"
     ],
     "vectors/tempo-session-settle.json#settle_signature_controls": [
       "tempo-session#signature-verification:05d68970",
@@ -153,11 +153,11 @@
       "tempo-session#channel-descriptor:8ac63671",
       "tempo-session#topup:0dc6b5d4",
       "tempo-session#client-requirements:63fd8bff",
-      "tempo-session#topup-payload:table:a07c265fa3f6",
-      "tempo-session#topup-payload:table:6294304fed5a",
-      "tempo-session#topup-payload:table:775c61d68ae2",
-      "tempo-session#topup-payload:table:78df2738b615",
-      "tempo-session#topup-payload:table:4c40b09593f7",
+      "tempo-session#topup-payload:table:b9a8839d128f",
+      "tempo-session#topup-payload:table:c2abbdf6e164",
+      "tempo-session#topup-payload:table:afb13ebbdec1",
+      "tempo-session#topup-payload:table:0b3c7b757613",
+      "tempo-session#topup-payload:table:995508cb3e11",
       "tempo-session#session-receipt-schema:2a224406",
       "tempo-session#client-paid-fees:b7ef234f",
       "tempo-session#client-requirements:4116fb5e",
@@ -182,10 +182,10 @@
     ],
     "vectors/tempo-session.json#recover_against_chain_balance": [
       "tempo-session#method-details:a67384ff",
-      "tempo-session#voucher-payload:table:950c70a7408a",
-      "tempo-session#voucher-payload:table:21ed27ebe8ff",
-      "tempo-session#voucher-payload:table:402a716456d7",
-      "tempo-session#voucher-payload:table:7601d1b84581",
+      "tempo-session#voucher-payload:table:b7c4b269b0b6",
+      "tempo-session#voucher-payload:table:4618664451af",
+      "tempo-session#voucher-payload:table:0c9155b2d4af",
+      "tempo-session#voucher-payload:table:3308f7cc8cf2",
       "tempo-session#wire-format:table:da328c41dae2",
       "tempo-session#wire-format:table:02da9e43bc33",
       "tempo-session#wire-format:table:07f6be9a98f9"
@@ -228,32 +228,32 @@
     "vectors/tempo-session-access.json#channel_caller_roles": [
       "tempo-session#channel-descriptor:8ac63671",
       "tempo-session#grace-period-rationale:6e00234a",
-      "tempo-session#open-payload:4fe97580",
-      "tempo-session#open-payload:cb5c939a",
-      "tempo-session#close-payload:5046fc3f",
+      "tempo-session#open-payload:aeafc166",
+      "tempo-session#open-payload:e3466c5d",
+      "tempo-session#close-payload:93dd56c1",
       "tempo-session#cooperative-close:612c7379",
       "tempo-session#cooperative-close:af669f67",
       "tempo-session#channel-descriptor:f23a0b88",
-      "tempo-session#payload-actions:table:439ecde6aa09",
-      "tempo-session#open-payload:table:9d29f050db96",
-      "tempo-session#open-payload:table:3d8acbdcf2da",
-      "tempo-session#open-payload:table:e0b16b22236a",
-      "tempo-session#open-payload:table:cc6f4bbb8d48",
-      "tempo-session#open-payload:table:9b85648141e5",
-      "tempo-session#open-payload:table:7f8c0d9857bc",
-      "tempo-session#close-payload:table:0e78d37e60cb",
-      "tempo-session#close-payload:table:c86c5a7b1080",
-      "tempo-session#close-payload:table:61023b626e3f",
-      "tempo-session#close-payload:table:976e048a8f5f",
-      "tempo-session#session-snapshot:table:d4a60595a1ef",
-      "tempo-session#session-snapshot:table:cb96f31f870a",
-      "tempo-session#session-snapshot:table:53dbbbed003b",
-      "tempo-session#session-snapshot:table:89f87ed53a80",
-      "tempo-session#session-snapshot:table:72fc1d8c6006",
-      "tempo-session#session-snapshot:table:b3796d3cde2e",
-      "tempo-session#session-snapshot:table:29ec53933680",
-      "tempo-session#session-snapshot:table:992e5d612934",
-      "tempo-session#session-snapshot:table:530075d41ac9",
+      "tempo-session#payload-actions:table:202328db41b8",
+      "tempo-session#open-payload:table:e1a2b4eaa892",
+      "tempo-session#open-payload:table:319ef12e9f21",
+      "tempo-session#open-payload:table:382f73be97cf",
+      "tempo-session#open-payload:table:53111f6a8bfa",
+      "tempo-session#open-payload:table:7fa9a2d8a10d",
+      "tempo-session#open-payload:table:d9c4c7fcc8ae",
+      "tempo-session#close-payload:table:7d18dfe95f73",
+      "tempo-session#close-payload:table:562f8866a8fe",
+      "tempo-session#close-payload:table:c1528abccd14",
+      "tempo-session#close-payload:table:09642ecdf919",
+      "tempo-session#session-snapshot:table:de6f81167152",
+      "tempo-session#session-snapshot:table:2fd7d8efbca0",
+      "tempo-session#session-snapshot:table:4c1be9462838",
+      "tempo-session#session-snapshot:table:983ddf6e3856",
+      "tempo-session#session-snapshot:table:3839077e3e9f",
+      "tempo-session#session-snapshot:table:3a7dee7f7166",
+      "tempo-session#session-snapshot:table:697c3a03c71a",
+      "tempo-session#session-snapshot:table:834ce23b3bdd",
+      "tempo-session#session-snapshot:table:8e6d6a06b1ca",
       "tempo-session#credential-structure:table:6c7806f3c85c",
       "tempo-session#credential-structure:table:dfa2904a22ff",
       "tempo-session#session-receipt-schema:2a224406",
@@ -262,10 +262,10 @@
       "tempo-session#contract-functions:237cb5f2"
     ],
     "vectors/tempo-session.json#snapshot_channel_identity": [
-      "tempo-session#voucher-payload:table:950c70a7408a",
-      "tempo-session#voucher-payload:table:21ed27ebe8ff",
-      "tempo-session#voucher-payload:table:402a716456d7",
-      "tempo-session#voucher-payload:table:7601d1b84581",
+      "tempo-session#voucher-payload:table:b7c4b269b0b6",
+      "tempo-session#voucher-payload:table:4618664451af",
+      "tempo-session#voucher-payload:table:0c9155b2d4af",
+      "tempo-session#voucher-payload:table:3308f7cc8cf2",
       "tempo-session#wire-format:table:da328c41dae2",
       "tempo-session#wire-format:table:02da9e43bc33",
       "tempo-session#wire-format:table:07f6be9a98f9",
@@ -312,16 +312,16 @@
       "tempo-charge#split-entry-schema:table:af7df58b60b5"
     ],
     "vectors/tempo-charge-client.json#default_modes_paid_with_signed_transaction": [
-      "tempo-charge#transaction-payload-typetransaction:table:3d8888a02b6b",
-      "tempo-charge#transaction-payload-typetransaction:table:4828e53d1166"
+      "tempo-charge#transaction-payload-typetransaction:table:e32df0567cef",
+      "tempo-charge#transaction-payload-typetransaction:table:d3357432a392"
     ],
     "vectors/tempo-charge-client.json#push_only_paid_with_hash_and_attribution_memo": [
       "tempo-charge#hash-payload-typehash:table:69e245b2f256",
       "tempo-charge#hash-payload-typehash:table:5b8533044e0e"
     ],
     "vectors/tempo-proof-credential.json#zero_amount_challenge_paid_with_proof": [
-      "tempo-charge#proof-payload:table:7deee68b2693",
-      "tempo-charge#proof-payload:table:878ad86b227f"
+      "tempo-charge#proof-payload:table:df8655e5aebf",
+      "tempo-charge#proof-payload:table:deea9e5af055"
     ],
     "vectors/mcp-credential.json#native_request": [
       "transport-mcp#credential-structure:52f58c27",
