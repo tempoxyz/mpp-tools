@@ -2149,7 +2149,7 @@ async function renewalSequence(input: RenewalInput): Promise<AdapterResponse> {
 	}
 }
 
-async function mcpSequence({ method }: { method: string }): Promise<AdapterResponse> {
+function sequencePayment() {
 	const verified: boolean[] = []
 	const payment = Method.toServer(
 		Method.from({
@@ -2170,6 +2170,60 @@ async function mcpSequence({ method }: { method: string }): Promise<AdapterRespo
 			},
 		},
 	)
+	return { payment, verified }
+}
+
+// Send the same valid Credential to an ungated tool and its paid control.
+async function checkFreeTool() {
+	const { Client } = await import('@modelcontextprotocol/sdk/client/index.js')
+	const { InMemoryTransport } = await import('@modelcontextprotocol/sdk/inMemory.js')
+	const { McpServer } = await import('@modelcontextprotocol/sdk/server/mcp.js')
+	const { Transport } = await import('mppx/mcp/server')
+	const { payment, verified } = sequencePayment()
+	const server = Mppx.create({
+		methods: [payment], realm: 'shop.example', secretKey: 'synthetic-conformance-local-test-only',
+		transport: Transport.mcpSdk(),
+	})
+	const route = server.tempo.charge({ amount: '1', currency: 'USD' })
+	const [a, b] = InMemoryTransport.createLinkedPair()
+	const client = new Client({ name: 'buyer', version: '1' })
+	// The merchant gates only the paid handler. Exercise the same payment-aware
+	// client and MCP dispatch for both calls, with no automatic second payment.
+	McpClient.wrap(client, { methods: [], requireHttps: false })
+	const tools = new McpServer({ name: 'seller', version: '1' })
+	let received: unknown
+	tools.registerTool('free', {}, async extra => {
+		received = extra._meta?.['org.paymentauth/credential']
+		return { content: [{ type: 'text', text: 'free' }] }
+	})
+	tools.registerTool('paid', {}, async extra => {
+		const result = await route({ _meta: extra._meta })
+		if (result.status === 402) throw result.challenge
+		return result.withReceipt({ content: [{ type: 'text', text: 'paid' }] })
+	})
+	try {
+		await Promise.all([client.connect(a), tools.connect(b)])
+		const offer = await route({})
+		if (offer.status !== 402) throw new Error('Expected paid tool Challenge')
+		const data = offer.challenge.data as { challenges: Challenge.Challenge[] }
+		const challenge = data.challenges[0]
+		const _meta = { 'org.paymentauth/credential': { challenge, payload: { approved: true } } }
+		const free = await client.callTool({ name: 'free', arguments: {}, _meta })
+		if (!isDeepStrictEqual(received, _meta['org.paymentauth/credential']) ||
+			free.isError || verified.length || free._meta?.['org.paymentauth/receipt'] !== undefined ||
+			!isDeepStrictEqual(free.content, [{ type: 'text', text: 'free' }])) throw new Error('Expected free tool')
+		const paid = await client.callTool({ name: 'paid', arguments: {}, _meta })
+		const receipt = paid._meta?.['org.paymentauth/receipt'] as { challengeId?: string } | undefined
+		if (paid.isError || !challenge.id || receipt?.challengeId !== challenge.id || !isDeepStrictEqual(verified, [true]))
+			throw new Error('Expected paid tool Receipt')
+	} finally {
+		await Promise.all([client.close(), tools.close()])
+	}
+}
+
+async function mcpSequence({ method }: { method: string }): Promise<AdapterResponse> {
+	if (method === 'tools/call') await checkFreeTool()
+	const { payment, verified } = sequencePayment()
 	const secretKey = 'synthetic-conformance-local-test-only'
 	const server = Mppx.create({
 		methods: [payment], realm: 'shop.example', secretKey, transport: Transport.mcp(),
@@ -2220,14 +2274,23 @@ async function mcpSequence({ method }: { method: string }): Promise<AdapterRespo
 		// Equivalent JSON property orders must be accepted with the original ID.
 		const request = Object.fromEntries(Object.entries(challenge.request).reverse())
 		const credential = { challenge: { ...challenge, request }, payload: { approved } }
-		attempt = await route({
-			...input, id: approved ? 3 : 2, params: { ...params, _meta: { 'org.paymentauth/credential': credential } },
-		})
+		const _meta = { 'org.paymentauth/credential': credential }
+		const id = !approved ? 2 : method === 'tools/call' ? 3 : method === 'resources/read' ? 'read' : 0
+		if (approved && method === 'tools/call') {
+			const notification = await route({ ...input, params: { ...params, _meta } })
+			if (notification.status !== 402 || notification.challenge.error?.code !== -32042 ||
+				!notification.challenge.error.data?.challenges[0]?.id ||
+				JSON.stringify(notification.challenge).includes('"org.paymentauth/receipt"') ||
+				!isDeepStrictEqual(verified, [false])) throw new Error('Expected unprocessed notification')
+			attempt = await route({ ...input, id, _meta })
+		} else {
+			attempt = await route({ ...input, id, params: { ...params, _meta } })
+		}
 		if (!approved) continue
 		if (attempt.status !== 200) throw new Error('Expected successful retry')
 		const content = method === 'tools/call' ? { content: [] } : method === 'resources/read' ? { contents: [] } : { messages: [] }
 		const response = await attempt.withReceipt({
-			jsonrpc: '2.0', id: 3, result: { ...content, _meta: { trace: 'kept' } },
+			jsonrpc: '2.0', id, result: { ...content, _meta: { trace: 'kept' } },
 		})
 		const receipt = response.result?._meta?.['org.paymentauth/receipt']
 		if (!receipt) throw new Error('Missing receipt')
