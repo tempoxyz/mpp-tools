@@ -70,15 +70,19 @@ runs:
 
     - name: Use the runner's JDK 17
       if: inputs.adapter == 'java' || inputs.adapter == 'all'
-      shell: bash
-      run: |
-        # Select the image's JDK without consulting a remote release API.
-        jdk="${JAVA_HOME_17_X64:?Runner must provide JDK 17}"
-        "$jdk/bin/java" -version
-        "$jdk/bin/java" -XshowSettings:properties -version 2>&1 | grep -E '^[[:space:]]*java[.]specification[.]version = 17$'
-        "$jdk/bin/javac" -version | grep -E '^javac 17([.]|$)'
-        echo "JAVA_HOME=$jdk" >> "$GITHUB_ENV"
-        echo "$jdk/bin" >> "$GITHUB_PATH"
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+      with:
+        script: |
+          const jdk = process.env.JAVA_HOME_17_X64
+          if (!jdk || !/^\/[a-zA-Z0-9_./+-]+$/.test(jdk)) throw new Error('Expected runner JDK 17 path')
+          const { execFileSync } = require('node:child_process')
+          for (const tool of ['java', 'javac']) {
+            const version = execFileSync(`${jdk}/bin/${tool}`, ['--version'], { encoding: 'utf8' })
+            core.info(version)
+            if (!/^(openjdk|java|javac) 17(?:\.|\s|$)/.test(version)) throw new Error(`Expected ${tool} 17`)
+          }
+          core.exportVariable('JAVA_HOME', jdk)
+          core.addPath(`${jdk}/bin`)
 
     - name: Cache Gradle dependencies
       if: inputs.adapter == 'java' || inputs.adapter == 'all'
