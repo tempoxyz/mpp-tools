@@ -32,6 +32,7 @@ NODE_OPERATIONS = frozenset(
     {
         "tempo.charge.credential_node",
         "tempo.charge.sponsored_node",
+        "tempo.charge.race_node",
         "tempo.session.open_node",
         "tempo.session.access_node",
         "tempo.session.settle_node",
@@ -368,9 +369,9 @@ def normalize_credential(
     broadcast, as a server would, and settled reports whether it succeeded. A
     "hash" credential's transaction is read from the node with its receipt.
     """
-    # The two success schemas are disjoint. Sponsored rounds already contain
+    # Sponsored rounds and charge races already contain
     # on-chain observations; only a client Credential needs decoding.
-    if "rounds" in value and "payload" not in value:
+    if ("rounds" in value or "results" in value) and "payload" not in value:
         return dict(value)
     # The adapter client checked value against TempoChargeCredentialOutput: payload is an object.
     payload = cast(JsonObject, value.get("payload") or {})

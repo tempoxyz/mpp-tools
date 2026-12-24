@@ -1,0 +1,79 @@
+{
+  "version": "1.0.0",
+  "spec_ref": "draft-tempo-charge: Accepted Transfers",
+  "description": "Verify the same paid transfer cannot settle again through a hash credential on another server sharing the store.",
+  "commands": {
+    "operation": "tempo.charge.race_node"
+  },
+  "scenarios": [
+    {
+      "name": "pull_then_hash",
+      "requirements": [
+        "req-tempo-charge-056",
+        "req-tempo-charge-059"
+      ],
+      "description": "Settle a pull payment, then submit its mined hash to the shared store. An independent empty store must accept the same hash.",
+      "tags": [
+        "tempo",
+        "replay"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "mode": "pull",
+        "order": "hash-after-settlement",
+        "recipient": "0x742d35cc6634c0532925a3b844bc9e7595f8fe00"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "results": [
+            {
+              "status": 200,
+              "receipt": true
+            },
+            {
+              "status": 402,
+              "receipt": false
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "push_then_hash",
+      "requirements": [
+        "req-tempo-charge-059"
+      ],
+      "description": "Settle a push payment, then submit its mined hash to the shared store. An independent empty store must accept the same hash.",
+      "tags": [
+        "tempo",
+        "replay"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "mode": "push",
+        "order": "hash-after-settlement",
+        "recipient": "0x742d35cc6634c0532925a3b844bc9e7595f8fe00"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "results": [
+            {
+              "status": 200,
+              "receipt": true
+            },
+            {
+              "status": 402,
+              "receipt": false
+            }
+          ]
+        }
+      }
+    }
+  ]
+}
