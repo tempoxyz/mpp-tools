@@ -224,7 +224,7 @@
       "successRef": "protocol.schema.json#/$defs/TempoChargeRaceNodeOutput",
       "errorTypes": ["verification_error", "unsupported_operation"],
       "comparison": "exact",
-      "description": "Present one Tempo charge credential, paid by the fixed payer on the local Tempo dev node at rpcUrl, to two instances of the SDK's server-side Tempo charge that share one in-memory store, at once or one after the other. scripts/charge_race.py requires one 200 with a receipt, one 402 and one payment. An optional capability; it needs docker or TEMPO_RPC_URL."
+      "description": "Present one Tempo charge credential, paid by the fixed payer on the local Tempo dev node at rpcUrl, to two instances of the SDK's server-side Tempo charge that share one in-memory store, at once or one after the other. In hash-after-settlement vectors, offer both modes and present the settled hash to the second server. scripts/charge_race.py requires one 200 with a receipt, one 402 and one payment. An optional capability; it needs docker or TEMPO_RPC_URL."
     },
     "tempo.charge.http_node": {
       "category": "flow",

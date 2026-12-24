@@ -48,6 +48,7 @@ import {
 	hashTypedData,
 	http,
 	isAddressEqual,
+	keccak256,
 	parseAbi,
 	parseAbiParameters,
 	parseEventLogs,
@@ -697,7 +698,7 @@ async function createTempoChargeCredentialNode(input: TempoChargeCredentialNodeI
 type TempoChargeRaceNodeInput = {
 	rpcUrl: string
 	mode: 'push' | 'pull'
-	order: 'concurrent' | 'sequential'
+	order: 'concurrent' | 'sequential' | 'hash-after-settlement'
 	recipient: Hex
 }
 
@@ -712,10 +713,11 @@ async function chargeRaceNode(input: TempoChargeRaceNodeInput): Promise<AdapterR
 	const getClient = ({ chainId }: { chainId?: number }) =>
 		createClient({ chain: { ...tempoChain, id: chainId ?? 1337 }, transport: http(input.rpcUrl, { retryCount: 0 }) })
 	const store = Store.memory()
-	const instance = () => {
+	const byHash = input.order === 'hash-after-settlement'
+	const instance = (record = store) => {
 		const charge = tempo.charge({
-			getClient, store, chainId: 1337, currencies: ['0x20c0000000000000000000000000000000000000'],
-			recipient: input.recipient, decimals: 6, supportedModes: [input.mode],
+			getClient, store: record, chainId: 1337, currencies: ['0x20c0000000000000000000000000000000000000'],
+			recipient: input.recipient, decimals: 6, supportedModes: byHash ? ['pull', 'push'] : [input.mode],
 		})
 		const server = Mppx.create({ methods: [charge], realm: 'shop.example', secretKey: 'synthetic-conformance-local-test-only' })
 		return server.tempo.charge({ amount: '0.001' })
@@ -731,11 +733,30 @@ async function chargeRaceNode(input: TempoChargeRaceNodeInput): Promise<AdapterR
 		const issued = await a(new Request(url, { method: 'POST' }))
 		if (issued.status !== 402) return adapterError('Expected a challenge', 'verification_error')
 		const challenge = Challenge.fromResponse(issued.challenge)
-		const client = Client.tempo.charge({ account: privateKeyToAccount(tempoClientPrivateKey), getClient } as never)
+		const client = Client.tempo.charge({ account: privateKeyToAccount(tempoClientPrivateKey), getClient, ...(byHash ? { mode: input.mode } : {}) } as never)
 		const method = (Array.isArray(client) ? client[0] : client) as unknown as {
 			createCredential(parameters: { challenge: unknown }): Promise<string>
 		}
 		const credential = await method.createCredential({ challenge })
+		if (byHash) {
+			const paid = Credential.deserialize(credential)
+			const payload = paid.payload as { type: 'transaction'; signature: Hex } | { type: 'hash'; hash: Hex }
+			if (payload.type !== (input.mode === 'pull' ? 'transaction' : 'hash')) throw new Error('Unexpected payment mode')
+			const hash = payload.type === 'transaction' ? keccak256(payload.signature) : payload.hash
+			const first = await a(new Request(url, { method: 'POST', headers: { Authorization: credential } }))
+			if (first.status !== 200) throw new Error('Payment refused')
+			// mppx uses the stricter whole-hash record. Check it before releasing the Receipt.
+			const marker = await store.get(`mppx:charge:${hash.toLowerCase()}`) as { expires: number } | null
+			if (!marker || !(marker.expires >= Date.parse(challenge.expires ?? ''))) throw new Error('Missing transfer record')
+			const response = await first.withReceipt(new Response('ok'))
+			if (Receipt.fromResponse(response).reference.toLowerCase() !== hash.toLowerCase()) throw new Error('Wrong transfer')
+			const proof = Credential.serialize(Credential.from({ ...paid, payload: { type: 'hash', hash } }))
+			const replay = await present(b, proof)
+			// Rule out a malformed proof, a mode mismatch or a missing on-chain payment.
+			const control = await present(instance(Store.memory()), proof)
+			if (control.status !== 200 || !control.receipt) throw new Error('Hash control refused')
+			return adapterSuccess({ results: [{ status: response.status, receipt: response.headers.has('Payment-Receipt') }, replay] })
+		}
 		const results = input.order === 'concurrent'
 			? await Promise.all([present(a, credential), present(b, credential)])
 			: [await present(a, credential), await present(b, credential)]

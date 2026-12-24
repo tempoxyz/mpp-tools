@@ -574,8 +574,8 @@
       "additionalProperties": false,
       "properties": {
         "rpcUrl": { "type": "string", "description": "The local Tempo dev node the runner started." },
-        "mode": { "enum": ["push", "pull"], "description": "The one charge mode both servers support." },
-        "order": { "enum": ["concurrent", "sequential"], "description": "Present the credential to both servers at once, or to A then B." },
+        "mode": { "enum": ["push", "pull"], "description": "The initial submission mode." },
+        "order": { "enum": ["concurrent", "sequential", "hash-after-settlement"], "description": "Present the credential to both servers at once or to A then B, or present the settled transaction hash to B after A accepts payment." },
         "recipient": { "$ref": "#/$defs/Address" }
       }
     },
