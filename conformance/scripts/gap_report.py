@@ -1572,8 +1572,9 @@ def load_server_verification_claims(path: Path = SERVER_VERIFICATION_PATH) -> li
     """Read the requirement IDs each server verification case claims.
 
     server_verify_runner calls server.verify with the case's input on every adapter
-    that declares the operation, so a claim counts for those adapters, and for none
-    when the runner refuses the file (load_cases).
+    that declares the operation and whose installed SDK satisfies the case's
+    sdkVersions, so a claim counts for those adapters, and for none when the runner
+    refuses the file (load_cases).
     """
     try:
         cases = load_cases(path)
@@ -1594,6 +1595,7 @@ def load_server_verification_claims(path: Path = SERVER_VERIFICATION_PATH) -> li
             source=f"server-verification/{path.name}#{case.name}",
             requirements=list(case.requirements),
             operation="server.verify",
+            sdk_versions=None if case.sdk_versions is None else dict(case.sdk_versions.items()),
         )
         for case in cases
         if case.requirements

@@ -3450,6 +3450,17 @@ class ServerVerificationClaimTests(unittest.TestCase):
         self.assertTrue(claim_applies(claim, "go", ["server.verify"]))
         self.assertFalse(claim_applies(claim, "ruby", ["challenge.parse", "http.server"]))
 
+    def test_version_gated_case_counts_only_where_the_runner_runs_it(self) -> None:
+        (claim,) = self.claims([dict(self.CASE, sdkVersions={"go": ">0.14.1"})])
+        self.assertEqual(claim.sdk_versions, {"go": ">0.14.1"})
+        for version, counted in (("0.14.1", False), ("0.14.2", True)):
+            with self.subTest(version=version):
+                warnings: list[str] = []
+                applies = version_checker(warnings, resolver=lambda _, version=version: version)
+                self.assertEqual(claim_applies(claim, "go", ["server.verify"], applies), counted)
+                self.assertTrue(claim_applies(claim, "python", ["server.verify"], applies))
+                self.assertEqual(warnings, [])
+
     def test_refused_file_covers_nothing(self) -> None:
         claims = self.claims([self.CASE, self.CASE])
         self.assertEqual(len(claims), 2)
