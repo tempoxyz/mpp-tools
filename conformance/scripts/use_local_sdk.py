@@ -73,8 +73,15 @@ def configure_rust(conformance_dir: Path, sdk_path: Path) -> None:
         "Rust mpp dependency",
     )
     sdk_manifest = sdk_path / "Cargo.toml"
-    if sdk_manifest.exists() and (version := tomllib.loads(read_text(sdk_manifest)).get("package", {}).get("version")):
-        set_rust_verify_feature(manifest, version)
+    if sdk_manifest.exists():
+        cargo = tomllib.loads(read_text(sdk_manifest))
+        version = cargo.get("package", {}).get("version")
+        if isinstance(version, dict) and version.get("workspace") is True:
+            version = cargo.get("workspace", {}).get("package", {}).get("version")
+            if not isinstance(version, str):
+                raise ValueError(f"Expected workspace.package.version in the SDK root {sdk_manifest}")
+        if isinstance(version, str):
+            set_rust_verify_feature(manifest, version)
     reqwest_version = rust_sdk_reqwest_version(sdk_path)
     if reqwest_version is not None:
         # The adapter hands its own reqwest::RequestBuilder to the SDK's Fetch
