@@ -210,7 +210,7 @@ jobs:
           CONFORMANCE_PREBUILT: ${{ matrix.adapter }}
         run: |
           set +e
-          uv run --locked python scripts/flow_runner.py --adapter "$ADAPTER" > "flow-${ADAPTER}.log" 2>&1
+          MPP_COVERAGE=1 uv run --locked python scripts/flow_runner.py --adapter "$ADAPTER" > "flow-${ADAPTER}.log" 2>&1
           status=$?
           sdk_summary=$(uv run --locked python scripts/sdk_version.py --adapter "$ADAPTER" 2>/dev/null || true)
           uv run --locked python scripts/write_flow_result.py \
@@ -227,7 +227,7 @@ jobs:
         env:
           ADAPTER: ${{ matrix.adapter }}
           CONFORMANCE_PREBUILT: ${{ matrix.adapter }}
-        run: uv run --locked python scripts/pair_runner.py --adapter "$ADAPTER"
+        run: MPP_COVERAGE=1 uv run --locked python scripts/pair_runner.py --adapter "$ADAPTER"
 
       - name: Upload flow results
         if: always()
@@ -274,7 +274,7 @@ jobs:
       - name: Run server verification conformance
         env:
           CONFORMANCE_PREBUILT: go
-        run: uv run --locked python scripts/server_verify_runner.py
+        run: MPP_COVERAGE=1 uv run --locked python scripts/server_verify_runner.py
 
   conformance:
     runs-on: ubuntu-latest
@@ -328,7 +328,7 @@ jobs:
       - name: Merge vector results
         id: vectors
         run: |
-          python3 scripts/merge_vector_results.py \
+          MPP_COVERAGE=1 python3 scripts/merge_vector_results.py \
             --adapters "${{ needs.changes.outputs.adapters_csv }}" \
             --result-dir vector-results \
             --output results.json

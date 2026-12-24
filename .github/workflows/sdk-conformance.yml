@@ -205,14 +205,14 @@ jobs:
       # Tempo dev node in docker, started only if the adapter declares
       # tempo.charge.credential_node.
       - name: Run vector conformance
-        run: uv run --locked python scripts/vector_runner.py --adapter "$ADAPTER" --tempo-node
+        run: MPP_COVERAGE=1 uv run --locked python scripts/vector_runner.py --adapter "$ADAPTER" --tempo-node
         env:
           ADAPTER: ${{ steps.resolve.outputs.adapter }}
           CONFORMANCE_PREBUILT: ${{ steps.resolve.outputs.adapter }}
 
       - name: Run flow conformance
         if: inputs.run-flows
-        run: uv run --locked python scripts/flow_runner.py --adapter "$ADAPTER"
+        run: MPP_COVERAGE=1 uv run --locked python scripts/flow_runner.py --adapter "$ADAPTER"
         env:
           ADAPTER: ${{ steps.resolve.outputs.adapter }}
           CONFORMANCE_PREBUILT: ${{ steps.resolve.outputs.adapter }}
@@ -223,7 +223,7 @@ jobs:
       # mpp-tools drops the entry; mpp-tools' own CI still fails on it.
       - name: Run pair conformance
         if: inputs.run-flows
-        run: uv run --locked python scripts/pair_runner.py --adapter "$ADAPTER" --allow-xpass
+        run: MPP_COVERAGE=1 uv run --locked python scripts/pair_runner.py --adapter "$ADAPTER" --allow-xpass
         env:
           ADAPTER: ${{ steps.resolve.outputs.adapter }}
           CONFORMANCE_PREBUILT: ${{ steps.resolve.outputs.adapter }}
@@ -242,6 +242,7 @@ jobs:
             0) enabled=true ;;
             1)
               enabled=false
+              echo "Server verification: unsupported by this SDK adapter." >> "$GITHUB_STEP_SUMMARY"
               echo "$ADAPTER does not declare server.verify; skipping server verification conformance."
               ;;
             *)
@@ -255,7 +256,7 @@ jobs:
 
       - name: Run server verification conformance
         if: steps.server-verify.outputs.enabled == 'true'
-        run: uv run --locked python scripts/server_verify_runner.py --adapter "$ADAPTER"
+        run: MPP_COVERAGE=1 uv run --locked python scripts/server_verify_runner.py --adapter "$ADAPTER"
         env:
           ADAPTER: ${{ steps.resolve.outputs.adapter }}
           CONFORMANCE_PREBUILT: ${{ steps.resolve.outputs.adapter }}
