@@ -8,8 +8,8 @@
   "scenarios": [
     {
       "name": "growing_recipient_set",
-      "requirements": ["req-tempo-charge-026"],
-      "description": "Check the exact sponsor fee debit and each recipient amount after 0, 3, 6 and 10 splits.",
+      "requirements": ["req-tempo-charge-026", "req-tempo-charge-041", "req-tempo-charge-044"],
+      "description": "Require a fresh sponsor balance read, refusal when empty, and a larger gas limit for 3, 6 and 10 splits than for a single transfer. Verify mined fees and payouts.",
       "tags": [
         "tempo",
         "fee-payer"
