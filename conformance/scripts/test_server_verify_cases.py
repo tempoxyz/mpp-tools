@@ -33,6 +33,23 @@ class LoadCasesTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "failed schema validation"):
             self.load(document)
 
+    def test_sdk_versions_for_an_unknown_adapter_are_rejected(self) -> None:
+        document = copy.deepcopy(self.document)
+        document["cases"][0]["sdkVersions"] = {"cobol": ">1.0.0"}
+        with self.assertRaisesRegex(ValueError, "failed schema validation"):
+            self.load(document)
+
+    def test_sdk_versions_skip_a_case_only_below_the_constraint(self) -> None:
+        document = copy.deepcopy(self.document)
+        document["cases"][0]["sdkVersions"] = {"go": ">0.14.1"}
+        case = self.load(document)[0]
+        self.assertEqual(
+            server_verify_runner.version_skip(case, "go", lambda: "0.14.1"),
+            "go@0.14.1 does not satisfy >0.14.1",
+        )
+        self.assertIsNone(server_verify_runner.version_skip(case, "go", lambda: "0.14.2"))
+        self.assertIsNone(server_verify_runner.version_skip(case, "python", lambda: "0.0.1"))
+
     def test_unknown_error_type_is_rejected(self) -> None:
         document = copy.deepcopy(self.document)
         document["cases"][1]["expected"] = {"ok": False, "errorType": "nope"}
