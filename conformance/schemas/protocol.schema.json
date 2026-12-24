@@ -1166,7 +1166,24 @@
         "reference": { "type": "string", "minLength": 1 }
       }
     },
+    "SessionAccessNodeInput": {
+      "type": "object", "required": ["rpcUrl"], "additionalProperties": false,
+      "properties": { "rpcUrl": { "type": "string" }, "attribution": { "type": "boolean" } }
+    },
     "SessionAccessNodeOutput": {
+      "oneOf": [
+        { "$ref": "#/$defs/SessionCallerRoles" },
+        { "type": "array", "minItems": 2, "maxItems": 2, "items": {
+          "type": "object", "required": ["accepted", "spent", "units"], "additionalProperties": false,
+          "properties": {
+            "accepted": { "type": "string", "pattern": "^[0-9]+$" },
+            "spent": { "type": "string", "pattern": "^[0-9]+$" },
+            "units": { "type": "integer", "minimum": 0 }
+          }
+        } }
+      ]
+    },
+    "SessionCallerRoles": {
       "type": "object", "required": ["settle", "close", "topUp", "requestClose", "withdrawBefore", "withdrawAt", "withdrawAfter", "captureBounds", "settleBounds"],
       "propertyNames": { "enum": ["settle", "close", "topUp", "requestClose", "withdrawBefore", "withdrawAt", "withdrawAfter", "captureBounds", "settleBounds"] },
       "properties": {

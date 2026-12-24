@@ -2540,7 +2540,7 @@ async function runAdapterRequest(request: { op: string; input: unknown }): Promi
 	if (request.op === 'tempo.session.access_node') {
 		try {
 			const { sessionAccess } = await import('./session.ts')
-			return adapterSuccess(await sessionAccess(request.input as { rpcUrl: string }, tempoClientPrivateKey))
+			return adapterSuccess(await sessionAccess(request.input as Parameters<typeof sessionAccess>[0], tempoClientPrivateKey))
 		} catch {
 			return adapterError('Cannot check channel caller roles', 'verification_error')
 		}

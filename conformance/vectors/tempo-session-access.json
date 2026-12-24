@@ -7,6 +7,17 @@
   },
   "scenarios": [
     {
+      "name": "challenge_voucher_attribution",
+      "description": "Use two differently priced services on one channel. After both payments, match each server receipt to the originating challenge and signed voucher saved at acceptance, with separate cumulative usage totals.",
+      "tags": ["tempo", "session"],
+      "adapters": ["typescript"],
+      "input": {"attribution": true},
+      "expected": {"ok": true, "value": [
+        {"accepted": "17", "spent": "17", "units": 2},
+        {"accepted": "26", "spent": "26", "units": 3}
+      ]}
+    },
+    {
       "name": "channel_caller_roles",
       "description": "After spending 10 from 100, check that a new price of 7 requires a cumulative 17 in the recovery challenge. Reject a voucher signed by another account, accept the on-chain signer's 50, then reject 49 with sufficient balance. Try payer, payee and an unrelated account in that order. Require the specific access error, not just a failed call. Check that the dev escrow advertises 900 seconds. Request close and simulate withdrawal one second before, at and one second after the grace deadline.",
       "tags": [

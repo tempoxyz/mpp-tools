@@ -225,6 +225,9 @@
       "tempo-session#method-details:506e9e8c",
       "tempo-session#client-requirements:63fd8bff"
     ],
+    "vectors/tempo-session-access.json#challenge_voucher_attribution": [
+      "tempo-session#session-attribution:2d227f5f"
+    ],
     "vectors/tempo-session-access.json#channel_caller_roles": [
       "tempo-session#channel-descriptor:8ac63671",
       "tempo-session#grace-period-rationale:6e00234a",

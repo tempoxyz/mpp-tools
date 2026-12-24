@@ -819,8 +819,8 @@ async function fundedSession(rpcUrl: string, key: Hex, mode: 'standard' | 'check
 	const request = (authorization?: string) => new Request('https://example.com/paid', {
 		headers: authorization ? { authorization } : {},
 	})
-	async function challenge() {
-		const result = await route(request())
+	async function challenge(service = route) {
+		const result = await service(request())
 		if (result.status !== 402) throw new Error('Expected a session challenge')
 		return Challenge.fromResponse(result.challenge, { methods: [method[0]] })
 	}
@@ -977,7 +977,7 @@ async function fundedSession(rpcUrl: string, key: Hex, mode: 'standard' | 'check
 		if (stale.status !== 402) throw new Error('Expected stale voucher rejection')
 		await checkSessionProblem(stale.challenge)
 	}
-	return { channels: ChannelStore.fromStore(memory), signatureCount: () => signatures, decoded, refusedFields, balance, budget, client, account, recipient, buyer, route, request, challenge, first, open: { ...open, descriptor: open.descriptor } }
+	return { server, channels: ChannelStore.fromStore(memory), signatureCount: () => signatures, decoded, refusedFields, balance, budget, client, account, recipient, buyer, route, request, challenge, first, open: { ...open, descriptor: open.descriptor } }
 }
 
 // Exercise the real session manager and server in process. Only the loopback node sees transactions.
@@ -1359,8 +1359,37 @@ export async function sessionSettle({ rpcUrl, action }: { rpcUrl: string; action
 	return outcomes
 }
 
+/** Reconcile the server's two receipts after the second voucher has advanced the channel. */
+async function sessionAttribution(rpcUrl: string, key: Hex) {
+	const { server, buyer, channels, open, request, challenge: getChallenge } = await fundedSession(rpcUrl, key)
+	const channelId = open.channelId as Hex
+	const records = []
+	for (const [amount, cumulative] of [['0.000007', '17'], ['0.000009', '26']] as const) {
+		const route = server.tempo.session({ amount, unitType: 'item', channelId })
+		const challenge = await getChallenge(route)
+		const header = await buyer.createCredential({
+			challenge, context: { action: 'voucher', channelId, descriptor: open.descriptor, cumulativeAmountRaw: cumulative },
+		})
+		const paid = await route(request(header))
+		if (paid.status !== 200) throw new Error('Expected paid service')
+		const response = await paid.withReceipt(new Response('paid'))
+		const saved = (await channels.getChannel(channelId))?.highestVoucher
+		if (!saved || saved.signature !== Credential.deserialize<{ signature: Hex }>(header).payload.signature ||
+			saved.cumulativeAmount !== BigInt(cumulative)) throw new Error('Wrong signed voucher saved')
+		records.push({ id: challenge.id, saved, header: response.headers.get('Payment-Receipt') })
+	}
+	if (records[0].id === records[1].id) throw new Error('Expected distinct service challenges')
+	return records.map(({ id, saved, header }) => {
+		const receipt = Session.Precompile.Protocol.deserializeSessionReceipt(header ?? '')
+		if (receipt.status !== 'success' || receipt.challengeId !== id || receipt.channelId !== channelId ||
+			receipt.acceptedCumulative !== String(saved.cumulativeAmount)) throw new Error('Wrong voucher attribution')
+		return { accepted: receipt.acceptedCumulative, spent: receipt.spent, units: receipt.units }
+	})
+}
+
 /** Keep the calldata fixed while changing the caller on a channel without an operator. */
-export async function sessionAccess({ rpcUrl }: { rpcUrl: string }, key: Hex) {
+export async function sessionAccess({ rpcUrl, attribution }: { rpcUrl: string; attribution?: boolean }, key: Hex) {
+	if (attribution) return sessionAttribution(rpcUrl, key)
 	const { client, account, recipient, open } = await fundedSession(rpcUrl, key, 'checkOpen')
 	const { Chain, Constants, Protocol, Voucher } = Session.Precompile
 	const address = Constants.tip20ChannelEscrow

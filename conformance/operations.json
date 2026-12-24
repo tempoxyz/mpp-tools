@@ -324,11 +324,11 @@
     },
     "tempo.session.access_node": {
       "category": "vector",
-      "inputRef": "protocol.schema.json#/$defs/SponsoredNodeInput",
+      "inputRef": "protocol.schema.json#/$defs/SessionAccessNodeInput",
       "successRef": "protocol.schema.json#/$defs/SessionAccessNodeOutput",
       "errorTypes": ["verification_error"],
       "comparison": "exact",
-      "description": "Simulate channel operations with different callers and no operator on a local dev node."
+      "description": "Check channel callers or reconcile service receipts with signed vouchers on a local dev node."
     },
     "tempo.session.settle_node": {
       "category": "vector",
