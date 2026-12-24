@@ -1249,22 +1249,38 @@
       }
     },
     "SessionOpenNodeInput": {
-      "type": "object", "required": ["rpcUrl"], "additionalProperties": false,
-      "properties": {
-        "rpcUrl": { "type": "string" },
-        "operator": { "type": "string", "pattern": "^0x[0-9a-fA-F]{40}$" },
-        "feePayer": { "type": "boolean" },
-        "verify": { "type": "boolean" }
-      },
-      "not": { "required": ["verify", "feePayer"], "properties": { "verify": { "const": true }, "feePayer": { "const": true } } }
+      "oneOf": [
+        {
+          "type": "object", "required": ["rpcUrl"], "additionalProperties": false,
+          "properties": {
+            "rpcUrl": { "type": "string" },
+            "operator": { "type": "string", "pattern": "^0x[0-9a-fA-F]{40}$" },
+            "feePayer": { "type": "boolean" },
+            "verify": { "type": "boolean" }
+          },
+          "not": { "required": ["verify", "feePayer"], "properties": { "verify": { "const": true }, "feePayer": { "const": true } } }
+        },
+        {
+          "type": "object", "required": ["rpcUrl", "omitOpenEvent"], "additionalProperties": false,
+          "properties": { "rpcUrl": { "type": "string" }, "omitOpenEvent": { "const": true } }
+        }
+      ]
     },
     "SessionOpenNodeOutput": {
-      "type": "object", "required": ["operator", "callOperator", "feeToken", "channelBound"], "additionalProperties": false,
-      "properties": {
-        "operator": { "type": "string" }, "callOperator": { "type": "string" },
-        "feeToken": { "type": "string" }, "channelBound": { "type": "boolean" },
-        "refusedFields": { "type": "array", "items": { "type": "string" } }
-      }
+      "oneOf": [
+        {
+          "type": "object", "required": ["operator", "callOperator", "feeToken", "channelBound"], "additionalProperties": false,
+          "properties": {
+            "operator": { "type": "string" }, "callOperator": { "type": "string" },
+            "feeToken": { "type": "string" }, "channelBound": { "type": "boolean" },
+            "refusedFields": { "type": "array", "items": { "type": "string" } }
+          }
+        },
+        {
+          "type": "object", "required": ["deposit", "problem"], "additionalProperties": false,
+          "properties": { "deposit": { "type": "string", "pattern": "^[0-9]+$" }, "problem": { "type": "string" } }
+        }
+      ]
     },
     "SessionSequenceInput": {
       "type": "object", "required": ["deposit", "steps"], "additionalProperties": false,
