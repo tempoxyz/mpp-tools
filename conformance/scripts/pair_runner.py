@@ -33,6 +33,7 @@ from subprocess import Popen
 from typing import Literal, Required, TypedDict
 from urllib.parse import urlsplit
 
+from ci_coverage import write_coverage
 from deepdiff import DeepDiff
 from harness import (
     AdapterCaller,
@@ -1100,6 +1101,7 @@ def main() -> int:
     if not pairs and args.adapter != "all":
         # Like server.verify, pairs are opt-in: an adapter without the client
         # or server capabilities has nothing to run.
+        write_coverage("Pairs · unsupported", {args.adapter: {"Unsupported": len(scenarios)}})
         print(
             f"{args.adapter} declares neither {SERVER_CAPABILITY} nor the client operations; skipping pair conformance."
         )
@@ -1130,6 +1132,16 @@ def main() -> int:
     tasks = ((pair, scenario) for pair in pairs for scenario in scenarios)
     with ThreadPoolExecutor(max_workers=max(1, args.jobs)) as pool:
         results = list(pool.map(run_case, tasks))
+    write_coverage(
+        "Pairs · client → server",
+        {
+            f"{client} → {server}": {
+                status: sum(r.status == status and (r.client, r.server) == (client, server) for r in results)
+                for status in ("pass", "fail", "skip", "xfail", "xpass")
+            }
+            for client, server in pairs
+        },
+    )
     for client, server in pairs:
         failed = any(is_failure(r) for r in results if (r.client, r.server) == (client, server))
         print(f"{client} client -> {server} server: {'failed' if failed else 'ok'}", flush=True)

@@ -31,6 +31,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Literal, NotRequired, TypedDict, cast
 
+from ci_coverage import VECTOR_TITLE, vector_counts, write_coverage
 from conformance_checks import ConformanceCheck, make_check
 from deepdiff import DeepDiff
 from harness import (
@@ -1025,6 +1026,21 @@ class VectorRunner:
         passed = sum(1 for r in self.results if r.passed)
         failed = sum(1 for r in self.results if not r.passed)
         total = len(self.results)
+        if len(adapter_names) == 1:
+            infra = sum(not r.passed and (r.test_type == TestType.BUILD or r.node_unavailable) for r in self.results)
+            write_coverage(
+                VECTOR_TITLE,
+                {
+                    adapter_names[0]: vector_counts(
+                        passed,
+                        failed,
+                        infra,
+                        self.version_skips,
+                        sum(skip["scenarios"] for skip in self.node_skips),
+                        self.capability_skipped,
+                    )
+                },
+            )
 
         if self.output_format == "json":
             self._output_json(passed, failed, total)

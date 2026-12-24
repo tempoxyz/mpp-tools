@@ -21,6 +21,7 @@ from email.message import Message
 from pathlib import Path
 from typing import Literal, NotRequired, Required, TypedDict, cast, overload
 
+from ci_coverage import write_coverage
 from conformance_checks import make_check
 from deepdiff import DeepDiff
 from harness import (
@@ -177,6 +178,7 @@ class RunResult:
     name: str
     passed: bool
     error: str | None = None
+    skipped: bool = False
 
     def to_check(self) -> Mapping[str, object]:
         return make_check(
@@ -860,7 +862,7 @@ def compare_results(
             # Temporarily keep the cross-SDK HTTP client rollout non-blocking.
             # Remove this exemption when https://github.com/tempoxyz/mpp-tools/issues/93 closes.
             if requires == "http.payment_request":
-                results.append(RunResult(adapter=adapter, name=str(name), passed=True))
+                results.append(RunResult(adapter=adapter, name=str(name), passed=True, skipped=True))
                 unmatched.discard(name)
                 continue
 
@@ -884,7 +886,15 @@ def compare_results(
                 if isinstance(side_challenge, dict):
                     side_challenge.pop("id", None)
         diff = compute_diff(want, got)
-        results.append(RunResult(adapter=adapter, name=str(name), passed=diff == "", error=diff or None))
+        results.append(
+            RunResult(
+                adapter=adapter,
+                name=str(name),
+                passed=diff == "",
+                error=diff or None,
+                skipped=bool(entry["outcome"].get("skipped")),
+            )
+        )
         unmatched.discard(name)
     for name in sorted(unmatched):
         results.append(RunResult(adapter=adapter, name=str(name), passed=False, error="missing adapter case"))
@@ -993,6 +1003,19 @@ def main() -> int:
                 )
                 results.extend(adapter_results)
                 failed = sum(1 for result in adapter_results if not result.passed)
+                unsupported = sum(r.passed and r.skipped for r in adapter_results)
+                write_coverage(
+                    "Flows",
+                    {
+                        adapter_name: {
+                            "Passed": len(adapter_results) - failed - unsupported,
+                            "Failed": failed,
+                            "Unsupported": unsupported,
+                        }
+                        if adapter_results
+                        else None
+                    },
+                )
                 log(" ok" if failed == 0 else " failed", args.output)
             except Exception as exc:
                 log(" failed", args.output)
