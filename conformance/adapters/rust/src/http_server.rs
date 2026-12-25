@@ -257,6 +257,8 @@ impl ChargeMethod for ConformanceChargeMethod {
         std::future::ready(self.settle(credential, request))
     }
 
+    /// Required by mpp before 0.30.
+    #[cfg(feature = "legacy-verify")]
     fn verify(
         &self,
         credential: &PaymentCredential,

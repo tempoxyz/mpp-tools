@@ -43,6 +43,25 @@ class PinRewriteTests(unittest.TestCase):
         self.assertIn('"tempo"', line)
         self.assertFalse(pins._rust_pin("9.9.9"))
 
+    def test_rust_verify_hook_tracks_pin_and_local_sdk(self) -> None:
+        from use_local_sdk import configure_rust
+
+        sdk = self.tmp / "sdk"
+        sdk.mkdir()
+        for version, default in (("0.29.0", '["legacy-verify"]'), ("0.30.0", "[]")):
+            with self.subTest(version=version):
+                pins._rust_pin(version)
+                self.assertIn(f"default = {default}", self.read("rust/Cargo.toml"))
+                for declaration in (
+                    f'version = "{version}"',
+                    f'version.workspace = true\n[workspace.package]\nversion = "{version}"',
+                ):
+                    with self.subTest(declaration=declaration):
+                        pins._rust_pin("0.26.1" if version == "0.30.0" else "0.30.0")
+                        (sdk / "Cargo.toml").write_text(f'[package]\nname = "mpp"\n{declaration}\n')
+                        configure_rust(self.tmp, sdk)
+                        self.assertIn(f"default = {default}", self.read("rust/Cargo.toml"))
+
     def test_ruby_and_java_pin_a_release(self) -> None:
         self.assertTrue(pins._ruby_pin("9.9.9"))
         self.assertIn('gem "mpp-rb", "9.9.9"\n', self.read("ruby/Gemfile"))

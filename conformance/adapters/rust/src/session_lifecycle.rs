@@ -169,7 +169,7 @@ pub fn run(input: &Value, payer_key: &str) -> Result<Value, String> {
         })
         .rpc_url(&input.rpc_url)
         .chain_id(DEV_CHAIN_ID)
-        .currency(CURRENCY)
+        .currencies([CURRENCY])
         .realm("127.0.0.1")
         // A per-run HMAC key for challenge IDs.
         .secret_key(&PrivateKeySigner::random().to_bytes().to_string()),
