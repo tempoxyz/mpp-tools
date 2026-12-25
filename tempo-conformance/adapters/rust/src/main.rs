@@ -32,6 +32,12 @@ fn invalid(msg: impl Into<String>) -> Err {
         msg: msg.into(),
     }
 }
+fn unsupported(msg: impl Into<String>) -> Err {
+    Err {
+        ty: "unsupported",
+        msg: msg.into(),
+    }
+}
 fn decode_err(msg: impl Into<String>) -> Err {
     Err {
         ty: "decode_error",
@@ -142,11 +148,14 @@ fn parse_key_type(v: &Value) -> R<SignatureType> {
     }
 }
 
-fn key_type_str(t: SignatureType) -> &'static str {
+fn key_type_str(t: SignatureType) -> R<&'static str> {
+    // The pinned SDK has only these three variants; newer SDKs expose more.
+    #[allow(unreachable_patterns)]
     match t {
-        SignatureType::Secp256k1 => "secp256k1",
-        SignatureType::P256 => "p256",
-        SignatureType::WebAuthn => "webauthn",
+        SignatureType::Secp256k1 => Ok("secp256k1"),
+        SignatureType::P256 => Ok("p256"),
+        SignatureType::WebAuthn => Ok("webauthn"),
+        _ => Err(unsupported("unsupported key type")),
     }
 }
 
@@ -343,10 +352,10 @@ fn dec(n: impl ToString) -> Value {
     Value::String(n.to_string())
 }
 
-fn key_authorization_json(a: &KeyAuthorization) -> Value {
-    json!({
+fn key_authorization_json(a: &KeyAuthorization) -> R<Value> {
+    Ok(json!({
         "chainId": dec(a.chain_id),
-        "keyType": key_type_str(a.key_type),
+        "keyType": key_type_str(a.key_type)?,
         "keyId": hx(a.key_id),
         "expiry": a.expiry.map(|e| dec(e.get())),
         "limits": a.limits.as_ref().map(|ls| ls.iter().map(|l| json!({
@@ -364,7 +373,7 @@ fn key_authorization_json(a: &KeyAuthorization) -> Value {
         "witness": a.witness.map(hx),
         "isAdmin": a.is_admin,
         "account": a.account.map(hx),
-    })
+    }))
 }
 
 // ---------- ops ----------
@@ -481,9 +490,11 @@ fn op_tx_decode(input: &Value) -> R<Value> {
         ),
         None => None,
     };
+    #[allow(unreachable_patterns)] // Configurable accounts are absent from the pinned SDK.
     let signature_type = match signed.signature() {
         TempoSignature::Keychain(_) => "keychain",
-        TempoSignature::Primitive(p) => key_type_str(p.signature_type()),
+        TempoSignature::Primitive(p) => key_type_str(p.signature_type())?,
+        _ => return Err(unsupported("unsupported transaction signature type")),
     };
     let calls: Vec<Value> = tx
         .calls
@@ -520,7 +531,7 @@ fn op_tx_decode(input: &Value) -> R<Value> {
             "validBefore": tx.valid_before.map(|v| dec(v.get())),
             "validAfter": tx.valid_after.map(|v| dec(v.get())),
             "feeToken": tx.fee_token.map(hx),
-            "keyAuthorization": tx.key_authorization.as_ref().map(|k| key_authorization_json(&k.authorization)),
+            "keyAuthorization": tx.key_authorization.as_deref().map(key_authorization_json).transpose()?,
         },
         "signatureType": signature_type,
         "sender": hx(sender),
@@ -534,10 +545,12 @@ fn op_key_authorization_sign(input: &Value) -> R<Value> {
     let auth = parse_key_authorization(req(o, "authorization")?)?;
     let key = parse_signer(req(o, "privateKey")?, "privateKey")?;
     let signing_hash = auth.signature_hash();
-    let signed = sign_key_authorization(auth, &key)?;
+    let signature = PrimitiveSignature::Secp256k1(sign(&key, &signing_hash)?);
     // The SDK's own 65-byte encoding (PrimitiveSignature::to_bytes), the same bytes that appear
     // inside serialized. v is 27/28 (alloy Signature::as_bytes), as SPEC.md specifies.
-    let sig65 = signed.signature.to_bytes();
+    // Read the bytes before into_signed: tempo-primitives 1.18 makes the wrapped signature private.
+    let sig65 = signature.to_bytes();
+    let signed = auth.into_signed(signature);
     Ok(json!({
         "signingHash": hx(signing_hash),
         "signature": hx(&sig65),
@@ -573,10 +586,7 @@ fn handle(line: &str) -> Value {
             "tx.decode" => op_tx_decode(&input),
             "key_authorization.sign" => op_key_authorization_sign(&input),
             "signature.recover" => op_signature_recover(&input),
-            other => Err(Err {
-                ty: "unsupported",
-                msg: format!("unknown op {other}"),
-            }),
+            other => Err(unsupported(format!("unknown op {other}"))),
         }
     })();
     match res {
