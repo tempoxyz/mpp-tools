@@ -548,6 +548,7 @@ fn op_key_authorization_sign(input: &Value) -> R<Value> {
     let signature = PrimitiveSignature::Secp256k1(sign(&key, &signing_hash)?);
     // The SDK's own 65-byte encoding (PrimitiveSignature::to_bytes), the same bytes that appear
     // inside serialized. v is 27/28 (alloy Signature::as_bytes), as SPEC.md specifies.
+    // Read the bytes before into_signed: tempo-primitives 1.18 makes the wrapped signature private.
     let sig65 = signature.to_bytes();
     let signed = auth.into_signed(signature);
     Ok(json!({
