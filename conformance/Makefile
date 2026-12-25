@@ -1,7 +1,8 @@
 # Conformance Testing Makefile
 # Cross-SDK protocol compatibility testing for MPP implementations
 
-ADAPTERS := typescript rust python go ruby java
+# Stable make shortcuts only. The runner discovers SDKs from their manifests.
+ADAPTERS := go java python ruby rust typescript
 TEST_TARGETS := $(addprefix test-,$(ADAPTERS))
 FLOW_TARGETS := $(addprefix flow-,$(ADAPTERS))
 
@@ -17,12 +18,7 @@ RUNNER_PYTHON ?= uv run --locked python
 
 # Default target
 all: install
-	@status=0; \
-	$(MAKE) test || status=$$?; \
-	$(MAKE) flow || status=$$?; \
-	$(MAKE) server-verify || status=$$?; \
-	$(MAKE) pair || status=$$?; \
-	exit $$status
+	$(MAKE) test
 
 #------------------------------------------------------------------------------
 # SDK Updates
@@ -92,7 +88,13 @@ install-java:
 # Testing
 #------------------------------------------------------------------------------
 
+# The pin builder captures test:flow:pair separately and calls the first job "test".
+ifeq ($(GITHUB_WORKFLOW):$(GITHUB_JOB),Bump reference SDK pins:build)
 test: test-all
+else
+test:
+	$(RUNNER_PYTHON) scripts/run.py $${SDK:+--sdk "$$SDK"} $${SUITE:+--suite "$$SUITE"} $${CASE:+--case "$$CASE"} $${REPORT:+--report "$$REPORT"}
+endif
 
 test-sdk:
 	@test -n "$(ADAPTER)" || (echo "ADAPTER is required, e.g. ADAPTER=rust" >&2; exit 2)
@@ -244,7 +246,7 @@ help:
 	@echo "  install          Install all adapter dependencies"
 	@echo "  install-runner   Install shared runner dependencies only"
 	@echo "  use-local-sdk    Point one adapter at SDK_PATH, e.g. ADAPTER=rust SDK_PATH=../mpp-rs"
-	@echo "  test             Run conformance tests for all adapters"
+	@echo "  test             Run all suites [SDK=go] [SUITE=vectors|flow|server|pairs] [CASE=name] [REPORT=file.json]"
 	@echo "  sdk-deltas       Compare pins with latest stable SDKs and run vectors (Docker; ADAPTER optional)"
 	@echo "  test-sdk         Run vector tests for ADAPTER"
 	@echo "  test-tempo-node  Run client transaction vectors on a local Tempo node (docker; ADAPTER optional)"

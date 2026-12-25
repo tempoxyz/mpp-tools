@@ -239,6 +239,8 @@ def discover_adapters() -> dict[str, AdapterConfig]:
     for manifest_path in sorted(ADAPTERS_DIR.glob("*/adapter.json")):
         manifest = load_adapter_manifest(manifest_path)
         manifest_dir = manifest_path.parent
+        if manifest.name != manifest_dir.name:
+            raise ValueError(f"{manifest_path}: expected adapter name {manifest_dir.name}, got {manifest.name}")
         cwd = manifest_dir / (manifest.cwd if manifest.cwd is not None else ".")
         adapter = AdapterConfig(
             name=manifest.name,

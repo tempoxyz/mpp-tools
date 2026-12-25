@@ -76,7 +76,7 @@ if (!flowPath) {
   process.exit(1)
 }
 
-const flowFile = await import(pathToFileURL(flowPath).href, { assert: { type: 'json' } }).catch(
+const flowFile = await import(pathToFileURL(flowPath).href, { with: { type: 'json' } }).catch(
   (err) => {
     console.error('Failed to load flow cases:', err)
     process.exit(1)
@@ -249,8 +249,18 @@ function sendJsonRpc(res: http.ServerResponse, body: unknown): void {
   res.end(JSON.stringify(body))
 }
 
+// Client flows run sequentially. Count requests across both listeners, never header values.
+const observed = { requests: 0, authorized: 0 }
+
 const handler: http.RequestListener = async (req, res) => {
   const url = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`)
+  if (url.pathname === '/_observations') {
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
+    res.end(JSON.stringify(observed))
+    return
+  }
+  observed.requests++
+  if (req.headers.authorization !== undefined) observed.authorized++
   const flowCase = caseByPath.get(url.pathname)
 
   if (!flowCase) {
@@ -338,7 +348,10 @@ const handler: http.RequestListener = async (req, res) => {
     res.end(JSON.stringify({ ok: false, name: flowCase.name, authorization_observed: true }))
     return
   }
-  if (!req.headers.authorization) acceptPaymentByPath.set(url.pathname, req.headers['accept-payment'] ?? null)
+  if (!req.headers.authorization) {
+    const accept = req.headers['accept-payment']
+    acceptPaymentByPath.set(url.pathname, Array.isArray(accept) ? accept.join(', ') : accept ?? null)
+  }
   if (flowCase.concurrent_replay && req.headers.authorization) {
     const authorization = `${req.headers['x-flow-client'] ?? 'unknown'}:${req.headers.authorization}`
     if (seenAuthorization.has(authorization)) {

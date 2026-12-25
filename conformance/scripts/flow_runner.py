@@ -16,14 +16,15 @@ import time
 import urllib.error
 import urllib.request
 from collections.abc import Mapping
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from email.message import Message
 from pathlib import Path
+from threading import Barrier
 from typing import Literal, NotRequired, Required, TypedDict, cast, overload
 
 from ci_coverage import write_coverage
 from conformance_checks import make_check
-from deepdiff import DeepDiff
 from harness import (
     AdapterClient,
     AdapterConfig,
@@ -36,6 +37,7 @@ from harness import (
 )
 from models import AdapterResponse, FlowCase, FlowResult, JsonInput, JsonObject
 from pydantic import JsonValue, TypeAdapter
+from results import Result, compute_diff, verdict
 
 SCRIPT_DIR = Path(__file__).parent
 CONFORMANCE_DIR = SCRIPT_DIR.parent
@@ -147,7 +149,8 @@ def normalize_error_type(value: None) -> None: ...
 def normalize_error_type(value: str | None) -> str | None:
     if value is None:
         return None
-    return value.split(":", 1)[0].strip()
+    # The exception text after this category is specific to each SDK parser.
+    return "challenge_parse_error" if value.startswith("challenge_parse_error:") else value
 
 
 def normalize_result(entry: Mapping[str, object]) -> JsonObject:
@@ -157,19 +160,9 @@ def normalize_result(entry: Mapping[str, object]) -> JsonObject:
         # Golden outcomes are schema-checked and the runner builds its own, so error_type is a string or absent.
         error_type = outcome.get("error_type")
         outcome["error_type"] = normalize_error_type(error_type) if isinstance(error_type, str) else None
-        outcome.pop("content_type", None)
-    challenge = normalized.get("challenge")
-    if isinstance(challenge, dict):
-        challenge.pop("expires", None)
-    normalized.pop("problem_details", None)
+    # Dynamic IDs in Problem Details are already replaced by mask_nonce_bound_detail.
+    # Keep the wire status, type, detail and media type under comparison.
     return normalized
-
-
-def compute_diff(expected: JsonValue, actual: JsonValue) -> str:
-    diff = DeepDiff(expected, actual, ignore_order=True, verbose_level=2)
-    if not diff:
-        return ""
-    return json.dumps(diff, indent=2, default=str)
 
 
 @dataclass(frozen=True, slots=True)
@@ -440,6 +433,14 @@ def parse_json_body(body_bytes: bytes) -> JsonValue:
         return None
 
 
+def observations(base_url: str) -> tuple[int, int]:
+    """Read only counters from the local fixture server, independently of the client."""
+    direct = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    with direct.open(f"{base_url}/_observations", timeout=5) as response:
+        data = json.load(response)
+    return data["requests"], data["authorized"]
+
+
 def run_client_http_flow_case(
     client: AdapterClient,
     base_url: str,
@@ -618,6 +619,15 @@ def run_json_rpc_flow_case(base_url: str, flow_case: FlowCase) -> FlowResultReco
     }
 
 
+def flow_path(case: FlowCase) -> str:
+    """Separate actual payment clients from bare HTTP controls and fixture-owned behavior."""
+    if case.discovery or case.json_rpc or case.concurrent_replay or case.mode == "plain":
+        return "server-fixture"
+    if not case.client_flow and (case.no_payment or (case.force_status is not None and case.force_status != 402)):
+        return "server-fixture"
+    return "sdk-client" if case.client_flow else "harness-http"
+
+
 def run_flow_case(
     client: AdapterClient,
     base_url: str,
@@ -640,7 +650,18 @@ def run_flow_case(
     if flow_case.json_rpc:
         return run_json_rpc_flow_case(base_url, flow_case)
     if flow_case.client_flow:
-        return run_client_http_flow_case(client, base_url, flow_case, verbose)
+        if "http.payment_request" not in client.adapter.capabilities:
+            return skipped_flow(name, "http.payment_request")
+        before, auth_before = observations(base_url)
+        result = run_client_http_flow_case(client, base_url, flow_case, verbose)
+        after, auth_after = observations(base_url)
+        if after <= before:
+            raise ValueError("fixture server observed no request")
+        if (flow_case.expect_no_authorization or flow_case.mode == "plain") and auth_after != auth_before:
+            raise ValueError("fixture server observed unexpected authorization")
+        if flow_case.expect_payment_receipt and auth_after <= auth_before:
+            raise ValueError("fixture server observed no authorized request")
+        return result
     if verbose:
         print(f"[{client.adapter.name}] {name}: initial request {url}", file=sys.stderr)
 
@@ -703,26 +724,21 @@ def run_flow_case(
 
     if flow_case.concurrent_replay:
         retry_url = flow_case_url(base_url, flow_case, retry=True)
-        first_status, _first_headers, _first_body = perform_request(
-            retry_url,
-            flow_case,
-            retry_auth,
-            retry=True,
-            client_name=client.adapter.name,
-        )
-        second_status, _second_headers, _second_body = perform_request(
-            retry_url,
-            flow_case,
-            retry_auth,
-            retry=True,
-            client_name=client.adapter.name,
-        )
+        gate = Barrier(2, timeout=10)
+
+        def retry() -> int:
+            gate.wait()
+            return perform_request(retry_url, flow_case, retry_auth, retry=True, client_name=client.adapter.name)[0]
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            pending = [pool.submit(retry) for _ in range(2)]
+            statuses = sorted(future.result() for future in pending)
         return {
             "name": name,
-            "outcome": {"ok": True, "status": 200},
+            "outcome": {"ok": statuses == [200, 402], "status": statuses[0]},
             "challenge": challenge_payload,
             "credential": credential_payload,
-            "concurrent_statuses": sorted([first_status, second_status]),
+            "concurrent_statuses": statuses,
         }
 
     retry_url = flow_case_url(base_url, flow_case, retry=True)
@@ -809,7 +825,9 @@ def run_flow_case_safely(
         return flow_error(name, 0, f"case_error: {exc}")
 
 
-def run_adapter_flows(adapter: AdapterConfig, base_url: str, verbose: bool) -> list[FlowResultRecord]:
+def run_adapter_flows(
+    adapter: AdapterConfig, base_url: str, verbose: bool, scenario: str | None = None
+) -> list[FlowResultRecord]:
     build_error = build_adapter(adapter)
     if build_error:
         raise RuntimeError(build_error)
@@ -819,12 +837,16 @@ def run_adapter_flows(adapter: AdapterConfig, base_url: str, verbose: bool) -> l
     return [
         run_flow_case_safely(client, base_url, flow_case, cases_by_path, verbose)
         for flow_case in flow_cases
-        if not flow_case.server_only
+        if not flow_case.server_only and (not scenario or flow_case.name == scenario)
     ]
 
 
 def update_golden_results(adapters: dict[str, AdapterConfig], base_url: str, verbose: bool) -> list[FlowResultRecord]:
     results = run_adapter_flows(adapters["typescript"], base_url, verbose)
+    if not results or any(
+        r["outcome"].get("skipped") or (r["outcome"].get("error_type") or "").startswith("case_error:") for r in results
+    ):
+        raise RuntimeError("refusing to record an empty, skipped or crashed reference flow")
     write_flow_results(results, FLOW_RESULTS)
     return results
 
@@ -903,7 +925,7 @@ def compare_results(
 
 def selected_adapters(name: str, adapters: dict[str, AdapterConfig]) -> list[str]:
     if name == "all":
-        return [adapter_name for adapter_name in sorted(adapters) if adapter_name != "typescript"]
+        return sorted(adapters)
     return [name]
 
 
@@ -925,10 +947,11 @@ def output_json(results: list[RunResult], passed: int, failed: int, total: int) 
         json.dumps(
             {
                 "status": "pass" if failed == 0 else "fail",
-                "num_checks": total,
+                "num_checks": passed + failed,
+                "unsupported": [r.name for r in results if r.passed and r.skipped],
                 "passed": passed,
                 "failed": failed,
-                "checks": [result.to_check() for result in results],
+                "checks": [result.to_check() for result in results if not (result.skipped and result.passed)],
                 "errors": errors,
             },
             indent=2,
@@ -936,7 +959,7 @@ def output_json(results: list[RunResult], passed: int, failed: int, total: int) 
     )
 
 
-def main() -> int:
+def main(argv: list[str] | None = None, *, report: list[Result] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Run flow conformance tests")
     parser.add_argument("--adapter", default="all")
     parser.add_argument("--port", type=int, default=0, help="Use this port and the next, or 0 for automatic ports")
@@ -949,10 +972,15 @@ def main() -> int:
         default="text",
         help="Output format: text (default) or json",
     )
-    args = parser.parse_args()
+    parser.add_argument("--scenario", help="Run one exact case name")
+    args = parser.parse_args(argv)
 
     try:
-        load_flow_cases()
+        cases = load_flow_cases()
+        if args.scenario and (
+            args.update_golden or not any(c.name == args.scenario and not c.server_only for c in cases)
+        ):
+            parser.error("Select an existing runnable flow without --update-golden")
         adapters = discover_adapters()
     except Exception as exc:
         if args.output != "json":
@@ -989,7 +1017,10 @@ def main() -> int:
 
         log("Loading flow golden...", args.output)
         golden = load_golden_results()
+        if args.scenario:
+            golden = [g for g in golden if g.result.name == args.scenario]
 
+        paths = {c.name: flow_path(c) for c in cases}
         results: list[RunResult] = []
         for adapter_name in selected_adapters(args.adapter, adapters):
             adapter = adapters.get(adapter_name)
@@ -999,16 +1030,19 @@ def main() -> int:
             log(f"Running {adapter_name} flow...", args.output, end="", flush=True)
             try:
                 adapter_results = compare_results(
-                    golden, run_adapter_flows(adapter, base_url, args.verbose), adapter_name
+                    golden, run_adapter_flows(adapter, base_url, args.verbose, args.scenario), adapter_name
                 )
                 results.extend(adapter_results)
                 failed = sum(1 for result in adapter_results if not result.passed)
                 unsupported = sum(r.passed and r.skipped for r in adapter_results)
+                passed_paths = [paths.get(r.name) for r in adapter_results if r.passed and not r.skipped]
                 write_coverage(
                     "Flows",
                     {
                         adapter_name: {
-                            "Passed": len(adapter_results) - failed - unsupported,
+                            "SDK client": passed_paths.count("sdk-client"),
+                            "Harness HTTP": passed_paths.count("harness-http"),
+                            "Fixture only": passed_paths.count("server-fixture"),
                             "Failed": failed,
                             "Unsupported": unsupported,
                         }
@@ -1022,8 +1056,24 @@ def main() -> int:
                 record_adapter_failure(results, adapter_name, exc)
 
         guard_no_results(results, args.adapter)
+        if report is not None:
+            for result in results:
+                report.append(
+                    Result(
+                        "flow",
+                        result.adapter,
+                        result.name,
+                        verdict(
+                            result.passed,
+                            infrastructure=result.name not in paths,
+                            unsupported=result.skipped,
+                            harness=paths.get(result.name) == "server-fixture",
+                        ),
+                        paths.get(result.name, "runner"),
+                    )
+                )
 
-        passed = sum(1 for r in results if r.passed)
+        passed = sum(1 for r in results if r.passed and not r.skipped)
         failed = sum(1 for r in results if not r.passed)
         total = len(results)
 
@@ -1034,7 +1084,7 @@ def main() -> int:
         print("")
         print("-" * 60)
         if failed > 0:
-            print(f"FAILED: {passed} passed, {failed} failed, {total} total")
+            print(f"FAILED: {passed} passed, {failed} failed, {total - passed - failed} unsupported, {total} total")
             print("")
             print("Failures:")
             print("")
@@ -1050,7 +1100,7 @@ def main() -> int:
                 print("")
             return 1
 
-        print(f"PASSED: {passed} passed, {total} total")
+        print(f"PASSED: {passed} passed, {total - passed - failed} unsupported, {total} total")
         return 0
     finally:
         stop_server(server)

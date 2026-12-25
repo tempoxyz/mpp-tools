@@ -35,13 +35,14 @@ VECTOR_TITLE = "Vectors · skips and unsupported count scenarios, not checks"
 
 
 def vector_counts(
-    passed: int, failed: int, infra: int, version: int, node: int, unsupported: int
+    passed: int, failed: int, infra: int, version: int, node: int, unsupported: int, helpers: int = 0
 ) -> dict[str, int] | None:
     """Infrastructure failures are not failed assertions."""
     if min(passed, failed - infra, infra, version, node, unsupported) < 0:
         return None
     return {
         "Passed checks": passed,
+        **({"Harness only": helpers} if helpers else {}),
         "Failed checks": failed - infra,
         "Setup errors": infra,
         "Version skips": version,

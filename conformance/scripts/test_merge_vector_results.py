@@ -62,6 +62,14 @@ class MergeVectorResultsTest(unittest.TestCase):
         self.assertEqual(merged["num_checks"], 12)
         self.assertEqual(merged["failed"], 0)
 
+    def test_harness_checks_are_not_sdk_passes(self) -> None:
+        merged = self.merge(
+            "go", {"go": {"status": "pass", "num_checks": 3, "passed": 2, "harness_passed": 1, "failed": 0}}
+        )
+        self.assertEqual(merged["passed"], 2)
+        self.assertEqual(merged["harness_passed"], 1)
+        self.assertEqual(merged["num_checks"], 3)
+
     def test_capability_skips_are_merged(self) -> None:
         skip = {"adapter": "go", "vector": "tempo-proof", "operation": "tempo.proof.typed_data", "scenarios": 3}
         merged = self.merge(

@@ -3176,13 +3176,11 @@ name = "mpp-conformance-adapter"
 version = "0.1.0"
 dependencies = [
  "axum",
- "hmac 0.13.0",
  "http",
  "mpp",
  "reqwest",
  "serde",
  "serde_json",
- "sha2 0.11.3",
  "tokio",
 ]
 

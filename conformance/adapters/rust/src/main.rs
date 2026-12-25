@@ -1,4 +1,3 @@
-use hmac::{Hmac, KeyInit, Mac};
 use mpp::client::{send_with_exchange, Exchange, FlowError, HttpError, PaymentProvider};
 use mpp::protocol::core::{
     base64url_decode, base64url_encode, format_authorization, format_receipt,
@@ -8,7 +7,6 @@ use mpp::protocol::core::{
 use mpp::MppError;
 use serde::{de::DeserializeOwned, Serialize};
 use serde_json::{json, Value};
-use sha2::Sha256;
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
 use std::process::{Command, Stdio};
@@ -2431,7 +2429,6 @@ struct ChallengeIdParams<'a> {
 
 fn generate_conformance_challenge_id(params: ChallengeIdParams<'_>) -> Result<String, String> {
     const MINIMUM_SECRET_KEY_BYTES: usize = 32;
-    type HmacSha256 = Hmac<Sha256>;
 
     if params.secret_key.len() < MINIMUM_SECRET_KEY_BYTES {
         return Err(format!(
@@ -2440,30 +2437,28 @@ fn generate_conformance_challenge_id(params: ChallengeIdParams<'_>) -> Result<St
         ));
     }
 
+    // The binding helper alone silently drops unrecognized names. Use the
+    // SDK's header parser before computing the ID, preserving the implicit default.
+    let header = if mpp::protocol::core::is_default_credential_header(params.header) {
+        None
+    } else {
+        mpp::protocol::core::parse_advertised_credential_header(params.header)
+            .map_err(|e| e.to_string())?
+    };
     // The SDK's JCS (RFC 8785) encoding, which mppx's challenge id binds.
     let request_b64 = Base64UrlJson::from_value(params.request)
         .map_err(|e| e.to_string())?
         .raw()
         .to_string();
-    let mut hmac_input = vec![
+    Ok(mpp::compute_challenge_id_with_header(
+        params.secret_key,
         params.realm,
         params.method,
         params.intent,
         &request_b64,
-        params.expires.unwrap_or(""),
-        params.digest.unwrap_or(""),
-    ];
-    if let Some(header) = params
-        .header
-        .filter(|header| !header.eq_ignore_ascii_case("Authorization"))
-    {
-        hmac_input.push(header);
-    }
-    hmac_input.push(params.opaque.unwrap_or(""));
-    let hmac_input = hmac_input.join("|");
-
-    let mut mac = HmacSha256::new_from_slice(params.secret_key.as_bytes())
-        .expect("HMAC can take key of any size");
-    mac.update(hmac_input.as_bytes());
-    Ok(base64url_encode(&mac.finalize().into_bytes()))
+        params.expires,
+        params.digest,
+        params.opaque,
+        header.as_deref(),
+    ))
 }

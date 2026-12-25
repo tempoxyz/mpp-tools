@@ -148,7 +148,7 @@ function base64UrlDecode(value: string): string {
 	return new TextDecoder('utf-8', { fatal: true }).decode(Buffer.from(value, 'base64url'))
 }
 
-function generateConformanceChallengeId(params: {
+type IdInput = {
 	secretKey: string
 	realm?: string
 	method?: string
@@ -158,10 +158,33 @@ function generateConformanceChallengeId(params: {
 	digest?: string
 	header?: string
 	opaque?: string
-}): string {
+}
+
+function generateConformanceChallengeId(params: IdInput): string {
 	if (Buffer.byteLength(params.secretKey, 'utf8') < minimumSecretKeyBytes)
 		throw new Error(`secretKey must be at least ${minimumSecretKeyBytes} bytes`)
 
+	const issued = Challenge.from({
+		...params,
+		realm: params.realm ?? '',
+		method: params.method ?? '',
+		intent: params.intent ?? '',
+		request: params.request ?? {},
+	})
+	if (!issued.header || issued.header === params.header) return issued.id
+
+	// The issuer canonicalizes its configured header. A received challenge binds
+	// the original spelling. mppx exposes verification, not issuance, for that case.
+	const id = expectedChallengeId(params)
+	if (!Challenge.verify({ ...issued, header: params.header, id }, { secretKey: params.secretKey }))
+		throw new Error('SDK rejected the received challenge binding')
+	if (Challenge.verify({ ...issued, header: params.header }, { secretKey: params.secretKey }))
+		throw new Error('SDK accepted the issuer ID after changing the received header')
+	return id
+}
+
+// Independent fixture candidate for verification, not a substitute for SDK issuance.
+function expectedChallengeId(params: IdInput): string {
 	const requestJson = stableStringify(params.request ?? {})
 	const requestB64 = base64UrlEncode(requestJson)
 	const payload = [
@@ -2378,7 +2401,7 @@ async function mcpSequence({ method }: { method: string }): Promise<AdapterRespo
 		const challenge = data?.challenges[0]
 		if (!challenge?.id || !data) throw new Error('Missing challenge')
 		if (!challenge.expires || !(Date.parse(challenge.expires) > Date.now()) ||
-			challenge.id !== generateConformanceChallengeId({ ...challenge, secretKey }))
+			challenge.id !== expectedChallengeId({ ...challenge, secretKey }))
 			throw new Error('Unexpected MCP challenge binding')
 		if (!approved) {
 			// A valid proof must not reach the verifier under modified terms.
@@ -2694,7 +2717,7 @@ async function mcpRace({ method }: { method: string }): Promise<AdapterResponse>
 	const wire = JSON.parse(JSON.stringify(start.challenge)) as typeof start.challenge
 	const challenge = wire.error?.data?.challenges[0]
 	if (!challenge?.id || keys.size) throw new Error('Unexpected initial payment')
-	if (generateConformanceChallengeId({ ...challenge, secretKey }) !== challenge.id)
+	if (expectedChallengeId({ ...challenge, secretKey }) !== challenge.id)
 		throw new Error('Unexpected challenge binding')
 	const refuse = async (id: number, offered: typeof challenge) => {
 		const credential = { challenge: offered, payload: { spt: 'spt_test' } }

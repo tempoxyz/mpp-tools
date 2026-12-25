@@ -30,6 +30,7 @@ class MergedVectorResults(TypedDict):
     status: Literal["pass", "fail"]
     num_checks: int
     passed: int
+    harness_passed: int
     failed: int
     skipped: int
     capability_skipped: int
@@ -88,6 +89,7 @@ def main() -> int:
         "status": "pass",
         "num_checks": 0,
         "passed": 0,
+        "harness_passed": 0,
         "failed": 0,
         "skipped": 0,
         "capability_skipped": 0,
@@ -120,7 +122,8 @@ def main() -> int:
             if not isinstance(result, dict):
                 raise ValueError("results payload is not a JSON object")
             # Read here so a malformed count is a runner failure, not a crash below.
-            int(result.get("passed", 0))
+            passed = int(result.get("passed", 0))
+            helpers = int(result.get("harness_passed", 0))
             adapter_failed = int(result.get("failed", 0))
             adapter_checks = int(result.get("num_checks", 0))
             adapter_status = result.get("status")
@@ -129,7 +132,8 @@ def main() -> int:
             record_runner_failure(adapter, stderr or f"Could not read {result_path}: {exc}")
             continue
 
-        merged["passed"] += int(result.get("passed", 0))
+        merged["passed"] += passed
+        merged["harness_passed"] += helpers
         merged["failed"] += int(result.get("failed", 0))
         merged["skipped"] += int(result.get("skipped", 0))
         merged["capability_skipped"] += int(result.get("capability_skipped", 0))
@@ -139,10 +143,9 @@ def main() -> int:
         merged["num_checks"] += int(result.get("num_checks", 0))
         errors.extend(result.get("errors", []))
 
-        passed = int(result.get("passed", 0))
         if (
             adapter_checks > 0
-            and passed + adapter_failed == adapter_checks
+            and passed + helpers + adapter_failed == adapter_checks
             and (adapter_failed or adapter_status == "pass")
         ):
             infra = sum(bool(e.get("infrastructure")) for e in result.get("errors", []) if isinstance(e, dict))
@@ -153,6 +156,7 @@ def main() -> int:
                 int(result.get("skipped", 0)),
                 int(result.get("node_skipped", 0)),
                 int(result.get("capability_skipped", 0)),
+                helpers,
             )
 
         # A readable artifact can still be vacuous or self-inconsistent; do not

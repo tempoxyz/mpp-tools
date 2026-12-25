@@ -33,7 +33,6 @@ from typing import Literal, NotRequired, TypedDict, cast
 
 from ci_coverage import VECTOR_TITLE, vector_counts, write_coverage
 from conformance_checks import ConformanceCheck, make_check
-from deepdiff import DeepDiff
 from harness import (
     AdapterClient,
     AdapterConfig,
@@ -58,22 +57,12 @@ from models import (
     VectorTests,
 )
 from pydantic import JsonValue
+from results import Result, compute_diff, verdict
 from sdk_version import installed_version
 from tempo_node import NODE_OPERATIONS, NodeError, SharedNode, node_requested, normalize_credential
 from version_constraints import matches_constraint
 
 SCRIPT_DIR = Path(__file__).parent
-
-
-class DiffType(StrEnum):
-    """Enum for DeepDiff dictionary keys."""
-
-    VALUES_CHANGED = "values_changed"
-    DICTIONARY_ITEM_ADDED = "dictionary_item_added"
-    DICTIONARY_ITEM_REMOVED = "dictionary_item_removed"
-    TYPE_CHANGES = "type_changes"
-    ITERABLE_ITEM_ADDED = "iterable_item_added"
-    ITERABLE_ITEM_REMOVED = "iterable_item_removed"
 
 
 class TestType(StrEnum):
@@ -190,51 +179,6 @@ type ResponseView = Mapping[str, object]
 """A response read by key: an adapter's, or one a vector expects (vector files leave expected open)."""
 
 
-def compute_diff(expected: object, actual: object) -> str:
-    """Compute a human-readable diff between expected and actual values."""
-    diff = DeepDiff(expected, actual, ignore_order=True, verbose_level=2)
-    if not diff:
-        return ""
-    lines = []
-    if DiffType.VALUES_CHANGED in diff:
-        for path, change in diff[DiffType.VALUES_CHANGED].items():
-            lines.append(f"  {path}: {change['old_value']!r} → {change['new_value']!r}")
-    if DiffType.DICTIONARY_ITEM_ADDED in diff:
-        for path in diff[DiffType.DICTIONARY_ITEM_ADDED]:
-            value = diff[DiffType.DICTIONARY_ITEM_ADDED][path]
-            lines.append(f"  + {path}: {value!r}")
-    if DiffType.DICTIONARY_ITEM_REMOVED in diff:
-        for path in diff[DiffType.DICTIONARY_ITEM_REMOVED]:
-            value = diff[DiffType.DICTIONARY_ITEM_REMOVED][path]
-            lines.append(f"  - {path}: {value!r}")
-    if DiffType.TYPE_CHANGES in diff:
-        for path, change in diff[DiffType.TYPE_CHANGES].items():
-            lines.append(f"  {path}: type {change['old_type'].__name__} → {change['new_type'].__name__}")
-            lines.append(f"    {change['old_value']!r} → {change['new_value']!r}")
-    if DiffType.ITERABLE_ITEM_ADDED in diff:
-        for path in diff[DiffType.ITERABLE_ITEM_ADDED]:
-            lines.append(f"  + {path}: {diff[DiffType.ITERABLE_ITEM_ADDED][path]!r}")
-    if DiffType.ITERABLE_ITEM_REMOVED in diff:
-        for path in diff[DiffType.ITERABLE_ITEM_REMOVED]:
-            lines.append(f"  - {path}: {diff[DiffType.ITERABLE_ITEM_REMOVED][path]!r}")
-    return "\n".join(lines)
-
-
-def format_mismatch_error(expected: object, actual: object, label: str = "result") -> str:
-    """Format a mismatch error with both full shapes and diff."""
-    diff_str = compute_diff(expected, actual)
-    error_parts = [
-        f"{label} mismatch:",
-        f"  expected: {json.dumps(expected, sort_keys=True, indent=2)}",
-        f"  actual:   {json.dumps(actual, sort_keys=True, indent=2)}",
-    ]
-    if diff_str:
-        error_parts.append("  diff:")
-        for line in diff_str.split("\n"):
-            error_parts.append(f"  {line}")
-    return "\n".join(error_parts)
-
-
 CONFORMANCE_DIR = SCRIPT_DIR.parent
 VECTORS_DIR = CONFORMANCE_DIR / "vectors"
 
@@ -265,6 +209,7 @@ class CheckDetails(TypedDict):
     vector: str
     testType: str
     scenario: str
+    evidence: NotRequired[str]
     tags: NotRequired[list[str]]
     expected: NotRequired[object]
     actual: NotRequired[object]
@@ -288,6 +233,7 @@ class VectorReport(TypedDict):
 
     status: Literal["pass", "fail"]
     num_checks: int
+    harness_passed: NotRequired[int]
     passed: int
     failed: int
     skipped: int
@@ -330,6 +276,7 @@ class TestResult:
     error: str | None = None
     # A local Tempo node failure says nothing about the SDK under test.
     node_unavailable: bool = False
+    harness_only: bool = False
 
     def to_check(self) -> ConformanceCheck:
         details: CheckDetails = {
@@ -338,6 +285,8 @@ class TestResult:
             "testType": self.test_type.value,
             "scenario": self.test_name,
         }
+        if self.harness_only:
+            details["evidence"] = "harness"
         if self.tags:
             details["tags"] = self.tags
         if not self.passed:
@@ -372,6 +321,8 @@ class VectorRunner:
         jobs: int | None = None,
         tempo_node: bool | None = None,
     ):
+        self.scenario: str | None = None
+        self.omitted: list[Result] = []
         self.verbose = verbose
         self.output_format = output_format
         self.jobs = max(1, jobs if jobs is not None else (os.cpu_count() or 1))
@@ -477,6 +428,7 @@ class VectorRunner:
         tags: list[str] | None = None,
         spec_ref: str | None = None,
         node_unavailable: bool = False,
+        harness_only: bool = False,
     ) -> None:
         target: list[TestResult] = getattr(self._local, "results", self.results)
         target.append(
@@ -490,6 +442,7 @@ class VectorRunner:
                 tags=tags,
                 spec_ref=spec_ref,
                 node_unavailable=node_unavailable,
+                harness_only=harness_only,
                 expected=expected,
                 actual=actual,
                 error=error,
@@ -505,7 +458,7 @@ class VectorRunner:
     def compare_adapter_response(self, expected: ResponseView, actual: ResponseView) -> tuple[bool, str | None]:
         expected_ok = expected.get("ok")
         actual_ok = actual.get("ok")
-        if expected_ok != actual_ok:
+        if expected_ok is not actual_ok:
             return False, f"ok mismatch: expected {expected_ok}, got {actual_ok}"
 
         if expected_ok is False:
@@ -527,8 +480,8 @@ class VectorRunner:
 
         expected_value = expected.get("value")
         actual_value = actual.get("value")
-        if expected_value != actual_value:
-            return False, format_mismatch_error(expected_value, actual_value, "value")
+        if diff := compute_diff(expected_value, actual_value):
+            return False, f"value mismatch:\n{diff}"
         return True, None
 
     def normalize_credential_result(self, result: object) -> object:
@@ -572,21 +525,25 @@ class VectorRunner:
         parse_command: str | None,
         *,
         exact: bool,
+        fixture: JsonValue = None,
     ) -> tuple[bool, str | None]:
-        """Compare exact bytes or parse both headers with the same SDK."""
+        """Compare exact bytes or check the emitted header against the independent fixture object."""
         if exact or not parse_command or format_command == "base64url.encode" or not actual["ok"]:
             return self.compare_adapter_response(expected, actual)
         if not expected["ok"]:
             # Format checks that expect an error compare responses directly; this
             # keeps the KeyError reading a failure's value raised.
             raise KeyError("value")
-        left, _ = self.run_operation_timed(adapter, parse_command, expected["value"])
-        right, _ = self.run_operation_timed(adapter, parse_command, actual["value"])
-        if not left["ok"]:
-            return False, f"semantic expected parse failed: {left['error']}"
-        if not right["ok"]:
-            return False, f"semantic actual parse failed: {right['error']}"
-        return self.compare_parse_results_semantic(left, right, parse_command)
+        reference, _ = self.run_operation_timed(adapter, parse_command, expected["value"])
+        if not reference["ok"]:
+            return False, f"semantic expected parse failed: {reference['error']}"
+        matches, reason = self.compare_parse_results_semantic({"ok": True, "value": fixture}, reference, parse_command)
+        if not matches:
+            return False, reason
+        parsed, _ = self.run_operation_timed(adapter, parse_command, actual["value"])
+        if not parsed["ok"]:
+            return False, f"semantic actual parse failed: {parsed['error']}"
+        return self.compare_parse_results_semantic({"ok": True, "value": fixture}, parsed, parse_command)
 
     def run_vector_file(self, adapter: AdapterConfig, vector_path: Path, tag_filter: str | None = None) -> None:
         """Run all tests from a single vector file (v2 scenario format)."""
@@ -616,6 +573,8 @@ class VectorRunner:
         runnable: list[VectorScenario] = []
         for scenario in vectors.scenarios:
             name = scenario.name
+            if self.scenario and name != self.scenario:
+                continue
             scenario_adapters = scenario.adapters
             if scenario_adapters and adapter.name not in scenario_adapters:
                 continue
@@ -625,6 +584,7 @@ class VectorRunner:
 
             applies, reason = self.scenario_version_applies(scenario, adapter)
             if not applies:
+                self.omitted.append(Result("vectors", adapter.name, name, "skip", vector_name, "version"))
                 self.version_skips += 1
                 if self.verbose:
                     self.log(f"  {vector_name}::{name} SKIPPED ({reason})")
@@ -636,6 +596,10 @@ class VectorRunner:
             # Scenarios already excluded by adapter, tag or SDK-version filters
             # are not capability skips; only count the ones that would run.
             if runnable:
+                self.omitted.extend(
+                    Result("vectors", adapter.name, item.name, "unsupported", vector_name, "capability")
+                    for item in runnable
+                )
                 self.capability_skips.append(
                     {
                         "adapter": adapter.name,
@@ -651,6 +615,9 @@ class VectorRunner:
 
         if operation in NODE_OPERATIONS and not self.tempo_node:
             if runnable:
+                self.omitted.extend(
+                    Result("vectors", adapter.name, item.name, "skip", vector_name, "node") for item in runnable
+                )
                 self.node_skips.append(
                     {
                         "adapter": adapter.name,
@@ -854,12 +821,32 @@ class VectorRunner:
                     op,
                     parse_cmd,
                     exact=test == "exact",
+                    fixture=scenario.object,
                 )
             if passed:
                 passed, error = self.compare_duration(duration_limit_ms, elapsed_ms)
             self._record_result(
                 vector_file=vector_name,
                 test_type=kind,
+                # The adapters enforce the secret-length precondition themselves.
+                # Java has no public ID generator for a custom credential header.
+                # TypeScript verifies a fixture ID for received header variants;
+                # it cannot issue that spelling. Do not credit that as generation.
+                harness_only=op == "challenge.id"
+                and (
+                    (negative and "secret-key" in tags)
+                    or (
+                        adapter.name == "typescript"
+                        and isinstance(value, dict)
+                        and str(value.get("header", "")).lower() == "payment-authorization"
+                        and value.get("header") != "Payment-Authorization"
+                    )
+                    or (
+                        adapter.name == "java"
+                        and isinstance(value, dict)
+                        and str(value.get("header", "Authorization")).lower() != "authorization"
+                    )
+                ),
                 test_name=name,
                 adapter=adapter.name,
                 passed=passed,
@@ -933,6 +920,18 @@ class VectorRunner:
         all_vectors = discover_vector_files()
         if vector_names is None:
             vector_names = sorted(all_vectors.keys())
+        if self.scenario:
+            matches = [
+                (name, scenario)
+                for name in vector_names
+                if name in all_vectors
+                for scenario in load_vector_file(all_vectors[name]).scenarios
+                if scenario.name == self.scenario
+            ]
+            vector_names = sorted({name for name, _ in matches})
+            adapter_names = [
+                sdk for sdk in adapter_names if any(not case.adapters or sdk in case.adapters for _, case in matches)
+            ]
 
         self.log("=" * 60)
         self.log("MPP Conformance Test Runner")
@@ -1023,7 +1022,8 @@ class VectorRunner:
             )
 
         # Compute summary
-        passed = sum(1 for r in self.results if r.passed)
+        helper_passes = sum(r.harness_only and r.passed for r in self.results)
+        passed = sum(r.passed for r in self.results) - helper_passes
         failed = sum(1 for r in self.results if not r.passed)
         total = len(self.results)
         if len(adapter_names) == 1:
@@ -1038,18 +1038,19 @@ class VectorRunner:
                         self.version_skips,
                         sum(skip["scenarios"] for skip in self.node_skips),
                         self.capability_skipped,
+                        helper_passes,
                     )
                 },
             )
 
         if self.output_format == "json":
-            self._output_json(passed, failed, total)
+            self._output_json(passed, failed, total, helper_passes)
         else:
-            self._output_text(passed, failed, total)
+            self._output_text(passed, failed, total, helper_passes)
 
         return failed == 0
 
-    def _output_json(self, passed: int, failed: int, total: int) -> None:
+    def _output_json(self, passed: int, failed: int, total: int, helpers: int = 0) -> None:
         """Output results in JSON format."""
         errors: list[VectorError] = []
         for r in self.results:
@@ -1071,6 +1072,7 @@ class VectorRunner:
             "status": "pass" if failed == 0 else "fail",
             "num_checks": total,
             "passed": passed,
+            "harness_passed": helpers,
             "failed": failed,
             "skipped": self.version_skips,
             "capability_skipped": self.capability_skipped,
@@ -1082,13 +1084,14 @@ class VectorRunner:
         }
         print(json.dumps(output, indent=2))
 
-    def _output_text(self, passed: int, failed: int, total: int) -> None:
+    def _output_text(self, passed: int, failed: int, total: int, helpers: int = 0) -> None:
         """Output results in text format."""
         self.log("")
         self.log("-" * 60)
 
+        extra = f", {helpers} harness only" if helpers else ""
         if failed > 0:
-            self.log(f"FAILED: {passed} passed, {failed} failed, {total} total")
+            self.log(f"FAILED: {passed} passed{extra}, {failed} failed, {total} total")
             self.log("")
             self.log("Failures:")
             self.log("")
@@ -1102,7 +1105,7 @@ class VectorRunner:
                             self.log(f"       {line}")
                     self.log("")
         else:
-            self.log(f"PASSED: {passed} passed, {total} total")
+            self.log(f"PASSED: {passed} passed{extra}, {total} total")
 
         if self.capability_skips:
             self.log("")
@@ -1122,7 +1125,7 @@ class VectorRunner:
                 self.log(f"  {skip['adapter']}::{skip['vector']} ({skip['scenarios']} scenario(s))")
 
 
-def main():
+def main(argv: list[str] | None = None, *, report: list[Result] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Run conformance tests for MPP tooling")
     parser.add_argument(
         "--adapter",
@@ -1168,18 +1171,33 @@ def main():
         type=str,
         help="Run only scenarios with the specified tag",
     )
-    args = parser.parse_args()
+    parser.add_argument("--scenario", help="Run one exact case name")
+    args = parser.parse_args(argv)
 
     adapter_names = args.adapters if args.adapters else None
     vector_names = [args.vector] if args.vector else None
 
     runner = VectorRunner(verbose=args.verbose, output_format=args.output, jobs=args.jobs, tempo_node=args.tempo_node)
+    runner.scenario = args.scenario
     try:
         success = runner.run(adapter_names=adapter_names, vector_names=vector_names, tag_filter=args.tag)
     finally:
         runner.stop_tempo_node()
-    sys.exit(0 if success else 1)
+    if report is not None:
+        report.extend(runner.omitted)
+        for check in runner.results:
+            infra = check.test_type == TestType.BUILD or check.node_unavailable
+            report.append(
+                Result(
+                    "vectors",
+                    check.adapter,
+                    check.test_name,
+                    verdict(check.passed, infrastructure=infra, harness=check.harness_only),
+                    f"{check.vector_file}/{check.test_type.value}",
+                )
+            )
+    return 0 if success else 1
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
