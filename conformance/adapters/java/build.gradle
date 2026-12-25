@@ -21,7 +21,7 @@ repositories {
 
 dependencies {
     implementation 'com.stripe:mpp-java:0.1.9'
-    implementation 'com.fasterxml.jackson.core:jackson-databind:2.23.0'
+    implementation 'com.fasterxml.jackson.core:jackson-databind:2.23.1'
 
     constraints {
         implementation 'org.bouncycastle:bcprov-jdk18on:1.87'
