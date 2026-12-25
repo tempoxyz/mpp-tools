@@ -11,6 +11,8 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Literal, TypedDict
 
+from ci_coverage import VECTOR_TITLE, vector_counts, write_coverage
+
 
 class RunnerFailure(TypedDict):
     """An error entry for an artifact that is missing, unreadable or vacuous."""
@@ -109,6 +111,7 @@ def main() -> int:
         errors.append(failure)
 
     adapter_names = adapters(args.adapters)
+    coverage: dict[str, dict[str, int] | None] = dict.fromkeys(adapter_names)
     for adapter in adapter_names:
         result_path = args.result_dir / f"results-{adapter}.json"
         stderr_path = args.result_dir / f"stderr-{adapter}.log"
@@ -136,6 +139,22 @@ def main() -> int:
         merged["num_checks"] += int(result.get("num_checks", 0))
         errors.extend(result.get("errors", []))
 
+        passed = int(result.get("passed", 0))
+        if (
+            adapter_checks > 0
+            and passed + adapter_failed == adapter_checks
+            and (adapter_failed or adapter_status == "pass")
+        ):
+            infra = sum(bool(e.get("infrastructure")) for e in result.get("errors", []) if isinstance(e, dict))
+            coverage[adapter] = vector_counts(
+                passed,
+                adapter_failed,
+                infra,
+                int(result.get("skipped", 0)),
+                int(result.get("node_skipped", 0)),
+                int(result.get("capability_skipped", 0)),
+            )
+
         # A readable artifact can still be vacuous or self-inconsistent; do not
         # let it merge into an overall pass without contributing real checks.
         if adapter_checks == 0:
@@ -146,6 +165,7 @@ def main() -> int:
                 f"{result_path} reported status {adapter_status!r} but no failing checks",
             )
 
+    write_coverage(VECTOR_TITLE, coverage)
     if not adapter_names:
         record_runner_failure("runner", "No adapters were provided to merge")
 

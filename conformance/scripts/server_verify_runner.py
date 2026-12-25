@@ -10,6 +10,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+from ci_coverage import write_coverage
 from harness import (
     AdapterClient,
     AdapterConfig,
@@ -172,6 +173,11 @@ def main() -> int:
         results.append(RunResult(adapter=args.adapter, name="adapter-selection", passed=False, error=str(exc)))
         adapter_names = []
 
+    coverage: dict[str, dict[str, int] | None] = dict.fromkeys(adapter_names)
+    if args.adapter == "all":
+        for name, config in adapters.items():
+            if "server.verify" not in config.capabilities:
+                coverage[name] = {"Unsupported": len(cases)}
     for adapter_name in adapter_names:
         adapter = adapters.get(adapter_name)
         if adapter is None:
@@ -182,6 +188,11 @@ def main() -> int:
             adapter_results, skips = run_adapter(adapter, cases)
             results.extend(adapter_results)
             failed = sum(1 for result in adapter_results if not result.passed)
+            coverage[adapter_name] = {
+                "Passed": len(adapter_results) - failed,
+                "Failed": failed,
+                "Version skips": len(skips),
+            }
             print(" ok" if failed == 0 else " failed", end="")
             print(f" ({len(skips)} skipped by sdkVersions)" if skips else "")
             for skip in skips:
@@ -190,6 +201,7 @@ def main() -> int:
             print(" failed")
             results.append(RunResult(adapter=adapter_name, name="adapter-run", passed=False, error=str(exc)))
 
+    write_coverage("Server verification", coverage)
     guard_no_results(results, args.adapter)
 
     passed = sum(1 for result in results if result.passed)

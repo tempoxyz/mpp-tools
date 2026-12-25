@@ -124,6 +124,7 @@ class CompareResultsCapabilitySkipTests(unittest.TestCase):
 
         self.assertEqual(len(results), 1)
         self.assertTrue(results[0].passed)
+        self.assertTrue(results[0].skipped)
 
     def test_skipping_another_required_capability_still_fails(self) -> None:
         golden = golden_results({"name": "required_case", "outcome": {"ok": True, "status": 200}})
@@ -163,6 +164,7 @@ class CompareResultsCapabilitySkipTests(unittest.TestCase):
 
         self.assertEqual(len(results), 1)
         self.assertTrue(results[0].passed)
+        self.assertTrue(results[0].skipped)
 
 
 def opaque(meta: dict[str, str]) -> str:
