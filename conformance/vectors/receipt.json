@@ -275,7 +275,7 @@
       "requirements": ["req-core-043"],
       "description": "Rejects a receipt whose status is not \"success\"",
       "tags": ["error", "invalid-value"],
-      "sdkVersions": { "java": ">0.1.7" },
+      "sdkVersions": { "java": ">0.1.9" },
       "wire": "eyJzdGF0dXMiOiJmYWlsZWQiLCJtZXRob2QiOiJ0ZW1wbyIsInRpbWVzdGFtcCI6IjIwMjYtMDEtMjlUMTI6MDA6MDBaIiwicmVmZXJlbmNlIjoiMHhhYmMifQ",
       "tests": {
         "parse": {
@@ -289,7 +289,7 @@
       "requirements": ["req-core-043"],
       "description": "Refuses to format a receipt whose status is not \"success\"",
       "tags": ["error", "invalid-value"],
-      "sdkVersions": { "python": ">0.27.1", "go": ">0.11.0", "java": ">0.1.7", "ruby": ">0.1.12" },
+      "sdkVersions": { "python": ">0.27.1", "go": ">0.11.0", "java": ">0.1.9", "ruby": ">0.1.13" },
       "object": {
         "status": "failed",
         "method": "tempo",

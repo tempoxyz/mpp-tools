@@ -78,7 +78,7 @@
       ],
       "sdkVersions": {
         "go": ">0.12.2",
-        "ruby": ">0.1.12"
+        "ruby": ">0.1.13"
       },
       "input": {
         "challenge": {
@@ -142,7 +142,7 @@
         "push"
       ],
       "sdkVersions": {
-        "ruby": ">0.1.12"
+        "ruby": ">0.1.13"
       },
       "input": {
         "challenge": {
@@ -201,7 +201,7 @@
         "memo"
       ],
       "sdkVersions": {
-        "ruby": ">0.1.12"
+        "ruby": ">0.1.13"
       },
       "input": {
         "challenge": {
@@ -321,7 +321,7 @@
       "sdkVersions": {
         "python": ">0.28.0",
         "rust": ">0.22.0",
-        "ruby": ">0.1.12"
+        "ruby": ">0.1.13"
       },
       "input": {
         "challenge": {
@@ -384,7 +384,7 @@
       "sdkVersions": {
         "python": ">0.28.0",
         "rust": ">0.22.0",
-        "ruby": ">0.1.12"
+        "ruby": ">0.1.13"
       },
       "input": {
         "challenge": {
@@ -442,7 +442,7 @@
       "sdkVersions": {
         "python": ">0.28.0",
         "rust": ">0.22.0",
-        "ruby": ">0.1.12"
+        "ruby": ">0.1.13"
       },
       "input": {
         "challenge": {
@@ -506,7 +506,7 @@
         "go": ">0.11.0",
         "python": ">0.27.1",
         "rust": ">0.22.0",
-        "ruby": ">0.1.12"
+        "ruby": ">0.1.13"
       },
       "input": {
         "challenge": {
@@ -553,7 +553,7 @@
         "splits"
       ],
       "sdkVersions": {
-        "ruby": ">0.1.12"
+        "ruby": ">0.1.13"
       },
       "input": {
         "challenge": {
@@ -636,7 +636,7 @@
       ],
       "sdkVersions": {
         "python": ">0.28.0",
-        "ruby": ">0.1.12"
+        "ruby": ">0.1.13"
       },
       "input": {
         "challenge": {
@@ -719,7 +719,7 @@
         "splits"
       ],
       "sdkVersions": {
-        "ruby": ">0.1.12"
+        "ruby": ">0.1.13"
       },
       "input": {
         "challenge": {
@@ -809,7 +809,7 @@
       "sdkVersions": {
         "python": ">0.28.0",
         "rust": ">0.22.0",
-        "ruby": ">0.1.12"
+        "ruby": ">0.1.13"
       },
       "input": {
         "challenge": {
@@ -893,7 +893,7 @@
         "negative"
       ],
       "sdkVersions": {
-        "ruby": ">0.1.12"
+        "ruby": ">0.1.13"
       },
       "input": {
         "challenge": {
@@ -943,7 +943,7 @@
         "negative"
       ],
       "sdkVersions": {
-        "ruby": ">0.1.12"
+        "ruby": ">0.1.13"
       },
       "input": {
         "challenge": {
@@ -1044,7 +1044,7 @@
       "sdkVersions": {
         "go": ">0.11.0",
         "python": ">0.27.1",
-        "ruby": ">0.1.12",
+        "ruby": ">0.1.13",
         "rust": ">0.22.0",
         "typescript": ">0.22.4"
       },
@@ -1090,7 +1090,7 @@
         "splits"
       ],
       "sdkVersions": {
-        "ruby": ">0.1.12"
+        "ruby": ">0.1.13"
       },
       "input": {
         "challenge": {
@@ -1160,7 +1160,7 @@
         "edge-case"
       ],
       "sdkVersions": {
-        "ruby": ">0.1.12"
+        "ruby": ">0.1.13"
       },
       "input": {
         "challenge": {
@@ -1441,7 +1441,7 @@
         "ruby"
       ],
       "sdkVersions": {
-        "ruby": ">0.1.12"
+        "ruby": ">0.1.13"
       },
       "input": {
         "challenge": {
