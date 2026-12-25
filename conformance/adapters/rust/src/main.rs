@@ -1483,7 +1483,7 @@ fn run_tempo_charge_race_node(input: &Value) -> Result<Value, (&'static str, Str
     let instance = || {
         mpp::server::Mpp::create(
             mpp::server::tempo(mpp::server::TempoConfig { recipient })
-                .currency("0x20c0000000000000000000000000000000000000")
+                .currencies(["0x20c0000000000000000000000000000000000000"])
                 .rpc_url(rpc_url)
                 .chain_id(1337)
                 .decimals(6)
@@ -1774,7 +1774,7 @@ fn verify_with_fake_tempo_rpc(
         .enable_all()
         .build()
         .map_err(|e| unknown(e.to_string()))?;
-    let verified = runtime.block_on(method.verify(&credential, &request));
+    let verified = runtime.block_on(method.broadcast(&credential, &request));
     // A call the fake RPC could not serve means the setup is broken, so the
     // outcome, even a rejection, says nothing about the SDK.
     if let Some(call) = unexpected.lock().ok().and_then(|slot| slot.clone()) {

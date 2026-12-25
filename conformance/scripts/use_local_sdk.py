@@ -49,6 +49,15 @@ def json_string(value: Path | str) -> str:
     return json.dumps(str(value))
 
 
+def set_rust_verify_feature(manifest: Path, version: str) -> bool:
+    """mpp 0.30 removed ChargeMethod::verify. Keep the adapter compatible with older pins."""
+    major, minor, _ = version.split(".", 2)
+    default = '["legacy-verify"]' if (int(major), int(minor)) < (0, 30) else "[]"
+    before = read_text(manifest)
+    replace_one(manifest, r'^default = \[(?:"legacy-verify")?\]$', f"default = {default}", "adapter default features")
+    return before != read_text(manifest)
+
+
 def configure_rust(conformance_dir: Path, sdk_path: Path) -> None:
     manifest = conformance_dir / "adapters" / "rust" / "Cargo.toml"
     # Keep the adapter's mpp features: tempo.receipt.verify needs the
@@ -63,6 +72,16 @@ def configure_rust(conformance_dir: Path, sdk_path: Path) -> None:
         f"mpp = {{ path = {json_string(sdk_path)}, features = {features} }}",
         "Rust mpp dependency",
     )
+    sdk_manifest = sdk_path / "Cargo.toml"
+    if sdk_manifest.exists():
+        cargo = tomllib.loads(read_text(sdk_manifest))
+        version = cargo.get("package", {}).get("version")
+        if isinstance(version, dict) and version.get("workspace") is True:
+            version = cargo.get("workspace", {}).get("package", {}).get("version")
+            if not isinstance(version, str):
+                raise ValueError(f"Expected workspace.package.version in the SDK root {sdk_manifest}")
+        if isinstance(version, str):
+            set_rust_verify_feature(manifest, version)
     reqwest_version = rust_sdk_reqwest_version(sdk_path)
     if reqwest_version is not None:
         # The adapter hands its own reqwest::RequestBuilder to the SDK's Fetch

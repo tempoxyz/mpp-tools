@@ -35,6 +35,8 @@ from email.utils import parsedate_to_datetime
 from pathlib import Path
 from typing import NotRequired, TypedDict
 
+from use_local_sdk import set_rust_verify_feature
+
 CONFORMANCE_DIR = Path(__file__).resolve().parent.parent
 ADAPTERS_DIR = CONFORMANCE_DIR / "adapters"
 GOLDEN_PATHS = {
@@ -347,7 +349,8 @@ def _rust_pin(version: str) -> bool:
     manifest = ADAPTERS_DIR / "rust" / "Cargo.toml"
     features = re.search(r"^mpp\s*=.*features\s*=\s*(\[[^\]]*\])", manifest.read_text(encoding="utf-8"), re.MULTILINE)
     feature_list = f", features = {features.group(1)}" if features else ""
-    return replace_line(manifest, r"^mpp\s*=\s*.+$", f'mpp = {{ version = "={version}"{feature_list} }}')
+    changed = replace_line(manifest, r"^mpp\s*=\s*.+$", f'mpp = {{ version = "={version}"{feature_list} }}')
+    return set_rust_verify_feature(manifest, version) or changed
 
 
 def _rust_lock(version: str) -> None:
