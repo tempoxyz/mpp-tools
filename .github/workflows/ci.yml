@@ -178,3 +178,16 @@ jobs:
             # stale exclusion), whichever sections the report has between them.
             awk '/^## /{section=$0} section=="" || section=="## Warnings"' gap-report.md >> "$GITHUB_STEP_SUMMARY"
           fi
+
+      - name: Summarize mandatory rules by evidence type (advisory)
+        env:
+          BUNDLE_GEMFILE: ${{ github.workspace }}/mpp-specs/Gemfile
+        run: |
+          report="$(mktemp -d)/mandatory.json"
+          # Open rules and warnings return 1 with a complete report. Invalid inputs produce no report.
+          if (bundle exec uv run --locked python scripts/mandatory.py --specs ../mpp-specs --json "$report" || test "$?" = 1) &&
+             uv run --locked python scripts/mandatory_summary.py "$report" >> "$GITHUB_STEP_SUMMARY"; then
+            exit 0
+          fi
+          echo "::warning::Mandatory summary unavailable; check draft keys and renderer logs."
+          echo "Mandatory summary unavailable. See the advisory step log." >> "$GITHUB_STEP_SUMMARY"
