@@ -254,7 +254,7 @@ Required for vector conformance:
 | `tempo.subscription.activation` | synthetic settlement `subscriptionId` | activation count, stored ID and responses to the initial request, concurrent attempts and replay |
 | `tempo.session.need_voucher` | one SSE block, without its blank-line delimiter | `event` is the parsed payment-need-voucher data or null for any other result. Tests the shared field shape only, not server emission, pause or recovery. |
 | `tempo.subscription.terms` | billing period and optional changed verification field | period rejection or mapped seconds and verification outcome for an SDK-issued grant |
-| `tempo.receipt.verify` | Tempo credential plus receipt fixture | `{ "status": "success", "reference": string }` |
+| `tempo.receipt.verify` | Tempo Credential plus Receipt fixture. The TypeScript payer case also sets `includePayer: true`. | `{ "status": "success", "reference": string }`. With `includePayer`, also return `payer`, the lowercase address from standalone validation, or fail if no single payer was identified. |
 | `tempo.session.sequence` | deposit and ordered voucher or charge steps | outcome, highest voucher, spend and units after each step |
 | `tempo.receipt.verify_sequence` | ordered `steps`, each a `tempo.receipt.verify` input | `{ "results": StepResult[] }` |
 | `tempo.proof.verify` | zero-amount Tempo proof credential plus AccountKeychain fixture | `{ "status": "success", "reference": string }` |

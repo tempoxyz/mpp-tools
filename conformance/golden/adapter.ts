@@ -1003,6 +1003,7 @@ type TempoCredentialInput = {
 }
 
 type TempoReceiptVerifyInput = {
+	includePayer?: boolean
 	credential: TempoCredentialInput
 	receipt: Record<string, unknown>
 }
@@ -1028,6 +1029,7 @@ async function verifyWithFakeTempoRpc(
 	credentialInput: TempoCredentialInput,
 	answer: (call: JsonRpcCall) => JsonRpcAnswer | undefined,
 	store: Store.AtomicStore = Store.memory(),
+	includePayer = false,
 ): Promise<AdapterResponse> {
 	let unexpectedCall: string | undefined
 	const rpc = createServer((req, res) => {
@@ -1078,8 +1080,15 @@ async function verifyWithFakeTempoRpc(
 		const credential = Credential.from({ challenge, payload, ...(source === undefined ? {} : { source }) })
 		let result: AdapterResponse
 		try {
-			const receipt = await method.broadcast({ credential, request: challengeData.request } as never)
-			result = adapterSuccess({ status: receipt.status, reference: receipt.reference })
+			const params = { credential, request: challengeData.request } as never
+			const validated = includePayer ? await method.validate?.(params) : undefined
+			if (includePayer && !validated?.payer) return adapterError('Expected a single payer', 'verification_error')
+			const receipt = await method.broadcast(params)
+			result = adapterSuccess({
+				status: receipt.status,
+				reference: receipt.reference,
+				...(validated?.payer ? { payer: validated.payer.toLowerCase() } : {}),
+			})
 		} catch (err) {
 			result = adapterError(err instanceof Error ? err.message : String(err), 'verification_error')
 		}
@@ -1332,7 +1341,7 @@ async function verifyTempoReceipt(input: TempoReceiptVerifyInput, store?: Store.
 		}
 		if (call.method === 'eth_getTransactionByHash') return { result: null }
 		return undefined
-	}, store)
+	}, store, input.includePayer)
 }
 
 // Verifies hash credentials in order against one store, as one server keeps
