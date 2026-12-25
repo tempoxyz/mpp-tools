@@ -216,6 +216,8 @@ class RunnerTest(unittest.TestCase):
 
     def test_bare_http_control_is_not_a_payment_client(self) -> None:
         cases = {c.name: flow_runner.flow_path(c) for c in flow_runner.load_flow_cases()}
+        self.assertEqual(cases["free_endpoint"], "server-fixture")
+        self.assertEqual(cases["non_402_error"], "server-fixture")
         self.assertEqual(cases["plain_payment_request"], "server-fixture")
         self.assertEqual(cases["same_origin_payment_request"], "sdk-client")
         self.assertEqual(cases["concurrent_replay_rejected"], "server-fixture")

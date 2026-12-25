@@ -623,6 +623,8 @@ def flow_path(case: FlowCase) -> str:
     """Separate actual payment clients from bare HTTP controls and fixture-owned behavior."""
     if case.discovery or case.json_rpc or case.concurrent_replay or case.mode == "plain":
         return "server-fixture"
+    if not case.client_flow and (case.no_payment or (case.force_status is not None and case.force_status != 402)):
+        return "server-fixture"
     return "sdk-client" if case.client_flow else "harness-http"
 
 
