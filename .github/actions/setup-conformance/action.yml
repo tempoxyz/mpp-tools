@@ -68,25 +68,41 @@ runs:
         check-latest: true
         cache-dependency-path: ${{ inputs.conformance-directory }}/adapters/go/go.sum
 
-    - name: Setup Java
+    - name: Use the runner's JDK 17
       if: inputs.adapter == 'java' || inputs.adapter == 'all'
-      uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
       with:
-        distribution: temurin
-        java-version: "17.0.21+9"
-        check-latest: true
-        cache: gradle
-        cache-dependency-path: |
-          ${{ inputs.conformance-directory }}/adapters/java/*.gradle
-          ${{ inputs.conformance-directory }}/adapters/java/gradle.lockfile
-          ${{ inputs.conformance-directory }}/adapters/java/gradle/wrapper/gradle-wrapper.properties
+        script: |
+          const jdk = process.env.JAVA_HOME_17_X64
+          if (!jdk || !/^\/[a-zA-Z0-9_./+-]+$/.test(jdk)) throw new Error('Expected runner JDK 17 path')
+          const { execFileSync } = require('node:child_process')
+          for (const tool of ['java', 'javac']) {
+            const version = execFileSync(`${jdk}/bin/${tool}`, ['--version'], { encoding: 'utf8' })
+            core.info(version)
+            if (!/^(openjdk|java|javac) 17(?:\.|\s|$)/.test(version)) throw new Error(`Expected ${tool} 17`)
+          }
+          core.exportVariable('JAVA_HOME', jdk)
+          core.addPath(`${jdk}/bin`)
+
+    - name: Cache Gradle dependencies
+      if: inputs.adapter == 'java' || inputs.adapter == 'all'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ~/.gradle/caches/modules-2
+          ~/.gradle/wrapper/dists
+        key: >-
+          ${{ runner.os }}-${{ runner.arch }}-gradle-17-${{ hashFiles(
+            format('{0}/adapters/java/*.gradle', inputs.conformance-directory),
+            format('{0}/adapters/java/gradle.lockfile', inputs.conformance-directory),
+            format('{0}/adapters/java/gradle/wrapper/gradle-wrapper.properties', inputs.conformance-directory)) }}
 
     - name: Trust Aegis CA for Gradle
       if: (inputs.adapter == 'java' || inputs.adapter == 'all') && runner.os == 'Linux'
       shell: bash
       run: |
         # Secure Runner's Aegis intercepts repo.maven.apache.org with its own CA,
-        # which the JDK from setup-java does not trust, so Gradle cannot resolve
+        # which the runner JDK does not trust, so Gradle cannot resolve
         # the locked dependencies. Trust it in a copy of the JDK store, for
         # Gradle builds only.
         ca=/etc/aegis/ca/ca.pem
