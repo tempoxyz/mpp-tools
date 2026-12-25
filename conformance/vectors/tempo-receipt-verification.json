@@ -73,6 +73,77 @@
       }
     },
     {
+      "name": "hash_payer_is_debited_account",
+      "description": "With a separate transaction submitter, validation identifies the one debited account as payer.",
+      "tags": [
+        "happy-path",
+        "tempo",
+        "challenge-bound-memo"
+      ],
+      "input": {
+        "credential": {
+          "challenge": {
+            "id": "challenge-123",
+            "realm": "api.example.com",
+            "method": "tempo",
+            "intent": "charge",
+            "expires": "2030-01-01T00:00:00Z",
+            "opaque": "eyJfbXBwX25vbmNlIjoiQVFJREJBVUdCd2dKQ2dzTURRNFBFQSJ9",
+            "request": {
+              "amount": "1000",
+              "currency": "0x1234567890123456789012345678901234567890",
+              "recipient": "0x4567890123456789012345678901234567890123"
+            }
+          },
+          "payload": {
+            "type": "hash",
+            "hash": "0x1111111111111111111111111111111111111111111111111111111111111111"
+          },
+          "source": "did:pkh:eip155:4217:0xabcdabcdabcdabcdabcdabcdabcdabcdabcdabcd"
+        },
+        "receipt": {
+          "transactionHash": "0x1111111111111111111111111111111111111111111111111111111111111111",
+          "status": "0x1",
+          "logs": [
+            {
+              "address": "0x1234567890123456789012345678901234567890",
+              "topics": [
+                "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+                "0x000000000000000000000000abcdabcdabcdabcdabcdabcdabcdabcdabcdabcd",
+                "0x0000000000000000000000004567890123456789012345678901234567890123"
+              ],
+              "data": "0x00000000000000000000000000000000000000000000000000000000000003e8",
+              "logIndex": "0x0"
+            },
+            {
+              "address": "0x1234567890123456789012345678901234567890",
+              "topics": [
+                "0x57bc7354aa85aed339e000bccffabbc529466af35f0772c8f8ee1145927de7f0",
+                "0x000000000000000000000000abcdabcdabcdabcdabcdabcdabcdabcdabcdabcd",
+                "0x0000000000000000000000004567890123456789012345678901234567890123",
+                "0xef1ed712011ece072f76bd8b82350e00000000000000000000eb18f2d4402269"
+              ],
+              "data": "0x00000000000000000000000000000000000000000000000000000000000003e8",
+              "logIndex": "0x1"
+            }
+          ],
+          "from": "0x9999999999999999999999999999999999999999"
+        },
+        "includePayer": true
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "status": "success",
+          "reference": "0x1111111111111111111111111111111111111111111111111111111111111111",
+          "payer": "0xabcdabcdabcdabcdabcdabcdabcdabcdabcdabcd"
+        }
+      },
+      "adapters": [
+        "typescript"
+      ]
+    },
+    {
       "name": "plain_transfer_without_challenge_bound_memo",
       "requirements": ["req-tempo-charge-035", "req-tempo-charge-049"],
       "description": "A matching plain Transfer log is not sufficient for a push (hash) credential when no explicit server memo is configured: the challenge-bound attribution memo is required, so one transfer cannot satisfy more than one challenge.",
