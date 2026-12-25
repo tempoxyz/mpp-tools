@@ -3,6 +3,7 @@
 import contextlib
 import io
 import json
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -18,6 +19,22 @@ from vector_runner import VectorRunner
 
 
 class RunnerTest(unittest.TestCase):
+    def test_help_only_lists_supported_shortcuts(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "Makefile").write_bytes((Path(__file__).parents[1] / "Makefile").read_bytes())
+            extra = root / "adapters" / "not-a-shortcut"
+            extra.mkdir(parents=True)
+            (extra / "adapter.json").write_text("{}")
+            help_text = subprocess.check_output(["make", "help"], cwd=root, text=True)
+            self.assertNotIn(extra.name, help_text)
+            self.assertIn("typescript", help_text)
+
+    def test_nonfinite_response_is_a_mismatch_even_against_itself(self) -> None:
+        for n in (float("inf"), float("-inf"), float("nan")):
+            self.assertTrue(pair_runner.compute_diff({"amount": 0}, {"amount": n}))
+            self.assertTrue(pair_runner.compute_diff([n], [n]))
+
     def test_boolean_is_not_a_number(self) -> None:
         self.assertTrue(server_verify_runner.compute_diff({"valid": True}, {"valid": 1}))
         runner = VectorRunner()

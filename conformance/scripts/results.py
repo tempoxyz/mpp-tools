@@ -43,6 +43,9 @@ def summary(rows: list[Result]) -> dict[str, object]:
 
 def compute_diff(expected: object, actual: object) -> str:
     """Compare JSON structurally. Array order, multiplicity and scalar types matter."""
-    want = json.dumps(expected, sort_keys=True, allow_nan=False)
-    got = json.dumps(actual, sort_keys=True, allow_nan=False)
+    try:
+        want = json.dumps(expected, sort_keys=True, allow_nan=False)
+        got = json.dumps(actual, sort_keys=True, allow_nan=False)
+    except ValueError:
+        return "Comparison failed: expected and actual must both be valid JSON"
     return "" if want == got else f"expected: {want}\nactual: {got}"

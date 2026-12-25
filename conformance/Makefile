@@ -1,7 +1,8 @@
 # Conformance Testing Makefile
 # Cross-SDK protocol compatibility testing for MPP implementations
 
-ADAPTERS := $(notdir $(patsubst %/adapter.json,%,$(wildcard adapters/*/adapter.json)))
+# Stable make shortcuts only. The runner discovers SDKs from their manifests.
+ADAPTERS := go java python ruby rust typescript
 TEST_TARGETS := $(addprefix test-,$(ADAPTERS))
 FLOW_TARGETS := $(addprefix flow-,$(ADAPTERS))
 
