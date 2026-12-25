@@ -445,6 +445,13 @@
     "vectors/tempo-session.json#snapshot_final_unit": [
       "tempo-session#session-snapshot:f6031b68"
     ],
+    "vectors/tempo-session-top-up.json#stream_interrupt": [
+      "tempo-session#receipt-generation:4a6f3b41"
+    ],
+    "vectors/tempo-session-top-up.json#stream_account": [
+      "tempo-session#receipt-generation:4a6f3b41",
+      "tempo-session#per-request-processing:9d1c960c"
+    ],
     "vectors/tempo-session-top-up.json#stream_crosses_deposit": [
       "tempo-session#insufficient-balance-during-streaming:1f3d7a23"
     ],

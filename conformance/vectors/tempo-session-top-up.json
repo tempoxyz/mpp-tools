@@ -7,6 +7,65 @@
   },
   "scenarios": [
     {
+      "name": "stream_interrupt",
+      "description": "Read the initial session Receipt before consuming the SSE stream, then disconnect after the first item.",
+      "tags": [
+        "tempo",
+        "session",
+        "sse"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "stream": true,
+        "receiptCheck": "interrupt"
+      },
+      "expected": {
+        "ok": true,
+        "value": [
+          "open:10",
+          "initial:10:10:1",
+          "first"
+        ]
+      }
+    },
+    {
+      "name": "stream_account",
+      "description": "Check stored voucher and spend before each delivery, both management Receipts and the initial and final stream Receipts.",
+      "tags": [
+        "tempo",
+        "session",
+        "sse"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "stream": true,
+        "receiptCheck": "account"
+      },
+      "expected": {
+        "ok": true,
+        "value": [
+          "open:10",
+          "initial:10:10:1",
+          "first",
+          "deposit:20",
+          "voucher:20",
+          "control:20:10:1",
+          "second",
+          "topUp:10",
+          "control:20:20:2",
+          "deposit:30",
+          "voucher:30",
+          "control:30:20:2",
+          "third",
+          "receipt:30:30:3"
+        ]
+      }
+    },
+    {
       "name": "top_up_once",
       "description": "Open with 100, refuse missing or changed channel descriptors, a changed channel ID and an unknown Challenge ID, then retry the valid top-up of 17 without serving content. Check the exact client-paid open and top-up transactions mined successfully with a nonzero fee. Inspect a sponsored top-up signature without submitting it. Request close and cancel it with a payer-funded top-up of 19.",
       "tags": [

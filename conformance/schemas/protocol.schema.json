@@ -571,24 +571,34 @@
     "TempoChargeRaceNodeInput": {
       "type": "object",
       "required": ["rpcUrl", "mode", "order", "recipient"],
+      "if": { "properties": { "order": { "enum": ["included", "recover", "shared-memo"] } } },
+      "then": { "properties": { "mode": { "const": "pull" } } },
       "additionalProperties": false,
       "properties": {
         "rpcUrl": { "type": "string", "description": "The local Tempo dev node the runner started." },
         "mode": { "enum": ["push", "pull"], "description": "The initial submission mode." },
-        "order": { "enum": ["concurrent", "sequential", "hash-after-settlement"], "description": "Present the credential to both servers at once or to A then B, or present the settled transaction hash to B after A accepts payment." },
+        "order": { "enum": ["concurrent", "sequential", "hash-after-settlement", "included", "recover", "shared-memo"], "description": "Present the credential to both servers at once or to A then B, or present the settled transaction hash to B after A accepts payment." },
         "recipient": { "$ref": "#/$defs/Address" }
       }
     },
     "TempoChargeRaceNodeOutput": {
+      "oneOf": [
+        { "$ref": "#/$defs/TempoChargeRaceResults" },
+        { "type": "object", "required": ["results"], "additionalProperties": false,
+          "properties": { "results": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "string" } } } }
+      ]
+    },
+    "TempoChargeRaceResults": {
       "type": "object",
       "required": ["results"],
       "additionalProperties": false,
       "properties": {
+        "problem": { "type": "string" },
         "results": {
           "type": "array",
           "minItems": 2,
           "maxItems": 2,
-          "description": "Each server's answer to the shared credential, sorted by status.",
+          "description": "The two results in scenario order; concurrent and sequential races sort by status.",
           "items": {
             "type": "object",
             "required": ["status", "receipt"],
@@ -1227,7 +1237,8 @@
     },
     "SessionTopUpNodeInput": {
       "type": "object", "required": ["rpcUrl"], "additionalProperties": false,
-      "properties": { "rpcUrl": { "type": "string" }, "stream": { "type": "boolean" }, "feePayer": { "type": "boolean" } },
+      "properties": { "rpcUrl": { "type": "string" }, "stream": { "type": "boolean" }, "receiptCheck": { "enum": ["account", "interrupt"] }, "feePayer": { "type": "boolean" } },
+      "if": { "required": ["receiptCheck"] }, "then": { "required": ["stream"], "properties": { "stream": { "const": true } } },
       "not": { "required": ["stream", "feePayer"], "properties": { "stream": { "const": true }, "feePayer": { "const": true } } }
     },
     "SessionTopUpNodeOutput": {

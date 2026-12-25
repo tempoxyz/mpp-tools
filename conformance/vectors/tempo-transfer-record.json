@@ -1,11 +1,105 @@
 {
   "version": "1.0.0",
   "spec_ref": "draft-tempo-charge: Accepted Transfers",
-  "description": "Verify the same paid transfer cannot settle again through a hash credential on another server sharing the store.",
+  "description": "Check transfer retention, settlement recovery and cross-mode replay on a local Tempo node.",
   "commands": {
     "operation": "tempo.charge.race_node"
   },
   "scenarios": [
+    {
+      "name": "included_before_broadcast",
+      "requirements": [
+        "req-tempo-charge-054"
+      ],
+      "description": "Confirm inclusion on the dev chain. A second server with an empty store must look up the signed hash and return invalid-challenge without another send.",
+      "tags": [
+        "tempo",
+        "replay"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "mode": "pull",
+        "order": "included",
+        "recipient": "0x742d35cc6634c0532925a3b844bc9e7595f8fe00"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "results": [
+            {
+              "status": 200,
+              "receipt": true
+            },
+            {
+              "status": 402,
+              "receipt": false
+            }
+          ],
+          "problem": "invalid-challenge"
+        }
+      }
+    },
+    {
+      "name": "recover_own_broadcast",
+      "description": "Check cleanup after definitive rejection, then lose a successful broadcast response. Only the originating store can settle the included transfer, exactly once.",
+      "tags": [
+        "tempo",
+        "replay"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "mode": "pull",
+        "order": "recover",
+        "recipient": "0x742d35cc6634c0532925a3b844bc9e7595f8fe00"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "results": [
+            {
+              "status": 402,
+              "receipt": false
+            },
+            {
+              "status": 200,
+              "receipt": true
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "shared_memo_retention",
+      "requirements": [
+        "req-tempo-charge-061"
+      ],
+      "description": "Pay two distinct Challenges with one explicit memo. Check that the first accepted transfer stays recorded through the later expiry.",
+      "tags": [
+        "tempo",
+        "replay"
+      ],
+      "adapters": [
+        "typescript"
+      ],
+      "input": {
+        "mode": "pull",
+        "order": "shared-memo",
+        "recipient": "0x742d35cc6634c0532925a3b844bc9e7595f8fe00"
+      },
+      "expected": {
+        "ok": true,
+        "value": {
+          "results": [
+            "success",
+            "success"
+          ]
+        }
+      }
+    },
     {
       "name": "pull_then_hash",
       "requirements": [
