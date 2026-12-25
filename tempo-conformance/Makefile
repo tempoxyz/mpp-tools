@@ -6,6 +6,12 @@ TEMPO_IMAGE ?= ghcr.io/tempoxyz/tempo:1.17.0
 ADAPTERS ?=
 REPORT ?=
 ARGS ?=
+# A maintainer can retrigger a bot PR. Choose pins by author, not event actor.
+ifeq ($(GITHUB_ACTIONS):$(GITHUB_WORKFLOW):$(GITHUB_EVENT_NAME),true:Tempo SDK Conformance:pull_request)
+ifneq ($(shell jq -er '.pull_request.user.login | strings | select(length > 0) | ascii_downcase != "dependabot[bot]"' "$$GITHUB_EVENT_PATH"),true)
+override SDK := pinned
+endif
+endif
 SDK ?= $(or $(TEMPO_CONFORMANCE_SDK),latest)
 PIN ?=
 PYTHON ?= uv run --locked --project ../conformance python
@@ -15,7 +21,17 @@ RUN = TEMPO_IMAGE=$(TEMPO_IMAGE) $(PYTHON) scripts/run.py $(if $(ADAPTERS),--ada
 .PHONY: all build test vectors validate test-scripts skips sdk-versions generate help
 
 all: ## Build every adapter at its latest SDK release (SDK=pinned for the lockfiles), run all vectors, submit node scenarios to a fresh dev node per adapter
+# Latest SDK differences are advisory. Keep pinned bumps and runner errors blocking.
+ifeq ($(GITHUB_ACTIONS):$(GITHUB_WORKFLOW):$(SDK):$(REPORT),true:Tempo SDK Conformance:latest:report.json)
+	@test ! -e report.json || { echo "Expected a fresh report path"; exit 1; }
+	@$(RUN) --build || { \
+		status=$$?; \
+		test "$$status" = 1 && jq -e 'any(.adapters[].summary.failed, .node[].summary.fail; . > 0)' report.json >/dev/null || exit "$$status"; \
+		echo "::warning::Tempo SDK conformance failed. See the uploaded report."; \
+	}
+else
 	$(RUN) --build
+endif
 
 build: ## Build adapters only
 	$(PYTHON) scripts/run.py --build-only --sdk $(SDK) $(if $(PIN),--pin $(PIN)) $(if $(ADAPTERS),--adapters $(ADAPTERS))
