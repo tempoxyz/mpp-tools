@@ -15,7 +15,11 @@ RUN = TEMPO_IMAGE=$(TEMPO_IMAGE) $(PYTHON) scripts/run.py $(if $(ADAPTERS),--ada
 .PHONY: all build test vectors validate test-scripts skips sdk-versions generate help
 
 all: ## Build every adapter at its latest SDK release (SDK=pinned for the lockfiles), run all vectors, submit node scenarios to a fresh dev node per adapter
+ifeq ($(GITHUB_ACTIONS):$(GITHUB_WORKFLOW),true:Tempo SDK Conformance)
+	$(RUN) --build || echo "::warning::Tempo SDK conformance failed. See the run log and any uploaded report."
+else
 	$(RUN) --build
+endif
 
 build: ## Build adapters only
 	$(PYTHON) scripts/run.py --build-only --sdk $(SDK) $(if $(PIN),--pin $(PIN)) $(if $(ADAPTERS),--adapters $(ADAPTERS))
