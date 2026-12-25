@@ -65,7 +65,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.report:
         args.report.write_text(json.dumps(summary(rows), indent=2) + "\n", encoding="utf-8")
     if not any(r.status in {"pass", "fail", "xfail", "xpass"} for r in rows):
-        print("No checks executed for this selection.", file=sys.stderr)
+        print("No SDK checks executed for this selection.", file=sys.stderr)
         return 1
     return int(failed or any(r.status in {"error", "fail", "xpass"} for r in rows))
 

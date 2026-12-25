@@ -83,7 +83,9 @@ SDK ran it.
   no pay step are server probes. A mixed scenario may also send manual requests.
 - **Harness:** discovery, JSON-RPC, the plain HTTP control and simulated replay
   are not SDK payment evidence. The adapter input guard and Java's custom-header ID helper also
-  exercise harness code. These checks still fail the run on disagreement.
+  exercise harness code. For noncanonical received header spelling, mppx
+  verifies a fixture ID rather than issuing one; that is not an issuance pass.
+  These checks still fail the run on disagreement.
 - **Comparison:** object key order is irrelevant. Array order, duplicate entries,
   JSON scalar types, problem details and media types matter. For a parser error
   only the SDK-specific message suffix is ignored. Nonce-bound IDs are dynamic;

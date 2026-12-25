@@ -830,10 +830,17 @@ class VectorRunner:
                 test_type=kind,
                 # The adapters enforce the secret-length precondition themselves.
                 # Java has no public ID generator for a custom credential header.
-                # Keep checking the helpers, but never count them as SDK evidence.
+                # TypeScript verifies a fixture ID for received header variants;
+                # it cannot issue that spelling. Do not credit that as generation.
                 harness_only=op == "challenge.id"
                 and (
                     (negative and "secret-key" in tags)
+                    or (
+                        adapter.name == "typescript"
+                        and isinstance(value, dict)
+                        and str(value.get("header", "")).lower() == "payment-authorization"
+                        and value.get("header") != "Payment-Authorization"
+                    )
                     or (
                         adapter.name == "java"
                         and isinstance(value, dict)
@@ -1015,17 +1022,17 @@ class VectorRunner:
             )
 
         # Compute summary
-        passed = sum(1 for r in self.results if r.passed)
+        helper_passes = sum(r.harness_only and r.passed for r in self.results)
+        passed = sum(r.passed for r in self.results) - helper_passes
         failed = sum(1 for r in self.results if not r.passed)
         total = len(self.results)
         if len(adapter_names) == 1:
             infra = sum(not r.passed and (r.test_type == TestType.BUILD or r.node_unavailable) for r in self.results)
-            helper_passes = sum(r.harness_only and r.passed for r in self.results)
             write_coverage(
                 VECTOR_TITLE,
                 {
                     adapter_names[0]: vector_counts(
-                        passed - helper_passes,
+                        passed,
                         failed,
                         infra,
                         self.version_skips,
@@ -1037,13 +1044,13 @@ class VectorRunner:
             )
 
         if self.output_format == "json":
-            self._output_json(passed, failed, total)
+            self._output_json(passed, failed, total, helper_passes)
         else:
-            self._output_text(passed, failed, total)
+            self._output_text(passed, failed, total, helper_passes)
 
         return failed == 0
 
-    def _output_json(self, passed: int, failed: int, total: int) -> None:
+    def _output_json(self, passed: int, failed: int, total: int, helpers: int = 0) -> None:
         """Output results in JSON format."""
         errors: list[VectorError] = []
         for r in self.results:
@@ -1061,11 +1068,10 @@ class VectorRunner:
                     }
                 )
 
-        helpers = sum(r.harness_only and r.passed for r in self.results)
         output: VectorReport = {
             "status": "pass" if failed == 0 else "fail",
             "num_checks": total,
-            "passed": passed - helpers,
+            "passed": passed,
             "harness_passed": helpers,
             "failed": failed,
             "skipped": self.version_skips,
@@ -1078,13 +1084,14 @@ class VectorRunner:
         }
         print(json.dumps(output, indent=2))
 
-    def _output_text(self, passed: int, failed: int, total: int) -> None:
+    def _output_text(self, passed: int, failed: int, total: int, helpers: int = 0) -> None:
         """Output results in text format."""
         self.log("")
         self.log("-" * 60)
 
+        extra = f", {helpers} harness only" if helpers else ""
         if failed > 0:
-            self.log(f"FAILED: {passed} passed, {failed} failed, {total} total")
+            self.log(f"FAILED: {passed} passed{extra}, {failed} failed, {total} total")
             self.log("")
             self.log("Failures:")
             self.log("")
@@ -1098,7 +1105,7 @@ class VectorRunner:
                             self.log(f"       {line}")
                     self.log("")
         else:
-            self.log(f"PASSED: {passed} passed, {total} total")
+            self.log(f"PASSED: {passed} passed{extra}, {total} total")
 
         if self.capability_skips:
             self.log("")

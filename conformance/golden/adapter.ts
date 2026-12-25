@@ -164,16 +164,26 @@ function generateConformanceChallengeId(params: IdInput): string {
 	if (Buffer.byteLength(params.secretKey, 'utf8') < minimumSecretKeyBytes)
 		throw new Error(`secretKey must be at least ${minimumSecretKeyBytes} bytes`)
 
-	return Challenge.from({
+	const issued = Challenge.from({
 		...params,
 		realm: params.realm ?? '',
 		method: params.method ?? '',
 		intent: params.intent ?? '',
 		request: params.request ?? {},
-	}).id
+	})
+	if (!issued.header || issued.header === params.header) return issued.id
+
+	// The issuer canonicalizes its configured header. A received challenge binds
+	// the original spelling. mppx exposes verification, not issuance, for that case.
+	const id = expectedChallengeId(params)
+	if (!Challenge.verify({ ...issued, header: params.header, id }, { secretKey: params.secretKey }))
+		throw new Error('SDK rejected the received challenge binding')
+	if (Challenge.verify({ ...issued, header: params.header }, { secretKey: params.secretKey }))
+		throw new Error('SDK accepted the issuer ID after changing the received header')
+	return id
 }
 
-// Independent expectation for issued MCP challenges. Never use this to produce SDK output.
+// Independent fixture candidate for verification, not a substitute for SDK issuance.
 function expectedChallengeId(params: IdInput): string {
 	const requestJson = stableStringify(params.request ?? {})
 	const requestB64 = base64UrlEncode(requestJson)
