@@ -58,5 +58,12 @@ Only the exact ordered reference headers in the six drafts are skipped, and only
 when their cells contain no mandatory language. Any other layout stops the audit
 with a file and line. The reader never guesses the layout from cell values.
 
-This is a manual check, separate from CI. It ignores the gap report's exclusion list.
+The Requirement coverage job shows this audit as an advisory summary. It ignores
+the gap report's exclusion list and does not affect the core coverage floor.
+Open rules default to **SDK**. In `scripts/mandatory_summary.py`, label exceptions
+**Deployment** (running service or infrastructure), **Documentation** (published
+guidance), or **Pending spec** (needs clarification). All four still count as open.
+If a labeled key disappears, review its replacement before updating the label.
+
+The command's exit codes are unchanged.
 Exit 1 means open rules or warnings; exit 2 means an invalid input, such as a stale key.
