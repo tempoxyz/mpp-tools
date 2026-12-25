@@ -3,7 +3,6 @@
 
 require "base64"
 require "json"
-require "openssl"
 require "socket"
 require "rlp"
 require "time"
@@ -61,21 +60,12 @@ def generate_conformance_challenge_id(params)
   secret_key = params.fetch("secretKey")
   raise "secretKey must be at least #{MINIMUM_SECRET_KEY_BYTES} bytes" if secret_key.bytesize < MINIMUM_SECRET_KEY_BYTES
 
-  request_b64 = base64url_encode(stable_json(params["request"] || {}))
-  payload = [
-    params["realm"] || "",
-    params["method"] || "",
-    params["intent"] || "",
-    request_b64,
-    params["expires"] || "",
-    params["digest"] || ""
-  ]
-  header = params["header"]
-  payload << header if header && !header.casecmp?("Authorization")
-  payload << (params["opaque"] || "")
-  payload = payload.join("|")
-  digest = OpenSSL::HMAC.digest("SHA256", secret_key.encode("UTF-8"), payload.encode("UTF-8"))
-  base64url_encode(digest)
+  Mpp.generate_challenge_id(
+    secret_key: secret_key, realm: params.fetch("realm", ""), method: params.fetch("method", ""),
+    intent: params.fetch("intent", ""), request: params.fetch("request", {}),
+    expires: params["expires"], digest: params["digest"], header: params["header"],
+    opaque: params["opaque"] && JSON.parse(base64url_decode(params["opaque"]))
+  )
 end
 
 def challenge_to_h(challenge)

@@ -61,12 +61,21 @@ runs:
         save-if: ${{ inputs.rust-cache-save == 'true' }}
 
     - name: Setup Go
-      if: inputs.adapter == 'go' || inputs.adapter == 'all'
+      # The scheduled pinned Rust flow job also runs the non-reference cross pairs.
+      if: inputs.adapter == 'go' || inputs.adapter == 'all' || (github.event_name == 'schedule' && github.job == 'flow' && inputs.adapter == 'rust' && inputs.conformance-directory == 'conformance')
       uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
       with:
         go-version: "1.26.12"
         check-latest: true
         cache-dependency-path: ${{ inputs.conformance-directory }}/adapters/go/go.sum
+
+    - name: Include remaining client/server combinations in the pinned nightly matrix
+      if: github.event_name == 'schedule' && github.job == 'flow' && inputs.adapter == 'rust' && inputs.conformance-directory == 'conformance'
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+      with:
+        script: |
+          await exec.exec('make', ['-C', 'conformance', 'install-python', 'install-go'])
+          core.exportVariable('MPP_INCLUDE_CROSS_PAIRS', '1')
 
     - name: Use the runner's JDK 17
       if: inputs.adapter == 'java' || inputs.adapter == 'all'

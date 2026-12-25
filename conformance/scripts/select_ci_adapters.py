@@ -6,35 +6,30 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 from fnmatch import fnmatchcase
 from pathlib import Path
-from typing import Literal, TypedDict
+from typing import TypedDict
 
-# models.AdapterName: CI runs this script with the system python3, which has no
-# pydantic to import models with.
-Adapter = Literal["go", "java", "python", "ruby", "rust", "typescript"]
 
-ADAPTER_TARGETS: dict[Adapter, str] = {
-    "typescript": "install-ts",
-    "rust": "install-rust",
-    "python": "install-python",
-    "go": "install-go",
-    "ruby": "install-ruby",
-    "java": "install-java",
-}
-ADAPTER_ORDER: list[Adapter] = list(ADAPTER_TARGETS)
+# This runs before dependencies are installed. Only safe manifest names may
+# become make targets; deleting an adapter must not silently shrink the matrix.
+def adapter_names(root: Path) -> list[str]:
+    names = []
+    for path in sorted(root.glob("adapters/*/adapter.json")):
+        name = path.parent.name
+        if not re.fullmatch(r"[a-z][a-z0-9]*", name) or json.loads(path.read_text())["name"] != name:
+            raise ValueError(f"invalid adapter name: {path}")
+        names.append(name)
+    declared = json.loads((root / "schemas/protocol.schema.json").read_text())["$defs"]["AdapterName"]["enum"]
+    if not names or set(names) != set(declared):
+        raise ValueError(f"adapter manifests {names} disagree with the protocol schema {declared}")
+    return names
 
-ADAPTER_PATTERNS: dict[Adapter, list[str]] = {
-    "typescript": [
-        "conformance/adapters/typescript/**",
-        "conformance/golden/**",
-    ],
-    "rust": ["conformance/adapters/rust/**"],
-    "python": ["conformance/adapters/python/**"],
-    "go": ["conformance/adapters/go/**"],
-    "ruby": ["conformance/adapters/ruby/**"],
-    "java": ["conformance/adapters/java/**"],
-}
+
+ADAPTER_ORDER = adapter_names(Path(__file__).resolve().parents[1])
+ADAPTER_PATTERNS = {name: [f"conformance/adapters/{name}/**"] for name in ADAPTER_ORDER}
+ADAPTER_PATTERNS["typescript"].append("conformance/golden/**")
 
 FULL_PATTERNS = [
     ".github/actions/**",
@@ -80,11 +75,14 @@ def read_changed_files(path: Path) -> list[str]:
 
 
 # One job of the conformance workflow's adapter matrix.
-MatrixEntry = TypedDict("MatrixEntry", {"adapter": Adapter, "install-target": str})
+MatrixEntry = TypedDict("MatrixEntry", {"adapter": str, "install-target": str})
 
 
-def matrix(adapters: list[Adapter]) -> list[MatrixEntry]:
-    return [{"adapter": adapter, "install-target": ADAPTER_TARGETS[adapter]} for adapter in adapters]
+def matrix(adapters: list[str]) -> list[MatrixEntry]:
+    return [
+        {"adapter": adapter, "install-target": "install-ts" if adapter == "typescript" else f"install-{adapter}"}
+        for adapter in adapters
+    ]
 
 
 def output(values: dict[str, str]) -> None:
@@ -97,7 +95,7 @@ def output(values: dict[str, str]) -> None:
         print(f"{key}={value}")
 
 
-def select_adapters(event_name: str, changed_files: list[str]) -> tuple[list[Adapter], str]:
+def select_adapters(event_name: str, changed_files: list[str]) -> tuple[list[str], str]:
     # The reusable workflow inherits the monitor's trigger. Keep Ruby in PR and push CI.
     if event_name in ("schedule", "workflow_dispatch"):
         return [name for name in ADAPTER_ORDER if name != "ruby"], "SDK monitor excludes Ruby"

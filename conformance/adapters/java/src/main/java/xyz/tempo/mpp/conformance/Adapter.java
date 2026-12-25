@@ -177,41 +177,20 @@ public final class Adapter {
             optionalString(data, "digest", "format_error"),
             optionalString(data, "expires", "format_error"),
             optionalString(data, "description", "format_error"),
-            null
+            opaque == null ? null : decodeJsonObjectBase64Url(opaque, "opaque", "format_error")
         );
 
         try {
-            if (opaque == null) {
-                return challenge.toWwwAuthenticate();
-            }
-
-            List<String> parts = new ArrayList<>();
-            parts.add("id=" + quote(challenge.id()));
-            parts.add("realm=" + quote(challenge.realm()));
-            parts.add("method=" + quote(challenge.method()));
-            parts.add("intent=" + quote(challenge.intent()));
-            parts.add("request=" + quote(challenge.requestB64()));
-            if (challenge.expires() != null) parts.add("expires=" + quote(challenge.expires()));
-            if (challenge.digest() != null) parts.add("digest=" + quote(challenge.digest()));
-            if (challenge.description() != null) parts.add("description=" + quote(challenge.description()));
-            parts.add("opaque=" + quote(opaque));
-            return "Payment " + String.join(", ", parts);
+            return challenge.toWwwAuthenticate();
         } catch (RuntimeException exc) {
             throw new AdapterFailure("format_error", exc.getMessage());
         }
     }
 
     private static Map<String, Object> parseCredential(String header) throws AdapterFailure {
-        String trimmed = header.trim();
-        if (!trimmed.toLowerCase(Locale.ROOT).startsWith("payment ")) {
-            throw new AdapterFailure("parse_error", "Missing Payment credential");
-        }
-
-        String encoded = trimmed.substring("Payment ".length()).trim();
-        Map<String, Object> wire = decodeJsonObjectBase64Url(encoded, "credential", "parse_error");
         Credential credential;
         try {
-            credential = Credential.fromAuthorization(trimmed);
+            credential = Credential.fromAuthorization(header);
         } catch (RuntimeException exc) {
             throw new AdapterFailure("parse_error", exc.getMessage());
         }
@@ -221,9 +200,7 @@ public final class Adapter {
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("challenge", challengeEchoToMap(credential.challenge(), "parse_error"));
         result.put("payload", payload);
-        if (wire.containsKey("source")) {
-            result.put("source", wire.get("source"));
-        }
+        putIfNotNull(result, "source", credential.source());
         return result;
     }
 
@@ -334,9 +311,9 @@ public final class Adapter {
         String header = optionalString(data, "header", "generation_error");
         String opaque = optionalString(data, "opaque", "generation_error");
 
-        if (header == null && opaque == null) {
+        if (header == null || header.equalsIgnoreCase("Authorization")) {
             try {
-                return ChallengeId.generate(
+                return ChallengeId.generateWithOpaque(
                     secretKey,
                     requiredString(data, "realm", "generation_error", true),
                     requiredString(data, "method", "generation_error", true),
@@ -344,7 +321,7 @@ public final class Adapter {
                     request,
                     expires,
                     digest,
-                    null
+                    opaque
                 );
             } catch (RuntimeException exc) {
                 throw new AdapterFailure("generation_error", exc.getMessage());
@@ -521,13 +498,6 @@ public final class Adapter {
         Map<String, Object> result = new LinkedHashMap<>();
         result.put(key, value);
         return result;
-    }
-
-    private static String quote(String value) {
-        if (value.indexOf('\r') >= 0 || value.indexOf('\n') >= 0) {
-            throw new IllegalArgumentException("Header values must not contain CR or LF");
-        }
-        return "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\"";
     }
 
     private static void writeJson(Object value) throws IOException {

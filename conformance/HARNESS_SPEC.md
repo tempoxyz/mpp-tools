@@ -37,16 +37,70 @@ changes must be reviewed and committed with the fixture or pinned `mppx` change
 that caused them. Other adapters are always compared with the checked-in golden
 results and never update them.
 
-## Simplification Plan
+## Execution model
 
-1. Add one adapter manifest per language.
-2. Replace hardcoded adapter registration in `scripts/vector_runner.py` and
-   `scripts/flow_runner.py` with manifest discovery.
-3. Replace command-per-operation CLIs with one JSON request/response ABI.
-4. Move all normalization and semantic comparison into the runner.
-5. Make flow tests call a generic SDK HTTP operation instead of per-language
-   bespoke flow-case clients.
-6. Keep old commands behind a compatibility wrapper until all languages move.
+Run `make install` once. `make test` runs all four suites. Narrow it without
+changing a fixture or editing the CI workflow:
+
+```sh
+make test SDK=go SUITE=flow REPORT=/tmp/flow.json
+make test CASE=replay_rejected
+make test SUITE=pairs
+make test-all  # legacy vectors-only target
+```
+
+```text
+adapter.json + fixtures                  hand-authored expectations / checked-in goldens
+          |                                                |
+   scripts/run.py or per-suite CI entry point              |
+          |                                                |
+      vector / flow / server_verify / pair runners         |
+          |                                                |
+      harness.AdapterClient.call → native SDK → observations
+                                             |             |
+                                             +→ results.compute_diff
+                                                       |
+                                              case results / CI
+```
+
+The CLI selects suites and exact case names. It calls the same Python functions as
+the individual CI jobs. The existing entry points still support CI artifacts,
+pin updates and snapshot maintenance. Runs do not regenerate expected results.
+The mandatory requirements audit is separate: a link to a test does not mean an
+SDK ran it.
+
+### What counts as evidence
+
+- **Call:** pass the fixture to the SDK. Semantic format tests compare the
+  parsed reference and emitted wire values to the fixture object, not just to
+  one another. Exact format tests compare the wire directly.
+- **Exchange:** the SDK client's payment request calls a real local endpoint.
+  The flow server independently counts requests and authorization headers across
+  both listeners. The four client cases run serially. Do not parallelize them
+  without isolating counters per case. Counters do not store header values.
+- **Probes:** Python-driven HTTP cases check individual operations. They do not
+  establish that the client can handle a 402 autonomously. Pair scenarios with
+  no pay step are server probes. A mixed scenario may also send manual requests.
+- **Harness:** discovery, JSON-RPC, the plain HTTP control and simulated replay
+  are not SDK payment evidence. The adapter input guard and Java's custom-header ID helper also
+  exercise harness code. These checks still fail the run on disagreement.
+- **Comparison:** object key order is irrelevant. Array order, duplicate entries,
+  JSON scalar types, problem details and media types matter. For a parser error
+  only the SDK-specific message suffix is ignored. Nonce-bound IDs are dynamic;
+  the ID vectors check fixed inputs. The two replay responses are unordered.
+  Pair exceptions remain scoped to their declared steps and fields.
+
+`REPORT` groups rows by suite and SDK (or directed pair). Status is pass, fail,
+error, skip, unsupported, xfail, xpass or harness. A vector skip counts one
+scenario, not every possible assertion. Do not add the suite totals together.
+The report contains identifiers and categories, not raw exchanges. An absent
+case, an empty selection, or a run consisting only of unsupported, skipped or
+harness checks cannot establish conformance.
+
+Pull request jobs check each capable adapter against itself and TypeScript in
+both directions. The pinned monitor's scheduled Rust flow job also includes the
+remaining directed pairs. Local `make test SUITE=pairs` runs the entire matrix.
+SDK-head monitoring remains scoped to the SDK under test.
 
 ## Directory Contract
 

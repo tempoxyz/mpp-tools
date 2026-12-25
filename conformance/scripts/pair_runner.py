@@ -34,7 +34,6 @@ from typing import Literal, Required, TypedDict
 from urllib.parse import urlsplit
 
 from ci_coverage import write_coverage
-from deepdiff import DeepDiff
 from harness import (
     AdapterCaller,
     AdapterClient,
@@ -66,6 +65,7 @@ from models import (
 )
 from pair_origins import OriginUnavailable, ProxyOrigin, ca_env, client_ssl_context, non_loopback_address, test_ca
 from pydantic import JsonValue
+from results import Result, compute_diff
 from sdk_version import installed_version
 from version_constraints import matches_constraint
 
@@ -959,9 +959,9 @@ def compare(
         for expected_step, actual_step in zip(expected, steps, strict=False)
     }
     for step, (expected_step, actual_step) in pairs.items():
-        changes = DeepDiff(expected_step, actual_step, verbose_level=2)
+        changes = compute_diff(expected_step, actual_step)
         if changes:
-            differing[step] = json.dumps(changes, indent=2, default=str)
+            differing[step] = changes
     entries = expected_failures(scenario, client, server)
     unexpected = []
     for step, diff in differing.items():
@@ -975,11 +975,9 @@ def compare(
                 continue
             fields = [field for entry in covering for field in entry.fields or []]
             expected_step, actual_step = pairs[step]
-            changes = DeepDiff(
-                without_fields(expected_step, fields), without_fields(actual_step, fields), verbose_level=2
-            )
+            changes = compute_diff(without_fields(expected_step, fields), without_fields(actual_step, fields))
             if changes:
-                unexpected.append(f"step {step}: {json.dumps(changes, indent=2, default=str)}")
+                unexpected.append(f"step {step}: {changes}")
     if unexpected:
         return PairResult(client, server, name, "fail", "\n".join(unexpected))
 
@@ -1003,7 +1001,9 @@ def compare(
     return PairResult(client, server, name, "pass")
 
 
-def select_pairs(adapters: dict[str, AdapterConfig], adapter: str, client: str, server: str) -> list[tuple[str, str]]:
+def select_pairs(
+    adapters: dict[str, AdapterConfig], adapter: str, client: str, server: str, *, include_cross: bool = False
+) -> list[tuple[str, str]]:
     clients = sorted(
         name for name, config in adapters.items() if all(op in config.capabilities for op in CLIENT_CAPABILITIES)
     )
@@ -1015,7 +1015,12 @@ def select_pairs(adapters: dict[str, AdapterConfig], adapter: str, client: str, 
     pairs = [(c, s) for c in clients for s in servers]
     if adapter != "all":
         # The adapter under test against the reference, both ways, and itself.
-        pairs = [(c, s) for c, s in pairs if adapter in {c, s} and {c, s} <= {adapter, REFERENCE}]
+        pairs = [
+            (c, s)
+            for c, s in pairs
+            if (adapter in {c, s} and {c, s} <= {adapter, REFERENCE})
+            or (include_cross and c != s and REFERENCE not in {c, s})
+        ]
     return pairs
 
 
@@ -1048,7 +1053,7 @@ def format_matrix(results: list[PairResult]) -> str:
     return "\n".join(line.rstrip() for line in lines)
 
 
-def main() -> int:
+def main(argv: list[str] | None = None, *, report: list[Result] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Run client-server pair conformance tests")
     parser.add_argument("--adapter", default="all", help="Pair this adapter with itself and the TypeScript reference")
     parser.add_argument("--client", default="all")
@@ -1064,7 +1069,7 @@ def main() -> int:
         action="store_true",
         help="Report expected failures that now pass without failing, for SDK CI that fixes one before mpp-tools drops its entry",
     )
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
     adapters = discover_adapters()
     scenarios = load_scenarios()
@@ -1097,10 +1102,18 @@ def main() -> int:
         if name != "all" and name not in adapters:
             print(f"Unknown adapter: {name}", file=sys.stderr)
             return 2
-    pairs = select_pairs(adapters, args.adapter, args.client, args.server)
+    pairs = select_pairs(
+        adapters, args.adapter, args.client, args.server, include_cross=os.getenv("MPP_INCLUDE_CROSS_PAIRS") == "1"
+    )
+    if report is not None and args.adapter == "all" and args.client == args.server == "all":
+        participating = {name for pair in pairs for name in pair}
+        for name in sorted(set(adapters) - participating):
+            report.extend(Result("pairs", name, s.name, "unsupported", "http") for s in scenarios)
     if not pairs and args.adapter != "all":
         # Like server.verify, pairs are opt-in: an adapter without the client
         # or server capabilities has nothing to run.
+        if report is not None:
+            report.extend(Result("pairs", args.adapter, s.name, "unsupported", "http") for s in scenarios)
         write_coverage("Pairs · unsupported", {args.adapter: {"Unsupported": len(scenarios)}})
         print(
             f"{args.adapter} declares neither {SERVER_CAPABILITY} nor the client operations; skipping pair conformance."
@@ -1132,6 +1145,21 @@ def main() -> int:
     tasks = ((pair, scenario) for pair in pairs for scenario in scenarios)
     with ThreadPoolExecutor(max_workers=max(1, args.jobs)) as pool:
         results = list(pool.map(run_case, tasks))
+    if report is not None:
+        # A hand-built request exercises the server, not the SDK's payment client.
+        paths = {
+            s.name: "sdk-exchange" if any(step.kind == "pay" for step in s.steps) else "server-probe" for s in scenarios
+        }
+        for result in results:
+            report.append(
+                Result(
+                    "pairs",
+                    f"{result.client} -> {result.server}",
+                    result.scenario,
+                    "error" if build_errors[result.client] or build_errors[result.server] else result.status,
+                    paths[result.scenario],
+                )
+            )
     write_coverage(
         "Pairs · client → server",
         {

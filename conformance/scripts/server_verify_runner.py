@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import argparse
-import json
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -19,7 +18,7 @@ from harness import (
     load_model,
 )
 from models import ServerVerificationCase, ServerVerificationFile
-from pydantic import JsonValue
+from results import Result, compute_diff, verdict
 from sdk_version import installed_version
 from version_constraints import matches_constraint
 
@@ -48,18 +47,6 @@ def load_cases(path: Path = CASE_FILE) -> list[ServerVerificationCase]:
             raise ValueError(f"{path} contains duplicate server verification case name: {name}")
         seen.add(name)
     return cases
-
-
-def compute_diff(expected: JsonValue, actual: JsonValue) -> str:
-    if expected == actual:
-        return ""
-    return "\n".join(
-        [
-            "result mismatch:",
-            f"  expected: {json.dumps(expected, sort_keys=True, indent=2)}",
-            f"  actual:   {json.dumps(actual, sort_keys=True, indent=2)}",
-        ]
-    )
 
 
 def selected_adapters(name: str, adapters: dict[str, AdapterConfig]) -> list[str]:
@@ -158,17 +145,29 @@ def run_adapter(
     return results, skips
 
 
-def main() -> int:
+def main(argv: list[str] | None = None, *, report: list[Result] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Run server verification conformance tests")
     parser.add_argument("--adapter", default="all")
-    args = parser.parse_args()
+    parser.add_argument("--scenario", help="Run one exact case name")
+    args = parser.parse_args(argv)
 
     adapters = discover_adapters()
     cases = load_cases()
+    if args.scenario:
+        cases = [c for c in cases if c.name == args.scenario]
+        if not cases:
+            parser.error(f"Unknown server case: {args.scenario}")
     results: list[RunResult] = []
 
     try:
         adapter_names = selected_adapters(args.adapter, adapters)
+        if report is not None:
+            for name, config in adapters.items():
+                if args.adapter in ("all", name) and "server.verify" not in config.capabilities:
+                    report.extend(Result("server", name, c.name, "unsupported", "server.verify") for c in cases)
+        if args.adapter in adapters and "server.verify" not in adapters[args.adapter].capabilities:
+            print(f"{args.adapter} does not support server.verify")
+            return 0 if report is not None else 1
     except Exception as exc:
         results.append(RunResult(adapter=args.adapter, name="adapter-selection", passed=False, error=str(exc)))
         adapter_names = []
@@ -187,6 +186,11 @@ def main() -> int:
         try:
             adapter_results, skips = run_adapter(adapter, cases)
             results.extend(adapter_results)
+            if report is not None:
+                report.extend(
+                    Result("server", adapter_name, reason.split(": ", 1)[0], "skip", "server.verify", "version")
+                    for reason in skips
+                )
             failed = sum(1 for result in adapter_results if not result.passed)
             coverage[adapter_name] = {
                 "Passed": len(adapter_results) - failed,
@@ -203,6 +207,19 @@ def main() -> int:
 
     write_coverage("Server verification", coverage)
     guard_no_results(results, args.adapter)
+    if report is not None:
+        for result in results:
+            report.append(
+                Result(
+                    "server",
+                    result.adapter,
+                    result.name,
+                    verdict(
+                        result.passed, infrastructure=result.name in {"adapter-selection", "adapter-run", "no-checks"}
+                    ),
+                    "server.verify",
+                )
+            )
 
     passed = sum(1 for result in results if result.passed)
     failed = sum(1 for result in results if not result.passed)
