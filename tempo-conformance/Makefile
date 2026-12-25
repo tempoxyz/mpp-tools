@@ -6,6 +6,12 @@ TEMPO_IMAGE ?= ghcr.io/tempoxyz/tempo:1.17.0
 ADAPTERS ?=
 REPORT ?=
 ARGS ?=
+# A maintainer can retrigger a bot PR. Choose pins by author, not event actor.
+ifeq ($(GITHUB_ACTIONS):$(GITHUB_WORKFLOW):$(GITHUB_EVENT_NAME),true:Tempo SDK Conformance:pull_request)
+ifneq ($(shell jq -er '.pull_request.user.login | strings | select(length > 0) | ascii_downcase != "dependabot[bot]"' "$$GITHUB_EVENT_PATH"),true)
+override SDK := pinned
+endif
+endif
 SDK ?= $(or $(TEMPO_CONFORMANCE_SDK),latest)
 PIN ?=
 PYTHON ?= uv run --locked --project ../conformance python
