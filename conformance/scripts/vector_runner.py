@@ -233,6 +233,7 @@ class VectorReport(TypedDict):
 
     status: Literal["pass", "fail"]
     num_checks: int
+    harness_passed: NotRequired[int]
     passed: int
     failed: int
     skipped: int
@@ -832,7 +833,7 @@ class VectorRunner:
                 # Keep checking the helpers, but never count them as SDK evidence.
                 harness_only=op == "challenge.id"
                 and (
-                    negative
+                    (negative and "secret-key" in tags)
                     or (
                         adapter.name == "java"
                         and isinstance(value, dict)
@@ -912,6 +913,18 @@ class VectorRunner:
         all_vectors = discover_vector_files()
         if vector_names is None:
             vector_names = sorted(all_vectors.keys())
+        if self.scenario:
+            matches = [
+                (name, scenario)
+                for name in vector_names
+                if name in all_vectors
+                for scenario in load_vector_file(all_vectors[name]).scenarios
+                if scenario.name == self.scenario
+            ]
+            vector_names = sorted({name for name, _ in matches})
+            adapter_names = [
+                sdk for sdk in adapter_names if any(not case.adapters or sdk in case.adapters for _, case in matches)
+            ]
 
         self.log("=" * 60)
         self.log("MPP Conformance Test Runner")
@@ -1048,10 +1061,12 @@ class VectorRunner:
                     }
                 )
 
+        helpers = sum(r.harness_only and r.passed for r in self.results)
         output: VectorReport = {
             "status": "pass" if failed == 0 else "fail",
             "num_checks": total,
-            "passed": passed,
+            "passed": passed - helpers,
+            "harness_passed": helpers,
             "failed": failed,
             "skipped": self.version_skips,
             "capability_skipped": self.capability_skipped,

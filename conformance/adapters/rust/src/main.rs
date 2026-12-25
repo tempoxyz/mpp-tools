@@ -2437,6 +2437,14 @@ fn generate_conformance_challenge_id(params: ChallengeIdParams<'_>) -> Result<St
         ));
     }
 
+    // The binding helper alone silently drops unrecognized names. Use the
+    // SDK's header parser before computing the ID, preserving the implicit default.
+    let header = if mpp::protocol::core::is_default_credential_header(params.header) {
+        None
+    } else {
+        mpp::protocol::core::parse_advertised_credential_header(params.header)
+            .map_err(|e| e.to_string())?
+    };
     // The SDK's JCS (RFC 8785) encoding, which mppx's challenge id binds.
     let request_b64 = Base64UrlJson::from_value(params.request)
         .map_err(|e| e.to_string())?
@@ -2451,6 +2459,6 @@ fn generate_conformance_challenge_id(params: ChallengeIdParams<'_>) -> Result<St
         params.expires,
         params.digest,
         params.opaque,
-        params.header,
+        header.as_deref(),
     ))
 }

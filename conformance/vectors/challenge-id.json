@@ -662,6 +662,21 @@
       "expected": "tUjYY7z3Gx9DnPp8lRz7NCQVFgMvNIJ4iiy7lHC-TDw"
     },
     {
+      "name": "unsupported_credential_header_rejected",
+      "description": "Reject an unsupported credential header rather than issuing an ID for the default header.",
+      "tags": ["error", "header-binding", "fuzz"],
+      "adapters": ["typescript", "rust", "python", "go"],
+      "input": {
+        "secretKey": "test-vector-secret-minimum-32-byte-secret",
+        "realm": "api.example.com",
+        "method": "a",
+        "intent": "a",
+        "request": {},
+        "header": "0"
+      },
+      "tests": { "generate": { "success": false, "error_type": "generation_error" } }
+    },
+    {
       "name": "all_optional_slots",
       "requirements": ["req-core-026", "req-core-027", "req-core-029", "req-core-032"],
       "description": "expires, digest, header and opaque all fill their slots in the HMAC input",

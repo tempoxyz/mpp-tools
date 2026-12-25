@@ -87,8 +87,13 @@ install-java:
 # Testing
 #------------------------------------------------------------------------------
 
+# The pin builder captures test:flow:pair separately and calls the first job "test".
+ifeq ($(GITHUB_WORKFLOW):$(GITHUB_JOB),Bump reference SDK pins:build)
+test: test-all
+else
 test:
 	$(RUNNER_PYTHON) scripts/run.py $${SDK:+--sdk "$$SDK"} $${SUITE:+--suite "$$SUITE"} $${CASE:+--case "$$CASE"} $${REPORT:+--report "$$REPORT"}
+endif
 
 test-sdk:
 	@test -n "$(ADAPTER)" || (echo "ADAPTER is required, e.g. ADAPTER=rust" >&2; exit 2)

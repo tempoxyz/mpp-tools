@@ -13,7 +13,7 @@ named cases to review.
 The Bump reference SDK pins workflow runs both; by hand:
 
     uv run --locked python scripts/bump_reference_pins.py bump --changes pins.json
-    make install update-flow-golden update-pair-snapshots test flow pair
+    make install update-flow-golden update-pair-snapshots test-all flow pair
     uv run --locked python scripts/bump_reference_pins.py summary --changes pins.json --base HEAD
 """
 
