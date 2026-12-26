@@ -1407,7 +1407,7 @@ def load_claims(
                     source=f"flows/{flow_cases_path.name}#{flow_case.name}",
                     requirements=flow_case.requirements,
                     flow_mode=mode,
-                    adapters=("typescript",) if flow_case.server_probe else None,
+                    adapters=["typescript"] if flow_case.server_probe else None,
                     runner_error=flow_error,
                     operations=flow_operations(
                         flow_case,

@@ -632,7 +632,7 @@ def main(argv: list[str] | None = None, *, report: list[Result] | None = None) -
     if (
         not args.update_golden
         and not args.scenario
-        and args.group == "all"
+        and args.group != "probes"
         and args.adapter in adapters
         and deferred_client(args.adapter)
     ):

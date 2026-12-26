@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -69,7 +70,13 @@ def main(argv: list[str] | None = None) -> int:
     elif args.suite:
         suites = [args.suite]
     else:
-        suites = [s for s in SUITES if s != "settlement" or args.tempo_node or args.case]
+        local_node = args.tempo_node and not os.environ.get("TEMPO_RPC_URL")
+        if args.tempo_node and not local_node and not args.case:
+            print(
+                "External RPC selected: settlement requires an isolated Docker node; unset TEMPO_RPC_URL to include it.",
+                file=sys.stderr,
+            )
+        suites = [s for s in SUITES if s != "settlement" or local_node or args.case]
     if args.case:
         suites = matching_suites(args.case, suites)
         if not suites:
@@ -88,7 +95,8 @@ def main(argv: list[str] | None = None) -> int:
         try:
             status = SUITES[suite](flags, report=rows)
         except Exception as exc:
-            print(f"{suite} setup failed: {type(exc).__name__}", file=sys.stderr)
+            reason = str(exc) if isinstance(exc, settlement.Mismatch) else type(exc).__name__
+            print(f"{suite} setup failed: {reason}", file=sys.stderr)
             rows.append(Result(suite, args.sdk or "all", "setup", "error", "runner"))
             status = 1
         failed |= status != 0

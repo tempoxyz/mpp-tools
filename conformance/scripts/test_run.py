@@ -158,6 +158,44 @@ class RunnerTest(unittest.TestCase):
                     )
             matrix.assert_not_called()
 
+    def test_deferred_flow_is_not_an_error_alongside_executed_vectors(self) -> None:
+        def vectors(flags, *, report):
+            report.append(run.Result("vectors", "java", "one", "pass", "adapter"))
+            return 0
+
+        with (
+            patch.object(run, "SUITES", {"vectors": vectors, "flow": flow_runner.main}),
+            patch("flow_runner.start_server", side_effect=AssertionError),
+            contextlib.redirect_stdout(io.StringIO()) as out,
+        ):
+            self.assertEqual(run.main(["--sdk", "java"]), 0)
+            self.assertIn("UNSUPPORTED", out.getvalue())
+
+    def test_external_vector_node_does_not_start_implicit_settlement(self) -> None:
+        def vectors(flags, *, report):
+            self.assertIn("--tempo-node", flags)
+            report.append(run.Result("vectors", "go", "one", "pass", "adapter"))
+            return 0
+
+        settle = Mock()
+        with (
+            patch.dict("os.environ", TEMPO_RPC_URL="http://example.invalid"),
+            patch.object(run, "SUITES", {"vectors": vectors, "settlement": settle}),
+            contextlib.redirect_stderr(io.StringIO()) as err,
+        ):
+            self.assertEqual(run.main(["--tempo-node"]), 0)
+            self.assertIn("unset TEMPO_RPC_URL", err.getvalue())
+            settle.assert_not_called()
+
+    def test_explicit_settlement_explains_external_node_refusal(self) -> None:
+        with (
+            patch.dict("os.environ", TEMPO_RPC_URL="http://example.invalid"),
+            contextlib.redirect_stderr(io.StringIO()) as err,
+        ):
+            self.assertEqual(run.main(["--suite", "settlement"]), 1)
+            self.assertIn("unset TEMPO_RPC_URL", err.getvalue())
+            self.assertNotIn("example.invalid", err.getvalue())
+
     def test_setup_failure_is_reported_without_payload(self) -> None:
         with (
             tempfile.TemporaryDirectory() as d,

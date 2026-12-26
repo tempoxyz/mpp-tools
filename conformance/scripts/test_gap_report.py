@@ -1562,6 +1562,17 @@ class FixtureTests(unittest.TestCase):
         profiles = load_profiles()
         self.assertIn("core", profiles["go"].profile)
 
+    def test_probe_claim_has_a_valid_adapter_filter(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            flows = root / "flows.json"
+            case = {"name": "probe", "path": "/probe", "server_probe": True, "requirements": ["req-core-002"]}
+            flows.write_text(json.dumps({"version": "1.0.0", "cases": [case]}))
+            (claim,) = load_claims(root / "vectors", flows)
+            warnings: list[str] = []
+            self.assertFalse(gap_report.rejected_by_runner(claim, warnings), warnings)
+            self.assertEqual(claim.adapters, ["typescript"])
+
     def test_claims_from_vectors_and_flows(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
