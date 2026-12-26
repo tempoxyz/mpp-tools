@@ -678,11 +678,7 @@ func runHTTPPaymentRequest(raw json.RawMessage) (result adapterResponse) {
 		response, err = client.New(methods, options...).Do(request)
 	}
 	if err != nil {
-		message := err.Error()
-		if strings.Contains(message, "refusing cross-origin redirect") {
-			message = "Refusing to send payment credential across redirect"
-		}
-		return adapterResponse{OK: false, Error: &adapterError{Type: "http_error", Message: message}}
+		return adapterResponse{OK: false, Error: &adapterError{Type: "http_error", Message: err.Error()}}
 	}
 	defer response.Body.Close()
 

@@ -5,6 +5,7 @@
       "name": "happy_path",
       "description": "An unpaid request gets a 402 challenge; the client pays it and gets 200 with a receipt.",
       "server": {
+        "counters": ["handled", "settled", "credentials", "challenged"],
         "realm": "pairs.conformance",
         "routes": [
           {
@@ -539,6 +540,7 @@
       "name": "requires_auth",
       "description": "With requiresAuth the credential travels in Payment-Authorization, leaving Authorization to the application.",
       "server": {
+        "counters": ["handled", "settled", "credentials", "challenged"],
         "realm": "pairs.conformance",
         "requiresAuth": true,
         "routes": [
@@ -734,6 +736,7 @@
       "name": "multi_offer",
       "description": "A route offering two methods returns both challenges; the client pays the one it supports.",
       "server": {
+        "counters": ["handled", "settled", "credentials", "challenged"],
         "realm": "pairs.conformance",
         "routes": [
           {

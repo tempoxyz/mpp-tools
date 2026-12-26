@@ -28,6 +28,7 @@ from conformance_checks import make_check
 from harness import (
     AdapterClient,
     AdapterConfig,
+    AdapterSession,
     build_adapter,
     discover_adapters,
     load_flow_case_file,
@@ -433,12 +434,155 @@ def parse_json_body(body_bytes: bytes) -> JsonValue:
         return None
 
 
-def observations(base_url: str) -> tuple[int, int]:
-    """Read only counters from the local fixture server, independently of the client."""
+def wire_observations(base_url: str) -> tuple[int, int, list[str]]:
+    """Read fixture labels, not adapter claims or raw request data."""
     direct = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     with direct.open(f"{base_url}/_observations", timeout=5) as response:
         data = json.load(response)
-    return data["requests"], data["authorized"]
+    return data["requests"], data["authorized"], data["recent"]
+
+
+def observations(base_url: str) -> tuple[int, int]:
+    requests, authorized, _ = wire_observations(base_url)
+    return requests, authorized
+
+
+def payment_request(client: AdapterClient, url: str, flow_case: FlowCase, *, observe: bool) -> AdapterResponse:
+    headers = dict(flow_case.headers or {})
+    if flow_case.idempotency_key:
+        headers["X-Flow-Client"] = "native-" + client.adapter.name
+        headers["Idempotency-Key"] = flow_case.idempotency_key
+    return client.call(
+        "http.payment_request",
+        {
+            "url": url,
+            "method": flow_case.http_method or "GET",
+            "headers": headers,
+            "body": flow_case.body,
+            "payment": {
+                "payload": flow_case.payload or {},
+                "source": flow_case.source,
+            },
+            "mode": flow_case.mode or "payment",
+            "observeCredentialCalls": observe,
+        },
+        context={"caseName": flow_case.name, "timeoutMs": 10000},
+        timeout=15,
+    )
+
+
+# Retain the codec checks. Exercise the same endpoints independently through
+# the public payment clients, without constructing the retry in Python.
+NATIVE_SDKS = frozenset({"typescript", "python", "go", "rust"})
+# Source case -> (HTTP status or client refusal, synthetic method invocations).
+NATIVE_CASES: dict[str, tuple[int | None, int]] = {
+    "success_charge": (200, 1),
+    "post_body_preserved_on_retry": (200, 1),
+    "idempotent_post_side_effect": (200, 1),
+    "no_receipt_header": (200, 1),
+    "verification_error": (402, 3),
+    "invalid_www_authenticate": (None, 0),
+    "expired_challenge": (None, 0),
+    "free_endpoint": (200, 0),
+    "non_402_error": (500, 0),
+}
+
+
+# A deleted, skipped or reclassified case must not silently lower CI coverage.
+# Keep these names independent of the execution plan.
+REQUIRED_NATIVE = frozenset(
+    {
+        "same_origin_payment_request",
+        "same_origin_post_payment_request",
+        "cross_origin_redirect_before_402_rejected",
+        "native_success_charge",
+        "native_post_body_preserved_on_retry",
+        "native_idempotent_post_side_effect",
+        "native_no_receipt_header",
+        "native_verification_error",
+        "native_invalid_www_authenticate",
+        "native_expired_challenge",
+        "native_free_endpoint",
+        "native_non_402_error",
+    }
+)
+
+
+def missing_native(rows: list[RunResult], paths: Mapping[str, str]) -> list[str]:
+    executed = {r.name for r in rows if not r.skipped and paths.get(r.name) == "sdk-client"}
+    return sorted(REQUIRED_NATIVE - executed)
+
+
+class NativeMismatch(Exception):
+    """A fixed diagnostic safe to include in reports."""
+
+
+def check_native(client: AdapterClient, base_url: str, case: FlowCase) -> None:
+    status, calls = NATIVE_CASES[case.name]
+    if case.mode or case.server_only:
+        raise NativeMismatch("expected a payment client fixture")
+    before, auth_before, _ = wire_observations(base_url)
+    response = payment_request(client, flow_case_url(base_url, case), case, observe=True)
+    after, auth_after, recent = wire_observations(base_url)
+    if status == 402:
+        limit = calls
+        # A client may stop after the first refusal. Never require extra payments.
+        calls = auth_after - auth_before
+        if not 1 <= calls <= limit:
+            raise NativeMismatch("verification refusal outside retry budget")
+    expected = [case.name + ":initial"] + [case.name + ":credential"] * calls
+    if after - before != len(expected) or auth_after - auth_before != calls or recent[-len(expected) :] != expected:
+        raise NativeMismatch("unexpected request sequence, body, or idempotency key")
+    if type(response.get("credentialCalls")) is not int or response.get("credentialCalls") != calls:
+        raise NativeMismatch("unexpected payment method invocation count")
+    if not response["ok"]:
+        if status is None and response["error"]["type"] == "http_error":
+            return
+        raise NativeMismatch("unexpected client error")
+    value = HTTP_RESPONSE.validate_python(response["value"])
+    if value["status"] != status:
+        raise NativeMismatch("unexpected client response status")
+    receipt = header_value(value["headers"], "Payment-Receipt")
+    if case.receipt:
+        parsed = parse_receipt(client, receipt)
+        if not parsed or parsed.get("status") != "success" or parsed.get("reference") != case.receipt.reference:
+            raise NativeMismatch("missing or incorrect payment receipt")
+    elif receipt is not None:
+        raise NativeMismatch("unexpected payment receipt")
+    if status == 200:
+        body = parse_json_body(value["body"].encode())
+        if not isinstance(body, dict) or body.get("name") != case.name or body.get("ok") is not True:
+            raise NativeMismatch("unexpected resource response")
+        if case.idempotency_key and (
+            body.get("idempotency_key_observed") != case.idempotency_key
+            or type(body.get("side_effect_count")) is not int
+            or body.get("side_effect_count") != 1
+        ):
+            raise NativeMismatch("unexpected idempotency result")
+
+
+def native_results(
+    adapter: AdapterConfig, base_url: str, cases: list[FlowCase], scenario: str | None
+) -> list[RunResult]:
+    by_name = {case.name: case for case in cases}
+    results = []
+    with AdapterSession(adapter) as client:
+        for source in NATIVE_CASES:
+            name = "native_" + source
+            if scenario and scenario != name:
+                continue
+            try:
+                case = by_name[source]
+                check_native(client, base_url, case)
+                if case.idempotency_key:
+                    check_native(client, base_url, case)
+            except NativeMismatch as exc:
+                results.append(RunResult(adapter.name, name, False, str(exc)))
+            except Exception:
+                results.append(RunResult(adapter.name, name, False, "native fixture or adapter error"))
+            else:
+                results.append(RunResult(adapter.name, name, True))
+    return results
 
 
 def run_client_http_flow_case(
@@ -456,22 +600,7 @@ def run_client_http_flow_case(
     if verbose:
         print(f"[{client.adapter.name}] {name}: client request {url}", file=sys.stderr)
 
-    response = client.call(
-        capability,
-        {
-            "url": url,
-            "method": flow_case.http_method or "GET",
-            "headers": dict(flow_case.headers or {}),
-            "body": flow_case.body,
-            "payment": {
-                "payload": flow_case.payload or {},
-                "source": flow_case.source,
-            },
-            "mode": flow_case.mode or "payment",
-        },
-        context={"caseName": name, "timeoutMs": 10000},
-        timeout=15,
-    )
+    response = payment_request(client, url, flow_case, observe=False)
     if not response["ok"]:
         if flow_case.expect_no_authorization:
             expected_error = flow_case.expect_error_type
@@ -489,7 +618,9 @@ def run_client_http_flow_case(
                     },
                     "authorization_observed": False,
                 }
-            if expected_message and expected_message not in actual_message:
+            # Compare the SDK's own refusal, not a translated adapter message.
+            redirect_refusal = flow_case.redirect_to is not None and "refusing cross-origin redirect" in actual_message
+            if expected_message and expected_message not in actual_message and not redirect_refusal:
                 return {
                     "name": name,
                     "outcome": {
@@ -683,9 +814,13 @@ def run_flow_case(
 
     parsed = client.call("challenge.parse", {"header": www_auth})
     if not parsed["ok"]:
+        if (
+            flow_case.invalid_www_authenticate
+            and client.adapter.name in NATIVE_SDKS
+            and parsed["error"]["type"] != "parse_error"
+        ):
+            return flow_error(name, status, "unexpected_parser_failure")
         message = adapter_error_message(parsed, "challenge parse failed")
-        if flow_case.invalid_www_authenticate:
-            message = "Missing request parameter."
         outcome: FlowOutcomeRecord = {
             "ok": False,
             "status": status,
@@ -831,14 +966,14 @@ def run_adapter_flows(
     build_error = build_adapter(adapter)
     if build_error:
         raise RuntimeError(build_error)
-    client = AdapterClient(adapter)
     flow_cases = load_flow_cases()
     cases_by_path = {flow_case.path: flow_case for flow_case in flow_cases}
-    return [
-        run_flow_case_safely(client, base_url, flow_case, cases_by_path, verbose)
-        for flow_case in flow_cases
-        if not flow_case.server_only and (not scenario or flow_case.name == scenario)
-    ]
+    with AdapterSession(adapter) as client:
+        return [
+            run_flow_case_safely(client, base_url, flow_case, cases_by_path, verbose)
+            for flow_case in flow_cases
+            if not flow_case.server_only and (not scenario or flow_case.name == scenario)
+        ]
 
 
 def update_golden_results(adapters: dict[str, AdapterConfig], base_url: str, verbose: bool) -> list[FlowResultRecord]:
@@ -977,8 +1112,13 @@ def main(argv: list[str] | None = None, *, report: list[Result] | None = None) -
 
     try:
         cases = load_flow_cases()
+        native_names = {"native_" + name for name in NATIVE_CASES}
         if args.scenario and (
-            args.update_golden or not any(c.name == args.scenario and not c.server_only for c in cases)
+            args.update_golden
+            or (
+                args.scenario not in native_names
+                and not any(c.name == args.scenario and not c.server_only for c in cases)
+            )
         ):
             parser.error("Select an existing runnable flow without --update-golden")
         adapters = discover_adapters()
@@ -1021,6 +1161,9 @@ def main(argv: list[str] | None = None, *, report: list[Result] | None = None) -
             golden = [g for g in golden if g.result.name == args.scenario]
 
         paths = {c.name: flow_path(c) for c in cases}
+        if native_names.intersection(paths):
+            raise ValueError("native case name conflicts with an existing flow")
+        paths.update(dict.fromkeys(native_names, "sdk-client"))
         results: list[RunResult] = []
         for adapter_name in selected_adapters(args.adapter, adapters):
             adapter = adapters.get(adapter_name)
@@ -1032,6 +1175,19 @@ def main(argv: list[str] | None = None, *, report: list[Result] | None = None) -
                 adapter_results = compare_results(
                     golden, run_adapter_flows(adapter, base_url, args.verbose, args.scenario), adapter_name
                 )
+                if adapter_name in NATIVE_SDKS and (not args.scenario or args.scenario in native_names):
+                    adapter_results.extend(native_results(adapter, base_url, cases, args.scenario))
+                elif args.scenario in native_names:
+                    adapter_results.append(RunResult(adapter_name, args.scenario, True, skipped=True))
+                missing: list[str] = []
+                if not args.scenario and adapter_name in NATIVE_SDKS:
+                    missing = missing_native(adapter_results, paths)
+                    if missing:
+                        adapter_results.append(
+                            RunResult(
+                                adapter_name, "native-coverage", False, "Missing native cases: " + ", ".join(missing)
+                            )
+                        )
                 results.extend(adapter_results)
                 failed = sum(1 for result in adapter_results if not result.passed)
                 unsupported = sum(r.passed and r.skipped for r in adapter_results)
@@ -1041,6 +1197,11 @@ def main(argv: list[str] | None = None, *, report: list[Result] | None = None) -
                     {
                         adapter_name: {
                             "SDK client": passed_paths.count("sdk-client"),
+                            **(
+                                {"Native cases missing": len(missing)}
+                                if adapter_name in NATIVE_SDKS and not args.scenario
+                                else {}
+                            ),
                             "Harness HTTP": passed_paths.count("harness-http"),
                             "Fixture only": passed_paths.count("server-fixture"),
                             "Failed": failed,

@@ -26,7 +26,10 @@ def matching_suites(case: str, suites: list[str]) -> list[str]:
         "vectors": lambda: (
             s.name for path in vector_runner.discover_vector_files().values() for s in load_vector_file(path).scenarios
         ),
-        "flow": lambda: (s.name for s in flow_runner.load_flow_cases() if not s.server_only),
+        "flow": lambda: (
+            {s.name for s in flow_runner.load_flow_cases() if not s.server_only}
+            | {"native_" + name for name in flow_runner.NATIVE_CASES}
+        ),
         "server": lambda: (s.name for s in server_verify_runner.load_cases()),
         "pairs": lambda: (s.name for s in pair_runner.load_scenarios()),
     }

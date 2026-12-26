@@ -76,11 +76,24 @@ SDK ran it.
   one another. Exact format tests compare the wire directly.
 - **Exchange:** the SDK client's payment request calls a real local endpoint.
   The flow server independently counts requests and authorization headers across
-  both listeners. The four client cases run serially. Do not parallelize them
-  without isolating counters per case. Counters do not store header values.
+  both listeners. Run client cases serially to isolate their observations.
+  For TypeScript, Python, Go and Rust, `native_*` checks reuse fixture endpoints
+  but call the SDK rather than constructing retries. The payment method is
+  synthetic: these are tests of HTTP behavior, not of signing or settlement.
+  The client reports method calls. The fixture checks request order, method,
+  body and idempotency key without recording bodies or credentials. For a
+  repeated rejection the client can stop after any of one to three attempts.
+  The full flow job fails separately if any required native case disappears,
+  skips or changes execution path. Run one with
+  `make test SDK=go SUITE=flow CASE=native_idempotent_post_side_effect`.
 - **Probes:** Python-driven HTTP cases check individual operations. They do not
   establish that the client can handle a 402 autonomously. Pair scenarios with
   no pay step are server probes. A mixed scenario may also send manual requests.
+  For happy path, multiple offers and application authentication, compare the
+  server's per-step challenge, credential, handled and settlement counters.
+  Policy callbacks exercise SDK hooks, not built-in spending rules. Rust uses
+  the SDK payment loop with a caller-supplied redirect-safe HTTP exchange;
+  this does not establish the default transport's redirect policy.
 - **Harness:** discovery, JSON-RPC, the plain HTTP control and simulated replay
   are not SDK payment evidence. The adapter input guard and Java's custom-header ID helper also
   exercise harness code. For noncanonical received header spelling, mppx

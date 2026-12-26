@@ -112,8 +112,8 @@ func TestRunHTTPPaymentRequestRejectsCrossOriginRedirect(t *testing.T) {
 	if response.OK || response.Error == nil {
 		t.Fatalf("runHTTPPaymentRequest() = %#v, want http_error", response)
 	}
-	if response.Error.Type != "http_error" || !strings.Contains(response.Error.Message, "Refusing to send payment credential across redirect") {
-		t.Fatalf("error = %#v, want normalized redirect error", response.Error)
+	if response.Error.Type != "http_error" || !strings.Contains(response.Error.Message, "refusing cross-origin redirect") {
+		t.Fatal("expected the SDK’s cross-origin redirect refusal")
 	}
 }
 
