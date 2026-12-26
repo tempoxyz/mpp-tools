@@ -19,6 +19,23 @@ class FlowRunnerGuardTest(unittest.TestCase):
         self.assertFalse(results[0].passed)
         self.assertIn("No flow conformance checks", results[0].error or "")
 
+    def test_unsupported_only_is_not_a_pass(self) -> None:
+        for adapter in ("java", "ruby", "all"):
+            with self.subTest(adapter=adapter):
+                results = [flow_runner.RunResult(adapter, "paid", True, skipped=True)]
+                flow_runner.guard_no_results(results, adapter)
+                self.assertTrue(results[0].skipped)
+                self.assertFalse(results[-1].passed)
+                self.assertIn("No flow conformance checks", results[-1].error or "")
+
+    def test_mixed_run_keeps_unsupported_separate(self) -> None:
+        results = [
+            flow_runner.RunResult("java", "paid", True, skipped=True),
+            flow_runner.RunResult("go", "paid", True),
+        ]
+        flow_runner.guard_no_results(results, "all")
+        self.assertEqual(len(results), 2)
+
     def test_existing_results_are_untouched(self) -> None:
         results = [flow_runner.RunResult(adapter="go", name="free-endpoint", passed=True)]
 

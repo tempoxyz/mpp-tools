@@ -478,8 +478,8 @@ def record_adapter_failure(results: list[RunResult], adapter: str, exc: Exceptio
 
 
 def guard_no_results(results: list[RunResult], adapter: str) -> None:
-    """An empty result set must fail: zero executed checks is not conformance."""
-    if not results:
+    """Keep capability skips visible, but never pass an unsupported-only selection."""
+    if all(row.passed and row.skipped for row in results):
         record_adapter_failure(
             results,
             adapter,
@@ -570,7 +570,7 @@ def output_json(
     print(
         json.dumps(
             {
-                "status": "pass" if failed == 0 else "fail",
+                "status": "pass" if passed and not failed else "fail",
                 "num_checks": passed + failed,
                 "unsupported": [r.name for r in results if r.passed and r.skipped],
                 "passed": passed,
@@ -701,7 +701,7 @@ def main(argv: list[str] | None = None, *, report: list[Result] | None = None) -
                         else None
                     },
                 )
-                log(" ok" if failed == 0 else " failed", args.output)
+                log(" failed" if failed else " ok" if passed_paths else " unsupported", args.output)
             except Exception as exc:
                 log(" failed", args.output)
                 record_adapter_failure(results, adapter_name, exc)

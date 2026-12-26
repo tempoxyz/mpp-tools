@@ -140,6 +140,7 @@ class RunnerTest(unittest.TestCase):
         self.assertEqual(data["checks"], [])
         self.assertEqual(data["num_checks"], 0)
         self.assertEqual(data["unsupported"], ["missing"])
+        self.assertEqual(data["status"], "fail")
 
     def test_setup_failure_is_reported_without_payload(self) -> None:
         with (
