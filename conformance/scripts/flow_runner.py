@@ -517,7 +517,7 @@ class NativeMismatch(Exception):
     """A fixed diagnostic safe to include in reports."""
 
 
-def check_native(client: AdapterClient, base_url: str, case: FlowCase) -> None:
+def check_native(client: AdapterClient, base_url: str, case: FlowCase, *, repeat: bool = False) -> None:
     status, calls = NATIVE_CASES[case.name]
     if case.mode or case.server_only:
         raise NativeMismatch("expected a payment client fixture")
@@ -531,6 +531,8 @@ def check_native(client: AdapterClient, base_url: str, case: FlowCase) -> None:
         if not 1 <= calls <= limit:
             raise NativeMismatch("verification refusal outside retry budget")
     expected = [case.name + ":initial"] + [case.name + ":credential"] * calls
+    if case.idempotency_key and not repeat:
+        expected[-1] += ":created"
     if after - before != len(expected) or auth_after - auth_before != calls or recent[-len(expected) :] != expected:
         raise NativeMismatch("unexpected request sequence, body, or idempotency key")
     if type(response.get("credentialCalls")) is not int or response.get("credentialCalls") != calls:
@@ -575,7 +577,7 @@ def native_results(
                 case = by_name[source]
                 check_native(client, base_url, case)
                 if case.idempotency_key:
-                    check_native(client, base_url, case)
+                    check_native(client, base_url, case, repeat=True)
             except NativeMismatch as exc:
                 results.append(RunResult(adapter.name, name, False, str(exc)))
             except Exception:

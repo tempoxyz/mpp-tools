@@ -85,3 +85,15 @@ class NativeTests(unittest.TestCase):
                     actual = list(expected)
                     actual[1] = {**actual[1], field: 0}
                     self.assertTrue(pairs.compare(scenarios[name], expected, actual, "go", "rust").failed)
+
+    def test_idempotency_requires_one_creation_across_both_exchanges(self) -> None:
+        case = self.cases["idempotent_post_side_effect"]
+        self.client.call.return_value = {"ok": True, "credentialCalls": 1}
+        for repeat, suffix in [(False, ""), (True, ":created")]:
+            trace = [case.name + ":initial", case.name + ":credential" + suffix]
+            with (
+                self.subTest(repeat=repeat),
+                patch("flow_runner.wire_observations", side_effect=[(0, 0, []), (2, 1, trace)]),
+                self.assertRaisesRegex(flows.NativeMismatch, "sequence"),
+            ):
+                flows.check_native(self.client, "http://localhost", case, repeat=repeat)

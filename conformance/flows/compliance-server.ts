@@ -547,7 +547,11 @@ const handler: http.RequestListener = async (req, res) => {
       return
     }
     sideEffectCount = sideEffectsByKey.get(key) ?? 0
-    if (sideEffectCount === 0) sideEffectsByKey.set(key, 1)
+    if (sideEffectCount === 0) {
+      sideEffectsByKey.set(key, 1)
+      // Record the actual insertion, not just the resulting per-key total.
+      event.label += ':created'
+    }
     sideEffectCount = sideEffectsByKey.get(key)
   }
 
