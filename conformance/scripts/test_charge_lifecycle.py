@@ -22,7 +22,8 @@ class ChargeLifecycleTest(unittest.TestCase):
         client = fake_client()
         fields = []
 
-        def read_challenge(op, payload, *, timeout):
+        def read_challenge(op, payload, *, timeout, context):
+            self.assertEqual(context["caseName"], scenario)
             url = urlsplit(payload["url"])
             conn = HTTPConnection(url.netloc, timeout=timeout)
             try:

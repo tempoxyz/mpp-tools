@@ -15,7 +15,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from itertools import product
 from typing import Literal
 
-from harness import AdapterSession, discover_adapters
+from harness import AdapterSession, PaymentStep, discover_adapters
 from hypothesis import given, seed, settings
 from hypothesis import strategies as st
 from models import AdapterResponse, CredentialHeader
@@ -156,20 +156,14 @@ def exercise(
         thread = threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True)
         thread.start()
         try:
-            result = client.call(
-                "http.payment_request",
-                {
-                    "url": f"http://{original['realm']}/charge",
-                    "method": verb,
-                    "headers": {ATTACHED[scenario]: attached} if scenario in ATTACHED else {},
-                    "body": body,
-                    "mode": "payment",
-                    "observeCredentialCalls": True,
-                    **({"policy": spending_policy(scenario, amount)} if scenario in POLICIES else {}),
-                    "payment": {"payload": payload, "source": None},
-                },
-                timeout=15,
-            )
+            result = PaymentStep(
+                scenario,
+                method=verb,
+                body=body,
+                payload=payload,
+                headers={ATTACHED[scenario]: attached} if scenario in ATTACHED else {},
+                policy=spending_policy(scenario, amount) if scenario in POLICIES else None,
+            ).send(client, f"http://{original['realm']}/charge", timeout=15, observe=True)
         finally:
             server.shutdown()
             thread.join()

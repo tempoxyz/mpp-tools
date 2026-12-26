@@ -10,22 +10,14 @@ import secrets
 from pathlib import Path
 from typing import Literal, TypedDict
 
-
-# CI runs this script with the system python3, which does not put scripts/
-# on the import path, so it keeps its own copy of write_flow_result's type.
-class FlowArtifact(TypedDict):
-    """One adapter's flow result artifact, as write_flow_result writes it."""
-
-    adapter: str
-    status: Literal["pass", "fail"]
-    errors: str
-    sdk_summary: str
+from flow_support import deferred_client
+from write_flow_result import FlowArtifact
 
 
 class MergedFlowResults(TypedDict):
     """The merged flow results the conformance workflow reports."""
 
-    status: Literal["pass", "fail"]
+    status: Literal["pass", "fail", "unsupported"]
     results: list[FlowArtifact]
 
 
@@ -62,7 +54,9 @@ def main() -> int:
     sdk_summaries: list[str] = []
     merged: list[FlowArtifact] = []
 
-    for adapter in adapters(args.adapters):
+    deferred: list[str] = []
+    selected = adapters(args.adapters)
+    for adapter in selected:
         result_path = args.result_dir / f"flow-{adapter}.json"
         try:
             result: FlowArtifact = json.loads(result_path.read_text(encoding="utf-8"))
@@ -72,7 +66,10 @@ def main() -> int:
             continue
 
         merged.append(result)
-        if result.get("status") != "pass":
+        optional = deferred_client(adapter)
+        if result.get("adapter") == adapter and result.get("status") == "unsupported" and optional:
+            deferred.append(adapter)
+        elif result.get("adapter") != adapter or result.get("status") != "pass" or optional:
             status = "fail"
             detail = str(result.get("errors") or "")
             errors.append(f"- {adapter}::flow")
@@ -81,7 +78,20 @@ def main() -> int:
         if result.get("sdk_summary"):
             sdk_summaries.append(str(result["sdk_summary"]))
 
-    document: MergedFlowResults = {"status": status, "results": merged}
+    if not selected:
+        status = "fail"
+    # The workflow gate is binary. Preserve actual execution status in the
+    # merged artifact and summary, including a vector-only selection.
+    document: MergedFlowResults = {
+        "status": "unsupported" if status == "pass" and len(deferred) == len(merged) else status,
+        "results": merged,
+    }
+    if deferred:
+        note = "Unsupported payment clients: " + ", ".join(deferred)
+        print(note)
+        if path := os.getenv("GITHUB_STEP_SUMMARY"):
+            with Path(path).open("a", encoding="utf-8") as summary:
+                print(note, file=summary)
     args.output.write_text(json.dumps(document, indent=2), encoding="utf-8")
     output(
         {
@@ -90,7 +100,7 @@ def main() -> int:
             "sdk_summary": " ".join(sdk_summaries),
         }
     )
-    print(f"Flow status: {status}")
+    print(f"Flow status: {document['status']}")
     return 0
 
 

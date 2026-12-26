@@ -218,6 +218,14 @@
       "comparison": "exact",
       "description": "Build the credential the SDK's client Tempo charge sends for a positive-amount challenge, as a fixed payer, against a local Tempo dev node the runner starts and names in rpcUrl. The runner compares its decoded view (type, source, chain ID, fee token, fee payer marker, TIP-20 calls, and whether it settled), not the raw bytes. An optional staged capability; it needs docker or TEMPO_RPC_URL."
     },
+    "tempo.charge.server_node": {
+      "category": "server",
+      "inputRef": "protocol.schema.json#/$defs/TempoChargeServerNodeInput",
+      "successRef": "protocol.schema.json#/$defs/TempoChargeServerNodeOutput",
+      "errorTypes": ["verification_error", "unsupported_operation"],
+      "comparison": "exact",
+      "description": "Issue a challenge or present an external POST credential twice to SDK routes sharing one store on a local dev chain."
+    },
     "tempo.charge.race_node": {
       "category": "server",
       "inputRef": "protocol.schema.json#/$defs/TempoChargeRaceNodeInput",

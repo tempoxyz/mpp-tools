@@ -245,7 +245,8 @@ class RepositoryDataSchemaTests(unittest.TestCase):
 
     def test_client_fields_require_client_flow(self) -> None:
         document = load_json(FLOW_CASES_PATH)
-        document["cases"][0]["source"] = "test-source"
+        case = next(c for c in document["cases"] if c.get("server_probe"))
+        case["source"] = "test-source"
 
         with self.assertRaisesRegex(ValueError, "'client_flow' is a required property"):
             validate_value(document, "flow-cases.schema.json", "flows")

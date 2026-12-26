@@ -895,7 +895,11 @@
         "body": {
           "type": "https://paymentauth.org/problems/payment-required",
           "status": 402
-        }
+        },
+        "handled": 0,
+        "settled": 0,
+        "credentials": 0,
+        "challenged": 1
       },
       {
         "name": "pay",
@@ -911,7 +915,11 @@
         "body": {
           "ok": true,
           "path": "/paid"
-        }
+        },
+        "handled": 1,
+        "settled": 1,
+        "credentials": 1,
+        "challenged": 1
       }
     ],
     "https_only_loopback": [
@@ -1272,7 +1280,11 @@
         "body": {
           "type": "https://paymentauth.org/problems/payment-required",
           "status": 402
-        }
+        },
+        "handled": 0,
+        "settled": 0,
+        "credentials": 0,
+        "challenged": 1
       },
       {
         "name": "pay",
@@ -1288,7 +1300,11 @@
         "body": {
           "ok": true,
           "path": "/multi"
-        }
+        },
+        "handled": 1,
+        "settled": 1,
+        "credentials": 1,
+        "challenged": 1
       }
     ],
     "multiple_credentials": [
@@ -1572,7 +1588,11 @@
         "body": {
           "type": "https://paymentauth.org/problems/payment-required",
           "status": 402
-        }
+        },
+        "handled": 0,
+        "settled": 0,
+        "credentials": 0,
+        "challenged": 1
       },
       {
         "name": "pay",
@@ -1589,7 +1609,11 @@
           "ok": true,
           "path": "/paid",
           "authorization": "Bearer app-token"
-        }
+        },
+        "handled": 1,
+        "settled": 1,
+        "credentials": 1,
+        "challenged": 1
       },
       {
         "name": "credential_in_authorization",
@@ -1614,7 +1638,11 @@
         "body": {
           "type": "https://paymentauth.org/problems/payment-required",
           "status": 402
-        }
+        },
+        "handled": 0,
+        "settled": 0,
+        "credentials": 0,
+        "challenged": 1
       }
     ],
     "secret_rotation": [

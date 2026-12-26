@@ -1,5 +1,6 @@
 import { renameSync, writeFileSync } from 'node:fs'
 import http from 'node:http'
+import { isDeepStrictEqual } from 'node:util'
 import { createHash } from 'node:crypto'
 import { pathToFileURL } from 'node:url'
 import { Challenge, Credential, Errors, Method, Receipt, z } from 'mppx'
@@ -250,18 +251,28 @@ function sendJsonRpc(res: http.ServerResponse, body: unknown): void {
 }
 
 // Client flows run sequentially. Count requests across both listeners, never header values.
-const observed = { requests: 0, authorized: 0 }
+const observed = { requests: 0, authorized: 0, recent: [] as { label: string }[] }
 
 const handler: http.RequestListener = async (req, res) => {
   const url = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`)
   if (url.pathname === '/_observations') {
     res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
-    res.end(JSON.stringify(observed))
+    res.end(JSON.stringify({ ...observed, recent: observed.recent.map(event => event.label) }))
     return
   }
   observed.requests++
-  if (req.headers.authorization !== undefined) observed.authorized++
   const flowCase = caseByPath.get(url.pathname)
+  const auth = req.headers.authorization
+  const alternate = req.headers['payment-authorization']
+  if (auth !== undefined || alternate !== undefined) observed.authorized++
+  // Bounded fixture labels only. Never retain request bodies or header values.
+  const event = { label: 'unexpected' }
+  if (flowCase && req.method === (flowCase.http_method ?? 'GET') && alternate === undefined) {
+    if (auth === undefined) event.label = flowCase.name + ':initial'
+    else if (/^Payment\s+\S/i.test(auth)) event.label = flowCase.name + ':credential'
+  }
+  observed.recent.push(event)
+  if (observed.recent.length > 8) observed.recent.shift()
 
   if (!flowCase) {
     res.statusCode = 404
@@ -341,6 +352,10 @@ const handler: http.RequestListener = async (req, res) => {
 
   // Read request body for POST flows
   const requestBody = req.method === 'POST' ? await readBody(req) : undefined
+  if ((flowCase.body !== undefined && requestBody !== flowCase.body) ||
+      (flowCase.idempotency_key && req.headers['idempotency-key'] !== flowCase.idempotency_key)) {
+    event.label = 'unexpected'
+  }
   if (flowCase.reject_authorization && req.headers.authorization) {
     res.statusCode = 400
     res.setHeader('Content-Type', 'application/json')
@@ -378,6 +393,20 @@ const handler: http.RequestListener = async (req, res) => {
     res.statusCode = 500
     res.end('invalid flow case')
     return
+  }
+
+  // Only a server probe may deliberately tamper with the credential. Never
+  // return a request, signature or header through the observation endpoint.
+  if (flowCase.client_flow && auth) {
+    try {
+      const { challenge, payload } = Credential.deserialize(auth)
+      if (challenge.realm !== realm || challenge.method !== 'tempo' || challenge.intent !== 'charge' ||
+          !isDeepStrictEqual(challenge.request, flowRequest) || !isDeepStrictEqual(payload, flowCase.payload)) {
+        event.label = 'unexpected'
+      }
+    } catch {
+      event.label = 'unexpected'
+    }
   }
 
   const handler = mpp.charge({
@@ -434,6 +463,11 @@ const handler: http.RequestListener = async (req, res) => {
           ),
         )
       }
+    }
+
+    if (flowCase.client_flow && !auth) {
+      if (flowCase.check_cache_headers && headers.get('Cache-Control') !== 'no-store') event.label = 'unexpected'
+      if (flowCase.accept_payment && req.headers['accept-payment'] !== flowCase.accept_payment) event.label = 'unexpected'
     }
 
     // Send Problem Details for specific error conditions on retry (has Authorization but failed)
@@ -515,7 +549,10 @@ const handler: http.RequestListener = async (req, res) => {
     idempotencyKeyObserved = Array.isArray(rawIdempotencyKey)
       ? rawIdempotencyKey[0] ?? null
       : rawIdempotencyKey ?? null
-    const key = idempotencyKeyObserved ? `${url.pathname}:${idempotencyKeyObserved}` : undefined
+    // Don't let a prior codec probe or another SDK pre-seed this client's side effect.
+    const key = idempotencyKeyObserved
+      ? JSON.stringify([url.pathname, req.headers['x-flow-client'], idempotencyKeyObserved])
+      : undefined
     if (!key) {
       sendProblemDetails(
         res,
@@ -530,7 +567,11 @@ const handler: http.RequestListener = async (req, res) => {
       return
     }
     sideEffectCount = sideEffectsByKey.get(key) ?? 0
-    if (sideEffectCount === 0) sideEffectsByKey.set(key, 1)
+    if (sideEffectCount === 0) {
+      sideEffectsByKey.set(key, 1)
+      // Record the actual insertion, not just the resulting per-key total.
+      event.label += ':created'
+    }
     sideEffectCount = sideEffectsByKey.get(key)
   }
 

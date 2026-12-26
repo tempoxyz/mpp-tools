@@ -8,12 +8,14 @@ import json
 from pathlib import Path
 from typing import Literal, TypedDict
 
+from flow_support import deferred_client
+
 
 class FlowArtifact(TypedDict):
     """One adapter's flow result artifact; merge_flow_results reads it."""
 
     adapter: str
-    status: Literal["pass", "fail"]
+    status: Literal["pass", "fail", "unsupported"]
     errors: str
     sdk_summary: str
 
@@ -31,9 +33,12 @@ def parse_args() -> argparse.Namespace:
 def main() -> int:
     args = parse_args()
     lines = args.log.read_text(encoding="utf-8", errors="replace").splitlines() if args.log.exists() else []
+    status: Literal["pass", "fail", "unsupported"] = "fail" if args.status_code else "pass"
+    if not args.status_code and deferred_client(args.adapter):
+        status = "unsupported" if lines and lines[-1].startswith(f"UNSUPPORTED: {args.adapter} ") else "fail"
     result: FlowArtifact = {
         "adapter": args.adapter,
-        "status": "pass" if args.status_code == 0 else "fail",
+        "status": status,
         "errors": "\n".join(lines[:60]) if args.status_code else "",
         "sdk_summary": args.sdk_summary,
     }

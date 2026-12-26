@@ -18,7 +18,8 @@
       "receipt": {
         "status": "success",
         "reference": "ref-success"
-      }
+      },
+      "client_flow": true
     },
     {
       "name": "verification_error",
@@ -34,10 +35,12 @@
         "signature": "0xfeedface"
       },
       "expected_signature": "0xfeedface",
-      "fail_verification": true
+      "fail_verification": true,
+      "client_flow": true
     },
     {
       "name": "invalid_payload",
+      "expect_rejection": true,
       "path": "/charge/invalid-payload",
       "request": {
         "amount": "100",
@@ -49,7 +52,8 @@
         "type": "transaction",
         "signature": "not-hex"
       },
-      "expected_signature": "0xignore"
+      "expected_signature": "0xignore",
+      "client_flow": true
     },
     {
       "name": "expired_challenge",
@@ -65,7 +69,8 @@
         "signature": "0xdeadbeef01"
       },
       "expected_signature": "0xdeadbeef01",
-      "check_expires": true
+      "check_expires": true,
+      "client_flow": true
     },
     {
       "name": "missing_authorization",
@@ -81,7 +86,8 @@
         "signature": "0xmissingauth"
       },
       "expected_signature": "0xmissingauth",
-      "skip_authorization": true
+      "skip_authorization": true,
+      "server_probe": true
     },
     {
       "name": "mismatched_request",
@@ -97,7 +103,8 @@
         "signature": "0xmismatch"
       },
       "expected_signature": "0xmismatch",
-      "mismatch_request": true
+      "mismatch_request": true,
+      "server_probe": true
     },
     {
       "name": "invalid_challenge_id",
@@ -113,7 +120,8 @@
         "signature": "0xbadid"
       },
       "expected_signature": "0xbadid",
-      "invalid_challenge_id": true
+      "invalid_challenge_id": true,
+      "server_probe": true
     },
     {
       "name": "missing_challenge_expires_rejected",
@@ -129,7 +137,8 @@
         "signature": "0xmissingexpires"
       },
       "expected_signature": "0xmissingexpires",
-      "omit_challenge_expires": true
+      "omit_challenge_expires": true,
+      "server_probe": true
     },
     {
       "name": "no_receipt_header",
@@ -145,7 +154,8 @@
         "signature": "0xnoreceipt"
       },
       "expected_signature": "0xnoreceipt",
-      "omit_receipt": true
+      "omit_receipt": true,
+      "client_flow": true
     },
     {
       "name": "invalid_www_authenticate",
@@ -161,17 +171,20 @@
         "signature": "0xwwwbork"
       },
       "expected_signature": "0xwwwbork",
-      "invalid_www_authenticate": true
+      "invalid_www_authenticate": true,
+      "client_flow": true
     },
     {
       "name": "non_402_error",
       "path": "/charge/server-error",
-      "force_status": 500
+      "force_status": 500,
+      "client_flow": true
     },
     {
       "name": "free_endpoint",
       "path": "/free",
-      "no_payment": true
+      "no_payment": true,
+      "client_flow": true
     },
     {
       "name": "problem_details_expired",
@@ -192,7 +205,8 @@
         "type": "urn:payment:error:expired",
         "title": "Challenge Expired",
         "status": 402
-      }
+      },
+      "server_probe": true
     },
     {
       "name": "problem_details_verification_failed",
@@ -213,7 +227,8 @@
         "type": "urn:payment:error:verification-failed",
         "title": "Payment Verification Failed",
         "status": 402
-      }
+      },
+      "client_flow": true
     },
     {
       "name": "problem_details_missing_auth",
@@ -234,7 +249,8 @@
         "type": "urn:payment:error:missing-credential",
         "title": "Missing Payment Credential",
         "status": 402
-      }
+      },
+      "server_probe": true
     },
     {
       "name": "post_body_charge",
@@ -255,7 +271,8 @@
       "receipt": {
         "status": "success",
         "reference": "ref-post-body"
-      }
+      },
+      "client_flow": true
     },
     {
       "name": "post_body_preserved_on_retry",
@@ -277,7 +294,8 @@
         "status": "success",
         "reference": "ref-post-preserved"
       },
-      "verify_body_preserved": true
+      "verify_body_preserved": true,
+      "client_flow": true
     },
     {
       "name": "body_digest_match",
@@ -299,7 +317,8 @@
       "receipt": {
         "status": "success",
         "reference": "ref-digest-match"
-      }
+      },
+      "client_flow": true
     },
     {
       "name": "body_digest_mismatch",
@@ -318,7 +337,8 @@
         "type": "transaction",
         "signature": "0xdigestmismatch"
       },
-      "expected_signature": "0xdigestmismatch"
+      "expected_signature": "0xdigestmismatch",
+      "server_probe": true
     },
     {
       "name": "cache_headers_success",
@@ -338,7 +358,8 @@
       "receipt": {
         "status": "success",
         "reference": "ref-cache-headers"
-      }
+      },
+      "client_flow": true
     },
     {
       "name": "problem_details_retry_after_no_receipt",
@@ -361,7 +382,8 @@
         "type": "https://paymentauth.org/problems/payment-insufficient",
         "title": "Payment Insufficient",
         "status": 402
-      }
+      },
+      "client_flow": true
     },
     {
       "name": "accept_payment_preference",
@@ -381,7 +403,8 @@
       "receipt": {
         "status": "success",
         "reference": "ref-accept-payment"
-      }
+      },
+      "client_flow": true
     },
     {
       "name": "same_origin_payment_request",
@@ -487,7 +510,8 @@
       "receipt": {
         "status": "success",
         "reference": "ref-idempotent"
-      }
+      },
+      "client_flow": true
     },
     {
       "name": "route_bound_basic_charge",
@@ -507,7 +531,8 @@
       "receipt": {
         "status": "success",
         "reference": "ref-route-basic"
-      }
+      },
+      "client_flow": true
     },
     {
       "name": "cross_route_credential_replay_rejected",
@@ -524,7 +549,8 @@
         "type": "transaction",
         "signature": "0xroutereplay"
       },
-      "expected_signature": "0xroutereplay"
+      "expected_signature": "0xroutereplay",
+      "server_probe": true
     },
     {
       "name": "query_bound_charge",
@@ -545,7 +571,8 @@
       "receipt": {
         "status": "success",
         "reference": "ref-query-bound"
-      }
+      },
+      "client_flow": true
     },
     {
       "name": "query_replay_rejected",
@@ -563,7 +590,8 @@
         "type": "transaction",
         "signature": "0xqueryreplay"
       },
-      "expected_signature": "0xqueryreplay"
+      "expected_signature": "0xqueryreplay",
+      "server_probe": true
     },
     {
       "name": "concurrent_replay_rejected",
@@ -583,13 +611,15 @@
       "receipt": {
         "status": "success",
         "reference": "ref-concurrent"
-      }
+      },
+      "server_probe": true
     },
     {
       "name": "discovery_document",
       "path": "/openapi.json",
       "discovery": true,
-      "no_payment": true
+      "no_payment": true,
+      "server_probe": true
     },
     {
       "name": "json_rpc_mcp_payment",
@@ -598,7 +628,42 @@
       "payload": {
         "type": "transaction",
         "signature": "0xjsonrpc"
-      }
+      },
+      "server_probe": true
+    },
+    {
+      "name": "server_expired_challenge",
+      "path": "/charge/expired-server",
+      "request": {
+        "amount": "500",
+        "currency": "USD",
+        "recipient": "merchant",
+        "expires": "2020-01-01T00:00:00Z"
+      },
+      "payload": {
+        "type": "transaction",
+        "signature": "0xdeadbeef01"
+      },
+      "expected_signature": "0xdeadbeef01",
+      "check_expires": true,
+      "server_probe": true
+    },
+    {
+      "name": "server_invalid_www_authenticate",
+      "path": "/charge/invalid-www-auth-server",
+      "request": {
+        "amount": "1001",
+        "currency": "USD",
+        "recipient": "merchant",
+        "expires": "2099-01-01T00:00:00Z"
+      },
+      "payload": {
+        "type": "transaction",
+        "signature": "0xwwwbork"
+      },
+      "expected_signature": "0xwwwbork",
+      "invalid_www_authenticate": true,
+      "server_probe": true
     }
   ]
 }

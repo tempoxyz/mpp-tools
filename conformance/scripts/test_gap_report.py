@@ -524,8 +524,11 @@ class ReportTests(unittest.TestCase):
         server = Claim("flows/flows.json#c", ["req-core-001"], flow_mode="server_only")
         raw = Claim("flows/flows.json#d", ["req-core-001"], flow_mode="raw_http")
         self.assertFalse(claim_applies(raw, "typescript", ["http.payment_request"]))
-        # Ruby and Java run ordinary flows without any http.* capability, but the SDK
-        # only sees one through challenge.parse and credential.format.
+        probe = Claim("flows/flows.json#e", ["req-core-001"], flow_mode="ordinary", adapters=("typescript",))
+        self.assertFalse(claim_applies(probe, "go", ["challenge.parse", "credential.format"]))
+        self.assertTrue(claim_applies(probe, "typescript", ["challenge.parse", "credential.format"]))
+        self.assertEqual(mode_of({"name": "plain", "path": "/plain", "mode": "plain", "client_flow": True}), "raw_http")
+        # Legacy documents without a side label use the codec capabilities.
         self.assertTrue(claim_applies(ordinary, "java", ["challenge.parse", "credential.format"]))
         self.assertFalse(claim_applies(ordinary, "java", ["challenge.parse"]))
         self.assertFalse(claim_applies(ordinary, "java", ["credential.format"]))

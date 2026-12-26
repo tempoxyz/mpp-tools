@@ -1554,7 +1554,7 @@ async def create_tempo_charge_credential_node(input_value: dict):
     return adapter_success(value)
 
 
-async def tempo_charge_race_node(input_value: dict):
+async def tempo_charge_race_node(input_value: dict, *, external: bool = False):
     """Two pympp servers behind a load balancer share one MemoryStore: each has its
     own Tempo charge methods and Mpp engine with the same secret key and realm.
     Instance A issues the challenge, pympp's client Tempo charge pays it as the
@@ -1596,10 +1596,18 @@ async def tempo_charge_race_node(input_value: dict):
             response = result.with_receipt(Response(200, body="ok"))
         else:
             response = result.challenge
-        return {"status": response.status, "receipt": "payment-receipt" in response.headers}
+        receipt = response.headers.get("payment-receipt")
+        return {"status": response.status, "receipt": receipt if external else receipt is not None}
 
     try:
+        if external and (auth := input_value.get("authorization")):
+            first = await present(a, auth)
+            if first["status"] != 200:
+                return adapter_success({"first": first})
+            return adapter_success({"first": first, "replay": await present(b, auth)})
         issued = await a(Request("POST", url))
+        if external:
+            return adapter_success({"status": issued.status, "challenge": issued.challenge.headers["www-authenticate"]})
         if issued.status != 402:
             return adapter_error("Expected a challenge", "verification_error")
         challenge = Challenge.from_www_authenticate(issued.challenge.headers["www-authenticate"])
@@ -1719,8 +1727,8 @@ def run_adapter_request(request: dict, legacy=run_legacy_subprocess):
         return asyncio.run(create_tempo_charge_credential(input_value))
     if op == "tempo.charge.credential_node":
         return asyncio.run(create_tempo_charge_credential_node(input_value))
-    if op == "tempo.charge.race_node":
-        return asyncio.run(tempo_charge_race_node(input_value))
+    if op in ("tempo.charge.race_node", "tempo.charge.server_node"):
+        return asyncio.run(tempo_charge_race_node(input_value, external=op == "tempo.charge.server_node"))
     if op == "tempo.charge.http_node":
         if not ENGINE_API:
             return adapter_error("tempo.charge.http_node needs the pympp engine client", "unsupported_operation")

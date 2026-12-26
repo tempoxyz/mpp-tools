@@ -23,8 +23,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from itertools import product
 from typing import Literal
 
-from harness import AdapterSession, discover_adapters
-from models import AdapterResponse
+from harness import AdapterSession, PaymentStep, discover_adapters
 from tempo_node import DEV_CHAIN_ID, NodeError, TempoNode
 
 Mode = Literal["push", "pull"]
@@ -241,18 +240,7 @@ def run(client: AdapterSession, rpc_url: str, counter: Counter, mode: Mode, scen
     with merchant(mode, scenario, seen) as url:
         # mppx takes a cap only with the currencies it applies to.
         policy = {"currencies": [PATH_USD], "maxAtomicAmount": str(AMOUNT - 1)} if scenario == "over-limit" else None
-        response: AdapterResponse = client.call(
-            "tempo.charge.http_node",
-            {
-                "url": url,
-                "method": "GET",
-                "body": None,
-                "mode": mode,
-                "rpcUrl": rpc_url,
-                **({"policy": policy} if policy else {}),
-            },
-            timeout=90,
-        )
+        response = PaymentStep(scenario, mode=mode, policy=policy).send(client, url, rpc_url=rpc_url, timeout=90)
     if response["ok"]:
         status, error = response["value"].get("status"), None
     else:

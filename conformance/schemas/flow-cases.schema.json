@@ -84,6 +84,8 @@
         "check_cache_headers": { "type": "boolean" },
         "check_expires": { "type": "boolean" },
         "client_flow": { "type": "boolean" },
+        "server_probe": { "type": "boolean" },
+        "expect_rejection": { "type": "boolean" },
         "concurrent_replay": { "type": "boolean" },
         "digest_binding": { "type": "boolean" },
         "discovery": { "type": "boolean" },

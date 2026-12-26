@@ -308,6 +308,41 @@ class AdapterCaller(Protocol):
     ) -> AdapterResponse: ...
 
 
+@dataclass(frozen=True, slots=True)
+class PaymentStep:
+    """One SDK request. Servers and assertions stay outside the client call."""
+
+    name: str
+    method: str = "GET"
+    body: str | None = None
+    headers: Mapping[str, str] | None = None
+    payload: JsonInput = None
+    source: JsonInput = None
+    policy: JsonInput = None
+    mode: str = "payment"
+
+    def send(
+        self, client: AdapterCaller, url: str, *, timeout: float, rpc_url: str | None = None, observe: bool = False
+    ) -> AdapterResponse:
+        request: dict[str, JsonInput] = {"url": url, "method": self.method, "body": self.body, "mode": self.mode}
+        if self.policy is not None:
+            request["policy"] = self.policy
+        if rpc_url is not None:
+            if self.mode not in ("push", "pull") or self.headers or self.payload is not None or self.source is not None:
+                raise ValueError("node payments take a mode and no synthetic provider")
+            request["rpcUrl"] = rpc_url
+            return client.call("tempo.charge.http_node", request, timeout=timeout)
+        payment: dict[str, JsonInput] = {"payload": self.payload}
+        if self.source is not None:
+            payment["source"] = self.source
+        request.update(headers=dict(self.headers or {}), payment=payment)
+        context: AdapterContext = {"caseName": self.name}
+        if observe:
+            request["observeCredentialCalls"] = True
+            context["timeoutMs"] = 10000
+        return client.call("http.payment_request", request, context=context, timeout=timeout)
+
+
 class AdapterClient:
     def __init__(self, adapter: AdapterConfig, env: dict[str, str] | None = None):
         """env: extra environment variables for every adapter process, over the manifest's."""
@@ -505,8 +540,9 @@ class AdapterSession(AdapterClient):
     on the next call. Use as a context manager, or call close().
     """
 
-    def __init__(self, adapter: AdapterConfig):
+    def __init__(self, adapter: AdapterConfig, *, quiet: bool = False):
         super().__init__(adapter)
+        self._quiet = quiet
         self._process: subprocess.Popen[str] | None = None
         self._lines: queue.Queue[str | None] = queue.Queue()
         self._reader: threading.Thread | None = None
@@ -524,6 +560,7 @@ class AdapterSession(AdapterClient):
         assert self.adapter.serve_command is not None
         process = subprocess.Popen(
             self.adapter.serve_command,
+            stderr=subprocess.DEVNULL if self._quiet else None,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             text=True,

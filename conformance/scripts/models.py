@@ -78,6 +78,7 @@ Operation = Literal[
     "tempo.charge.sponsored_node",
     "tempo.charge.credential_node",
     "tempo.charge.race_node",
+    "tempo.charge.server_node",
     "tempo.charge.http_node",
 ]
 """protocol.schema.json#/$defs/Operation: an operation adapters implement."""
@@ -295,6 +296,14 @@ class ReceiptFixture(Model):
     reference: str
 
 
+class HttpResponse(Model):
+    """The http.payment_request result (protocol.schema.json#/$defs/HttpResponse)."""
+
+    status: int
+    headers: dict[str, str]
+    body: str
+
+
 class FlowCase(Model):
     """One case of flows/flows.json.
 
@@ -331,6 +340,8 @@ class FlowCase(Model):
     check_cache_headers: bool | None = None
     check_expires: bool | None = None
     client_flow: bool | None = None
+    server_probe: bool | None = None
+    expect_rejection: bool | None = None
     concurrent_replay: bool | None = None
     digest_binding: bool | None = None
     discovery: bool | None = None

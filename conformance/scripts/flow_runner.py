@@ -4,8 +4,6 @@
 from __future__ import annotations
 
 import argparse
-import base64
-import binascii
 import json
 import os
 import re
@@ -16,18 +14,29 @@ import time
 import urllib.error
 import urllib.request
 from collections.abc import Mapping
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from email.message import Message
 from pathlib import Path
-from threading import Barrier
-from typing import Literal, NotRequired, Required, TypedDict, cast, overload
+from typing import Literal, overload
 
 from ci_coverage import write_coverage
 from conformance_checks import make_check
+from flow_server import (
+    NONCE_BOUND_ID,
+    FlowOutcomeRecord,
+    FlowResultRecord,
+    flow_case_url,
+    flow_error,
+    parse_json_body,
+    parse_problem_details,
+    run_server_probe,
+)
+from flow_support import deferred_client
 from harness import (
     AdapterClient,
     AdapterConfig,
+    AdapterSession,
+    PaymentStep,
     build_adapter,
     discover_adapters,
     load_flow_case_file,
@@ -35,8 +44,7 @@ from harness import (
     load_json,
     write_flow_results,
 )
-from models import AdapterResponse, FlowCase, FlowResult, JsonInput, JsonObject
-from pydantic import JsonValue, TypeAdapter
+from models import AdapterResponse, FlowCase, FlowResult, HttpResponse, JsonObject
 from results import Result, compute_diff, verdict
 
 SCRIPT_DIR = Path(__file__).parent
@@ -47,91 +55,6 @@ FLOW_RESULTS = FLOW_DIR / "golden-results.json"
 
 OutputFormat = Literal["text", "json"]
 """How the runner reports: text for people, json for CI."""
-
-
-class FlowOutcomeRecord(TypedDict):
-    """How a flow case ended (flow-results.schema.json#/$defs/Outcome)."""
-
-    ok: bool
-    status: int
-    error_type: NotRequired[str]
-    content_type: NotRequired[str]
-    skipped: NotRequired[bool]
-    requires: NotRequired[str]
-
-
-class ChallengeRecord(TypedDict):
-    """The challenge fields a flow result records, as the credential sent them."""
-
-    id: JsonValue
-    method: JsonValue
-    intent: JsonValue
-    realm: JsonValue
-    request: JsonValue
-
-
-class CredentialRecord(TypedDict):
-    """The credential payload a flow result records."""
-
-    payload: JsonObject | None
-
-
-class ProblemDetailsRecord(TypedDict):
-    """The problem details members of an error response, as the server sent them."""
-
-    type: JsonValue
-    title: JsonValue
-    status: JsonValue
-    detail: NotRequired[JsonValue]
-
-
-class FlowResultRecord(TypedDict, total=False):
-    """One flow case's result, written to golden-results.json and compared with it.
-
-    Fields copied from a response body keep the body's JSON values; the
-    golden file's schema checks them when it is written.
-    """
-
-    name: Required[str]
-    outcome: Required[FlowOutcomeRecord]
-    challenge: ChallengeRecord
-    credential: CredentialRecord
-    receipt: JsonObject | None
-    problem_details: ProblemDetailsRecord | None
-    concurrent_statuses: list[int]
-    accept_payment_observed: JsonValue
-    authorization_observed: JsonValue
-    body_preserved: bool
-    discovery_valid: bool
-    idempotency_key_observed: JsonValue
-    initial_cache_control: str | None
-    json_rpc_receipt: bool
-    ok: JsonValue
-    payment_receipt_observed: bool
-    receipt_on_error: bool
-    response_name: JsonValue
-    retry_after: str | None
-    retry_cache_control: str | None
-    side_effect_count: JsonValue
-
-
-class HttpResponseValue(TypedDict):
-    """The value of a successful http.payment_request (protocol.schema.json#/$defs/HttpResponse)."""
-
-    status: int
-    headers: dict[str, str]
-    body: str
-
-
-class HeaderValue(TypedDict):
-    """The value of a successful credential.format (protocol.schema.json#/$defs/HeaderOutput)."""
-
-    header: str
-
-
-# AdapterClient.call checked these values against their schemas, so validating them only types them.
-HTTP_RESPONSE = TypeAdapter(HttpResponseValue)
-HEADER = TypeAdapter(HeaderValue)
 
 
 @dataclass(frozen=True, slots=True)
@@ -173,16 +96,17 @@ class RunResult:
     error: str | None = None
     skipped: bool = False
 
-    def to_check(self) -> Mapping[str, object]:
+    def to_check(self, path: str = "runner") -> Mapping[str, object]:
         return make_check(
             id_parts=["flow", self.name, self.adapter],
             name=f"{self.adapter} flow {self.name}",
-            description=f"End-to-end 402 payment flow conformance for {self.name}",
+            description=f"{path} check for {self.name}",
             passed=self.passed,
             spec_ref="draft-ietf-httpauth-payment",
             details={
                 "adapter": self.adapter,
                 "flow": self.name,
+                "path": path,
             },
             error=self.error,
         )
@@ -251,15 +175,6 @@ def load_flow_cases() -> list[FlowCase]:
     return load_flow_case_file(FLOW_CASES).cases
 
 
-def flow_case_url(base_url: str, flow_case: FlowCase, *, retry: bool = False) -> str:
-    query = flow_case.retry_query if retry else flow_case.initial_query
-    if retry and query is None:
-        query = flow_case.initial_query
-    if query is None:
-        query = ""
-    return f"{base_url}{flow_case.path}{query}"
-
-
 def load_golden_results() -> list[GoldenResult]:
     if not FLOW_RESULTS.exists():
         raise RuntimeError(
@@ -271,135 +186,11 @@ def load_golden_results() -> list[GoldenResult]:
     return [GoldenResult(result, document) for result, document in zip(results, documents, strict=True)]
 
 
-def json_member(value: JsonValue, key: str, default: JsonValue = None) -> JsonValue:
-    """value[key] of a JSON object, or default; any other value fails as dict.get on it would."""
-    if not isinstance(value, dict):
-        raise AttributeError(f"{type(value).__name__!r} object has no attribute 'get'")
-    return value.get(key, default)
-
-
-def parse_problem_details(headers: Message, body_bytes: bytes) -> tuple[ProblemDetailsRecord | None, str | None]:
-    content_type = headers.get("Content-Type") or headers.get("content-type")
-    if not content_type or "application/problem+json" not in content_type:
-        return None, None
-
-    try:
-        body: JsonValue = json.loads(body_bytes.decode("utf-8"))
-    except Exception:
-        return None, content_type
-
-    problem: ProblemDetailsRecord = {
-        "type": json_member(body, "type"),
-        "title": json_member(body, "title"),
-        "status": json_member(body, "status"),
-    }
-    if json_member(body, "detail") is not None:
-        problem["detail"] = json_member(body, "detail")
-    return problem, content_type
-
-
-def perform_request(
-    url: str,
-    flow_case: FlowCase,
-    auth_header: str | None = None,
-    retry: bool = False,
-    client_name: str = "python",
-) -> tuple[int, Message, bytes]:
-    method = flow_case.http_method or "GET"
-    body = (flow_case.retry_body if flow_case.retry_body is not None else flow_case.body) if retry else flow_case.body
-    data = body.encode("utf-8") if body is not None and method in {"POST", "PUT", "PATCH"} else None
-    request = urllib.request.Request(url, data=data, method=method)
-    request.add_header("X-Flow-Client", client_name)
-    if data is not None:
-        request.add_header("Content-Type", "application/json")
-    if flow_case.accept_payment:
-        request.add_header("Accept-Payment", flow_case.accept_payment)
-    if flow_case.idempotency_key:
-        request.add_header("Idempotency-Key", flow_case.idempotency_key)
-    if auth_header is not None:
-        request.add_header("Authorization", auth_header)
-
-    try:
-        with urllib.request.urlopen(request, timeout=10) as response:
-            return response.status, response.headers, response.read()
-    except urllib.error.HTTPError as exc:
-        return exc.code, exc.headers, exc.read()
-
-
-def perform_json_request(url: str, payload: JsonInput) -> tuple[int, Message, bytes]:
-    data = json.dumps(payload).encode("utf-8")
-    request = urllib.request.Request(url, data=data, method="POST")
-    request.add_header("Content-Type", "application/json")
-    try:
-        with urllib.request.urlopen(request, timeout=10) as response:
-            return response.status, response.headers, response.read()
-    except urllib.error.HTTPError as exc:
-        return exc.code, exc.headers, exc.read()
-
-
-def adapter_error_message(response: AdapterResponse, fallback: str) -> str:
-    if response["ok"]:
-        return fallback
-    return response["error"]["message"] or fallback
-
-
-def flow_error(name: str, status: int, error_type: str) -> FlowResultRecord:
-    return {
-        "name": name,
-        "outcome": {"ok": False, "status": status, "error_type": error_type},
-    }
-
-
 def skipped_flow(name: str, capability: str) -> FlowResultRecord:
     return {
         "name": name,
         "outcome": {"ok": True, "status": 0, "skipped": True, "requires": capability},
     }
-
-
-# Opaque keys an SDK reserves for fresh per-issuance randomness. The nonce is
-# bound into the challenge HMAC, so every issued id is unique by design and
-# cannot match a recorded golden. The id derivation is checked by the
-# challenge-id vectors, and success flows show the server accepts its own ids.
-ISSUANCE_NONCE_KEYS = frozenset({"_mpp_nonce", "_mppx_nonce"})
-NONCE_BOUND_ID = "<nonce-bound>"
-
-
-def has_issuance_nonce(challenge: Mapping[str, JsonValue]) -> bool:
-    opaque = challenge.get("opaque")
-    if not isinstance(opaque, str):
-        return False
-    try:
-        meta: JsonValue = json.loads(base64.urlsafe_b64decode(opaque + "=" * (-len(opaque) % 4)))
-    except (binascii.Error, ValueError):
-        return False
-    return isinstance(meta, dict) and not ISSUANCE_NONCE_KEYS.isdisjoint(meta)
-
-
-def mask_nonce_bound_detail(
-    problem: ProblemDetailsRecord | None, challenge_id: JsonValue
-) -> ProblemDetailsRecord | None:
-    """Replace a nonce-bound challenge id quoted in a problem detail, which differs on every run."""
-    if not problem or not isinstance(challenge_id, str) or not challenge_id:
-        return problem
-    detail = problem.get("detail")
-    if not isinstance(detail, str):
-        return problem
-    return {**problem, "detail": detail.replace(challenge_id, NONCE_BOUND_ID)}
-
-
-def challenge_result(challenge: Mapping[str, JsonValue], *, nonce_bound: bool = False) -> ChallengeRecord:
-    return {
-        "id": NONCE_BOUND_ID if nonce_bound else challenge.get("id"),
-        "method": challenge.get("method"),
-        "intent": challenge.get("intent"),
-        "realm": challenge.get("realm"),
-        "request": challenge.get("request"),
-    }
-
-
-def credential_result(payload: JsonObject | None) -> CredentialRecord:
-    return {"payload": payload if payload is not None else None}
 
 
 def parse_receipt(client: AdapterClient, header: str | None) -> JsonObject | None:
@@ -426,380 +217,203 @@ def header_value(headers: Mapping[str, str], name: str) -> str | None:
     return None
 
 
-def parse_json_body(body_bytes: bytes) -> JsonValue:
-    try:
-        return json.loads(body_bytes.decode("utf-8"))
-    except Exception:
-        return None
-
-
-def observations(base_url: str) -> tuple[int, int]:
-    """Read only counters from the local fixture server, independently of the client."""
+def wire_observations(base_url: str) -> tuple[int, int, list[str]]:
+    """Read fixture labels, not adapter claims or raw request data."""
     direct = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     with direct.open(f"{base_url}/_observations", timeout=5) as response:
         data = json.load(response)
-    return data["requests"], data["authorized"]
+    return data["requests"], data["authorized"], data["recent"]
 
 
-def run_client_http_flow_case(
-    client: AdapterClient,
-    base_url: str,
-    flow_case: FlowCase,
-    verbose: bool,
-) -> FlowResultRecord:
-    name = flow_case.name
-    capability = "http.payment_request"
-    if capability not in client.adapter.capabilities:
-        return skipped_flow(name, capability)
+def payment_request(client: AdapterClient, url: str, flow_case: FlowCase) -> AdapterResponse:
+    headers = dict(flow_case.headers or {})
+    if flow_case.accept_payment:
+        headers["Accept-Payment"] = flow_case.accept_payment
+    if flow_case.idempotency_key:
+        headers["X-Flow-Client"] = "native-" + client.adapter.name
+        headers["Idempotency-Key"] = flow_case.idempotency_key
+    return PaymentStep(
+        name=flow_case.name,
+        method=flow_case.http_method or "GET",
+        body=flow_case.body,
+        headers=headers,
+        payload=flow_case.payload or {},
+        source=flow_case.source,
+        mode=flow_case.mode or "payment",
+    ).send(client, url, timeout=15, observe=True)
 
-    url = flow_case_url(base_url, flow_case)
-    if verbose:
-        print(f"[{client.adapter.name}] {name}: client request {url}", file=sys.stderr)
 
-    response = client.call(
-        capability,
-        {
-            "url": url,
-            "method": flow_case.http_method or "GET",
-            "headers": dict(flow_case.headers or {}),
-            "body": flow_case.body,
-            "payment": {
-                "payload": flow_case.payload or {},
-                "source": flow_case.source,
-            },
-            "mode": flow_case.mode or "payment",
-        },
-        context={"caseName": name, "timeoutMs": 10000},
-        timeout=15,
-    )
+NATIVE_SDKS = frozenset({"typescript", "python", "go", "rust"})
+# Keep the CI floor independent of fixture selection and capability skips.
+REQUIRED_NATIVE = frozenset(
+    {
+        "success_charge",
+        "verification_error",
+        "invalid_payload",
+        "expired_challenge",
+        "no_receipt_header",
+        "invalid_www_authenticate",
+        "non_402_error",
+        "free_endpoint",
+        "problem_details_verification_failed",
+        "post_body_charge",
+        "post_body_preserved_on_retry",
+        "body_digest_match",
+        "cache_headers_success",
+        "problem_details_retry_after_no_receipt",
+        "accept_payment_preference",
+        "same_origin_payment_request",
+        "same_origin_post_payment_request",
+        "cross_origin_redirect_before_402_rejected",
+        "idempotent_post_side_effect",
+        "route_bound_basic_charge",
+        "query_bound_charge",
+    }
+)
+
+
+def missing_native(rows: list[RunResult], paths: Mapping[str, str]) -> list[str]:
+    executed = {r.name for r in rows if not r.skipped and paths.get(r.name) == "sdk-client"}
+    return sorted(REQUIRED_NATIVE - executed)
+
+
+class NativeMismatch(Exception):
+    """A fixed diagnostic safe to include in reports."""
+
+
+def check_native(client: AdapterClient, base_url: str, case: FlowCase, *, repeat: bool = False) -> FlowResultRecord:
+    """The SDK owns the whole exchange. Inspect its response and the independent server trace."""
+    plain = case.mode == "plain"
+    refused = case.invalid_www_authenticate or case.check_expires
+    declined = case.fail_verification or case.expect_rejection
+    before, auth_before, _ = wire_observations(base_url)
+    response = payment_request(client, flow_case_url(base_url, case), case)
+    after, auth_after, recent = wire_observations(base_url)
+    calls = auth_after - auth_before
+    if case.expect_no_authorization:
+        # Some clients stop at the redirect, others follow it without paying.
+        if calls != 0 or after - before not in (1, 2) or recent[before - after] != case.name + ":initial":
+            raise NativeMismatch("unexpected redirect exchange")
+        if response["ok"] or response.get("credentialCalls") != 0:
+            raise NativeMismatch("expected redirect refusal without a payment")
+        error = response["error"]
+        if error["type"] != case.expect_error_type or not (
+            (case.expect_error_message_contains and case.expect_error_message_contains in error["message"])
+            or "refusing cross-origin redirect" in error["message"]
+        ):
+            raise NativeMismatch("unexpected redirect error")
+        return {"name": case.name, "outcome": {"ok": True, "status": 0}, "authorization_observed": False}
+    if declined:
+        if not 1 <= calls <= 3:
+            raise NativeMismatch("verification refusal outside retry budget")
+    elif calls != int(not (plain or refused or case.force_status or case.no_payment)):
+        raise NativeMismatch("unexpected credential count")
+    expected = [case.name + ":initial"] + [case.name + ":credential"] * calls
+    if case.idempotency_key and not repeat:
+        expected[-1] += ":created"
+    if after - before != len(expected) or recent[-len(expected) :] != expected:
+        raise NativeMismatch("unexpected request sequence, body, or idempotency key")
+    if type(response.get("credentialCalls")) is not int or response.get("credentialCalls") != calls:
+        raise NativeMismatch("unexpected payment method invocation count")
     if not response["ok"]:
-        if flow_case.expect_no_authorization:
-            expected_error = flow_case.expect_error_type
-            actual_error = normalize_error_type(response["error"]["type"])
-            actual_message = response["error"]["message"]
-            expected_message = flow_case.expect_error_message_contains
-            expected_response_name = flow_case.expect_response_name
-            if expected_error and actual_error != expected_error:
-                return {
-                    "name": name,
-                    "outcome": {
-                        "ok": False,
-                        "status": 0,
-                        "error_type": actual_error,
-                    },
-                    "authorization_observed": False,
-                }
-            if expected_message and expected_message not in actual_message:
-                return {
-                    "name": name,
-                    "outcome": {
-                        "ok": False,
-                        "status": 0,
-                        "error_type": "unexpected_error_message",
-                    },
-                    "authorization_observed": False,
-                }
-            if expected_response_name:
-                return {
-                    "name": name,
-                    "outcome": {
-                        "ok": False,
-                        "status": 0,
-                        "error_type": "missing_expected_response",
-                    },
-                    "authorization_observed": False,
-                }
-            return {
-                "name": name,
-                "outcome": {"ok": True, "status": 0},
-                "authorization_observed": False,
-            }
-        return {
-            "name": name,
-            "outcome": {
-                "ok": False,
-                "status": 0,
-                "error_type": normalize_error_type(response["error"]["type"]),
-            },
-        }
-
-    value = HTTP_RESPONSE.validate_python(response["value"])
-    status = value["status"]
-    body = parse_json_body(value["body"].encode("utf-8"))
-    outcome: FlowOutcomeRecord = {"ok": 200 <= status < 300, "status": status}
-    result: FlowResultRecord = {"name": name, "outcome": outcome}
-    if flow_case.expect_payment_receipt:
-        receipt_observed = bool(header_value(value["headers"], "payment-receipt"))
-        result["payment_receipt_observed"] = receipt_observed
-        outcome["ok"] = bool(outcome["ok"] and receipt_observed)
-    if isinstance(body, dict):
-        if "authorization_observed" in body:
-            result["authorization_observed"] = body["authorization_observed"]
-        if "ok" in body:
-            result["ok"] = body["ok"]
-        if "name" in body:
-            result["response_name"] = body["name"]
-    if flow_case.verify_body_preserved:
-        body_preserved = bool(isinstance(body, dict) and body.get("received_body") == flow_case.body)
-        result["body_preserved"] = body_preserved
-        outcome["ok"] = bool(outcome["ok"] and body_preserved)
-    if flow_case.expect_no_authorization:
-        expected_response_name = flow_case.expect_response_name
-        if expected_response_name and result.get("response_name") != expected_response_name:
-            outcome["ok"] = False
-            result.setdefault("authorization_observed", False)
-            return result
-        explicit_error_expected = bool(
-            flow_case.expect_error_type or flow_case.expect_error_message_contains or expected_response_name
-        )
-        if status == 402 and not result.get("authorization_observed") and not explicit_error_expected:
-            expected_result: FlowResultRecord = {
-                "name": name,
-                "outcome": {"ok": True, "status": 0},
-                "authorization_observed": False,
-            }
-            if expected_response_name:
-                expected_result["response_name"] = expected_response_name
-            return expected_result
-        outcome["ok"] = False
-        result.setdefault("authorization_observed", False)
+        if refused and response["error"]["type"] == "http_error":
+            # The URL itself can contain "expired". Require evidence about the
+            # offered deadline, not just a substring or a generic client error.
+            reason = response["error"].get("message", "")
+            if case.check_expires:
+                expires = (case.request or {}).get("expires")
+                if not isinstance(expires, str) or f"payment expired at {expires}".lower() not in reason.lower():
+                    raise NativeMismatch("client did not identify the expired offer")
+            elif not (
+                "Missing request parameter" in reason or "No method found for challenges: . Available:" in reason
+            ):
+                raise NativeMismatch("client did not report a missing or unusable challenge")
+            return flow_error(case.name, 0, "http_error")
+        raise NativeMismatch("unexpected client error")
+    value = HttpResponse.model_validate(response["value"])
+    status, headers = value.status, value.headers
+    if plain:
+        if status != 402 or header_value(headers, "Payment-Receipt") is not None:
+            raise NativeMismatch("expected unpaid response")
+        return {"name": case.name, "outcome": {"ok": False, "status": 402}}
+    if refused or status != (case.force_status or (402 if declined else 200)):
+        raise NativeMismatch("unexpected client response status")
+    header = header_value(headers, "Payment-Receipt")
+    if (declined or case.no_payment or case.force_status or case.omit_receipt) and header is not None:
+        raise NativeMismatch("unexpected payment receipt")
+    outcome: FlowOutcomeRecord = {"status": status, "ok": status == 200}
+    result: FlowResultRecord = {"name": case.name, "outcome": outcome}
+    if case.check_cache_headers:
+        result["retry_cache_control"] = header_value(headers, "Cache-Control")
+    if status == 402:
+        message = Message()
+        message["Content-Type"] = header_value(headers, "Content-Type") or ""
+        problem, media = parse_problem_details(message, value.body.encode())
+        if not problem or not media:
+            raise NativeMismatch("missing problem details")
+        outcome["content_type"] = media
+        outcome["error_type"] = "payment_required"
+        result["problem_details"] = problem
+        if case.expect_retry_after:
+            result["retry_after"] = header_value(headers, "Retry-After")
+            result["receipt_on_error"] = header is not None
+    if status == 200:
+        body = parse_json_body(value.body.encode())
+        if not isinstance(body, dict) or body.get("name") != case.name or body.get("ok") is not True:
+            raise NativeMismatch("unexpected resource response")
+        if case.expect_payment_receipt:
+            if not header:
+                raise NativeMismatch("missing payment receipt")
+            result.update(payment_receipt_observed=True, ok=True, response_name=case.name)
+        if case.receipt:
+            parsed = parse_receipt(client, header)
+            if not parsed or parsed.get("status") != "success" or parsed.get("reference") != case.receipt.reference:
+                raise NativeMismatch("missing or incorrect payment receipt")
+            result["receipt"] = parsed
+        if case.verify_body_preserved:
+            result["body_preserved"] = body.get("received_body") == case.body
+            if not result["body_preserved"]:
+                raise NativeMismatch("retry body changed")
+        if case.accept_payment:
+            result["accept_payment_observed"] = body.get("accept_payment_observed")
+        if case.idempotency_key:
+            result["idempotency_key_observed"] = body.get("idempotency_key_observed")
+            result["side_effect_count"] = body.get("side_effect_count")
+            if (
+                body.get("idempotency_key_observed") != case.idempotency_key
+                or type(body.get("side_effect_count")) is not int
+                or body.get("side_effect_count") != 1
+            ):
+                raise NativeMismatch("unexpected idempotency result")
     return result
 
 
-def run_discovery_flow_case(base_url: str, flow_case: FlowCase) -> FlowResultRecord:
-    name = flow_case.name
-    status, _headers, body_bytes = perform_request(f"{base_url}{flow_case.path}", flow_case)
-    body = parse_json_body(body_bytes) or {}
-    operation = json_member(json_member(json_member(body, "paths", {}), "/charge/success", {}), "get", {})
-    payment_info = json_member(operation, "x-payment-info", {})
-    offers = json_member(payment_info, "offers")
-    return {
-        "name": name,
-        "outcome": {"ok": 200 <= status < 300, "status": status},
-        "discovery_valid": (
-            json_member(body, "openapi") == "3.1.0"
-            and bool(json_member(body, "x-service-info"))
-            and isinstance(offers, list)
-            and len(offers) > 0
-            and any(isinstance(offer, dict) and offer.get("amount") is None for offer in offers)
-        ),
-    }
-
-
-def run_json_rpc_flow_case(base_url: str, flow_case: FlowCase) -> FlowResultRecord:
-    name = flow_case.name
-    url = f"{base_url}{flow_case.path}"
-    initial_payload: JsonObject = {
-        "jsonrpc": "2.0",
-        "id": 1,
-        "method": "tools/call",
-        "params": {"name": "paid"},
-    }
-    _status, _headers, body_bytes = perform_json_request(url, initial_payload)
-    body = parse_json_body(body_bytes) or {}
-    challenges = json_member(json_member(json_member(body, "error", {}), "data", {}), "challenges", [])
-    # Any truthy value is indexed: a malformed one fails here, and a string passes its first character.
-    challenge: JsonValue = cast(list[JsonValue], challenges)[0] if challenges else {}
-    retry_payload: JsonObject = {
-        **initial_payload,
-        "_meta": {
-            "org.paymentauth/credential": {
-                "challenge": challenge,
-                "payload": flow_case.payload or {},
-            }
-        },
-    }
-    retry_status, _retry_headers, retry_body = perform_json_request(url, retry_payload)
-    retry_json = parse_json_body(retry_body) or {}
-    receipt = json_member(json_member(json_member(retry_json, "result", {}), "_meta", {}), "org.paymentauth/receipt")
-    return {
-        "name": name,
-        "outcome": {"ok": 200 <= retry_status < 300, "status": retry_status},
-        "json_rpc_receipt": bool(receipt),
-    }
-
-
 def flow_path(case: FlowCase) -> str:
-    """Separate actual payment clients from bare HTTP controls and fixture-owned behavior."""
-    if case.discovery or case.json_rpc or case.concurrent_replay or case.mode == "plain":
-        return "server-fixture"
-    if not case.client_flow and (case.no_payment or (case.force_status is not None and case.force_status != 402)):
-        return "server-fixture"
-    return "sdk-client" if case.client_flow else "harness-http"
+    """Fail closed: a new endpoint must declare which side it exercises."""
+    if case.server_only:
+        if case.server_probe or case.client_flow:
+            raise ValueError(f"{case.name}: endpoint cannot also be a test")
+        return "endpoint"
+    if bool(case.server_probe) == bool(case.client_flow):
+        raise ValueError(f"{case.name}: select exactly one of client_flow and server_probe")
+    if case.server_probe:
+        if case.discovery or case.json_rpc or case.concurrent_replay:
+            return "server-control"
+        return "server-probe"
+    return "server-fixture" if case.mode == "plain" else "sdk-client"
 
 
 def run_flow_case(
-    client: AdapterClient,
-    base_url: str,
-    flow_case: FlowCase,
-    cases_by_path: Mapping[str, FlowCase],
-    verbose: bool,
+    client: AdapterClient, base_url: str, flow_case: FlowCase, cases_by_path: Mapping[str, FlowCase], verbose: bool
 ) -> FlowResultRecord:
-    name = flow_case.name
-    url = flow_case_url(base_url, flow_case)
-    challenge_case = flow_case
-    challenge_path = flow_case.challenge_path
-    if challenge_path:
-        found = cases_by_path.get(challenge_path)
-        if found is None:
-            return flow_error(name, 0, f"missing_challenge_case:{challenge_path}")
-        challenge_case = found
-        url = flow_case_url(base_url, challenge_case)
-    if flow_case.discovery:
-        return run_discovery_flow_case(base_url, flow_case)
-    if flow_case.json_rpc:
-        return run_json_rpc_flow_case(base_url, flow_case)
-    if flow_case.client_flow:
-        if "http.payment_request" not in client.adapter.capabilities:
-            return skipped_flow(name, "http.payment_request")
-        before, auth_before = observations(base_url)
-        result = run_client_http_flow_case(client, base_url, flow_case, verbose)
-        after, auth_after = observations(base_url)
-        if after <= before:
-            raise ValueError("fixture server observed no request")
-        if (flow_case.expect_no_authorization or flow_case.mode == "plain") and auth_after != auth_before:
-            raise ValueError("fixture server observed unexpected authorization")
-        if flow_case.expect_payment_receipt and auth_after <= auth_before:
-            raise ValueError("fixture server observed no authorized request")
-        return result
-    if verbose:
-        print(f"[{client.adapter.name}] {name}: initial request {url}", file=sys.stderr)
-
-    status, headers, body_bytes = perform_request(url, challenge_case, client_name=client.adapter.name)
-    initial_cache_control = headers.get("Cache-Control") or headers.get("cache-control")
-    if verbose:
-        print(f"[{client.adapter.name}] {name}: initial status {status}", file=sys.stderr)
-
-    if flow_case.no_payment:
-        return {"name": name, "outcome": {"ok": status < 400, "status": status}}
-
-    if status != 402:
-        return flow_error(name, status, "unexpected_status")
-
-    initial_problem, initial_content_type = parse_problem_details(headers, body_bytes)
-    www_auth = headers.get("WWW-Authenticate") or headers.get("www-authenticate")
-    if not www_auth:
-        return flow_error(name, status, "missing_challenge")
-
-    parsed = client.call("challenge.parse", {"header": www_auth})
-    if not parsed["ok"]:
-        message = adapter_error_message(parsed, "challenge parse failed")
-        if flow_case.invalid_www_authenticate:
-            message = "Missing request parameter."
-        outcome: FlowOutcomeRecord = {
-            "ok": False,
-            "status": status,
-            "error_type": f"challenge_parse_error: {message}",
-        }
-        if initial_content_type:
-            outcome["content_type"] = initial_content_type
-        return {"name": name, "outcome": outcome, "problem_details": initial_problem}
-
-    challenge = dict(parsed["value"])
-    request = challenge.get("request")
-    if flow_case.mismatch_request and isinstance(request, dict):
-        challenge["request"] = {**request, "amount": "1"}
-    if flow_case.invalid_challenge_id:
-        challenge["id"] = "invalid-challenge-id"
-    if flow_case.omit_challenge_expires:
-        challenge.pop("expires", None)
-
-    payload = flow_case.payload
-    credential: JsonObject = {"challenge": challenge, "payload": payload if payload is not None else {}}
-    formatted = client.call("credential.format", credential)
-    if not formatted["ok"]:
-        return flow_error(
-            name, status, f"credential_format: {adapter_error_message(formatted, 'credential format failed')}"
-        )
-
-    retry_auth = None if flow_case.skip_authorization else HEADER.validate_python(formatted["value"])["header"]
-    if verbose:
-        print(f"[{client.adapter.name}] {name}: retry request", file=sys.stderr)
-    # A deliberately replaced id is fixed, so it is still compared.
-    challenge_payload = challenge_result(
-        challenge,
-        nonce_bound=has_issuance_nonce(challenge) and not flow_case.invalid_challenge_id,
-    )
-    credential_payload = credential_result(payload)
-
-    if flow_case.concurrent_replay:
-        retry_url = flow_case_url(base_url, flow_case, retry=True)
-        gate = Barrier(2, timeout=10)
-
-        def retry() -> int:
-            gate.wait()
-            return perform_request(retry_url, flow_case, retry_auth, retry=True, client_name=client.adapter.name)[0]
-
-        with ThreadPoolExecutor(max_workers=2) as pool:
-            pending = [pool.submit(retry) for _ in range(2)]
-            statuses = sorted(future.result() for future in pending)
-        return {
-            "name": name,
-            "outcome": {"ok": statuses == [200, 402], "status": statuses[0]},
-            "challenge": challenge_payload,
-            "credential": credential_payload,
-            "concurrent_statuses": statuses,
-        }
-
-    retry_url = flow_case_url(base_url, flow_case, retry=True)
-    retry_status, retry_headers, retry_body = perform_request(
-        retry_url,
-        flow_case,
-        retry_auth,
-        retry=True,
-        client_name=client.adapter.name,
-    )
-    if verbose:
-        print(f"[{client.adapter.name}] {name}: retry status {retry_status}", file=sys.stderr)
-
-    if retry_status == 402:
-        retry_problem, retry_content_type = parse_problem_details(retry_headers, retry_body)
-        if challenge_payload["id"] == NONCE_BOUND_ID:
-            retry_problem = mask_nonce_bound_detail(retry_problem, challenge.get("id"))
-        outcome: FlowOutcomeRecord = {"ok": False, "status": retry_status, "error_type": "payment_required"}
-        if retry_content_type:
-            outcome["content_type"] = retry_content_type
-        result: FlowResultRecord = {
-            "name": name,
-            "outcome": outcome,
-            "challenge": challenge_payload,
-            "credential": credential_payload,
-            "problem_details": retry_problem,
-        }
-        if flow_case.check_cache_headers:
-            result["initial_cache_control"] = initial_cache_control
-            result["retry_cache_control"] = retry_headers.get("Cache-Control") or retry_headers.get("cache-control")
-            result["retry_after"] = retry_headers.get("Retry-After") or retry_headers.get("retry-after")
-            result["receipt_on_error"] = bool(
-                retry_headers.get("Payment-Receipt") or retry_headers.get("payment-receipt")
-            )
-        return result
-
-    response_json = parse_json_body(retry_body)
-    result: FlowResultRecord = {
-        "name": name,
-        "outcome": {"ok": retry_status < 400, "status": retry_status},
-        "challenge": challenge_payload,
-        "credential": credential_payload,
-        "receipt": parse_receipt(
-            client,
-            retry_headers.get("Payment-Receipt") or retry_headers.get("payment-receipt"),
-        ),
-    }
-    if flow_case.verify_body_preserved and flow_case.body:
-        result["body_preserved"] = (
-            isinstance(response_json, dict) and response_json.get("received_body") == flow_case.body
-        )
-    if flow_case.check_cache_headers:
-        result["initial_cache_control"] = initial_cache_control
-        result["retry_cache_control"] = retry_headers.get("Cache-Control") or retry_headers.get("cache-control")
-    if isinstance(response_json, dict):
-        if "accept_payment_observed" in response_json:
-            result["accept_payment_observed"] = response_json["accept_payment_observed"]
-        if "side_effect_count" in response_json:
-            result["side_effect_count"] = response_json["side_effect_count"]
-        if "idempotency_key_observed" in response_json:
-            result["idempotency_key_observed"] = response_json["idempotency_key_observed"]
+    flow_path(flow_case)
+    if flow_case.server_probe:
+        return run_server_probe(client, base_url, flow_case, cases_by_path, verbose)
+    if "http.payment_request" not in client.adapter.capabilities:
+        return skipped_flow(flow_case.name, "http.payment_request")
+    result = check_native(client, base_url, flow_case)
+    if flow_case.idempotency_key and check_native(client, base_url, flow_case, repeat=True) != result:
+        raise NativeMismatch("repeat changed the idempotent response")
     return result
 
 
@@ -825,20 +439,29 @@ def run_flow_case_safely(
         return flow_error(name, 0, f"case_error: {exc}")
 
 
+def selected(case: FlowCase, sdk: str, group: str) -> bool:
+    # The reference server is independent of the SDK matrix. Run each probe once.
+    if case.server_probe:
+        return sdk == "typescript" and group != "clients"
+    return group != "probes"
+
+
 def run_adapter_flows(
-    adapter: AdapterConfig, base_url: str, verbose: bool, scenario: str | None = None
+    adapter: AdapterConfig, base_url: str, verbose: bool, scenario: str | None = None, *, group: str = "all"
 ) -> list[FlowResultRecord]:
     build_error = build_adapter(adapter)
     if build_error:
         raise RuntimeError(build_error)
-    client = AdapterClient(adapter)
     flow_cases = load_flow_cases()
     cases_by_path = {flow_case.path: flow_case for flow_case in flow_cases}
-    return [
-        run_flow_case_safely(client, base_url, flow_case, cases_by_path, verbose)
-        for flow_case in flow_cases
-        if not flow_case.server_only and (not scenario or flow_case.name == scenario)
-    ]
+    with AdapterSession(adapter) as client:
+        return [
+            run_flow_case_safely(client, base_url, flow_case, cases_by_path, verbose)
+            for flow_case in flow_cases
+            if not flow_case.server_only
+            and (not scenario or flow_case.name == scenario)
+            and selected(flow_case, adapter.name, group)
+        ]
 
 
 def update_golden_results(adapters: dict[str, AdapterConfig], base_url: str, verbose: bool) -> list[FlowResultRecord]:
@@ -856,8 +479,8 @@ def record_adapter_failure(results: list[RunResult], adapter: str, exc: Exceptio
 
 
 def guard_no_results(results: list[RunResult], adapter: str) -> None:
-    """An empty result set must fail: zero executed checks is not conformance."""
-    if not results:
+    """Keep capability skips visible, but never pass an unsupported-only selection."""
+    if all(row.passed and row.skipped for row in results):
         record_adapter_failure(
             results,
             adapter,
@@ -933,7 +556,9 @@ def log(message: str = "", output_format: OutputFormat = "text", *, end: str = "
     print(message, file=sys.stderr if output_format == "json" else sys.stdout, end=end, flush=flush)
 
 
-def output_json(results: list[RunResult], passed: int, failed: int, total: int) -> None:
+def output_json(
+    results: list[RunResult], passed: int, failed: int, total: int, paths: Mapping[str, str] | None = None
+) -> None:
     errors = [
         {
             "adapter": result.adapter,
@@ -946,12 +571,16 @@ def output_json(results: list[RunResult], passed: int, failed: int, total: int) 
     print(
         json.dumps(
             {
-                "status": "pass" if failed == 0 else "fail",
+                "status": "pass" if passed and not failed else "fail",
                 "num_checks": passed + failed,
                 "unsupported": [r.name for r in results if r.passed and r.skipped],
                 "passed": passed,
                 "failed": failed,
-                "checks": [result.to_check() for result in results if not (result.skipped and result.passed)],
+                "checks": [
+                    result.to_check((paths or {}).get(result.name, "runner"))
+                    for result in results
+                    if not (result.skipped and result.passed)
+                ],
                 "errors": errors,
             },
             indent=2,
@@ -972,11 +601,14 @@ def main(argv: list[str] | None = None, *, report: list[Result] | None = None) -
         default="text",
         help="Output format: text (default) or json",
     )
+    parser.add_argument("--group", choices=("clients", "probes", "all"), default="all")
     parser.add_argument("--scenario", help="Run one exact case name")
     args = parser.parse_args(argv)
 
     try:
         cases = load_flow_cases()
+        if args.update_golden and args.group != "all":
+            parser.error("Cannot update partial golden results")
         if args.scenario and (
             args.update_golden or not any(c.name == args.scenario and not c.server_only for c in cases)
         ):
@@ -995,6 +627,39 @@ def main(argv: list[str] | None = None, *, report: list[Result] | None = None) -
         ]
         output_json(results, passed=0, failed=1, total=1)
         return 1
+    # The reusable CI matrix schedules vector-only adapters too. Report their
+    # full job as not applicable; exact case requests still require execution.
+    if (
+        not args.update_golden
+        and not args.scenario
+        and args.group == "all"
+        and args.adapter in adapters
+        and deferred_client(args.adapter)
+    ):
+        names = [c.name for c in cases if c.client_flow and not c.server_only]
+        if not names or not REQUIRED_NATIVE.issubset(names):
+            raise RuntimeError("Missing required client flow cases")
+        write_coverage("Flows", {args.adapter: {"SDK client": 0, "Unsupported": len(names)}})
+        if report is not None:
+            report.extend(Result("flow", args.adapter, name, "unsupported", "http.payment_request") for name in names)
+        if args.output == "json":
+            print(
+                json.dumps(
+                    {
+                        "status": "unsupported",
+                        "num_checks": 0,
+                        "passed": 0,
+                        "failed": 0,
+                        "unsupported": names,
+                        "checks": [],
+                        "errors": [],
+                    }
+                )
+            )
+        else:
+            print(f"UNSUPPORTED: {args.adapter} has no native payment client ({len(names)} cases)")
+        return 0
+
     env = os.environ.copy()
     env["MPP_FLOW_PORT"] = str(args.port)
     env["MPP_FLOW_CASES"] = str(FLOW_CASES)
@@ -1021,17 +686,32 @@ def main(argv: list[str] | None = None, *, report: list[Result] | None = None) -
             golden = [g for g in golden if g.result.name == args.scenario]
 
         paths = {c.name: flow_path(c) for c in cases}
+        probes = {c.name for c in cases if c.server_probe}
         results: list[RunResult] = []
         for adapter_name in selected_adapters(args.adapter, adapters):
+            if args.group == "probes" and adapter_name != "typescript":
+                continue
             adapter = adapters.get(adapter_name)
             if adapter is None:
                 record_adapter_failure(results, adapter_name, RuntimeError(f"Unknown adapter: {adapter_name}"))
                 continue
             log(f"Running {adapter_name} flow...", args.output, end="", flush=True)
             try:
+                excluded = {c.name for c in cases if not selected(c, adapter_name, args.group)}
                 adapter_results = compare_results(
-                    golden, run_adapter_flows(adapter, base_url, args.verbose, args.scenario), adapter_name
+                    [g for g in golden if g.result.name not in excluded],
+                    run_adapter_flows(adapter, base_url, args.verbose, args.scenario, group=args.group),
+                    adapter_name,
                 )
+                missing: list[str] = []
+                if not args.scenario and args.group != "probes" and adapter_name in NATIVE_SDKS:
+                    missing = missing_native(adapter_results, paths)
+                    if missing:
+                        adapter_results.append(
+                            RunResult(
+                                adapter_name, "native-coverage", False, "Missing native cases: " + ", ".join(missing)
+                            )
+                        )
                 results.extend(adapter_results)
                 failed = sum(1 for result in adapter_results if not result.passed)
                 unsupported = sum(r.passed and r.skipped for r in adapter_results)
@@ -1041,8 +721,13 @@ def main(argv: list[str] | None = None, *, report: list[Result] | None = None) -
                     {
                         adapter_name: {
                             "SDK client": passed_paths.count("sdk-client"),
-                            "Harness HTTP": passed_paths.count("harness-http"),
-                            "Fixture only": passed_paths.count("server-fixture"),
+                            **(
+                                {"Native cases missing": len(missing)}
+                                if adapter_name in NATIVE_SDKS and not args.scenario and args.group != "probes"
+                                else {}
+                            ),
+                            "Server probes": passed_paths.count("server-probe"),
+                            "Fixture only": passed_paths.count("server-fixture") + passed_paths.count("server-control"),
                             "Failed": failed,
                             "Unsupported": unsupported,
                         }
@@ -1050,7 +735,7 @@ def main(argv: list[str] | None = None, *, report: list[Result] | None = None) -
                         else None
                     },
                 )
-                log(" ok" if failed == 0 else " failed", args.output)
+                log(" failed" if failed else " ok" if passed_paths else " unsupported", args.output)
             except Exception as exc:
                 log(" failed", args.output)
                 record_adapter_failure(results, adapter_name, exc)
@@ -1060,14 +745,14 @@ def main(argv: list[str] | None = None, *, report: list[Result] | None = None) -
             for result in results:
                 report.append(
                     Result(
-                        "flow",
+                        "server" if result.name in probes else "flow",
                         result.adapter,
                         result.name,
                         verdict(
                             result.passed,
                             infrastructure=result.name not in paths,
                             unsupported=result.skipped,
-                            harness=paths.get(result.name) == "server-fixture",
+                            harness=paths.get(result.name) in ("server-fixture", "server-control"),
                         ),
                         paths.get(result.name, "runner"),
                     )
@@ -1078,7 +763,7 @@ def main(argv: list[str] | None = None, *, report: list[Result] | None = None) -
         total = len(results)
 
         if args.output == "json":
-            output_json(results, passed, failed, total)
+            output_json(results, passed, failed, total, paths)
             return 0 if failed == 0 else 1
 
         print("")
