@@ -1407,6 +1407,7 @@ def load_claims(
                     source=f"flows/{flow_cases_path.name}#{flow_case.name}",
                     requirements=flow_case.requirements,
                     flow_mode=mode,
+                    adapters=("typescript",) if flow_case.server_probe else None,
                     runner_error=flow_error,
                     operations=flow_operations(
                         flow_case,
@@ -1684,7 +1685,7 @@ def flow_mode(
         path = flow_case.path
         return "raw_http" if all(0x20 < ord(char) < 0x7F for char in path) else "unsent"
     if flow_case.client_flow:
-        return "client_flow"
+        return "raw_http" if flow_case.mode == "plain" else "client_flow"
     # Every other case first sends the challenge_path case's request (its own when none
     # is named). When perform_request cannot send it, the case raises before the server
     # sees anything, so it checks nothing: "unsent", never coverage.
@@ -2055,6 +2056,8 @@ def claim_applies(
             return not failures
         return version_applies(claim, adapter)
     if claim.flow_mode is not None:
+        if claim.adapters is not None and adapter not in claim.adapters:
+            return False
         # server_only and raw_http cases never call the adapter; only client_flow
         # cases drive the adapter's http.payment_request.
         if claim.flow_mode in ("server_only", "unsent", "raw_http"):

@@ -331,6 +331,8 @@ class FlowCase(Model):
     check_cache_headers: bool | None = None
     check_expires: bool | None = None
     client_flow: bool | None = None
+    server_probe: bool | None = None
+    expect_rejection: bool | None = None
     concurrent_replay: bool | None = None
     digest_binding: bool | None = None
     discovery: bool | None = None

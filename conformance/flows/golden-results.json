@@ -3,60 +3,23 @@
     {
       "name": "success_charge",
       "outcome": {
-        "ok": true,
-        "status": 200
-      },
-      "challenge": {
-        "id": "<nonce-bound>",
-        "method": "tempo",
-        "intent": "charge",
-        "realm": "conformance",
-        "request": {
-          "amount": "1000",
-          "currency": "USD",
-          "expires": "2099-01-01T00:00:00Z",
-          "recipient": "merchant"
-        }
-      },
-      "credential": {
-        "payload": {
-          "type": "transaction",
-          "signature": "0xabc123"
-        }
+        "status": 200,
+        "ok": true
       },
       "receipt": {
         "status": "success",
         "reference": "ref-success",
         "method": "tempo",
         "timestamp": "2026-01-01T00:00:00Z"
-      },
-      "accept_payment_observed": null
+      }
     },
     {
       "name": "verification_error",
       "outcome": {
-        "ok": false,
         "status": 402,
-        "error_type": "payment_required",
-        "content_type": "application/problem+json"
-      },
-      "challenge": {
-        "id": "<nonce-bound>",
-        "method": "tempo",
-        "intent": "charge",
-        "realm": "conformance",
-        "request": {
-          "amount": "999",
-          "currency": "USD",
-          "expires": "2099-01-01T00:00:00Z",
-          "recipient": "merchant"
-        }
-      },
-      "credential": {
-        "payload": {
-          "type": "transaction",
-          "signature": "0xfeedface"
-        }
+        "ok": false,
+        "content_type": "application/problem+json",
+        "error_type": "payment_required"
       },
       "problem_details": {
         "type": "https://paymentauth.org/problems/verification-failed",
@@ -68,28 +31,10 @@
     {
       "name": "invalid_payload",
       "outcome": {
-        "ok": false,
         "status": 402,
-        "error_type": "payment_required",
-        "content_type": "application/problem+json"
-      },
-      "challenge": {
-        "id": "<nonce-bound>",
-        "method": "tempo",
-        "intent": "charge",
-        "realm": "conformance",
-        "request": {
-          "amount": "100",
-          "currency": "USD",
-          "expires": "2099-01-01T00:00:00Z",
-          "recipient": "merchant"
-        }
-      },
-      "credential": {
-        "payload": {
-          "type": "transaction",
-          "signature": "not-hex"
-        }
+        "ok": false,
+        "content_type": "application/problem+json",
+        "error_type": "payment_required"
       },
       "problem_details": {
         "type": "https://paymentauth.org/problems/verification-failed",
@@ -102,33 +47,8 @@
       "name": "expired_challenge",
       "outcome": {
         "ok": false,
-        "status": 402,
-        "error_type": "payment_required",
-        "content_type": "application/problem+json"
-      },
-      "challenge": {
-        "id": "<nonce-bound>",
-        "method": "tempo",
-        "intent": "charge",
-        "realm": "conformance",
-        "request": {
-          "amount": "500",
-          "currency": "USD",
-          "expires": "2020-01-01T00:00:00Z",
-          "recipient": "merchant"
-        }
-      },
-      "credential": {
-        "payload": {
-          "type": "transaction",
-          "signature": "0xdeadbeef01"
-        }
-      },
-      "problem_details": {
-        "type": "https://paymentauth.org/problems/payment-expired",
-        "title": "Payment Expired",
-        "status": 402,
-        "detail": "Payment expired at 2020-01-01T00:00:00Z."
+        "status": 0,
+        "error_type": "http_error"
       }
     },
     {
@@ -266,58 +186,30 @@
     {
       "name": "no_receipt_header",
       "outcome": {
-        "ok": true,
-        "status": 200
-      },
-      "challenge": {
-        "id": "<nonce-bound>",
-        "method": "tempo",
-        "intent": "charge",
-        "realm": "conformance",
-        "request": {
-          "amount": "900",
-          "currency": "USD",
-          "expires": "2099-01-01T00:00:00Z",
-          "recipient": "merchant"
-        }
-      },
-      "credential": {
-        "payload": {
-          "type": "transaction",
-          "signature": "0xnoreceipt"
-        }
-      },
-      "receipt": null,
-      "accept_payment_observed": null
+        "status": 200,
+        "ok": true
+      }
     },
     {
       "name": "invalid_www_authenticate",
       "outcome": {
         "ok": false,
-        "status": 402,
-        "error_type": "challenge_parse_error: Missing request parameter.",
-        "content_type": "application/problem+json"
-      },
-      "problem_details": {
-        "type": "https://paymentauth.org/problems/payment-required",
-        "title": "Payment Required",
-        "status": 402,
-        "detail": "Payment is required."
+        "status": 0,
+        "error_type": "http_error"
       }
     },
     {
       "name": "non_402_error",
       "outcome": {
-        "ok": false,
         "status": 500,
-        "error_type": "unexpected_status"
+        "ok": false
       }
     },
     {
       "name": "free_endpoint",
       "outcome": {
-        "ok": true,
-        "status": 200
+        "status": 200,
+        "ok": true
       }
     },
     {
@@ -356,28 +248,10 @@
     {
       "name": "problem_details_verification_failed",
       "outcome": {
-        "ok": false,
         "status": 402,
-        "error_type": "payment_required",
-        "content_type": "application/problem+json"
-      },
-      "challenge": {
-        "id": "<nonce-bound>",
-        "method": "tempo",
-        "intent": "charge",
-        "realm": "conformance",
-        "request": {
-          "amount": "999",
-          "currency": "USD",
-          "expires": "2099-01-01T00:00:00Z",
-          "recipient": "merchant"
-        }
-      },
-      "credential": {
-        "payload": {
-          "type": "transaction",
-          "signature": "0xproblemverifyfail"
-        }
+        "ok": false,
+        "content_type": "application/problem+json",
+        "error_type": "payment_required"
       },
       "problem_details": {
         "type": "urn:payment:error:verification-failed",
@@ -422,58 +296,21 @@
     {
       "name": "post_body_charge",
       "outcome": {
-        "ok": true,
-        "status": 200
-      },
-      "challenge": {
-        "id": "<nonce-bound>",
-        "method": "tempo",
-        "intent": "charge",
-        "realm": "conformance",
-        "request": {
-          "amount": "1200",
-          "currency": "USD",
-          "expires": "2099-01-01T00:00:00Z",
-          "recipient": "merchant"
-        }
-      },
-      "credential": {
-        "payload": {
-          "type": "transaction",
-          "signature": "0xpostbody"
-        }
+        "status": 200,
+        "ok": true
       },
       "receipt": {
         "status": "success",
         "reference": "ref-post-body",
         "method": "tempo",
         "timestamp": "2026-01-01T00:00:00Z"
-      },
-      "accept_payment_observed": null
+      }
     },
     {
       "name": "post_body_preserved_on_retry",
       "outcome": {
-        "ok": true,
-        "status": 200
-      },
-      "challenge": {
-        "id": "<nonce-bound>",
-        "method": "tempo",
-        "intent": "charge",
-        "realm": "conformance",
-        "request": {
-          "amount": "1500",
-          "currency": "USD",
-          "expires": "2099-01-01T00:00:00Z",
-          "recipient": "merchant"
-        }
-      },
-      "credential": {
-        "payload": {
-          "type": "transaction",
-          "signature": "0xpostpreserved"
-        }
+        "status": 200,
+        "ok": true
       },
       "receipt": {
         "status": "success",
@@ -481,40 +318,20 @@
         "method": "tempo",
         "timestamp": "2026-01-01T00:00:00Z"
       },
-      "body_preserved": true,
-      "accept_payment_observed": null
+      "body_preserved": true
     },
     {
       "name": "body_digest_match",
       "outcome": {
-        "ok": true,
-        "status": 200
-      },
-      "challenge": {
-        "id": "<nonce-bound>",
-        "method": "tempo",
-        "intent": "charge",
-        "realm": "conformance",
-        "request": {
-          "amount": "1600",
-          "currency": "USD",
-          "expires": "2099-01-01T00:00:00Z",
-          "recipient": "merchant"
-        }
-      },
-      "credential": {
-        "payload": {
-          "type": "transaction",
-          "signature": "0xdigestmatch"
-        }
+        "status": 200,
+        "ok": true
       },
       "receipt": {
         "status": "success",
         "reference": "ref-digest-match",
         "method": "tempo",
         "timestamp": "2026-01-01T00:00:00Z"
-      },
-      "accept_payment_observed": null
+      }
     },
     {
       "name": "body_digest_mismatch",
@@ -552,97 +369,40 @@
     {
       "name": "cache_headers_success",
       "outcome": {
-        "ok": true,
-        "status": 200
+        "status": 200,
+        "ok": true
       },
-      "challenge": {
-        "id": "<nonce-bound>",
-        "method": "tempo",
-        "intent": "charge",
-        "realm": "conformance",
-        "request": {
-          "amount": "1800",
-          "currency": "USD",
-          "expires": "2099-01-01T00:00:00Z",
-          "recipient": "merchant"
-        }
-      },
-      "credential": {
-        "payload": {
-          "type": "transaction",
-          "signature": "0xcacheheaders"
-        }
-      },
+      "retry_cache_control": "private",
       "receipt": {
         "status": "success",
         "reference": "ref-cache-headers",
         "method": "tempo",
         "timestamp": "2026-01-01T00:00:00Z"
-      },
-      "initial_cache_control": "no-store",
-      "retry_cache_control": "private",
-      "accept_payment_observed": null
+      }
     },
     {
       "name": "problem_details_retry_after_no_receipt",
       "outcome": {
-        "ok": false,
         "status": 402,
-        "error_type": "payment_required",
-        "content_type": "application/problem+json"
+        "ok": false,
+        "content_type": "application/problem+json",
+        "error_type": "payment_required"
       },
-      "challenge": {
-        "id": "<nonce-bound>",
-        "method": "tempo",
-        "intent": "charge",
-        "realm": "conformance",
-        "request": {
-          "amount": "1900",
-          "currency": "USD",
-          "expires": "2099-01-01T00:00:00Z",
-          "recipient": "merchant"
-        }
-      },
-      "credential": {
-        "payload": {
-          "type": "transaction",
-          "signature": "0xretryafter"
-        }
-      },
+      "retry_cache_control": "no-store",
       "problem_details": {
         "type": "https://paymentauth.org/problems/payment-insufficient",
         "title": "Payment Insufficient",
         "status": 402,
         "detail": "Payment verification failed for problem_details_retry_after_no_receipt"
       },
-      "initial_cache_control": "no-store",
-      "retry_cache_control": "no-store",
       "retry_after": "60",
       "receipt_on_error": false
     },
     {
       "name": "accept_payment_preference",
       "outcome": {
-        "ok": true,
-        "status": 200
-      },
-      "challenge": {
-        "id": "<nonce-bound>",
-        "method": "tempo",
-        "intent": "charge",
-        "realm": "conformance",
-        "request": {
-          "amount": "2000",
-          "currency": "USD",
-          "expires": "2099-01-01T00:00:00Z",
-          "recipient": "merchant"
-        }
-      },
-      "credential": {
-        "payload": {
-          "type": "transaction",
-          "signature": "0xacceptpayment"
-        }
+        "status": 200,
+        "ok": true
       },
       "receipt": {
         "status": "success",
@@ -655,8 +415,8 @@
     {
       "name": "same_origin_payment_request",
       "outcome": {
-        "ok": true,
-        "status": 200
+        "status": 200,
+        "ok": true
       },
       "payment_receipt_observed": true,
       "ok": true,
@@ -672,8 +432,8 @@
     {
       "name": "same_origin_post_payment_request",
       "outcome": {
-        "ok": true,
-        "status": 200
+        "status": 200,
+        "ok": true
       },
       "payment_receipt_observed": true,
       "ok": true,
@@ -691,26 +451,8 @@
     {
       "name": "idempotent_post_side_effect",
       "outcome": {
-        "ok": true,
-        "status": 200
-      },
-      "challenge": {
-        "id": "<nonce-bound>",
-        "method": "tempo",
-        "intent": "charge",
-        "realm": "conformance",
-        "request": {
-          "amount": "2100",
-          "currency": "USD",
-          "expires": "2099-01-01T00:00:00Z",
-          "recipient": "merchant"
-        }
-      },
-      "credential": {
-        "payload": {
-          "type": "transaction",
-          "signature": "0xidempotent"
-        }
+        "status": 200,
+        "ok": true
       },
       "receipt": {
         "status": "success",
@@ -718,42 +460,21 @@
         "method": "tempo",
         "timestamp": "2026-01-01T00:00:00Z"
       },
-      "accept_payment_observed": null,
-      "side_effect_count": 1,
-      "idempotency_key_observed": "idem-123"
+      "idempotency_key_observed": "idem-123",
+      "side_effect_count": 1
     },
     {
       "name": "route_bound_basic_charge",
       "outcome": {
-        "ok": true,
-        "status": 200
-      },
-      "challenge": {
-        "id": "<nonce-bound>",
-        "method": "tempo",
-        "intent": "charge",
-        "realm": "conformance",
-        "request": {
-          "amount": "100",
-          "currency": "USD",
-          "expires": "2099-01-01T00:00:00Z",
-          "recipient": "merchant",
-          "resource": "/charge/route-basic"
-        }
-      },
-      "credential": {
-        "payload": {
-          "type": "transaction",
-          "signature": "0xroutebasic"
-        }
+        "status": 200,
+        "ok": true
       },
       "receipt": {
         "status": "success",
         "reference": "ref-route-basic",
         "method": "tempo",
         "timestamp": "2026-01-01T00:00:00Z"
-      },
-      "accept_payment_observed": null
+      }
     },
     {
       "name": "cross_route_credential_replay_rejected",
@@ -792,35 +513,15 @@
     {
       "name": "query_bound_charge",
       "outcome": {
-        "ok": true,
-        "status": 200
-      },
-      "challenge": {
-        "id": "<nonce-bound>",
-        "method": "tempo",
-        "intent": "charge",
-        "realm": "conformance",
-        "request": {
-          "amount": "2300",
-          "currency": "USD",
-          "expires": "2099-01-01T00:00:00Z",
-          "recipient": "merchant",
-          "resource": "/charge/query-bound?tier=basic"
-        }
-      },
-      "credential": {
-        "payload": {
-          "type": "transaction",
-          "signature": "0xquerybound"
-        }
+        "status": 200,
+        "ok": true
       },
       "receipt": {
         "status": "success",
         "reference": "ref-query-bound",
         "method": "tempo",
         "timestamp": "2026-01-01T00:00:00Z"
-      },
-      "accept_payment_observed": null
+      }
     },
     {
       "name": "query_replay_rejected",
@@ -894,6 +595,54 @@
         "status": 200
       },
       "json_rpc_receipt": true
+    },
+    {
+      "name": "server_expired_challenge",
+      "outcome": {
+        "ok": false,
+        "status": 402,
+        "error_type": "payment_required",
+        "content_type": "application/problem+json"
+      },
+      "challenge": {
+        "id": "<nonce-bound>",
+        "method": "tempo",
+        "intent": "charge",
+        "realm": "conformance",
+        "request": {
+          "amount": "500",
+          "currency": "USD",
+          "expires": "2020-01-01T00:00:00Z",
+          "recipient": "merchant"
+        }
+      },
+      "credential": {
+        "payload": {
+          "type": "transaction",
+          "signature": "0xdeadbeef01"
+        }
+      },
+      "problem_details": {
+        "type": "https://paymentauth.org/problems/payment-expired",
+        "title": "Payment Expired",
+        "status": 402,
+        "detail": "Payment expired at 2020-01-01T00:00:00Z."
+      }
+    },
+    {
+      "name": "server_invalid_www_authenticate",
+      "outcome": {
+        "ok": false,
+        "status": 402,
+        "error_type": "challenge_parse_error: malformed challenge",
+        "content_type": "application/problem+json"
+      },
+      "problem_details": {
+        "type": "https://paymentauth.org/problems/payment-required",
+        "title": "Payment Required",
+        "status": 402,
+        "detail": "Payment is required."
+      }
     }
   ]
 }

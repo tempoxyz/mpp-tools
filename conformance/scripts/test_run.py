@@ -89,8 +89,11 @@ class RunnerTest(unittest.TestCase):
             contextlib.redirect_stderr(io.StringIO()),
         ):
             report = Path(d) / "report.json"
-            self.assertNotEqual(run.main(["--sdk", "typescript", "--suite", "server", "--report", str(report)]), 0)
-            self.assertEqual(set(json.loads(report.read_text())["counts"]["server"]["typescript"]), {"unsupported"})
+            self.assertNotEqual(
+                run.main(["--sdk", "go", "--suite", "server", "--case", "mismatched_request", "--report", str(report)]),
+                0,
+            )
+            self.assertEqual(set(json.loads(report.read_text())["counts"]["server"]["go"]), {"unsupported"})
 
     def test_selection(self) -> None:
         self.assertEqual(run.matching_suites("replay_rejected", ["pairs"]), ["pairs"])
@@ -117,18 +120,15 @@ class RunnerTest(unittest.TestCase):
         cases = {case.name: case for case in flow_runner.load_flow_cases()}
         paid = cases["same_origin_payment_request"]
         redirect = cases["cross_origin_redirect_before_402_rejected"]
-        for case, counts, reason in [
-            (paid, (0, 0), "no request"),
-            (paid, (1, 0), "no authorized request"),
-            (redirect, (2, 1), "unexpected authorization"),
+        for case, counts in [
+            (paid, (0, 0, [])),
+            (paid, (1, 0, ["same_origin_payment_request:initial"])),
+            (redirect, (2, 1, ["redirect", "unexpected"])),
         ]:
             with (
-                self.subTest(reason=reason),
-                patch("flow_runner.observations", side_effect=[(0, 0), counts]),
-                patch(
-                    "flow_runner.run_client_http_flow_case", return_value={"name": case.name, "outcome": {"ok": True}}
-                ),
-                self.assertRaisesRegex(ValueError, reason),
+                self.subTest(case=case.name),
+                patch("flow_runner.wire_observations", side_effect=[(0, 0, []), counts]),
+                self.assertRaises(flow_runner.NativeMismatch),
             ):
                 flow_runner.run_flow_case(adapter, "http://localhost", case, {}, False)
 
@@ -216,9 +216,9 @@ class RunnerTest(unittest.TestCase):
 
     def test_bare_http_control_is_not_a_payment_client(self) -> None:
         cases = {c.name: flow_runner.flow_path(c) for c in flow_runner.load_flow_cases()}
-        self.assertEqual(cases["free_endpoint"], "server-fixture")
-        self.assertEqual(cases["non_402_error"], "server-fixture")
+        self.assertEqual(cases["free_endpoint"], "sdk-client")
+        self.assertEqual(cases["non_402_error"], "sdk-client")
         self.assertEqual(cases["plain_payment_request"], "server-fixture")
         self.assertEqual(cases["same_origin_payment_request"], "sdk-client")
-        self.assertEqual(cases["concurrent_replay_rejected"], "server-fixture")
-        self.assertEqual(cases["success_charge"], "harness-http")
+        self.assertEqual(cases["concurrent_replay_rejected"], "server-control")
+        self.assertEqual(cases["success_charge"], "sdk-client")

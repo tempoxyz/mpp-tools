@@ -77,17 +77,20 @@ SDK ran it.
 - **Exchange:** the SDK client's payment request calls a real local endpoint.
   The flow server independently counts requests and authorization headers across
   both listeners. Run client cases serially to isolate their observations.
-  For TypeScript, Python, Go and Rust, `native_*` checks reuse fixture endpoints
-  but call the SDK rather than constructing retries. The payment method is
+  TypeScript, Python, Go and Rust use the SDK to handle every payment flow.
+  A missing client operation is unsupported, never a Python fallback. The payment method is
   synthetic: these are tests of HTTP behavior, not of signing or settlement.
   The client reports method calls. The fixture checks request order, method,
   body and idempotency key without recording bodies or credentials. For a
   repeated rejection the client can stop after any of one to three attempts.
   The full flow job fails separately if any required native case disappears,
   skips or changes execution path. Run one with
-  `make test SDK=go SUITE=flow CASE=native_idempotent_post_side_effect`.
-- **Probes:** Python-driven HTTP cases check individual operations. They do not
-  establish that the client can handle a 402 autonomously. Pair scenarios with
+  `make test SDK=go SUITE=flow CASE=idempotent_post_side_effect`.
+- **Probes:** `scripts/flow_server.py` builds malformed requests and replays
+  against the reference server. These run once, not once per client. Select
+  one with `make test SUITE=server CASE=mismatched_request`. CI runs them
+  alongside the TypeScript flow job. They never count as client passes.
+  Pair scenarios with
   no pay step are server probes. A mixed scenario may also send manual requests.
   For happy path, multiple offers and application authentication, compare the
   server's per-step challenge, credential, handled and settlement counters.
@@ -667,7 +670,12 @@ Required for flow conformance:
 | `http.payment_redirect` | initial scheme, optional redirect scheme and status, optional relay (Payment first, last or stripped) | ordered synthetic requests, credential calls and outcome with HTTPS enforcement enabled |
 | `http.payment_request` | normalized HTTP request plus payment config | normalized HTTP response |
 
-The built-in flow runner owns the end-to-end 402 state machine and calls the vector operations above to parse challenges, format credentials, and parse receipts.
+For a `client_flow`, the runner invokes `http.payment_request` once per exchange.
+The SDK handles the 402 challenge, credential and retries. The fixture checks
+the credential against the expected request and payload without reporting it.
+The runner compares the observed result with the reference golden. Only
+`server_probe` tests construct requests by hand; `server_only` declares an
+endpoint that does not run independently. Plain HTTP is a no-payment control.
 
 Run `make charge-lifecycle LIFECYCLE_ARGS='--seed 0'` after building the TypeScript, Python, Go and Rust adapters. The runner replays fixed HTTP cases before generating variations. Select adapters with `--adapters typescript,python`. Replay a single case from the conformance directory with `uv run --locked python scripts/charge_lifecycle.py --case '["GET","success","hash",1]'`.
 

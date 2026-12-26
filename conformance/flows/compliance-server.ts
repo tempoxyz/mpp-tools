@@ -1,5 +1,6 @@
 import { renameSync, writeFileSync } from 'node:fs'
 import http from 'node:http'
+import { isDeepStrictEqual } from 'node:util'
 import { createHash } from 'node:crypto'
 import { pathToFileURL } from 'node:url'
 import { Challenge, Credential, Errors, Method, Receipt, z } from 'mppx'
@@ -394,6 +395,20 @@ const handler: http.RequestListener = async (req, res) => {
     return
   }
 
+  // Only a server probe may deliberately tamper with the credential. Never
+  // return a request, signature or header through the observation endpoint.
+  if (flowCase.client_flow && auth) {
+    try {
+      const { challenge, payload } = Credential.deserialize(auth)
+      if (challenge.realm !== realm || challenge.method !== 'tempo' || challenge.intent !== 'charge' ||
+          !isDeepStrictEqual(challenge.request, flowRequest) || !isDeepStrictEqual(payload, flowCase.payload)) {
+        event.label = 'unexpected'
+      }
+    } catch {
+      event.label = 'unexpected'
+    }
+  }
+
   const handler = mpp.charge({
     ...flowRequest,
   })
@@ -448,6 +463,11 @@ const handler: http.RequestListener = async (req, res) => {
           ),
         )
       }
+    }
+
+    if (flowCase.client_flow && !auth) {
+      if (flowCase.check_cache_headers && headers.get('Cache-Control') !== 'no-store') event.label = 'unexpected'
+      if (flowCase.accept_payment && req.headers['accept-payment'] !== flowCase.accept_payment) event.label = 'unexpected'
     }
 
     // Send Problem Details for specific error conditions on retry (has Authorization but failed)

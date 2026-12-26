@@ -42,6 +42,7 @@ FIXTURES = (
     "conformance/adapters/typescript/adapter.json",
     "conformance/schemas/",
     "conformance/scripts/flow_runner.py",
+    "conformance/scripts/flow_server.py",
     "conformance/scripts/pair_runner.py",
     "conformance/scripts/harness.py",
     "conformance/scripts/conformance_checks.py",

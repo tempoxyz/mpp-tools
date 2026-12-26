@@ -17,17 +17,19 @@ class NativeTests(unittest.TestCase):
         for sdk in ("typescript", "go", "python", "rust"):
             self.assertIn(sdk, flows.NATIVE_SDKS)
             self.assertIn("http.payment_request", run.discover_adapters()[sdk].capabilities)
-        for name in flows.NATIVE_CASES:
+        self.assertEqual(
+            {name for name, c in self.cases.items() if flows.flow_path(c) == "sdk-client"}, flows.REQUIRED_NATIVE
+        )
+        for name in flows.REQUIRED_NATIVE:
             case = self.cases[name]
             self.assertFalse(case.server_only or case.mode == "plain")
-            self.assertEqual(run.matching_suites("native_" + name, ["flow"]), ["flow"])
+            self.assertEqual(run.matching_suites(name, ["flow", "server"]), ["flow"])
 
     def test_coverage_regression_is_separate_from_an_assertion_failure(self) -> None:
         paths = {name: flows.flow_path(case) for name, case in self.cases.items()}
-        paths.update({"native_" + name: "sdk-client" for name in flows.NATIVE_CASES})
         rows = [flows.RunResult("go", name, True) for name in paths]
         self.assertEqual(flows.missing_native(rows, paths), [])
-        name = "native_success_charge"
+        name = "success_charge"
         rows = [r for r in rows if r.name != name]
         self.assertEqual(flows.missing_native(rows, paths), [name])
         self.assertEqual(flows.missing_native([*rows, flows.RunResult("go", name, False)], paths), [])
@@ -97,3 +99,23 @@ class NativeTests(unittest.TestCase):
                 self.assertRaisesRegex(flows.NativeMismatch, "sequence"),
             ):
                 flows.check_native(self.client, "http://localhost", case, repeat=repeat)
+
+    def test_probe_has_no_client_fallback(self) -> None:
+        for case in self.cases.values():
+            if case.server_probe:
+                self.assertEqual(run.matching_suites(case.name, ["server", "flow"]), ["server"])
+                self.assertFalse(flows.selected(case, "typescript", "clients"))
+                self.assertFalse(flows.selected(case, "go", "all"))
+                self.assertTrue(flows.selected(case, "typescript", "probes"))
+            if case.client_flow:
+                with patch("flow_runner.run_server_probe", side_effect=AssertionError):
+                    self.client.adapter.capabilities = []
+                    result = flows.run_flow_case(self.client, "http://localhost", case, {}, False)
+                    self.assertTrue(result["outcome"]["skipped"])
+        self.client.call.assert_not_called()
+
+    def test_ambiguous_or_unclassified_cases_fail_closed(self) -> None:
+        case = self.cases["success_charge"]
+        for change in ({"client_flow": False}, {"server_probe": True}):
+            with self.assertRaises(ValueError):
+                flows.flow_path(case.model_copy(update=change))

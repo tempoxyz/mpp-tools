@@ -12,10 +12,27 @@ import vector_runner
 from harness import discover_adapters, load_vector_file
 from results import Result, summary
 
+
+def server_suite(flags: list[str], *, report: list[Result]) -> int:
+    """Route reference-only probes separately from adapter server.verify cases."""
+    case = flags[flags.index("--scenario") + 1] if "--scenario" in flags else None
+    sdk = flags[flags.index("--adapter") + 1] if "--adapter" in flags else "all"
+    probes = {c.name for c in flow_runner.load_flow_cases() if c.server_probe}
+    if case in probes and sdk not in ("typescript", "all"):
+        report.append(Result("server", sdk, case, "unsupported", "server-probe"))
+        return 1
+    status = 0
+    if case is None or case not in probes:
+        status = server_verify_runner.main(flags, report=report)
+    if sdk in ("typescript", "all") and (not case or case in probes):
+        status |= flow_runner.main([*flags, "--group", "probes"], report=report)
+    return status
+
+
 SUITES = {
     "vectors": vector_runner.main,
     "flow": flow_runner.main,
-    "server": server_verify_runner.main,
+    "server": server_suite,
     "pairs": pair_runner.main,
 }
 
@@ -26,11 +43,11 @@ def matching_suites(case: str, suites: list[str]) -> list[str]:
         "vectors": lambda: (
             s.name for path in vector_runner.discover_vector_files().values() for s in load_vector_file(path).scenarios
         ),
-        "flow": lambda: (
-            {s.name for s in flow_runner.load_flow_cases() if not s.server_only}
-            | {"native_" + name for name in flow_runner.NATIVE_CASES}
+        "flow": lambda: (s.name for s in flow_runner.load_flow_cases() if s.client_flow and not s.server_only),
+        "server": lambda: (
+            {s.name for s in server_verify_runner.load_cases()}
+            | {s.name for s in flow_runner.load_flow_cases() if s.server_probe}
         ),
-        "server": lambda: (s.name for s in server_verify_runner.load_cases()),
         "pairs": lambda: (s.name for s in pair_runner.load_scenarios()),
     }
     return [suite for suite in suites if case in names[suite]()]
@@ -56,6 +73,8 @@ def main(argv: list[str] | None = None) -> int:
         flags = ["--adapter", args.sdk] if args.sdk else []
         if args.case:
             flags.extend(["--scenario", args.case])
+        if suite == "flow":
+            flags.extend(["--group", "clients"])
         if suite == "vectors" and args.tempo_node:
             flags.append("--tempo-node")
         try:
