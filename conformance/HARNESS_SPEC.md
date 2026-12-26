@@ -87,7 +87,10 @@ SDK ran it.
   body and idempotency key without recording bodies or credentials. For a
   repeated rejection the client can stop after any of one to three attempts.
   The full flow job fails separately if any required native case disappears,
-  skips or changes execution path. Run one with
+  skips or changes execution path. Java and Ruby have no native payment client
+  yet. Their full flow jobs report unsupported cases, not passes. Explicit
+  single-case selections still require execution; an unsupported settlement
+  selection writes its report and exits nonzero. Run a native flow with
   `make test SDK=go SUITE=flow CASE=idempotent_post_side_effect`.
 - **Probes:** `scripts/flow_server.py` builds malformed requests and replays
   against the reference server. These run once, not once per client. Select
