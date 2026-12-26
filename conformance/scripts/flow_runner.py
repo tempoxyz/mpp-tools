@@ -31,6 +31,7 @@ from flow_server import (
     parse_problem_details,
     run_server_probe,
 )
+from flow_support import deferred_client
 from harness import (
     AdapterClient,
     AdapterConfig,
@@ -626,6 +627,39 @@ def main(argv: list[str] | None = None, *, report: list[Result] | None = None) -
         ]
         output_json(results, passed=0, failed=1, total=1)
         return 1
+    # The reusable CI matrix schedules vector-only adapters too. Report their
+    # full job as not applicable; exact case requests still require execution.
+    if (
+        not args.update_golden
+        and not args.scenario
+        and args.group == "all"
+        and args.adapter in adapters
+        and deferred_client(args.adapter)
+    ):
+        names = [c.name for c in cases if c.client_flow and not c.server_only]
+        if not names or not REQUIRED_NATIVE.issubset(names):
+            raise RuntimeError("Missing required client flow cases")
+        write_coverage("Flows", {args.adapter: {"SDK client": 0, "Unsupported": len(names)}})
+        if report is not None:
+            report.extend(Result("flow", args.adapter, name, "unsupported", "http.payment_request") for name in names)
+        if args.output == "json":
+            print(
+                json.dumps(
+                    {
+                        "status": "unsupported",
+                        "num_checks": 0,
+                        "passed": 0,
+                        "failed": 0,
+                        "unsupported": names,
+                        "checks": [],
+                        "errors": [],
+                    }
+                )
+            )
+        else:
+            print(f"UNSUPPORTED: {args.adapter} has no native payment client ({len(names)} cases)")
+        return 0
+
     env = os.environ.copy()
     env["MPP_FLOW_PORT"] = str(args.port)
     env["MPP_FLOW_CASES"] = str(FLOW_CASES)
