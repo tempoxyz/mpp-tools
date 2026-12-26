@@ -17,7 +17,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from email.message import Message
 from pathlib import Path
-from typing import Literal, TypedDict, overload
+from typing import Literal, overload
 
 from ci_coverage import write_coverage
 from conformance_checks import make_check
@@ -35,6 +35,7 @@ from harness import (
     AdapterClient,
     AdapterConfig,
     AdapterSession,
+    PaymentStep,
     build_adapter,
     discover_adapters,
     load_flow_case_file,
@@ -42,8 +43,7 @@ from harness import (
     load_json,
     write_flow_results,
 )
-from models import AdapterResponse, FlowCase, FlowResult, JsonObject
-from pydantic import TypeAdapter
+from models import AdapterResponse, FlowCase, FlowResult, HttpResponse, JsonObject
 from results import Result, compute_diff, verdict
 
 SCRIPT_DIR = Path(__file__).parent
@@ -54,18 +54,6 @@ FLOW_RESULTS = FLOW_DIR / "golden-results.json"
 
 OutputFormat = Literal["text", "json"]
 """How the runner reports: text for people, json for CI."""
-
-
-class HttpResponseValue(TypedDict):
-    """The value of a successful http.payment_request (protocol.schema.json#/$defs/HttpResponse)."""
-
-    status: int
-    headers: dict[str, str]
-    body: str
-
-
-# AdapterClient.call checked these values against their schemas, so validating them only types them.
-HTTP_RESPONSE = TypeAdapter(HttpResponseValue)
 
 
 @dataclass(frozen=True, slots=True)
@@ -243,23 +231,15 @@ def payment_request(client: AdapterClient, url: str, flow_case: FlowCase) -> Ada
     if flow_case.idempotency_key:
         headers["X-Flow-Client"] = "native-" + client.adapter.name
         headers["Idempotency-Key"] = flow_case.idempotency_key
-    return client.call(
-        "http.payment_request",
-        {
-            "url": url,
-            "method": flow_case.http_method or "GET",
-            "headers": headers,
-            "body": flow_case.body,
-            "payment": {
-                "payload": flow_case.payload or {},
-                "source": flow_case.source,
-            },
-            "mode": flow_case.mode or "payment",
-            "observeCredentialCalls": True,
-        },
-        context={"caseName": flow_case.name, "timeoutMs": 10000},
-        timeout=15,
-    )
+    return PaymentStep(
+        name=flow_case.name,
+        method=flow_case.http_method or "GET",
+        body=flow_case.body,
+        headers=headers,
+        payload=flow_case.payload or {},
+        source=flow_case.source,
+        mode=flow_case.mode or "payment",
+    ).send(client, url, timeout=15, observe=True)
 
 
 NATIVE_SDKS = frozenset({"typescript", "python", "go", "rust"})
@@ -336,10 +316,21 @@ def check_native(client: AdapterClient, base_url: str, case: FlowCase, *, repeat
         raise NativeMismatch("unexpected payment method invocation count")
     if not response["ok"]:
         if refused and response["error"]["type"] == "http_error":
+            # The URL itself can contain "expired". Require evidence about the
+            # offered deadline, not just a substring or a generic client error.
+            reason = response["error"].get("message", "")
+            if case.check_expires:
+                expires = (case.request or {}).get("expires")
+                if not isinstance(expires, str) or f"payment expired at {expires}".lower() not in reason.lower():
+                    raise NativeMismatch("client did not identify the expired offer")
+            elif not (
+                "Missing request parameter" in reason or "No method found for challenges: . Available:" in reason
+            ):
+                raise NativeMismatch("client did not report a missing or unusable challenge")
             return flow_error(case.name, 0, "http_error")
         raise NativeMismatch("unexpected client error")
-    value = HTTP_RESPONSE.validate_python(response["value"])
-    status, headers = value["status"], value["headers"]
+    value = HttpResponse.model_validate(response["value"])
+    status, headers = value.status, value.headers
     if plain:
         if status != 402 or header_value(headers, "Payment-Receipt") is not None:
             raise NativeMismatch("expected unpaid response")
@@ -356,7 +347,7 @@ def check_native(client: AdapterClient, base_url: str, case: FlowCase, *, repeat
     if status == 402:
         message = Message()
         message["Content-Type"] = header_value(headers, "Content-Type") or ""
-        problem, media = parse_problem_details(message, value["body"].encode())
+        problem, media = parse_problem_details(message, value.body.encode())
         if not problem or not media:
             raise NativeMismatch("missing problem details")
         outcome["content_type"] = media
@@ -366,7 +357,7 @@ def check_native(client: AdapterClient, base_url: str, case: FlowCase, *, repeat
             result["retry_after"] = header_value(headers, "Retry-After")
             result["receipt_on_error"] = header is not None
     if status == 200:
-        body = parse_json_body(value["body"].encode())
+        body = parse_json_body(value.body.encode())
         if not isinstance(body, dict) or body.get("name") != case.name or body.get("ok") is not True:
             raise NativeMismatch("unexpected resource response")
         if case.expect_payment_receipt:

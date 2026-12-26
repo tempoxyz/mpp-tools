@@ -53,6 +53,7 @@
         "tempo.charge.sponsored_node",
         "tempo.charge.credential_node",
         "tempo.charge.race_node",
+    "tempo.charge.server_node",
         "tempo.charge.http_node"
       ]
     },
@@ -566,6 +567,30 @@
           }
         },
         "rpcUrl": { "type": "string", "description": "The local Tempo dev node the runner started; vectors leave it out and the runner adds it." }
+      }
+    },
+    "TempoChargeServerAnswer": {
+      "type": "object", "required": ["status", "receipt"], "additionalProperties": false,
+      "properties": { "status": { "type": "integer" }, "receipt": { "type": ["string", "null"] } }
+    },
+    "TempoChargeServerNodeOutput": {
+      "oneOf": [
+        { "type": "object", "required": ["status", "challenge"], "additionalProperties": false,
+          "properties": { "status": { "type": "integer" }, "challenge": { "type": "string" } } },
+        { "type": "object", "required": ["first"], "additionalProperties": false,
+          "properties": { "first": { "$ref": "#/$defs/TempoChargeServerAnswer" }, "replay": { "$ref": "#/$defs/TempoChargeServerAnswer" } } }
+      ]
+    },
+    "TempoChargeServerNodeInput": {
+      "type": "object",
+      "description": "Issue a POST challenge or present a remote client's credential twice against a shared store.",
+      "required": ["rpcUrl", "mode", "recipient"],
+      "additionalProperties": false,
+      "properties": {
+        "rpcUrl": { "type": "string" },
+        "mode": { "enum": ["push", "pull"] },
+        "recipient": { "$ref": "#/$defs/Address" },
+        "authorization": { "type": "string", "minLength": 1 }
       }
     },
     "TempoChargeRaceNodeInput": {

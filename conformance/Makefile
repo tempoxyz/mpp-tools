@@ -246,7 +246,7 @@ help:
 	@echo "  install          Install all adapter dependencies"
 	@echo "  install-runner   Install shared runner dependencies only"
 	@echo "  use-local-sdk    Point one adapter at SDK_PATH, e.g. ADAPTER=rust SDK_PATH=../mpp-rs"
-	@echo "  test             Run all suites [SDK=go] [SUITE=vectors|flow|server|pairs] [CASE=name] [REPORT=file.json]"
+	@echo "  test             Run all suites [SDK=go] [SUITE=vectors|payments|flow|server|pairs|settlement] [CASE=name] [REPORT=file.json]"
 	@echo "  sdk-deltas       Compare pins with latest stable SDKs and run vectors (Docker; ADAPTER optional)"
 	@echo "  test-sdk         Run vector tests for ADAPTER"
 	@echo "  test-tempo-node  Run client transaction vectors on a local Tempo node (docker; ADAPTER optional)"

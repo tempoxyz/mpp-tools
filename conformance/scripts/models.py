@@ -78,6 +78,7 @@ Operation = Literal[
     "tempo.charge.sponsored_node",
     "tempo.charge.credential_node",
     "tempo.charge.race_node",
+    "tempo.charge.server_node",
     "tempo.charge.http_node",
 ]
 """protocol.schema.json#/$defs/Operation: an operation adapters implement."""
@@ -293,6 +294,14 @@ class ReceiptFixture(Model):
 
     status: Literal["success", "failed"]
     reference: str
+
+
+class HttpResponse(Model):
+    """The http.payment_request result (protocol.schema.json#/$defs/HttpResponse)."""
+
+    status: int
+    headers: dict[str, str]
+    body: str
 
 
 class FlowCase(Model):

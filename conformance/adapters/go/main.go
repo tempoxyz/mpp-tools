@@ -574,8 +574,8 @@ func handleAdapterRequest() {
 		printJSON(runTempoChargeCredentialNode(request.Input))
 		return
 	}
-	if request.Op == "tempo.charge.race_node" {
-		printJSON(runTempoChargeRaceNode(request.Input))
+	if request.Op == "tempo.charge.race_node" || request.Op == "tempo.charge.server_node" {
+		printJSON(runTempoChargeRaceNode(request.Input, request.Op == "tempo.charge.server_node"))
 		return
 	}
 	if request.Op == "tempo.charge.http_node" {

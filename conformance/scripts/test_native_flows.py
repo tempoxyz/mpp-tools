@@ -119,3 +119,21 @@ class NativeTests(unittest.TestCase):
         for change in ({"client_flow": False}, {"server_probe": True}):
             with self.assertRaises(ValueError):
                 flows.flow_path(case.model_copy(update=change))
+
+
+class RefusalEvidence(unittest.TestCase):
+    def test_expiry_requires_the_actual_deadline_not_a_transport_failure(self) -> None:
+        case = next(c for c in flows.load_flow_cases() if c.name == "expired_challenge")
+        client = Mock()
+        for reason in ["timeout", "no method", "Payment expired at 2021-01-01T00:00:00Z.", ""]:
+            client.call.return_value = {
+                "ok": False,
+                "credentialCalls": 0,
+                "error": {"type": "http_error", "message": reason},
+            }
+            with (
+                self.subTest(reason=reason),
+                patch("flow_runner.wire_observations", side_effect=[(0, 0, []), (1, 0, [case.name + ":initial"])]),
+                self.assertRaises(flows.NativeMismatch),
+            ):
+                flows.check_native(client, "http://localhost", case)
