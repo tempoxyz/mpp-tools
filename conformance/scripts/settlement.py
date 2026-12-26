@@ -209,12 +209,15 @@ def main(argv: list[str], *, report: list[Result]) -> int:
     import argparse
 
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--adapter", choices=SDKS)
+    parser.add_argument("--adapter", choices=sorted(discover_adapters()))
     parser.add_argument("--scenario", choices=["settle_" + m for m in MODES])
     args = parser.parse_args(argv)
-    rows = matrix(
-        clients=(args.adapter,) if args.adapter else SDKS,
-        modes=(args.scenario.removeprefix("settle_"),) if args.scenario else MODES,
-    )
+    modes = (args.scenario.removeprefix("settle_"),) if args.scenario else MODES
+    if args.adapter and args.adapter not in SDKS:
+        report.extend(
+            Result("settlement", args.adapter, f"settle_{mode}", "unsupported", "tempo-node") for mode in modes
+        )
+        return 1
+    rows = matrix(clients=(args.adapter,) if args.adapter else SDKS, modes=modes)
     report.extend(rows)
     return int(not rows or any(row.status != "pass" for row in rows))

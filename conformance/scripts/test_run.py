@@ -142,6 +142,22 @@ class RunnerTest(unittest.TestCase):
         self.assertEqual(data["unsupported"], ["missing"])
         self.assertEqual(data["status"], "fail")
 
+    def test_unsupported_settlement_writes_report_without_starting_node(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp, patch("settlement.matrix") as matrix:
+            for sdk, cases in [("java", ["settle_push", "settle_pull"]), ("ruby", ["settle_pull"])]:
+                path = Path(tmp) / f"{sdk}.json"
+                args = ["--suite", "settlement", "--sdk", sdk, "--report", str(path)]
+                if len(cases) == 1:
+                    args.extend(["--case", cases[0]])
+                with self.subTest(sdk=sdk), contextlib.redirect_stderr(io.StringIO()):
+                    self.assertEqual(run.main(args), 1)
+                    rows = json.loads(path.read_text())["results"]
+                    self.assertEqual(
+                        [(r["sdk"], r["case"], r["status"]) for r in rows],
+                        [(sdk, case, "unsupported") for case in cases],
+                    )
+            matrix.assert_not_called()
+
     def test_setup_failure_is_reported_without_payload(self) -> None:
         with (
             tempfile.TemporaryDirectory() as d,
