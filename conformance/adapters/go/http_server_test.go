@@ -219,3 +219,26 @@ func TestHTTPServerGoneRouteChecksBodyDigest(t *testing.T) {
 		t.Fatalf("paid again status = %d, want 200", got)
 	}
 }
+
+func TestHTTPServerOffersUnknownClientIntent(t *testing.T) {
+	handler, err := newHTTPServerHandler(httpServerInput{
+		Realm:     "pairs.conformance",
+		SecretKey: "pair-conformance-secret-key-32-bytes-minimum",
+		Routes: []httpServerRoute{{Path: "/authorize", Offers: []httpServerOffer{{
+			Method: "tempo", Intent: "authorize", Request: map[string]string{"amount": "1000", "currency": "USD", "recipient": "merchant"},
+			Expires: "2099-01-01T00:00:00Z",
+		}}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/authorize", nil))
+	challenge, err := mpp.ParseChallenge(recorder.Header().Get("WWW-Authenticate"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if recorder.Code != http.StatusPaymentRequired || challenge.Intent != "authorize" {
+		t.Fatalf("got status %d and intent %q", recorder.Code, challenge.Intent)
+	}
+}
