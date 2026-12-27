@@ -39,7 +39,10 @@ results and never update them.
 
 ## Execution model
 
-Run `make install` once. `make test` runs all four suites. Narrow it without
+Run `make install` once. `make test` runs the four offline suites.
+Use `make test SUITE=payments` for the reference flows, SDK pairs and local settlement matrix.
+Use `make test SUITE=settlement REPORT=/tmp/settlement.json` for the node checks alone.
+`SDK=go CASE=settle_push` selects one client against all four servers in push mode. Narrow it without
 changing a fixture or editing the CI workflow:
 
 ```sh
@@ -76,11 +79,30 @@ SDK ran it.
   one another. Exact format tests compare the wire directly.
 - **Exchange:** the SDK client's payment request calls a real local endpoint.
   The flow server independently counts requests and authorization headers across
-  both listeners. The four client cases run serially. Do not parallelize them
-  without isolating counters per case. Counters do not store header values.
-- **Probes:** Python-driven HTTP cases check individual operations. They do not
-  establish that the client can handle a 402 autonomously. Pair scenarios with
+  both listeners. Run client cases serially to isolate their observations.
+  TypeScript, Python, Go and Rust use the SDK to handle every payment flow.
+  A missing client operation is unsupported, never a Python fallback. The payment method is
+  synthetic: these are tests of HTTP behavior, not of signing or settlement.
+  The client reports method calls. The fixture checks request order, method,
+  body and idempotency key without recording bodies or credentials. For a
+  repeated rejection the client can stop after any of one to three attempts.
+  The full flow job fails separately if any required native case disappears,
+  skips or changes execution path. Java and Ruby have no native payment client
+  yet. Their full flow jobs report unsupported cases, not passes. Explicit
+  single-case selections still require execution; an unsupported settlement
+  selection writes its report and exits nonzero. Run a native flow with
+  `make test SDK=go SUITE=flow CASE=idempotent_post_side_effect`.
+- **Probes:** `scripts/flow_server.py` builds malformed requests and replays
+  against the reference server. These run once, not once per client. Select
+  one with `make test SUITE=server CASE=mismatched_request`. CI runs them
+  alongside the TypeScript flow job. They never count as client passes.
+  Pair scenarios with
   no pay step are server probes. A mixed scenario may also send manual requests.
+  For happy path, multiple offers and application authentication, compare the
+  server's per-step challenge, credential, handled and settlement counters.
+  Policy callbacks exercise SDK hooks, not built-in spending rules. Rust uses
+  the SDK payment loop with a caller-supplied redirect-safe HTTP exchange;
+  this does not establish the default transport's redirect policy.
 - **Harness:** discovery, JSON-RPC, the plain HTTP control and simulated replay
   are not SDK payment evidence. The adapter input guard and Java's custom-header ID helper also
   exercise harness code. For noncanonical received header spelling, mppx
@@ -654,13 +676,34 @@ Required for flow conformance:
 | `http.payment_redirect` | initial scheme, optional redirect scheme and status, optional relay (Payment first, last or stripped) | ordered synthetic requests, credential calls and outcome with HTTPS enforcement enabled |
 | `http.payment_request` | normalized HTTP request plus payment config | normalized HTTP response |
 
-The built-in flow runner owns the end-to-end 402 state machine and calls the vector operations above to parse challenges, format credentials, and parse receipts.
+For a `client_flow`, the runner invokes `http.payment_request` once per exchange.
+The SDK handles the 402 challenge, credential and retries. The fixture checks
+the credential against the expected request and payload without reporting it.
+The runner compares the observed result with the reference golden. Only
+`server_probe` tests construct requests by hand; `server_only` declares an
+endpoint that does not run independently. Plain HTTP is a no-payment control.
 
 Run `make charge-lifecycle LIFECYCLE_ARGS='--seed 0'` after building the TypeScript, Python, Go and Rust adapters. The runner replays fixed HTTP cases before generating variations. Select adapters with `--adapters typescript,python`. Replay a single case from the conformance directory with `uv run --locked python scripts/charge_lifecycle.py --case '["GET","success","hash",1]'`.
 
 Use `make charge-lifecycle LIFECYCLE_ARGS='--policy-only --seed 0'` to isolate client spending policies. The suite tests prices below, at and above the cap, plus matching and nonmatching currency and recipient lists. A refusal must name the expected reason, call no credential provider and send no paid request. An allowed offer must produce one credential and one paid request.
 
 Run `uv run --locked python scripts/charge_binding.py --seed 0` from conformance to check server behavior. The Go adapter encodes credentials for all four servers. Each case changes one request term, first keeping the issued ID, then computing a matching ID for the changed terms. Neither variant may settle or serve the resource. The server receives two simultaneous copies of one unchanged credential, then a later replay. Require one 200, two 402s, one settlement and one resource delivery in total. A different valid credential must still succeed. Pass `--examples 50` to generate more terms. This exercises the adapters' synthetic methods, not a chain.
+
+### Cross-SDK settlement
+
+`PaymentStep.send` delegates the payment exchange to the SDK. The reference and pair targets
+use synthetic providers. Only the settlement target runs `tempo.charge.http_node` against
+`tempo.charge.server_node` on an isolated Docker dev chain (unset `TEMPO_RPC_URL`).
+The loopback bridge forwards a server Challenge and the client's POST Credential.
+The server adapter presents it to two routes that share one store, in order, replaying
+only after acceptance. The client must receive the first route's Receipt. The second
+route must reject the replay without a Receipt.
+
+Each direction uses a fresh recipient. After two further blocks, require a balance
+increase of 1000 pathUSD base units, a successful transaction whose hash matches the
+Receipt, and one matching Transfer event from the dev payer. No snapshot or SDK votes
+can override these checks. The test does not wait for inclusion before presenting a
+push Credential: delays here would mask an interoperability problem.
 
 Run `make charge-race` (docker, or `TEMPO_RPC_URL`) to check two servers behind a load balancer that share one store (core's Concurrent Request Handling and Replay Protection). `tempo.charge.race_node` builds one store of the SDK's own in-memory type and two instances of its server-side Tempo charge, each with its own method and server engine and the same secret key and realm, charging 1000 base units of pathUSD to `recipient` on chain 1337 with `supportedModes: [mode]` and no fee payer. Instance A issues a challenge for a `POST` without a body digest, so no SDK recovers a settled payment's receipt for the same credential sent again (mppx and pympp do for `GET` and `HEAD`). The SDK's client Tempo charge pays it as the fixed payer of `tempo.charge.credential_node`, and each instance's request path gets that one credential, both at once (`concurrent`) or A then B (`sequential`). The adapter returns `{ "results": [{ "status", "receipt" }, ...] }` sorted by status. The runner uses a fresh recipient for every case and requires one `200` with a receipt, one `402` without one, and exactly 1000 more pathUSD at the recipient. An adapter without the operation shows `unsupported`, which never passes.
 

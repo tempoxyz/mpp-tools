@@ -728,7 +728,10 @@ class SelectionTest(unittest.TestCase):
             pair_runner.PairResult("go", "python", "a", "skip", "old sdk"),
         ]
         matrix = pair_runner.format_matrix(results)
-        self.assertIn("2/2 (1 xfail)", matrix)
+        self.assertIn("1/2 (1 xfail)", matrix)
+        self.assertEqual(pair_runner.pair_summary(results), "Pair scenarios: 1 passed, 1 xfail, 1 skipped")
+        results.append(pair_runner.PairResult("go", "python", "b", "xpass"))
+        self.assertEqual(pair_runner.pair_summary(results), "Pair scenarios: 1 passed, 1 xfail, 1 xpass, 1 skipped")
         self.assertIn("skip", matrix)
 
     def test_port_pool(self) -> None:

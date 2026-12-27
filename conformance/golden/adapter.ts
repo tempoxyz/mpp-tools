@@ -760,7 +760,8 @@ async function createTempoChargeCredentialNode(input: TempoChargeCredentialNodeI
 type TempoChargeRaceNodeInput = {
 	rpcUrl: string
 	mode: 'push' | 'pull'
-	order: 'concurrent' | 'sequential' | 'hash-after-settlement' | 'included' | 'recover' | 'shared-memo'
+	authorization?: string
+	order: 'external' | 'concurrent' | 'sequential' | 'hash-after-settlement' | 'included' | 'recover' | 'shared-memo'
 	recipient: Hex
 }
 
@@ -844,6 +845,22 @@ async function chargeRaceNode(input: TempoChargeRaceNodeInput): Promise<AdapterR
 		return { status: response.status, receipt: response.headers.has('Payment-Receipt') }
 	}
 	try {
+		if (input.order === 'external') {
+			const authorization = input.authorization
+			if (!authorization) {
+				const issued = await a(new Request(url, { method: 'POST' }))
+				if (issued.status !== 402) return adapterError('Expected a challenge', 'verification_error')
+				return adapterSuccess({ status: issued.status, challenge: issued.challenge.headers.get('WWW-Authenticate') })
+			}
+			const submit = async (route: typeof a) => {
+				const result = await route(new Request(url, { method: 'POST', headers: { Authorization: authorization } }))
+				const response = result.status === 200 ? await result.withReceipt(new Response('ok')) : result.challenge
+				return { status: response.status, receipt: response.headers.get('Payment-Receipt') }
+			}
+			const first = await submit(a)
+			if (first.status !== 200) return adapterSuccess({ first })
+			return adapterSuccess({ first, replay: await submit(b) })
+		}
 		if (['included', 'recover', 'shared-memo'].includes(input.order)) {
 			const url = new URL(input.rpcUrl)
 			if (input.mode !== 'pull' || url.protocol !== 'http:' || !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname))
@@ -2953,6 +2970,7 @@ async function runAdapterRequest(request: { op: string; input: unknown }): Promi
 	if (request.op === 'tempo.charge.http_node') return tempoChargeHttpNode(request.input as TempoChargeHttpNodeInput)
 	if (request.op === 'tempo.charge.credential_node')
 		return createTempoChargeCredentialNode(request.input as TempoChargeCredentialNodeInput)
+	if (request.op === 'tempo.charge.server_node') return chargeRaceNode({ ...request.input as TempoChargeRaceNodeInput, order: 'external' })
 	if (request.op === 'tempo.charge.race_node') return chargeRaceNode(request.input as TempoChargeRaceNodeInput)
 	if (request.op === 'tempo.subscription.reuse') {
 		try {

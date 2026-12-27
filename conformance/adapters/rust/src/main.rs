@@ -594,8 +594,8 @@ fn handle_adapter_request() {
         }
         return;
     }
-    if op == "tempo.charge.race_node" {
-        match run_tempo_charge_race_node(&input_value) {
+    if matches!(op, "tempo.charge.race_node" | "tempo.charge.server_node") {
+        match run_tempo_charge_race_node(&input_value, op == "tempo.charge.server_node") {
             Ok(value) => print_adapter_success(value),
             Err((error_type, message)) => print_adapter_error(&message, error_type),
         }
@@ -1458,7 +1458,10 @@ fn tempo_charge_http_node(
 /// challenge, the SDK's client Tempo charge pays it as the fixed payer on the
 /// local node at `rpcUrl` (in push mode it broadcasts the payment), and both
 /// routes get the same credential.
-fn run_tempo_charge_race_node(input: &Value) -> Result<Value, (&'static str, String)> {
+fn run_tempo_charge_race_node(
+    input: &Value,
+    external: bool,
+) -> Result<Value, (&'static str, String)> {
     let failed = |message: String| ("verification_error", message);
     let field = |name: &str| {
         input
@@ -1469,7 +1472,11 @@ fn run_tempo_charge_race_node(input: &Value) -> Result<Value, (&'static str, Str
     let (rpc_url, mode, order, recipient) = (
         field("rpcUrl")?,
         field("mode")?,
-        field("order")?,
+        if external {
+            "external"
+        } else {
+            field("order")?
+        },
         field("recipient")?,
     );
     let modes = [mode];
@@ -1492,20 +1499,35 @@ fn run_tempo_charge_race_node(input: &Value) -> Result<Value, (&'static str, Str
         .map_err(|e| failed(e.to_string()))
     };
     let (a, b) = (instance()?, instance()?);
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| failed(e.to_string()))?;
+    if let Some(auth) = input
+        .get("authorization")
+        .filter(|_| external)
+        .and_then(Value::as_str)
+    {
+        let first = runtime.block_on(race_present(&a, auth, &modes, true));
+        if first["status"] != 200 {
+            return Ok(json!({"first":first}));
+        }
+        let replay = runtime.block_on(race_present(&b, auth, &modes, true));
+        return Ok(json!({"first":first,"replay":replay}));
+    }
     let issued = a
         .charge_with_options("0.001", options())
         .map_err(|e| failed(e.to_string()))?;
     let header = format_www_authenticate(&issued[0]).map_err(|e| failed(e.to_string()))?;
+    if external {
+        return Ok(json!({"status":402,"challenge":header}));
+    }
     let challenge = parse_www_authenticate(&header).map_err(|e| failed(e.to_string()))?;
     let signer: mpp::PrivateKeySigner = TEMPO_CLIENT_PRIVATE_KEY
         .parse()
         .map_err(|e: <mpp::PrivateKeySigner as std::str::FromStr>::Err| failed(e.to_string()))?;
     let provider =
         mpp::client::TempoProvider::new(signer, rpc_url).map_err(|e| failed(e.to_string()))?;
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .map_err(|e| failed(e.to_string()))?;
     let credential = runtime
         .block_on(provider.pay(&challenge))
         .map_err(|e| failed(e.to_string()))?;
@@ -1513,15 +1535,15 @@ fn run_tempo_charge_race_node(input: &Value) -> Result<Value, (&'static str, Str
     let mut results = if order == "concurrent" {
         let (first, second) = runtime.block_on(async {
             tokio::join!(
-                race_present(&a, &authorization, &modes),
-                race_present(&b, &authorization, &modes)
+                race_present(&a, &authorization, &modes, false),
+                race_present(&b, &authorization, &modes, false)
             )
         });
         vec![first, second]
     } else {
         vec![
-            runtime.block_on(race_present(&a, &authorization, &modes)),
-            runtime.block_on(race_present(&b, &authorization, &modes)),
+            runtime.block_on(race_present(&a, &authorization, &modes, false)),
+            runtime.block_on(race_present(&b, &authorization, &modes, false)),
         ]
     };
     results.sort_by_key(|result| result["status"].as_u64());
@@ -1534,6 +1556,7 @@ async fn race_present(
     server: &mpp::server::Mpp<mpp::server::TempoChargeMethod<mpp::server::TempoProvider>>,
     authorization: &str,
     modes: &[&str],
+    raw: bool,
 ) -> Value {
     use mpp::PaymentError as _;
     let options = mpp::server::ChargeOptions {
@@ -1548,6 +1571,8 @@ async fn race_present(
         Err(error) => Err(error),
     };
     match answer {
+        Ok(receipt) if raw => json!({"status":200,"receipt":format_receipt(&receipt).ok()}),
+        Err(error) if raw => json!({"status":error.to_problem_details(None).status,"receipt":null}),
         Ok(receipt) => json!({ "status": 200, "receipt": format_receipt(&receipt).is_ok() }),
         Err(error) => json!({ "status": error.to_problem_details(None).status, "receipt": false }),
     }

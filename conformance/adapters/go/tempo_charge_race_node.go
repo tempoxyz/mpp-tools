@@ -28,12 +28,13 @@ type raceResult struct {
 // on the local node at rpcUrl (in push mode it broadcasts the payment), and both
 // handlers get the same credential. POST, without a body digest, so neither
 // handler recovers a settled payment's receipt for a credential sent again.
-func runTempoChargeRaceNode(raw json.RawMessage) adapterResponse {
+func runTempoChargeRaceNode(raw json.RawMessage, external bool) adapterResponse {
 	var input struct {
-		RPCURL    string `json:"rpcUrl"`
-		Mode      string `json:"mode"`
-		Order     string `json:"order"`
-		Recipient string `json:"recipient"`
+		Authorization string `json:"authorization"`
+		RPCURL        string `json:"rpcUrl"`
+		Mode          string `json:"mode"`
+		Order         string `json:"order"`
+		Recipient     string `json:"recipient"`
 	}
 	if err := json.Unmarshal(raw, &input); err != nil {
 		return adapterResponse{OK: false, Error: &adapterError{Type: "verification_error", Message: err.Error()}}
@@ -81,6 +82,21 @@ func runTempoChargeRaceNode(raw json.RawMessage) adapterResponse {
 		return recorder
 	}
 
+	if external {
+		if input.Authorization == "" {
+			r := serve(a, "")
+			return adapterResponse{OK: true, Value: map[string]any{"status": r.Code, "challenge": r.Header().Get("WWW-Authenticate")}}
+		}
+		present := func(h http.Handler) map[string]any {
+			r := serve(h, input.Authorization)
+			return map[string]any{"status": r.Code, "receipt": r.Header().Get("Payment-Receipt")}
+		}
+		first := present(a)
+		if first["status"] != http.StatusOK {
+			return adapterResponse{OK: true, Value: map[string]any{"first": first}}
+		}
+		return adapterResponse{OK: true, Value: map[string]any{"first": first, "replay": present(b)}}
+	}
 	issued := serve(a, "")
 	if issued.Code != http.StatusPaymentRequired {
 		return fail(errUnexpected("expected a challenge"))

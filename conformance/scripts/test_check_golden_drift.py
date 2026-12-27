@@ -53,6 +53,7 @@ class GoldenDriftTests(unittest.TestCase):
             "conformance/golden/adapter.ts",
             "conformance/adapters/typescript/adapter.json",
             "conformance/scripts/flow_runner.py",
+            "conformance/scripts/flow_server.py",
             "conformance/scripts/pair_runner.py",
             "conformance/scripts/harness.py",
             "conformance/scripts/conformance_checks.py",

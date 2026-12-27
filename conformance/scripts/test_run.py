@@ -89,8 +89,11 @@ class RunnerTest(unittest.TestCase):
             contextlib.redirect_stderr(io.StringIO()),
         ):
             report = Path(d) / "report.json"
-            self.assertNotEqual(run.main(["--sdk", "typescript", "--suite", "server", "--report", str(report)]), 0)
-            self.assertEqual(set(json.loads(report.read_text())["counts"]["server"]["typescript"]), {"unsupported"})
+            self.assertNotEqual(
+                run.main(["--sdk", "go", "--suite", "server", "--case", "mismatched_request", "--report", str(report)]),
+                0,
+            )
+            self.assertEqual(set(json.loads(report.read_text())["counts"]["server"]["go"]), {"unsupported"})
 
     def test_selection(self) -> None:
         self.assertEqual(run.matching_suites("replay_rejected", ["pairs"]), ["pairs"])
@@ -117,18 +120,15 @@ class RunnerTest(unittest.TestCase):
         cases = {case.name: case for case in flow_runner.load_flow_cases()}
         paid = cases["same_origin_payment_request"]
         redirect = cases["cross_origin_redirect_before_402_rejected"]
-        for case, counts, reason in [
-            (paid, (0, 0), "no request"),
-            (paid, (1, 0), "no authorized request"),
-            (redirect, (2, 1), "unexpected authorization"),
+        for case, counts in [
+            (paid, (0, 0, [])),
+            (paid, (1, 0, ["same_origin_payment_request:initial"])),
+            (redirect, (2, 1, ["redirect", "unexpected"])),
         ]:
             with (
-                self.subTest(reason=reason),
-                patch("flow_runner.observations", side_effect=[(0, 0), counts]),
-                patch(
-                    "flow_runner.run_client_http_flow_case", return_value={"name": case.name, "outcome": {"ok": True}}
-                ),
-                self.assertRaisesRegex(ValueError, reason),
+                self.subTest(case=case.name),
+                patch("flow_runner.wire_observations", side_effect=[(0, 0, []), counts]),
+                self.assertRaises(flow_runner.NativeMismatch),
             ):
                 flow_runner.run_flow_case(adapter, "http://localhost", case, {}, False)
 
@@ -140,6 +140,61 @@ class RunnerTest(unittest.TestCase):
         self.assertEqual(data["checks"], [])
         self.assertEqual(data["num_checks"], 0)
         self.assertEqual(data["unsupported"], ["missing"])
+        self.assertEqual(data["status"], "fail")
+
+    def test_unsupported_settlement_writes_report_without_starting_node(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp, patch("settlement.matrix") as matrix:
+            for sdk, cases in [("java", ["settle_push", "settle_pull"]), ("ruby", ["settle_pull"])]:
+                path = Path(tmp) / f"{sdk}.json"
+                args = ["--suite", "settlement", "--sdk", sdk, "--report", str(path)]
+                if len(cases) == 1:
+                    args.extend(["--case", cases[0]])
+                with self.subTest(sdk=sdk), contextlib.redirect_stderr(io.StringIO()):
+                    self.assertEqual(run.main(args), 1)
+                    rows = json.loads(path.read_text())["results"]
+                    self.assertEqual(
+                        [(r["sdk"], r["case"], r["status"]) for r in rows],
+                        [(sdk, case, "unsupported") for case in cases],
+                    )
+            matrix.assert_not_called()
+
+    def test_deferred_flow_is_not_an_error_alongside_executed_vectors(self) -> None:
+        def vectors(flags, *, report):
+            report.append(run.Result("vectors", "java", "one", "pass", "adapter"))
+            return 0
+
+        with (
+            patch.object(run, "SUITES", {"vectors": vectors, "flow": flow_runner.main}),
+            patch("flow_runner.start_server", side_effect=AssertionError),
+            contextlib.redirect_stdout(io.StringIO()) as out,
+        ):
+            self.assertEqual(run.main(["--sdk", "java"]), 0)
+            self.assertIn("UNSUPPORTED", out.getvalue())
+
+    def test_external_vector_node_does_not_start_implicit_settlement(self) -> None:
+        def vectors(flags, *, report):
+            self.assertIn("--tempo-node", flags)
+            report.append(run.Result("vectors", "go", "one", "pass", "adapter"))
+            return 0
+
+        settle = Mock()
+        with (
+            patch.dict("os.environ", TEMPO_RPC_URL="http://example.invalid"),
+            patch.object(run, "SUITES", {"vectors": vectors, "settlement": settle}),
+            contextlib.redirect_stderr(io.StringIO()) as err,
+        ):
+            self.assertEqual(run.main(["--tempo-node"]), 0)
+            self.assertIn("unset TEMPO_RPC_URL", err.getvalue())
+            settle.assert_not_called()
+
+    def test_explicit_settlement_explains_external_node_refusal(self) -> None:
+        with (
+            patch.dict("os.environ", TEMPO_RPC_URL="http://example.invalid"),
+            contextlib.redirect_stderr(io.StringIO()) as err,
+        ):
+            self.assertEqual(run.main(["--suite", "settlement"]), 1)
+            self.assertIn("unset TEMPO_RPC_URL", err.getvalue())
+            self.assertNotIn("example.invalid", err.getvalue())
 
     def test_setup_failure_is_reported_without_payload(self) -> None:
         with (
@@ -216,9 +271,9 @@ class RunnerTest(unittest.TestCase):
 
     def test_bare_http_control_is_not_a_payment_client(self) -> None:
         cases = {c.name: flow_runner.flow_path(c) for c in flow_runner.load_flow_cases()}
-        self.assertEqual(cases["free_endpoint"], "server-fixture")
-        self.assertEqual(cases["non_402_error"], "server-fixture")
+        self.assertEqual(cases["free_endpoint"], "sdk-client")
+        self.assertEqual(cases["non_402_error"], "sdk-client")
         self.assertEqual(cases["plain_payment_request"], "server-fixture")
         self.assertEqual(cases["same_origin_payment_request"], "sdk-client")
-        self.assertEqual(cases["concurrent_replay_rejected"], "server-fixture")
-        self.assertEqual(cases["success_charge"], "harness-http")
+        self.assertEqual(cases["concurrent_replay_rejected"], "server-control")
+        self.assertEqual(cases["success_charge"], "sdk-client")

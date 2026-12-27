@@ -12,19 +12,24 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 from flow_runner import (
-    NONCE_BOUND_ID,
     FlowResultRecord,
     GoldenResult,
-    ProblemDetailsRecord,
+    NativeMismatch,
+    RunResult,
+    check_native,
     compare_results,
-    has_issuance_nonce,
     main,
-    mask_nonce_bound_detail,
-    perform_request,
-    run_client_http_flow_case,
-    run_json_rpc_flow_case,
+    passed_by_path,
     start_server,
     wait_for_server,
+)
+from flow_server import (
+    NONCE_BOUND_ID,
+    ProblemDetailsRecord,
+    has_issuance_nonce,
+    mask_nonce_bound_detail,
+    perform_request,
+    run_json_rpc_flow_case,
 )
 from models import FlowCase, FlowResult, JsonObject
 
@@ -70,6 +75,7 @@ class ClientHttpFlowTests(unittest.TestCase):
         client = MagicMock()
         client.adapter.capabilities = ["http.payment_request"]
         client.call.return_value = {
+            "credentialCalls": 1,
             "ok": True,
             "value": {
                 "status": 200,
@@ -77,13 +83,16 @@ class ClientHttpFlowTests(unittest.TestCase):
                 "body": json.dumps(
                     {
                         "name": "same_origin_post_payment_request",
+                        "ok": True,
                         "received_body": body,
                     }
                 ),
             },
         }
 
-        result = run_client_http_flow_case(client, "http://127.0.0.1:3000", flow_case, False)
+        trace = [(0, 0, []), (2, 1, [flow_case.name + ":initial", flow_case.name + ":credential"])]
+        with patch("flow_runner.wire_observations", side_effect=trace):
+            result = check_native(client, "http://127.0.0.1:3000", flow_case)
 
         self.assertTrue(result["outcome"]["ok"])
         self.assertTrue(result["body_preserved"])
@@ -91,13 +100,15 @@ class ClientHttpFlowTests(unittest.TestCase):
         client.call.return_value["value"]["body"] = json.dumps(
             {
                 "name": "same_origin_post_payment_request",
+                "ok": True,
                 "received_body": "",
             }
         )
-        result = run_client_http_flow_case(client, "http://127.0.0.1:3000", flow_case, False)
-
-        self.assertFalse(result["outcome"]["ok"])
-        self.assertFalse(result["body_preserved"])
+        with (
+            patch("flow_runner.wire_observations", side_effect=trace),
+            self.assertRaisesRegex(NativeMismatch, "body changed"),
+        ):
+            check_native(client, "http://127.0.0.1:3000", flow_case)
 
 
 class CompareResultsCapabilitySkipTests(unittest.TestCase):
@@ -220,7 +231,7 @@ class JsonRpcFlowTests(unittest.TestCase):
     def echoed_challenge(self, challenges: object) -> object:
         """The challenge the retry echoes when the first response lists challenges."""
         body = json.dumps({"error": {"data": {"challenges": challenges}}}).encode()
-        with patch("flow_runner.perform_json_request", return_value=(402, Message(), body)) as request:
+        with patch("flow_server.perform_json_request", return_value=(402, Message(), body)) as request:
             run_json_rpc_flow_case("http://127.0.0.1:1", self.flow_case)
         return request.call_args_list[1].args[1]["_meta"]["org.paymentauth/credential"]["challenge"]
 
@@ -308,6 +319,20 @@ class MaskNonceBoundDetailTests(unittest.TestCase):
         self.assertEqual(mask_nonce_bound_detail(problem, "abc"), problem)
         self.assertIsNone(mask_nonce_bound_detail(None, "abc"))
         self.assertIs(mask_nonce_bound_detail(problem, None), problem)
+
+
+class CoverageSummaryTest(unittest.TestCase):
+    def test_controls_are_not_client_passes(self) -> None:
+        rows = [
+            RunResult("go", "pay", True),
+            RunResult("go", "plain", True),
+            RunResult("go", "probe", True),
+            RunResult("go", "control", True),
+            RunResult("rust", "pay", False),
+            RunResult("java", "pay", True, skipped=True),
+        ]
+        paths = {"pay": "sdk-client", "plain": "server-fixture", "probe": "server-probe", "control": "server-control"}
+        self.assertEqual(passed_by_path(rows, paths), {"SDK client": 1, "Server probes": 1, "Fixture only": 2})
 
 
 if __name__ == "__main__":
