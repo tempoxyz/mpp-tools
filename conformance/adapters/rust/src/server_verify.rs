@@ -39,6 +39,7 @@ impl ChargeMethod for Method {
     }
 }
 
+/// Verify a charge Credential against the route and return the SDK verdict.
 pub fn run(input: &Value) -> Result<Value, String> {
     if input["intent"] != "charge" {
         return Err("server.verify requires a charge route".into());
