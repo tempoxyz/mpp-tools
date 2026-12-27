@@ -13,6 +13,7 @@
     "--serve"
   ],
   "cwd": "../..",
+  "build": ["make", "node_modules/mppx/package.json"],
   "profile": [
     "core",
     "tempo-charge",
