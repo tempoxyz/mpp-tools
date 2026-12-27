@@ -188,13 +188,12 @@ type conformanceServerMethod struct {
 
 func (m conformanceServerMethod) Name() string { return m.name }
 
-// Intents serves the stand-in as charge and session: both intents check and
-// settle credentials the same way, so offers differ only in the intent their
-// challenges name.
+// The server also offers authorize to exercise clients that do not implement it.
 func (m conformanceServerMethod) Intents() map[string]server.Intent {
 	return map[string]server.Intent{
-		"charge":  conformanceChargeIntent{name: m.name, intent: "charge", settled: m.settled},
-		"session": conformanceChargeIntent{name: m.name, intent: "session", settled: m.settled},
+		"authorize": conformanceChargeIntent{name: m.name, intent: "authorize", settled: m.settled},
+		"charge":    conformanceChargeIntent{name: m.name, intent: "charge", settled: m.settled},
+		"session":   conformanceChargeIntent{name: m.name, intent: "session", settled: m.settled},
 	}
 }
 
@@ -300,7 +299,7 @@ func newHTTPServerHandler(input httpServerInput) (http.Handler, error) {
 		}
 		offers := make([]server.Offer, 0, len(route.Offers))
 		for _, offer := range route.Offers {
-			if offer.Intent != "" && offer.Intent != "charge" && offer.Intent != "session" {
+			if offer.Intent != "" && offer.Intent != "charge" && offer.Intent != "session" && offer.Intent != "authorize" {
 				return nil, errUnsupported{fmt.Sprintf("unsupported intent %q", offer.Intent)}
 			}
 			offers = append(offers, server.Offer{
