@@ -14,6 +14,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 mod http_server;
+mod server_verify;
 mod session_lifecycle;
 
 fn main() {
@@ -443,6 +444,14 @@ fn handle_adapter_request() {
             response["credentialCalls"] = json!(calls.load(Ordering::Relaxed));
         }
         println!("{response}");
+        return;
+    }
+
+    if op == "server.verify" {
+        match server_verify::run(&input_value) {
+            Ok(value) => print_adapter_success(value),
+            Err(message) => print_adapter_error(&message, "verification_error"),
+        }
         return;
     }
 

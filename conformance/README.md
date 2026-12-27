@@ -109,7 +109,7 @@ make server-verify-go
 make server-verify-sdk ADAPTER=python
 ```
 
-`make server-verify` runs every adapter whose manifest declares `server.verify` (currently Go, Python and TypeScript). The reusable SDK workflow (`.github/workflows/sdk-conformance.yml`) runs these cases for any adapter that declares the capability and skips the rest.
+`make server-verify` runs every adapter whose manifest declares `server.verify` (currently Go, Python, Rust and TypeScript). The reusable SDK workflow (`.github/workflows/sdk-conformance.yml`) runs these cases for any adapter that declares the capability and skips the rest.
 
 ## Client-Server Pair Tests
 
