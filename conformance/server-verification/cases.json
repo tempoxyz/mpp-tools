@@ -10,20 +10,20 @@
         "intent": "charge",
         "request": {
           "amount": "100",
-          "currency": "0xabc",
-          "recipient": "0xdef"
+          "currency": "0x20c000000000000000000000b9537d11c60e8b50",
+          "recipient": "0x742d35cc6634c0532925a3b844bc454e4438f44e"
         },
         "expires": "2099-01-01T00:00:00Z",
         "credential": {
           "challenge": {
-            "id": "xMxFn4gdQUiTjlszx7BRpIZ37dJiOsrVxNyiD9RxWb4",
+            "id": "4eBxOh-3Q53SpxxRNIrvu_S6iPNEpMoq9uOe38JFKhM",
             "realm": "api.example.com",
             "method": "tempo",
             "intent": "charge",
             "request": {
               "amount": "100",
-              "currency": "0xabc",
-              "recipient": "0xdef"
+              "currency": "0x20c000000000000000000000b9537d11c60e8b50",
+              "recipient": "0x742d35cc6634c0532925a3b844bc454e4438f44e"
             },
             "expires": "2099-01-01T00:00:00Z"
           },
@@ -56,20 +56,20 @@
         "intent": "charge",
         "request": {
           "amount": "100",
-          "currency": "0xabc",
-          "recipient": "0xdef"
+          "currency": "0x20c000000000000000000000b9537d11c60e8b50",
+          "recipient": "0x742d35cc6634c0532925a3b844bc454e4438f44e"
         },
         "expires": "2099-01-01T00:00:00Z",
         "credential": {
           "challenge": {
-            "id": "Wmsmoh3XWGvHSk8QdvyhI0HiAmXQK0JM32OkzQ_Dwlc",
+            "id": "x05D4N6FLE9zvlddpVS67iT3FZMLr44JttFQeYXeRHA",
             "realm": "api.example.com",
             "method": "tempo",
             "intent": "charge",
             "request": {
               "amount": "100",
-              "currency": "0xabc",
-              "recipient": "0xdef"
+              "currency": "0x20c000000000000000000000b9537d11c60e8b50",
+              "recipient": "0x742d35cc6634c0532925a3b844bc454e4438f44e"
             }
           },
           "payload": {
@@ -96,20 +96,20 @@
         "intent": "charge",
         "request": {
           "amount": "100",
-          "currency": "0xabc",
-          "recipient": "0xdef"
+          "currency": "0x20c000000000000000000000b9537d11c60e8b50",
+          "recipient": "0x742d35cc6634c0532925a3b844bc454e4438f44e"
         },
         "expires": "2020-01-01T00:00:00Z",
         "credential": {
           "challenge": {
-            "id": "KVXCf_USnYRnKQgF3eBT7aCpPufLX0mqx6VmZd5irW0",
+            "id": "aNG9CeJswFN3ztgRP3GBXn4vDr3A-b6ldKYEWESfnsQ",
             "realm": "api.example.com",
             "method": "tempo",
             "intent": "charge",
             "request": {
               "amount": "100",
-              "currency": "0xabc",
-              "recipient": "0xdef"
+              "currency": "0x20c000000000000000000000b9537d11c60e8b50",
+              "recipient": "0x742d35cc6634c0532925a3b844bc454e4438f44e"
             },
             "expires": "2020-01-01T00:00:00Z"
           },
@@ -138,8 +138,8 @@
         "intent": "charge",
         "request": {
           "amount": "100",
-          "currency": "0xabc",
-          "recipient": "0xdef"
+          "currency": "0x20c000000000000000000000b9537d11c60e8b50",
+          "recipient": "0x742d35cc6634c0532925a3b844bc454e4438f44e"
         },
         "expires": "2099-01-01T00:00:00Z",
         "credential": {
@@ -150,8 +150,8 @@
             "intent": "charge",
             "request": {
               "amount": "100",
-              "currency": "0xabc",
-              "recipient": "0xdef"
+              "currency": "0x20c000000000000000000000b9537d11c60e8b50",
+              "recipient": "0x742d35cc6634c0532925a3b844bc454e4438f44e"
             },
             "expires": "2099-01-01T00:00:00Z"
           },
@@ -179,20 +179,20 @@
         "intent": "charge",
         "request": {
           "amount": "100",
-          "currency": "0xabc",
-          "recipient": "0xdef"
+          "currency": "0x20c000000000000000000000b9537d11c60e8b50",
+          "recipient": "0x742d35cc6634c0532925a3b844bc454e4438f44e"
         },
         "expires": "2099-01-01T00:00:00Z",
         "credential": {
           "challenge": {
-            "id": "TpOlWms2DXJ1TSvsbpY1u5ajWxU_PGeGZC80083cevw",
+            "id": "VvQ2Kv1UW8vCzmlf_D8c_TtajMqUb-CPUHArLTh5n4g",
             "realm": "other.example.com",
             "method": "tempo",
             "intent": "charge",
             "request": {
               "amount": "100",
-              "currency": "0xabc",
-              "recipient": "0xdef"
+              "currency": "0x20c000000000000000000000b9537d11c60e8b50",
+              "recipient": "0x742d35cc6634c0532925a3b844bc454e4438f44e"
             },
             "expires": "2099-01-01T00:00:00Z"
           },
@@ -220,20 +220,20 @@
         "intent": "charge",
         "request": {
           "amount": "100",
-          "currency": "0xabc",
-          "recipient": "0xdef"
+          "currency": "0x20c000000000000000000000b9537d11c60e8b50",
+          "recipient": "0x742d35cc6634c0532925a3b844bc454e4438f44e"
         },
         "expires": "2099-01-01T00:00:00Z",
         "credential": {
           "challenge": {
-            "id": "9vaSUcNdBBPv13pdWEyj4H14KOU8j0blCi-ao3hodao",
+            "id": "EeUNNYJcqw7FNduIwk0ykYiA-ZUdZWHPn3BKeNsdrG8",
             "realm": "api.example.com",
             "method": "tempo",
             "intent": "charge",
             "request": {
               "amount": "101",
-              "currency": "0xabc",
-              "recipient": "0xdef"
+              "currency": "0x20c000000000000000000000b9537d11c60e8b50",
+              "recipient": "0x742d35cc6634c0532925a3b844bc454e4438f44e"
             },
             "expires": "2099-01-01T00:00:00Z"
           },
@@ -355,20 +355,20 @@
         "intent": "charge",
         "request": {
           "amount": "100",
-          "currency": "0xabc",
-          "recipient": "0xdef"
+          "currency": "0x20c000000000000000000000b9537d11c60e8b50",
+          "recipient": "0x742d35cc6634c0532925a3b844bc454e4438f44e"
         },
         "expires": "2099-01-01T00:00:00Z",
         "credential": {
           "challenge": {
-            "id": "r9Kc7S51YGo9rqqAgO45knW9WWN8wvDly8dqwmhGZck",
+            "id": "KoAdvgFDxBFUlg130WUrACllsF3lgr0ViPJ0ziubjsM",
             "realm": "api.example.com",
             "method": "other",
             "intent": "charge",
             "request": {
               "amount": "100",
-              "currency": "0xabc",
-              "recipient": "0xdef"
+              "currency": "0x20c000000000000000000000b9537d11c60e8b50",
+              "recipient": "0x742d35cc6634c0532925a3b844bc454e4438f44e"
             },
             "expires": "2099-01-01T00:00:00Z"
           },
@@ -396,20 +396,20 @@
         "intent": "charge",
         "request": {
           "amount": "100",
-          "currency": "0xabc",
-          "recipient": "0xdef"
+          "currency": "0x20c000000000000000000000b9537d11c60e8b50",
+          "recipient": "0x742d35cc6634c0532925a3b844bc454e4438f44e"
         },
         "expires": "2099-01-01T00:00:00Z",
         "credential": {
           "challenge": {
-            "id": "vcZF_ooc1ipq8xpqt-vU7EtidZn9GL9iBkntFH6aCaQ",
+            "id": "LW9lnUGuINX0yigjZE1266Toa8FQT3SUnGKdrveKBbg",
             "realm": "api.example.com",
             "method": "tempo",
             "intent": "refund",
             "request": {
               "amount": "100",
-              "currency": "0xabc",
-              "recipient": "0xdef"
+              "currency": "0x20c000000000000000000000b9537d11c60e8b50",
+              "recipient": "0x742d35cc6634c0532925a3b844bc454e4438f44e"
             },
             "expires": "2099-01-01T00:00:00Z"
           },
@@ -434,21 +434,21 @@
         "intent": "charge",
         "request": {
           "amount": "100",
-          "currency": "0xabc",
-          "recipient": "0xdef"
+          "currency": "0x20c000000000000000000000b9537d11c60e8b50",
+          "recipient": "0x742d35cc6634c0532925a3b844bc454e4438f44e"
         },
         "expires": "2099-01-01T00:00:00Z",
         "verificationError": "intent rejected credential",
         "credential": {
           "challenge": {
-            "id": "xMxFn4gdQUiTjlszx7BRpIZ37dJiOsrVxNyiD9RxWb4",
+            "id": "4eBxOh-3Q53SpxxRNIrvu_S6iPNEpMoq9uOe38JFKhM",
             "realm": "api.example.com",
             "method": "tempo",
             "intent": "charge",
             "request": {
               "amount": "100",
-              "currency": "0xabc",
-              "recipient": "0xdef"
+              "currency": "0x20c000000000000000000000b9537d11c60e8b50",
+              "recipient": "0x742d35cc6634c0532925a3b844bc454e4438f44e"
             },
             "expires": "2099-01-01T00:00:00Z"
           },

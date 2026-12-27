@@ -31,6 +31,7 @@
     "challenge.id",
     "http.payment_request",
     "http.server",
+    "server.verify",
     "tempo.proof.typed_data",
     "tempo.session.voucher_digest",
     "tempo.session.channel_id",
