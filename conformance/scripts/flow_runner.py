@@ -556,6 +556,15 @@ def log(message: str = "", output_format: OutputFormat = "text", *, end: str = "
     print(message, file=sys.stderr if output_format == "json" else sys.stdout, end=end, flush=flush)
 
 
+def passed_by_path(results: list[RunResult], paths: Mapping[str, str]) -> dict[str, int]:
+    passed = [paths.get(r.name) for r in results if r.passed and not r.skipped]
+    return {
+        "SDK client": passed.count("sdk-client"),
+        "Server probes": passed.count("server-probe"),
+        "Fixture only": passed.count("server-fixture") + passed.count("server-control"),
+    }
+
+
 def output_json(
     results: list[RunResult], passed: int, failed: int, total: int, paths: Mapping[str, str] | None = None
 ) -> None:
@@ -715,19 +724,17 @@ def main(argv: list[str] | None = None, *, report: list[Result] | None = None) -
                 results.extend(adapter_results)
                 failed = sum(1 for result in adapter_results if not result.passed)
                 unsupported = sum(r.passed and r.skipped for r in adapter_results)
-                passed_paths = [paths.get(r.name) for r in adapter_results if r.passed and not r.skipped]
+                coverage = passed_by_path(adapter_results, paths)
                 write_coverage(
                     "Flows",
                     {
                         adapter_name: {
-                            "SDK client": passed_paths.count("sdk-client"),
+                            **coverage,
                             **(
                                 {"Native cases missing": len(missing)}
                                 if adapter_name in NATIVE_SDKS and not args.scenario and args.group != "probes"
                                 else {}
                             ),
-                            "Server probes": passed_paths.count("server-probe"),
-                            "Fixture only": passed_paths.count("server-fixture") + passed_paths.count("server-control"),
                             "Failed": failed,
                             "Unsupported": unsupported,
                         }
@@ -735,7 +742,7 @@ def main(argv: list[str] | None = None, *, report: list[Result] | None = None) -
                         else None
                     },
                 )
-                log(" failed" if failed else " ok" if passed_paths else " unsupported", args.output)
+                log(" failed" if failed else " ok" if any(coverage.values()) else " unsupported", args.output)
             except Exception as exc:
                 log(" failed", args.output)
                 record_adapter_failure(results, adapter_name, exc)
@@ -768,6 +775,7 @@ def main(argv: list[str] | None = None, *, report: list[Result] | None = None) -
 
         print("")
         print("-" * 60)
+        print(", ".join(f"{name}: {count}" for name, count in passed_by_path(results, paths).items()))
         if failed > 0:
             print(f"FAILED: {passed} passed, {failed} failed, {total - passed - failed} unsupported, {total} total")
             print("")

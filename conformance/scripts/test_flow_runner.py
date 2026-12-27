@@ -15,9 +15,11 @@ from flow_runner import (
     FlowResultRecord,
     GoldenResult,
     NativeMismatch,
+    RunResult,
     check_native,
     compare_results,
     main,
+    passed_by_path,
     start_server,
     wait_for_server,
 )
@@ -317,6 +319,20 @@ class MaskNonceBoundDetailTests(unittest.TestCase):
         self.assertEqual(mask_nonce_bound_detail(problem, "abc"), problem)
         self.assertIsNone(mask_nonce_bound_detail(None, "abc"))
         self.assertIs(mask_nonce_bound_detail(problem, None), problem)
+
+
+class CoverageSummaryTest(unittest.TestCase):
+    def test_controls_are_not_client_passes(self) -> None:
+        rows = [
+            RunResult("go", "pay", True),
+            RunResult("go", "plain", True),
+            RunResult("go", "probe", True),
+            RunResult("go", "control", True),
+            RunResult("rust", "pay", False),
+            RunResult("java", "pay", True, skipped=True),
+        ]
+        paths = {"pay": "sdk-client", "plain": "server-fixture", "probe": "server-probe", "control": "server-control"}
+        self.assertEqual(passed_by_path(rows, paths), {"SDK client": 1, "Server probes": 1, "Fixture only": 2})
 
 
 if __name__ == "__main__":

@@ -24,6 +24,7 @@ import sys
 import threading
 import urllib.error
 import urllib.request
+from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -1008,6 +1009,17 @@ def select_pairs(
     return pairs
 
 
+def pair_summary(results: list[PairResult]) -> str:
+    counts = Counter(r.status for r in results)
+    parts = [f"{counts['pass']} passed"]
+    for status in ("xfail", "xpass"):
+        if counts[status]:
+            parts.append(f"{counts[status]} {status}")
+    if counts["skip"]:
+        parts.append(f"{counts['skip']} skipped")
+    return "Pair scenarios: " + ", ".join(parts)
+
+
 def format_matrix(results: list[PairResult]) -> str:
     clients = sorted({result.client for result in results})
     servers = sorted({result.server for result in results})
@@ -1026,7 +1038,7 @@ def format_matrix(results: list[PairResult]) -> str:
                 cells[c, s] = "skip"
                 continue
             ran = len(pair) - counts["skip"]
-            cell = f"{counts['pass'] + counts['xfail']}/{ran}"
+            cell = f"{counts['pass']}/{ran}"
             notes = [f"{counts[status]} {status}" for status in ("fail", "xpass", "xfail", "skip") if counts[status]]
             cells[c, s] = cell + (f" ({', '.join(notes)})" if notes else "")
     width = max([len("client \\ server")] + [len(c) for c in clients])
@@ -1197,7 +1209,7 @@ def main(argv: list[str] | None = None, *, report: list[Result] | None = None) -
             for line in (result.detail or "").split("\n"):
                 print(f"       {line}")
         return 1
-    print(f"PASSED: {len(executed)} pair scenarios")
+    print(pair_summary(results))
     return 0
 
 
