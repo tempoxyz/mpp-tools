@@ -1918,7 +1918,7 @@
               "recipient": "merchant"
             },
             "expires": "2099-01-01T00:00:00Z",
-            "digestMatchesBody": false
+            "digestMatchesBody": true
           }
         ],
         "cacheControl": "no-store",
