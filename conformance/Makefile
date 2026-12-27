@@ -60,6 +60,10 @@ install-scripts:
 	@echo "→ Installing script dependencies..."
 	uv sync --locked --python 3.12
 
+# Bootstrap standalone adapter runs without replacing a prepared local SDK.
+node_modules/mppx/package.json:
+	$(MAKE) install-ts
+
 install-ts:
 	@echo "→ Installing TypeScript dependencies..."
 	npm ci

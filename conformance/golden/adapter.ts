@@ -1719,6 +1719,50 @@ const httpPaymentMethod = Method.toClient(
 
 let currentHttpPayment: { calls: number; payment: HttpPaymentRequest['payment']; source?: string } | undefined
 
+type ServerVerifyInput = {
+	method: string
+	intent: 'charge'
+	realm: string
+	secretKey: string
+	request: { amount: string; currency: string; recipient: string }
+	expires?: string
+	credential: Credential.Credential
+	verificationError?: string
+}
+
+// Only the payment method is synthetic. The SDK route verifies the supplied echo
+// and produces the Problem Details or Receipt consumed by the adapter.
+async function serverVerify(input: ServerVerifyInput): Promise<AdapterResponse> {
+	const method = Method.toServer(Method.from({
+		name: input.method,
+		intent: input.intent,
+		schema: {
+			credential: { payload: z.record(z.string(), z.unknown()) },
+			request: z.object({ amount: z.string(), currency: z.string(), recipient: z.string() }),
+		},
+	}), {
+		async broadcast() {
+			if (input.verificationError) throw new Errors.VerificationFailedError()
+			return Receipt.from({
+				method: input.method, status: 'success', reference: 'conformance-receipt',
+				timestamp: '2026-01-29T12:00:00Z',
+			})
+		},
+	})
+	const server = Mppx.create({ methods: [method], realm: input.realm, secretKey: input.secretKey })
+	const route = server[input.intent]({ ...input.request, expires: input.expires })
+	const result = await route(new Request('https://api.example.com/', {
+		headers: { Authorization: Credential.serialize(input.credential) },
+	}))
+	if (result.status === 200) {
+		const response = await result.withReceipt(new Response(null))
+		return adapterSuccess({ ok: true, receipt: Receipt.fromResponse(response) })
+	}
+	const problem = await result.challenge.json() as { type: string }
+	const errorType = problem.type.split('/').at(-1)?.replaceAll('-', '_')
+	return adapterSuccess({ ok: false, errorType })
+}
+
 type McpChoice = { supported: 'tempo' | 'stripe' }
 
 async function mcpChoice({ supported }: McpChoice): Promise<AdapterResponse> {
@@ -2878,6 +2922,13 @@ async function runAdapterRequest(request: { op: string; input: unknown }): Promi
 			return adapterSuccess(call.params?._meta)
 		} catch {
 			return adapterError('Cannot encode MCP Credential', 'format_error')
+		}
+	}
+	if (request.op === 'server.verify') {
+		try {
+			return await serverVerify(request.input as ServerVerifyInput)
+		} catch {
+			return adapterError('Server verification failed to run', 'verification_error')
 		}
 	}
 	if (request.op === 'http.server') return startHttpServer(request.input as HttpServerInput)
