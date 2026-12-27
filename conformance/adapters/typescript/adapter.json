@@ -39,6 +39,7 @@
     "http.payment_redirect",
     "http.payment_request",
     "http.server",
+    "server.verify",
     "tempo.subscription.reuse",
     "tempo.subscription.renew_sequence",
     "stripe.external_id_binding",
