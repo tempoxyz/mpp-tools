@@ -52,11 +52,11 @@ GEM
     pkg-config (1.6.5)
     rake (13.4.2)
     rlp (0.7.3)
-    rubyzip (3.7.1)
+    rubyzip (3.9.0)
     scrypt (3.1.0)
       ffi-compiler (>= 1.0, < 2.0)
       rake (~> 13)
-    sorbet-runtime (0.6.13759)
+    sorbet-runtime (0.6.13798)
 
 PLATFORMS
   aarch64-linux
@@ -97,9 +97,9 @@ CHECKSUMS
   rake (13.4.2) sha256=cb825b2bd5f1f8e91ca37bddb4b9aaf345551b4731da62949be002fa89283701
   rbsecp256k1 (6.0.0)
   rlp (0.7.3) sha256=a4f3ac65b1206ac84212811bc8f8590c136a49d848071ab2e60ae621bac8869f
-  rubyzip (3.7.1) sha256=483aa0f698822a290c0edf2aee6f41bc80870878cb5cd74af03b48d006c85e9e
+  rubyzip (3.9.0) sha256=e5087dd0f4604ae37a55b09b6f9fdc88b276e7c8fe057137591693da5639bf90
   scrypt (3.1.0) sha256=67fde35bc7e3b7fe906c5be9c242acf95fe4a886c89572f405f6b11df30aa6af
-  sorbet-runtime (0.6.13759) sha256=fe61a12e808cf417edddab946d3c2cf52dfa0703a1691a5332d01ee5683aaf0f
+  sorbet-runtime (0.6.13798) sha256=2fa84c9ea567889f877c092c46e440b9fad34d83ada332ac5263161633ef5b09
 
 BUNDLED WITH
   4.0.9
