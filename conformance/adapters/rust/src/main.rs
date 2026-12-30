@@ -1151,14 +1151,14 @@ fn rpc_receipt_envelope(receipt: Value, source: Option<&str>) -> Value {
 /// against a receipt fixture served by a fake JSON-RPC.
 fn run_tempo_receipt_verify(input: &Value) -> Result<Value, (&'static str, String)> {
     let receipt = input.get("receipt").cloned().unwrap_or(json!({}));
-    verify_with_fake_tempo_rpc(input, Some(receipt), None, new_tempo_store())
+    verify_with_fake_tempo_rpc(input, Some(receipt), None, new_replay_store())
 }
 
 /// Verify hash credentials in order with one store, as one server keeps one
 /// accepted-transfer record across requests. A rejection is a step result;
 /// any other failure fails the whole run.
 fn run_tempo_receipt_verify_sequence(input: &Value) -> Result<Value, (&'static str, String)> {
-    let store = new_tempo_store();
+    let store = new_replay_store();
     let steps = input
         .get("steps")
         .and_then(Value::as_array)
@@ -1178,10 +1178,11 @@ fn run_tempo_receipt_verify_sequence(input: &Value) -> Result<Value, (&'static s
     Ok(json!({ "results": results }))
 }
 
-/// A fresh in-memory replay store. It stays the concrete type so it coerces to
-/// whichever store trait `TempoChargeMethod::with_store` takes: `Store`
-/// through mpp 0.26.1, `AtomicStore` after it.
-fn new_tempo_store() -> std::sync::Arc<mpp::MemoryStore> {
+/// A fresh in-memory replay store, which mpp after 0.30 requires for Tempo and
+/// Stripe charges. It stays the concrete type so it coerces to whichever store
+/// trait `TempoChargeMethod::with_store` takes: `Store` through mpp 0.26.1,
+/// `AtomicStore` after it.
+fn new_replay_store() -> std::sync::Arc<mpp::MemoryStore> {
     std::sync::Arc::new(mpp::MemoryStore::new())
 }
 
@@ -1493,7 +1494,7 @@ fn run_tempo_charge_race_node(
         supported_modes: Some(&modes),
         ..Default::default()
     };
-    let store = new_tempo_store();
+    let store = new_replay_store();
     let instance = || {
         mpp::server::Mpp::create(
             mpp::server::tempo(mpp::server::TempoConfig { recipient })
@@ -1623,7 +1624,7 @@ fn run_tempo_proof_verify(input: &Value) -> Result<Value, (&'static str, String)
         .and_then(Value::as_array)
         .cloned()
         .unwrap_or_default();
-    verify_with_fake_tempo_rpc(input, None, Some(access_keys), new_tempo_store())
+    verify_with_fake_tempo_rpc(input, None, Some(access_keys), new_replay_store())
 }
 
 /// Resolve a vector's transaction integer: a JSON number, a decimal or hex
@@ -1739,7 +1740,7 @@ fn run_tempo_charge_validate_transaction(input: &Value) -> Result<Value, (&'stat
         .map_err(|e| unknown(e.to_string()))?;
     let provider = mpp::server::tempo_provider(&rpc_url).map_err(|e| unknown(e.to_string()))?;
     let method = mpp::server::TempoChargeMethod::new(provider)
-        .with_store(new_tempo_store())
+        .with_store(new_replay_store())
         .with_fee_payer(fee_payer)
         .with_fee_payer_fee_token(fee_token);
     let runtime = tokio::runtime::Builder::new_current_thread()
@@ -2050,7 +2051,8 @@ fn run_stripe_external_id_binding(input: &Value) -> Result<Value, (&'static str,
     )
     .map_err(|e| unknown(e.to_string()))?;
     let method = StripeChargeMethod::new("sk_test_conformance", network_id, payment_method_types)
-        .with_api_base(api_base);
+        .with_api_base(api_base)
+        .with_store(new_replay_store());
     let mpp = mpp::server::Mpp::new(method, REALM, SECRET_KEY);
 
     let runtime = tokio::runtime::Builder::new_current_thread()
@@ -2228,7 +2230,8 @@ fn run_stripe_charge_verify(input: &Value) -> Result<Value, (&'static str, Strin
     })
     .realm(REALM)
     .secret_key(SECRET_KEY)
-    .stripe_api_base(&api_base);
+    .stripe_api_base(&api_base)
+    .store(new_replay_store());
     if let Some(settlement) = settlement {
         builder = builder.connect(settlement);
     }

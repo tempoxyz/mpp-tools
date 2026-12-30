@@ -12,6 +12,7 @@ import subprocess
 import asyncio
 import threading
 from importlib.metadata import version as _package_version
+from urllib.parse import urlsplit
 
 from mpp import (
     Challenge,
@@ -435,6 +436,12 @@ def spending_authorize(policy: dict | None):
     return authorize
 
 
+def url_origin(url: str) -> str:
+    """The origin of *url*, for clients to pay: pympp after 0.34 pays only allowed origins."""
+    parts = urlsplit(url)
+    return f"{parts.scheme}://{parts.netloc}"
+
+
 async def run_http_payment_request(input_value: dict, calls: list[None]):
     mode = input_value.get("mode")
     if mode == "plain":
@@ -469,6 +476,7 @@ async def run_http_payment_request(input_value: dict, calls: list[None]):
         authorize = spending_authorize(input_value.get("policy"))
         engine = Mpp(
             methods=[_engine_client_method(method) for method in methods],
+            allowed_origins=[url_origin(input_value["url"])],
             **({"authorize": authorize} if authorize is not None else {}),
         )
         async with engine, engine.client() as client:
@@ -476,7 +484,7 @@ async def run_http_payment_request(input_value: dict, calls: list[None]):
     else:
         from mpp.client import Client
 
-        async with Client(methods=methods) as client:
+        async with Client(methods=methods, allowed_origins=[url_origin(input_value["url"])]) as client:
             response = await client.request(input_value["method"], input_value["url"], **request)
 
     return {
@@ -510,6 +518,7 @@ async def verify_with_fake_rpc(credential_data: dict, rpc: FakeRpcClient, store=
     *store* is the charge's replay store; pass one to share it across verifications.
     """
     from mpp.methods.tempo.intents import ChargeIntent
+    from mpp.store import MemoryStore
     if ENGINE_API:
         from mpp.errors import VerificationError
     else:
@@ -539,7 +548,8 @@ async def verify_with_fake_rpc(credential_data: dict, rpc: FakeRpcClient, store=
         source=credential_data.get("source"),
     )
 
-    intent = ChargeIntent(rpc_url="https://rpc.test", **({} if store is None else {"store": store}))
+    # pympp after 0.34 settles nothing without an explicit replay store.
+    intent = ChargeIntent(rpc_url="https://rpc.test", store=MemoryStore() if store is None else store)
     intent._http_client = rpc
 
     try:
@@ -735,6 +745,7 @@ async def verify_stripe_external_id_binding(input_value: dict):
     from mpp.errors import InvalidChallengeError, PaymentError
     from mpp.methods.stripe import ChargeIntent
     from mpp.server.verify import verify_or_challenge
+    from mpp.store import MemoryStore
 
     secret_key = "conformance-stripe-secret-32-bytes-min"
     realm = "conformance.local"
@@ -756,7 +767,7 @@ async def verify_stripe_external_id_binding(input_value: dict):
     )
     credential = Credential(challenge=challenge.to_echo(), payload=input_value["payload"])
     stripe_client = ConformanceStripeClient(input_value)
-    intent = ChargeIntent(client=stripe_client)
+    intent = ChargeIntent(client=stripe_client, store=MemoryStore())
 
     def stub_fault():
         faults = stripe_client.payment_intents.faults
@@ -916,6 +927,7 @@ async def verify_stripe_charge(input_value: dict):
     from mpp.methods.stripe import ChargeIntent
     from mpp.methods.stripe.connect import ConnectSettlement, TransferData
     from mpp.server.verify import verify_or_challenge
+    from mpp.store import MemoryStore
 
     secret_key = "conformance-stripe-secret-32-bytes-min"
     realm = "conformance.local"
@@ -951,7 +963,7 @@ async def verify_stripe_charge(input_value: dict):
             return await super().verify(credential, request, payment_intent_options, settlement)
 
     stripe_client = RecordingStripeClient(input_value["paymentIntent"])
-    intent = ConnectChargeIntent(client=stripe_client)
+    intent = ConnectChargeIntent(client=stripe_client, store=MemoryStore())
     route = dict(
         intent=intent,
         request=request,
@@ -1158,7 +1170,6 @@ def serve_http(input_value: dict) -> None:
     from datetime import UTC, datetime
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
     from typing import Literal
-    from urllib.parse import urlsplit
 
     from pydantic import BaseModel
 
@@ -1656,7 +1667,10 @@ async def tempo_charge_http_node(input_value: dict, calls: list[None]) -> dict:
         calls.append(None)
         return credential
 
-    engine = Mpp(methods=[dataclasses.replace(method, create_credential=counted)])
+    engine = Mpp(
+        methods=[dataclasses.replace(method, create_credential=counted)],
+        allowed_origins=[url_origin(input_value["url"])],
+    )
     async with engine, engine.client() as client:
         response = await client.request(
             input_value["method"], input_value["url"], content=input_value.get("body"), follow_redirects=True
