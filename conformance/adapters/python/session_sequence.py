@@ -5,6 +5,7 @@ import re
 import secrets
 from contextlib import asynccontextmanager
 from dataclasses import replace
+from inspect import signature
 
 import httpx
 from eth_account import Account
@@ -1246,6 +1247,9 @@ async def session_lifecycle(data: dict, key: str) -> dict:
                 return httpx.Response(response.status, headers=response.headers, content=response.body or b"")
 
         voucher_amounts: list[str] = []
+        # pympp after 0.34 pays only allowed origins; 0.34 takes no such option here.
+        takes_origins = "allowed_origins" in signature(session_manager).parameters
+        origins = {"allowed_origins": ["http://127.0.0.1"]} if takes_origins else {}
         async with session_manager(
             account=TempoAccount.from_key(key),
             top_up_amount=units(data["topUp"]),
@@ -1253,6 +1257,7 @@ async def session_lifecycle(data: dict, key: str) -> dict:
             rpc_url=url,
             http_client=client,
             transport=Server(),
+            **origins,
         ) as manager:
             for _ in range(data["requests"]):
                 response = await manager.fetch("http://127.0.0.1/paid")
