@@ -17,6 +17,7 @@ import (
 	"github.com/tempoxyz/mpp-go/pkg/mpp"
 	"github.com/tempoxyz/mpp-go/pkg/server"
 	stripecharge "github.com/tempoxyz/mpp-go/pkg/stripe/server"
+	"github.com/tempoxyz/mpp-go/pkg/tempo"
 )
 
 const (
@@ -202,6 +203,7 @@ func runStripeExternalIDBinding(raw json.RawMessage) adapterResponse {
 		NetworkID:          networkID,
 		PaymentMethodTypes: types,
 		SecretKey:          stripeConformanceAPIKey,
+		Store:              tempo.NewMemoryStore(),
 	})
 	if err != nil {
 		return stripeFailure(err.Error())
@@ -340,6 +342,7 @@ func runStripeChargeVerify(raw json.RawMessage) adapterResponse {
 		NetworkID:          networkID,
 		PaymentMethodTypes: types,
 		SecretKey:          stripeConformanceAPIKey,
+		Store:              tempo.NewMemoryStore(),
 	})
 	if err != nil {
 		return stripeFailure(err.Error())

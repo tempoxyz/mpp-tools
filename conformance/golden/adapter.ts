@@ -231,6 +231,7 @@ async function verifyStripeExternalIdBinding(input: {
 		secretKey,
 		methods: [
 			stripe.spt({
+				store: Store.memory(),
 				amount: String(input.request.amount ?? '0'),
 				client: {
 					paymentIntents: {
@@ -379,6 +380,7 @@ async function authorizeStripeCharge(input: StripeAuthorizeInput): Promise<Adapt
 	}
 	const server = Mppx.create({
 		methods: [stripe.spt({
+			store: Store.memory(),
 			client: provider as never, currency: 'usd', decimals: 0,
 			networkId: 'profile_test', paymentMethodTypes: ['card', 'link'],
 		})],
@@ -476,6 +478,7 @@ async function verifyStripeCharge(input: StripeChargeVerifyInput): Promise<Adapt
 		secretKey,
 		methods: [
 			stripe.spt({
+				store: Store.memory(),
 				amount: request.amount,
 				client: client as never,
 				...(connect ? { connect } : {}),
@@ -2765,6 +2768,7 @@ async function mcpRace({ method }: { method: string }): Promise<AdapterResponse>
 	const secretKey = 'synthetic-conformance-local-test-only'
 	const server = Mppx.create({
 		methods: [stripe.spt({
+			store: Store.memory(),
 			client: client as never, currency: 'usd', networkId: 'conformance', decimals: 0, paymentMethodTypes: ['card'],
 		})],
 		realm: 'shop.example', secretKey, transport: Transport.mcp(),
